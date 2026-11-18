@@ -9,11 +9,11 @@ Recipe for Marathi ASR on the crowdsourced Marathi speech data of Abraham et al.
 - Decoding with the LM: **`conf/decode.yaml`** (beam 20, `ctc_weight: 0.5`, `lm_weight: 0.3`).
 - Decoding without the LM: **`conf/tuning/decode_no_lm.yaml`** (the same with `lm_weight: 0.0`).
 
-The recordings are `.3gp` files, which `wav.scp` decodes with **ffmpeg**, so ffmpeg must be on `PATH` (`local/data.sh` checks for it).
+The recordings are `.3gp` files, which `wav.scp` decodes with ffmpeg.
 
 The trained ASR model and LM are available at [espnet/marathi_lrec2020](https://huggingface.co/espnet/marathi_lrec2020) on Hugging Face.
 
-The [RESULTS](#results) below were generated with `scripts/utils/show_asr_result.sh exp/asr_train_raw_char_sp`. `marathi_dev` is also the validation set, so its results appear under `org/marathi_dev` (all 9,277 utterances, before the length filter).
+The [RESULTS](#results) below were generated with `scripts/utils/show_asr_result.sh exp/asr_train_raw_char_sp`. `marathi_dev` is also the validation set, so its results appear under `org/marathi_dev` (all 9,189 utterances, before the length filter).
 
 ## Corpus
 
@@ -28,19 +28,19 @@ The [RESULTS](#results) below were generated with `scripts/utils/show_asr_result
   ```
 
   Then set `MARATHI_LREC2020` in `db.sh` to this `Marathi` directory.
-- Licence: the paper states that the data "is released to the public, free of cost". Neither the paper nor the download page gives a licence. Please cite the paper below if you use the data.
+- Licence: CC BY-NC 4.0, as confirmed by the corpus authors (the paper only states that the data "is released to the public, free of cost"). The model on Hugging Face has the same licence. Please cite the paper below if you use the data.
 
 ## Data split
 
-The train/dev/test split is a random 80/10/10 split **by sentence ID** (seed 0) generated in `local/data_prep.py`, not an official split, so the results cannot be compared with prior work.
+The train/dev/test split is made by `local/split_tr_dt_et.sh` from `egs2/voxforge`: 10 % of the unique transcripts (shuffled with a fixed seed) go to `marathi_dev`, 10 % to `marathi_test` and the rest to `marathi_train`, so all recordings of a transcript are in the same set. The split is by transcript, not by sentence ID, because some transcripts were recorded under more than one sentence ID. `local/data.sh` stops with an error if a transcript appears in more than one set. This is not an official split, so the results cannot be compared with prior work.
 
-| set | sentences | utterances | speakers |
-|-----|----------:|-----------:|---------:|
-| `marathi_train` | 2,393 | 73,893 | 31 |
-| `marathi_dev`   |   299 |  9,277 | 31 |
-| `marathi_test`  |   300 |  9,301 | 31 |
+| set | transcripts | utterances | speakers |
+|-----|------------:|-----------:|---------:|
+| `marathi_train` | 2,303 | 74,174 | 31 |
+| `marathi_dev`   |   287 |  9,189 | 31 |
+| `marathi_test`  |   287 |  9,108 | 31 |
 
-No sentence appears in more than one set, but all speakers appear in all three, so the test set measures unseen sentences from seen speakers.
+All speakers appear in all three sets, so the test set measures unseen transcripts from seen speakers.
 
 ## Difference from `mr_openslr64`
 

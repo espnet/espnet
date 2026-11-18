@@ -9,11 +9,6 @@ train_set="marathi_train"
 valid_set="marathi_dev"
 test_sets="marathi_dev marathi_test"
 
-asr_config=conf/train.yaml
-lm_config=conf/train_lm.yaml
-inference_config=conf/decode.yaml
-inference_no_lm_config=conf/tuning/decode_no_lm.yaml
-
 # Data prep, LM and ASR training, then decoding with the LM.
 ./asr.sh \
     --ngpu 1 \
@@ -22,9 +17,9 @@ inference_no_lm_config=conf/tuning/decode_no_lm.yaml
     --token_type char \
     --max_wav_duration 12 \
     --use_lm true \
-    --asr_config "${asr_config}" \
-    --lm_config "${lm_config}" \
-    --inference_config "${inference_config}" \
+    --asr_config conf/train.yaml \
+    --lm_config conf/train_lm.yaml \
+    --inference_config conf/decode.yaml \
     --train_set "${train_set}" \
     --valid_set "${valid_set}" \
     --test_sets "${test_sets}" \
@@ -40,8 +35,8 @@ inference_no_lm_config=conf/tuning/decode_no_lm.yaml
     --feats_type raw \
     --token_type char \
     --use_lm false \
-    --asr_config "${asr_config}" \
-    --inference_config "${inference_no_lm_config}" \
+    --asr_config conf/train.yaml \
+    --inference_config conf/tuning/decode_no_lm.yaml \
     --train_set "${train_set}" \
     --valid_set "${valid_set}" \
     --test_sets "${test_sets}" \
