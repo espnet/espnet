@@ -7,13 +7,18 @@
 Each accepted row's media_url is downloaded (at most --rate requests per second per
 host, retried with back-off, a User-Agent that names no person) and written unchanged
 into <archive dir>/<source>_<k>.tar as <source>/<item>.<ext>, without extracting
-anything to disk. <manifest_out.tsv> is the input manifest with fetch_status (ok or the
+anything to disk. <item> is item_id with runs of characters other than
+[A-Za-z0-9._-] replaced by "_" (at most 150 characters); when that name is already
+taken by another item_id, the first 12 hex digits of the item_id's sha1 are added
+(<item>_<sha1>). An accepted (source, item_id) listed twice stops the job before any
+fetch. <manifest_out.tsv> is the input manifest with fetch_status (ok or the
 error), http_status, bytes, sha256, shard and member added; rows that are not accepted
 are copied with fetch_status "not fetched". A failed fetch does not stop the job; it is
 recorded.
 """
 
 import argparse
+import collections
 import csv
 import hashlib
 import io
@@ -71,9 +76,17 @@ def main():
     a = p.parse_args()
     a.archive_dir.mkdir(parents=True, exist_ok=True)
     rows = list(csv.DictReader(a.manifest.open(), delimiter="\t"))
+    wanted = collections.Counter(
+        (r["source"], str(r["item_id"]))
+        for r in rows
+        if r["accepted"] == "1" and r["media_url"]
+    )
+    twice = sorted(k for k, n in wanted.items() if n > 1)
+    if twice:
+        raise SystemExit(f"(source, item_id) listed more than once: {twice[:5]}")
     http = Polite(a.rate)
     extra = ["fetch_status", "http_status", "bytes", "sha256", "shard", "member"]
-    tar, shard, size, ok = None, -1, 0, 0
+    tar, shard, size, ok, members = None, -1, 0, 0, set()
     limit = a.shard_gb * 1e9
     with a.manifest_out.open("w", newline="") as fo:
         w = csv.DictWriter(
@@ -103,7 +116,15 @@ def main():
                 Path(urllib.parse.urlsplit(r["media_url"]).path).suffix.lower()
                 or ".bin"
             )
-            member = f"{r['source']}/{safe(str(r['item_id']))}{ext}"
+            item = str(r["item_id"])
+            member = f"{r['source']}/{safe(item)}{ext}"
+            if member in members:
+                # another item_id has the same name after safe(): add a hash of it
+                tag = hashlib.sha1(item.encode()).hexdigest()[:12]
+                member = f"{r['source']}/{safe(item)}_{tag}{ext}"
+            if member in members:
+                raise SystemExit(f"item_id {item!r} is listed twice ({member})")
+            members.add(member)
             ti = tarfile.TarInfo(member)
             ti.size, ti.mtime = len(data), 0
             tar.addfile(ti, io.BytesIO(data))

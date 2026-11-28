@@ -60,6 +60,8 @@ v2=$(dirname "$0")/v2
 opts=()
 [ -n "${wav_dir}" ] && opts+=(--wav_dir "${wav_dir}")
 [ -n "${uem}" ] && opts+=(--uem "${uem}")
+# external_set.py writes uem only when this run has one: remove an earlier run's
+rm -f "${out}/data/${set_name}/uem"
 python3 "${v2}/external_set.py" "${data}" "${out}/data/${set_name}" ${opts[@]+"${opts[@]}"}
 python3 "${v2}/vad_infer.py" plan --out "${out}" --tasks 1 --model "${name}=${model}" \
     --look_aheads "${look_ahead}" --sets "${out}/data/${set_name}"
@@ -70,6 +72,8 @@ sort "${d}"/diarize.*.scp > "${d}/diarize.scp"
     { echo "$0: ${d}/diarize.scp misses recordings"; exit 1; }
 uem_opt=()
 [ -s "${out}/data/${set_name}/uem" ] && uem_opt=(--uem "${out}/data/${set_name}/uem")
+# summarize reads every result in scoring/: remove the results of earlier settings
+rm -rf "${d}/scoring"
 python3 "${v2}/score_vad.py" score "${d}" "${out}/data/${set_name}" "${d}/scoring" \
     --md_eval "${md_eval}" --thresholds "${threshold}" --medians "${median}" \
     --median_mode "${median_mode}" ${uem_opt[@]+"${uem_opt[@]}"}

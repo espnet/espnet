@@ -1068,18 +1068,18 @@ def fsdnoisy18k(root, writers, shard: int, nshards: int, verified_only=True):
     )
     lic_col = find_column(lic_rows[0], "licen") if lic_rows else None
     id_col = find_column(lic_rows[0], "fname", "file", "id") if lic_rows else None
-    lic = (
-        {r[id_col].rsplit(".", 1)[0]: r[lic_col] for r in lic_rows}
-        if lic_col and id_col
-        else {}
-    )
+    if not (lic_col and id_col):
+        raise RuntimeError(
+            f"{doc}: LICENSE-INDIVIDUAL-CLIPS.csv has no file id or licence column"
+        )
+    lic = {r[id_col].rsplit(".", 1)[0]: r[lic_col] for r in lic_rows}
     items = []
     for part in ("train", "test"):
         for r in read_csv(read_zip_member(meta, f"FSDnoisy18k.meta/{part}.csv")):
             stem = r["fname"].rsplit(".", 1)[0]
             if part == "train" and verified_only and r["manually_verified"] != "1":
                 continue
-            if lic and not licence_ok(lic.get(stem, "")):
+            if not licence_ok(lic.get(stem, "")):
                 continue
             member = f"FSDnoisy18k.audio_{part}/{r['fname']}"
             items.append((f"{part}_{stem}", member, split_by_hash(stem), r["label"]))

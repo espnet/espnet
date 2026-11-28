@@ -135,8 +135,15 @@ def main(argv=None):
             set_uem[r].append((float(s), float(e)))
     a.out.mkdir(parents=True, exist_ok=True)
     for name in os.listdir(a.set):
-        if name not in ("rttm", "uem", ".done") and not (a.out / name).exists():
-            (a.out / name).symlink_to((a.set / name).resolve())
+        if name in ("rttm", "uem", ".done"):
+            continue
+        src, dst = (a.set / name).resolve(), a.out / name
+        if dst.is_symlink() or dst.exists():
+            # an --out of another set would pair its audio with this reference
+            if dst.resolve() != src:
+                raise SystemExit(f"{dst} is {dst.resolve()}, not {src}: another --out")
+        else:
+            dst.symlink_to(src)
     rttm, uem = [], []
     hours = collections.Counter()
     for rec in sorted(nums):

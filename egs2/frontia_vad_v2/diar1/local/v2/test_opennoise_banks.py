@@ -25,7 +25,10 @@ COLS = [
 def lists(tmp_path, pieces, rirs=("r1",)):
     d = tmp_path / "lists"
     d.mkdir(exist_ok=True)
-    for kind in ("noise", "music", "babble"):
+    # one CC0 manifest row per name in rirs, unless pieces has rir rows of its own
+    if not any(p["kind"] == "rir" for p in pieces):
+        pieces = list(pieces) + [piece(r, "rir", 0) for r in rirs]
+    for kind in ("noise", "music", "babble", "rir"):
         ps = [p for p in pieces if p["kind"] == kind]
         entries = sorted({p["entry"] for p in ps})
         (d / f"{kind}_train.scp").write_text(
@@ -35,7 +38,6 @@ def lists(tmp_path, pieces, rirs=("r1",)):
             w = csv.DictWriter(f, COLS, delimiter="\t")
             w.writeheader()
             w.writerows(ps)
-    (d / "rir_train.scp").write_text("".join(f"{r} /audio/{r}.wav\n" for r in rirs))
     return d
 
 
@@ -137,3 +139,11 @@ def test_a_licence_class_outside_the_list_stops(tmp_path):
         PIECES + [piece("noise-x-0", "noise", 0, spdx="CC-BY-SA-4.0", cls="SA")],
     )
     assert r.returncode != 0 and "licence class" in r.stderr
+
+
+def test_a_rir_licence_class_outside_the_list_stops(tmp_path):
+    r = run(
+        tmp_path,
+        PIECES + [piece("r-nc", "rir", 0, spdx="CC-BY-NC-4.0", cls="NC")],
+    )
+    assert r.returncode != 0 and "rir r-nc: licence class" in r.stderr

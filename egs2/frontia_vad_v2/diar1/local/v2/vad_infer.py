@@ -43,6 +43,12 @@ def read_table(path: Path):
 
 def cmd_plan(a):
     out = Path(a.out)
+    # the out dir of a set is named by its directory name: sets with the same
+    # name would write the same predictions
+    names = collections.Counter(Path(s).name for s in a.sets)
+    clash = sorted(n for n, c in names.items() if c > 1)
+    if clash:
+        raise SystemExit(f"--sets: several sets named {clash}")
     (out / "plan").mkdir(parents=True, exist_ok=True)
     groups = collections.OrderedDict()
     for spec in a.model:

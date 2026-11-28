@@ -20,10 +20,11 @@ vocal_flag, speech_check, and the credit columns. From the train split this writ
 - pool_counts.tsv: packs, pieces and hours per pool by licence and by flag.
 
 It stops when a noise or music piece is flagged as speech or vocals, when a licence
-class is outside PD/CC0, BY, permissive and accepted, or when an scp entry has no
-manifest row (or the reverse). Noise packs routed from babble candidates (a piece whose
-speech_check starts with "noise ratio=": crowd recordings that passed the speech screen)
-are left out unless --keep_babble_routed_noise.
+class of a noise, music, babble or rir piece is outside PD/CC0, BY, permissive and
+accepted, or when an scp entry has no manifest row (or the reverse). Noise packs
+routed from babble candidates (a piece whose speech_check starts with "noise ratio=":
+crowd recordings that passed the speech screen) are left out unless
+--keep_babble_routed_noise.
 """
 
 import argparse
@@ -106,11 +107,12 @@ def main():
             for k in kinds:
                 for r in packs[k]:
                     f.write("\t".join(map(str, r)) + "\n")
-    rir = dict(
-        x.split(maxsplit=1)
-        for x in (a.lists / "rir_train.scp").read_text().splitlines()
-        if x
-    )
+    # RIRs get the licence-class check only; speech and vocal flags do not apply
+    rir, rir_pieces = read_kind(a.lists, "rir")
+    for entry, ps in sorted(rir_pieces.items()):
+        bad = {p["licence_class"] for p in ps} - CLASSES
+        if bad:
+            raise SystemExit(f"rir {entry}: licence class {bad}")
     (a.out / "rir.scp").write_text(
         "".join(f"{k} {v.strip()}\n" for k, v in sorted(rir.items()))
     )

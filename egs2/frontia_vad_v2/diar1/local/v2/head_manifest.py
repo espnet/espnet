@@ -9,7 +9,8 @@ One line per URL: corpus, ARCHIVES/<file name of the URL>, the URL, the size
 from a HEAD request (Content-Length; empty when the server gives none), and with
 --md5-sidecar the md5 read from <url>.md5 (first word of the file; empty when
 there is none). --licence must be accepted (manifest_common.licence_accepted),
-otherwise nothing is written and the exit status is 1. The licence and
+otherwise nothing is written and the exit status is 1; the same holds when two
+URLs have the same file name (one ARCHIVES/ path for both). The licence and
 --evidence (where the licence is stated) go into the manifest's comment lines.
 
 Example (Kielipankki SKN, CC BY 4.0 per README.txt):
@@ -51,9 +52,17 @@ def main():
         log(f"{a.corpus}: licence {a.licence} not accepted; no manifest written")
         sys.exit(1)
 
+    names = [
+        urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])
+        for url in a.urls
+    ]
+    dups = sorted(n for n in set(names) if names.count(n) > 1)
+    if dups:
+        log(f"{a.corpus}: several URLs share the file name {dups}; no manifest written")
+        sys.exit(1)
+
     fetch, rows, total = Fetcher(), [], 0
-    for url in a.urls:
-        name = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])
+    for url, name in zip(a.urls, names):
         size = fetch.size(url)
         check = ""
         if a.md5_sidecar and not url.endswith(".md5"):

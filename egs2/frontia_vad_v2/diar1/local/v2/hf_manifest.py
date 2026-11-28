@@ -15,6 +15,7 @@ import argparse
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -27,6 +28,25 @@ ACCEPTED = (
 def get(url):
     with urllib.request.urlopen(url, timeout=60) as r:
         return json.load(r)
+
+
+def get_pages(url):
+    """The entries of every page of a paginated Hub listing.
+
+    The Hub gives the next page's URL in the Link header (rel="next"). A next
+    URL with another path than url (e.g. not pinned to the same commit) stops the
+    script.
+    """
+    path = urllib.parse.urlsplit(url).path
+    entries = []
+    while url:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            entries += json.load(r)
+            nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
+        url = nxt.group(1) if nxt else None
+        if url and urllib.parse.urlsplit(url).path != path:
+            sys.exit(f"next page {url} leaves the listing {path}")
+    return entries
 
 
 def main():
@@ -57,7 +77,7 @@ def main():
             file=sys.stderr,
         )
         sys.exit(1)
-    tree = get(
+    tree = get_pages(
         f"https://huggingface.co/api/datasets/{a.repo}/tree/{sha}?recursive=true"
     )
     rows, total = [], 0

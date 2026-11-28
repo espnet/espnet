@@ -69,7 +69,7 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
 fi
 if [ ${stage} -le 2 ] && [ ${stop_stage} -ge 2 ]; then
     # dumps the test sets; train and dev are marked done by local/data.sh
-    ./diar.sh "${diar_opts[@]}" --stage 2 --stop_stage 2
+    ./diar.sh "${diar_opts[@]}" ${diar_extra[@]+"${diar_extra[@]}"} --stage 2 --stop_stage 2
 fi
 if [ ${stop_stage} -ge 4 ]; then
     # statistics (4), training (5), inference and scoring (6-8) of diar.sh

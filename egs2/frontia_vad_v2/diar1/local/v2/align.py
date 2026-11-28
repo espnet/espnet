@@ -21,7 +21,7 @@ the word's token frames for forced_align. A
 transcript written all in capitals is lower-cased for the model (its BPE is
 case-sensitive). A recording is dropped (and listed in align_dropped.tsv) if
 its language token
-is not in the model, the transcript has no tokens, or a word scores below
+is not in the model, the transcript is empty or has no tokens, or a word scores below
 --min_word_score. The result replaces espnet_rttm and the speech column of
 manifest.tsv; align.tsv keeps every word span and score, align_config.json
 the model (tag and commit) and the settings, and .aligned marks the
@@ -155,9 +155,13 @@ def read_clips(path: Path):
 
 
 def read_table(path: Path):
-    return dict(
-        line.rstrip("\n").split(maxsplit=1) for line in path.open() if line.strip()
-    )
+    """{key: value} of a Kaldi-style table; a row with only a key maps to ""."""
+    out = {}
+    for line in path.open():
+        if line.strip():
+            key, *value = line.rstrip("\n").split(maxsplit=1)
+            out[key] = value[0] if value else ""
+    return out
 
 
 def main():
@@ -298,7 +302,9 @@ def main():
     rates = {}
     todo = []
     for rid in sorted(text):
-        if lang[rid] not in tokens:
+        if not text[rid].split():
+            dropped.append((rid, "empty transcript"))
+        elif lang[rid] not in tokens:
             dropped.append((rid, f"language {lang[rid]} not in the model"))
         else:
             todo.append(rid)
@@ -448,10 +454,16 @@ def main():
     # keep the unaligned inputs, then rewrite the files without the dropped ones
     backup = d / "before_align"
     # every input (also text and utt2lang, which are filtered below), so that a
-    # rerun after an interruption starts from the inputs again
-    backup.mkdir(exist_ok=True)
-    for name in names:
-        shutil.copy(d / name, backup / name)
+    # rerun after an interruption starts from the inputs again; the copies go to
+    # before_align.tmp, renamed to before_align once all are written, so that
+    # before_align always holds every input; a rerun keeps its existing backup
+    if not backup.exists():
+        tmp = d / "before_align.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        for name in names:
+            shutil.copy(d / name, tmp / name)
+        tmp.rename(backup)
     keep = set(kept)
     keyed = ("wav.scp", "utt2num_samples", "utt2category", "text", "utt2lang")
     for name in keyed + (("clips",) if "clips" in names else ()):
