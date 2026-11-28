@@ -62,8 +62,11 @@ unpacked() {
         rm -rf "downloads/.unpacking_${name}"
         mkdir -p "downloads/.unpacking_${name}"
         log "Unpacking ${members} from ${archive} into downloads/" >&2
-        tar xzf "${archive}" -C "downloads/.unpacking_${name}" --wildcards "${members}"
-        mv "downloads/.unpacking_${name}/${name}" "downloads/${name}"
+        # this runs inside $(...), where bash does not apply set -e: check each step
+        tar xzf "${archive}" -C "downloads/.unpacking_${name}" --wildcards "${members}" \
+            || { log "Unpacking ${archive} failed" >&2; exit 1; }
+        mv "downloads/.unpacking_${name}/${name}" "downloads/${name}" \
+            || { log "Moving the unpacked ${name} into downloads/ failed" >&2; exit 1; }
         rm -rf "downloads/.unpacking_${name}"
     fi
     echo "downloads/${name}"
