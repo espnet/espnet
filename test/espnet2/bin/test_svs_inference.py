@@ -14,7 +14,16 @@ def test_get_parser():
 
 @pytest.mark.parametrize("value, expected", [("false", False), ("true", True)])
 def test_get_parser_bool_flag(value, expected):
-    args = get_parser().parse_args(["--use_singomd", value])
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "dummy,speech,sound",
+            "--use_singomd",
+            value,
+        ]
+    )
     assert args.use_singomd is expected
 
 

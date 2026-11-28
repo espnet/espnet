@@ -22,7 +22,16 @@ def test_get_parser():
 
 @pytest.mark.parametrize("value, expected", [("false", False), ("true", True)])
 def test_get_parser_bool_flag(value, expected):
-    args = get_parser().parse_args(["--generate_interctc_outputs", value])
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "dummy,speech,sound",
+            "--generate_interctc_outputs",
+            value,
+        ]
+    )
     assert args.generate_interctc_outputs is expected
 
 
