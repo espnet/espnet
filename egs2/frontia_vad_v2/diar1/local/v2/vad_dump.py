@@ -315,7 +315,8 @@ class VadDumpWriter:
         segs = [(a, b, c, t, PRIMARY) for a, b, c, t in cats["categories"]]
         segs += [(a, b, c, format_tags(t.split(",")), DETAIL) for a, b, c, t in details]
         if cats["clip"] is not None:
-            segs.append((0.0, len(signal) / rate, *cats["clip"], PRIMARY))
+            # signal is at self.fs after resample()
+            segs.append((0.0, len(signal) / self.fs, *cats["clip"], PRIMARY))
         written = 0
         for k in keep:
             rid = f"{self.corpus}-{rec_id}" + (f"_ch{k}" if multi else "")
@@ -365,10 +366,15 @@ class VadDumpWriter:
         offset, xs, intervals, texts, sources, clips = 0, [], [], [], [], []
         members, speech_cats, segs = [], [], []
         for rid, x, ivs, meta, text, (scats, csegs) in pack:
-            t0 = offset / self.fs
-            intervals += [(t0 + s, t0 + e) for s, e in ivs]
+            t0, d = offset / self.fs, len(x) / self.fs
+            # each interval clamped to its member, as _write clamps a recording
+            # (an interval left empty is skipped there, and keeps its category)
+            intervals += [(t0 + min(max(s, 0.0), d), t0 + min(e, d)) for s, e in ivs]
             speech_cats += scats
-            segs += [(t0 + a, t0 + b, c, t, layer) for a, b, c, t, layer in csegs]
+            segs += [
+                (t0 + min(max(a, 0.0), d), t0 + min(b, d), c, t, layer)
+                for a, b, c, t, layer in csegs
+            ]
             xs.append(x)
             members.append((rid, offset, offset + len(x), meta["negative_type"]))
             if text is not None:

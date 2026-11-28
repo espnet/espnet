@@ -18,7 +18,8 @@ checksum. <name> is the enclosure file name when those are unique in the feed,
 otherwise the episode guid with characters other than [A-Za-z0-9._-] replaced by
 "_" plus the enclosure's extension. Episodes are left out when their title
 matches --exclude-title, when they have no audio enclosure, or when the episode
-carries its own licence field with a different id. Total hours are summed from
+carries its own licence field with a different id or with text that names no
+licence (e.g. "All rights reserved"). Total hours are summed from
 <itunes:duration> where it is present.
 """
 
@@ -115,11 +116,16 @@ def main():
         title = (item.findtext("title") or "").strip()
         enc = item.find("enclosure")
         url = enc.get("url", "") if enc is not None else ""
-        own = {licence_id(t) for _, t in licence_fields(item)} - {""}
+        own_texts = [t for _, t in licence_fields(item) if t]
+        own = {licence_id(t) for t in own_texts}
         if a.exclude_title and re.search(a.exclude_title, title):
             dropped["title excluded"] += 1
         elif not url or not is_audio(url, enc.get("type", "")):
             dropped["no audio enclosure"] += 1
+        elif "" in own:
+            # an episode rights text that names no licence ("All rights reserved")
+            # overrides the feed licence: not taken
+            dropped["episode rights not a licence"] += 1
         elif own and own != {want}:
             dropped[f"episode licence {sorted(own)}"] += 1
         else:

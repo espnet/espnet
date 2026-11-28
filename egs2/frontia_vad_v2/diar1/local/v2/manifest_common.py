@@ -110,11 +110,12 @@ def licence_id(text: str) -> str:
         return f"CC-{m.group(1).upper()}-{m.group(2)}{port}"
     if re.search(r"\bcc[ _-]?by\b|creative ?commons\W.{0,30}attribution", t):
         mods = ""
-        if re.search(r"\bnc\b|non-?commercial", t):
+        # "NonCommercial", "Non-Commercial" and "Non Commercial" alike
+        if re.search(r"\bnc\b|non[ -]?commercial", t):
             mods += "-NC"
-        if re.search(r"\bsa\b|share-?alike|share alike", t):
+        if re.search(r"\bsa\b|share[ -]?alike", t):
             mods += "-SA"
-        if re.search(r"\bnd\b|no-?deriv", t):
+        if re.search(r"\bnd\b|no[ -]?deriv", t):
             mods += "-ND"
         v = re.search(r"(\d\.\d)(?:[ /-]*\b(at|de|ch|us|nl|fr|es|it)\b)?", t)
         ver = f"-{v.group(1)}" if v else ""
@@ -129,7 +130,9 @@ def licence_accepted(lid: str) -> bool:
     """True for CC0-1.0, PD, PDM-1.0 and CC-BY with no NC, SA or ND."""
     if lid in ("CC0-1.0", "PD", "PDM-1.0"):
         return True
-    return bool(re.fullmatch(r"CC-BY(-\d\.\d)?(-[A-Z]{2})?", lid))
+    # a port (-AT) only after a version, so CC-BY-SA, CC-BY-NC and CC-BY-ND are not
+    # taken for CC-BY with a port
+    return bool(re.fullmatch(r"CC-BY(-\d\.\d(-[A-Z]{2})?)?", lid))
 
 
 def clean(text: str) -> str:

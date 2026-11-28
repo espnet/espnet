@@ -156,6 +156,11 @@ def main():
     for k in chosen:
         for e in kept[k]:
             ev = api.get(e["url"])
+            # the talk's own page must state the same licence as the listing
+            lic = talk_licence(ev.get("description"))
+            if lic != WANT:
+                excluded[f"detail page: {lic}"] += 1
+                continue
             rec = pick_recording(
                 ev.get("recordings") or [], ev.get("original_language")
             )

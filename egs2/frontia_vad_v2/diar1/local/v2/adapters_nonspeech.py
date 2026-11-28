@@ -640,13 +640,14 @@ def musan_licence_table(lic_file: Path, stems: Iterable[str]) -> Dict[str, tuple
     """(licence line, URL) of each file of a MUSAN directory, from its LICENSE file.
 
     The block format of _musan_licences. Every line of a block other than its file
-    ids and URLs is classified (licence_class); the block's licence is its most
-    restrictive classified line (LICENCE_RANK), so a title or an artist line can
-    neither replace nor relax the licence line. A block that lists file ids but has
-    no classified line takes the licence (and URL) of the block without file ids,
-    the one for the whole directory (music/rfm: "CC BY 3.0" before the id blocks).
-    A LICENSE without file ids covers the whole directory. An id in no block gets
-    ("", "").
+    ids is classified (licence_class), licence URLs included; the block's licence
+    is its most restrictive classified line (LICENCE_RANK), so a title, an artist
+    line or a URL can neither replace nor relax a more restrictive licence line,
+    and a block whose only licence is an NC/ND/SA URL keeps it. A block that lists
+    file ids but has no classified line takes the licence (and URL) of the block
+    without file ids, the one for the whole directory (music/rfm: "CC BY 3.0" before
+    the id blocks). A LICENSE without file ids covers the whole directory. An id in
+    no block gets ("", "").
     """
     text = lic_file.read_text(errors="replace") if lic_file.exists() else ""
     id_re = r"(?:music|noise|speech)-[\w-]*?\d{3,}"
@@ -656,9 +657,7 @@ def musan_licence_table(lic_file: Path, stems: Iterable[str]) -> Dict[str, tuple
         rest = [
             ln.strip()
             for ln in block.splitlines()
-            if ln.strip()
-            and not re.fullmatch(id_re, ln.strip())
-            and not ln.strip().startswith(("http://", "https://"))
+            if ln.strip() and not re.fullmatch(id_re, ln.strip())
         ]
         classified = [
             (LICENCE_RANK[c], ln)
