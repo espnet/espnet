@@ -199,7 +199,12 @@ if [ -n "${MUSAN}" ] || [ -n "${CHIME3_BACKGROUND}" ]; then
         > data/noise.scp
     log "data/noise.scp: $(wc -l < data/noise.scp) noise files"
 else
-    log "MUSAN and CHIME3_BACKGROUND unset in db.sh: no data/noise.scp"
+    # conf/train.yaml reads data/noise.scp; training would fail at its start.
+    log "Error: MUSAN and CHIME3_BACKGROUND are both unset in db.sh, so there is"
+    log "no data/noise.scp for conf/train.yaml (noise_scp). Set either in db.sh,"
+    log "or remove noise_scp, noise_apply_prob and noise_db_range from the"
+    log "training config to train without noise augmentation."
+    exit 1
 fi
 
 log "Successfully finished. [elapsed=${SECONDS}s]"
