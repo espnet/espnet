@@ -20,6 +20,12 @@ def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
 
 
+@pytest.mark.parametrize("value, expected", [("false", False), ("true", True)])
+def test_get_parser_bool_flag(value, expected):
+    args = get_parser().parse_args(["--generate_interctc_outputs", value])
+    assert args.generate_interctc_outputs is expected
+
+
 def test_main():
     with pytest.raises(SystemExit):
         main()
