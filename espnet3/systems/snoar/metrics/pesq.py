@@ -24,9 +24,16 @@ class PESQ(AudioPairMetric):
         super().__init__()
 
     def score(self, ref, hyp, fs):
-        """Return the PESQ of one utterance."""
-        from pesq import pesq
+        """Return the PESQ of one utterance.
+
+        Returns ``None`` (the utterance is left out of the mean) when PESQ
+        finds no speech in the reference.
+        """
+        from pesq import NoUtterancesError, pesq
 
         if fs != 16000:
             raise ValueError(f"wide-band PESQ needs 16 kHz audio, got {fs} Hz")
-        return pesq(fs, ref, hyp, "wb")
+        try:
+            return pesq(fs, ref, hyp, "wb")
+        except NoUtterancesError:
+            return None

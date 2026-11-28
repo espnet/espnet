@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Dict, Sequence
+import logging
+from typing import Dict, Optional, Sequence
 
 import numpy as np
 import soundfile as sf
 
 from espnet3.components.metrics.base_metric import BaseMetric
 from espnet3.contract import Field
+
+logger = logging.getLogger(__name__)
 
 
 def read_pair(ref_path: str, hyp_path: str):
@@ -48,15 +51,19 @@ class AudioPairMetric(BaseMetric):
         self.add_state("total", 0.0, "sum")
         self.add_state("count", 0, "sum")
 
-    def score(self, ref: np.ndarray, hyp: np.ndarray, fs: int) -> float:
-        """Return the score of one utterance."""
+    def score(self, ref: np.ndarray, hyp: np.ndarray, fs: int) -> Optional[float]:
+        """Return the score of one utterance, or ``None`` to leave it out."""
         raise NotImplementedError
 
     def update(self, *, ref: Sequence[str], hyp: Sequence[str]) -> None:
         """Score each pair of files and add it to the running sums."""
         for r, h in zip(ref, hyp):
             rr, hh, fs = read_pair(r, h)
-            self.total += float(self.score(rr, hh, fs))
+            value = self.score(rr, hh, fs)
+            if value is None:
+                logger.warning("%s: %s left out (no score)", self.name, h)
+                continue
+            self.total += float(value)
             self.count += 1
 
     def compute(self) -> Dict[str, float]:
