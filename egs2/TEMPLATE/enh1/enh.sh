@@ -893,8 +893,15 @@ if ! "${skip_eval}"; then
             for n in $(seq "${_nj}"); do
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
+            # A diffusion model draws its noise sequentially within a job, so its
+            # outputs depend on the other keys of the same job: split by line count.
+            _split_by_length="${split_by_length}"
+            _diffusion_model=$(awk '$1 == "diffusion_model:" {print $2}' "${enh_exp}"/config.yaml)
+            if [ -n "${_diffusion_model}" ] && [ "${_diffusion_model}" != null ]; then
+                _split_by_length=false
+            fi
             # shellcheck disable=SC2086
-            scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            scripts/utils/split_by_length.sh --split_by_length "${_split_by_length}" --python "${python}" \
                 "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
             # 2. Submit inference jobs

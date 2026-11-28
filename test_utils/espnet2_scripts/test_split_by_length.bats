@@ -26,6 +26,24 @@ teardown() {
     [ "$(cat ${tmpdir}/out.1 ${tmpdir}/out.2 | sort)" = "$(cat ${tmpdir}/wav.scp)" ]
 }
 
+@test "split_by_length: --python may be a command with arguments" {
+    # e.g. CI runs the recipes with --python "coverage run --append"
+    scripts/utils/split_by_length.sh --python "python3 -B" \
+        ${tmpdir}/wav.scp ${tmpdir}/utt2num_samples ${tmpdir}/out.1 ${tmpdir}/out.2
+    [ "$(cut -d' ' -f1 ${tmpdir}/out.1 | tr '\n' ' ')" = "a c " ]
+    [ "$(cut -d' ' -f1 ${tmpdir}/out.2 | tr '\n' ' ')" = "b d " ]
+}
+
+@test "split_by_length: splits by length when lengths cover more keys" {
+    printf "a 100\nb 100\nc 1\nd 1\ne 5\n" > ${tmpdir}/utt2num_samples
+    run scripts/utils/split_by_length.sh ${tmpdir}/wav.scp ${tmpdir}/utt2num_samples \
+        ${tmpdir}/out.1 ${tmpdir}/out.2
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"by line count"* ]]
+    [ "$(cut -d' ' -f1 ${tmpdir}/out.1 | tr '\n' ' ')" = "a c " ]
+    [ "$(cut -d' ' -f1 ${tmpdir}/out.2 | tr '\n' ' ')" = "b d " ]
+}
+
 @test "split_by_length: --split_by_length false splits by line count" {
     scripts/utils/split_by_length.sh --split_by_length false \
         ${tmpdir}/wav.scp ${tmpdir}/utt2num_samples ${tmpdir}/out.1 ${tmpdir}/out.2

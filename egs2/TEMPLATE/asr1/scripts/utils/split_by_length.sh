@@ -67,7 +67,9 @@ if "${split_by_length}"; then
 fi
 
 if "${split_by_length}"; then
-    "${python}" pyscripts/utils/split_scp_by_length.py \
+    # --python may be a command with arguments, e.g. "coverage run --append".
+    read -r -a python_cmd <<< "${python}"
+    "${python_cmd[@]}" pyscripts/utils/split_scp_by_length.py \
         --lengths "${lengths_file}" "${key_file}" "$@"
 else
     utils/split_scp.pl "${key_file}" "$@"

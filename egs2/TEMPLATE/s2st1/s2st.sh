@@ -1004,18 +1004,22 @@ if ! "${skip_train}"; then
         for n in $(seq "${_nj}"); do
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
+        # Lengths of the source speech: the keys are the same, and the source is
+        # speech also when the target is discrete units.
         # shellcheck disable=SC2086
         scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
-            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples.${src_lang}" ${split_scps}
 
         key_file="${_s2st_valid_dir}/${_tgt_scp}"
         split_scps=""
         for n in $(seq "${_nj}"); do
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
+        # Lengths of the source speech: the keys are the same, and the source is
+        # speech also when the target is discrete units.
         # shellcheck disable=SC2086
         scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
-            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples.${src_lang}" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${s2st_stats_dir}/run.sh'. You can resume the process from stage 6 using this script"
