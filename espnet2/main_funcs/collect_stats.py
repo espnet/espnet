@@ -58,6 +58,38 @@ def collect_stats(
 
     """
 
+    # Collect in eval mode: in training mode a frontend picks a random channel
+    # of multichannel input and specaug may run, so an utterance's features
+    # would depend on the random state, and with it on how keys are split into
+    # jobs. The model's mode is restored afterwards.
+    was_training = model.training if model is not None else False
+    if model is not None:
+        model.eval()
+    try:
+        _collect(
+            model,
+            train_iter,
+            valid_iter,
+            output_dir,
+            ngpu,
+            log_interval,
+            write_collected_feats,
+        )
+    finally:
+        if model is not None:
+            model.train(was_training)
+
+
+def _collect(
+    model,
+    train_iter,
+    valid_iter,
+    output_dir,
+    ngpu,
+    log_interval,
+    write_collected_feats,
+):
+    """Write the shapes and the feature stats of train_iter and valid_iter."""
     npy_scp_writers = {}
     for itr, mode in zip([train_iter, valid_iter], ["train", "valid"]):
         if log_interval is None:
