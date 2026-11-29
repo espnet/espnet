@@ -369,7 +369,7 @@ def main_body():
 
     if cfg["noise_dir"] != "None":
         noise_dir = cfg["noise_dir"]
-    if not os.path.exists:
+    if not os.path.exists(noise_dir):
         raise AssertionError("Noise data is required")
 
     params["n_jobs"] = int(cfg["nj"])
