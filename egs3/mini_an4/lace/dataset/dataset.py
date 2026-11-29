@@ -19,7 +19,9 @@ class MiniAn4LACEDataset(MiniAn4Dataset):
     recipe's directory. In ``inference`` mode each item also carries
     ``utt_id``, which heads every inference output, and ``wav_path``, the file
     the ``measure`` stage scores against (bound as ``dataset:wav_path`` in
-    ``conf/metrics.yaml``).
+    ``conf/metrics.yaml``). An inference item holds ``audio`` as
+    ``(sample_rate, waveform)``, with the rate of its file, so the audio
+    contract resamples a file whose rate differs from the model's.
 
     Example:
         .. code-block:: python
@@ -91,8 +93,10 @@ class MiniAn4LACEDataset(MiniAn4Dataset):
 
         Returns:
             Dict with the waveform under ``audio`` as a 1-D float32 numpy
-            array. In ``inference`` mode it also carries ``utt_id`` and
-            ``wav_path``, both plain strings.
+            array. In ``inference`` mode ``audio`` is the pair
+            ``(sample_rate, waveform)`` with the rate of the file, and the
+            dict also carries ``utt_id`` and ``wav_path``, both plain
+            strings.
 
         Raises:
             KeyError: If a string ``idx`` is not a known utterance id.
@@ -104,14 +108,20 @@ class MiniAn4LACEDataset(MiniAn4Dataset):
                 >>> dataset = MiniAn4LACEDataset(split="test")
                 >>> dataset[0]["audio"].dtype
                 dtype('float32')
+                >>> test = MiniAn4LACEDataset(split="test", inference=True)
+                >>> test[0]["audio"][0]
+                16000
         """
         if isinstance(idx, str):
             entry = self._by_utt_id[idx]
         else:
             entry = self._entries[int(idx)]
-        array, _sr = sf.read(str(entry.wav_path))
-        sample: dict[str, Any] = {"audio": np.asarray(array, dtype=np.float32)}
-        if self.inference:
-            sample["utt_id"] = str(entry.utt_id)
-            sample["wav_path"] = str(entry.wav_path)
-        return sample
+        array, sample_rate = sf.read(str(entry.wav_path))
+        audio = np.asarray(array, dtype=np.float32)
+        if not self.inference:
+            return {"audio": audio}
+        return {
+            "audio": (int(sample_rate), audio),
+            "utt_id": str(entry.utt_id),
+            "wav_path": str(entry.wav_path),
+        }

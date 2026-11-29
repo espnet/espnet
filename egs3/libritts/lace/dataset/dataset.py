@@ -93,7 +93,10 @@ class LibriTTSCodecDataset(BaseDataset):
     sample also carries ``utt_id`` (the sample id the infer stage writes)
     and ``wav_path`` (the ground-truth waveform ``measure`` reads as
     ``dataset:wav_path``); the declared ``fields`` grow accordingly, as the
-    dataset contract (``espnet3.components.data.base_dataset``) asks.
+    dataset contract (``espnet3.components.data.base_dataset``) asks. An
+    inference sample holds ``audio`` as ``(sample_rate, waveform)``, with the
+    rate of its file, so the audio contract resamples a file whose rate
+    differs from the model's.
 
     Example:
         .. code-block:: python
@@ -232,8 +235,10 @@ class LibriTTSCodecDataset(BaseDataset):
 
         Returns:
             Dict with the waveform under ``audio`` as a 1-D float32 numpy
-            array. In ``inference`` mode it also carries ``utt_id`` and
-            ``wav_path``, both plain strings.
+            array. In ``inference`` mode ``audio`` is the pair
+            ``(sample_rate, waveform)`` with the rate of the file, and the
+            dict also carries ``utt_id`` and ``wav_path``, both plain
+            strings.
 
         Raises:
             KeyError: If a string *idx* is not a known utterance ID.
@@ -246,13 +251,24 @@ class LibriTTSCodecDataset(BaseDataset):
                 >>> dataset[0]["audio"].dtype
                 dtype('float32')
                 >>> dataset[dataset.keys()[0]]["audio"]  # same sample, by utt_id
+                >>> test = LibriTTSCodecDataset(split="test", inference=True)
+                >>> test[0]["audio"][0]
+                24000
+
+        Note:
+            A bare array carries no rate, and the audio contract takes it to
+            be at the model's rate already. The pair lets it resample.
         """
         if isinstance(idx, str):
             entry = self._by_utt_id[idx]
         else:
             entry = self._entries[int(idx)]
-        audio, _ = sf.read(str(entry.wav_path))
-        sample: dict[str, Any] = {"audio": np.asarray(audio, dtype=np.float32)}
-        if self.inference:
-            sample.update({"utt_id": entry.utt_id, "wav_path": str(entry.wav_path)})
-        return sample
+        audio, sample_rate = sf.read(str(entry.wav_path))
+        audio = np.asarray(audio, dtype=np.float32)
+        if not self.inference:
+            return {"audio": audio}
+        return {
+            "audio": (int(sample_rate), audio),
+            "utt_id": entry.utt_id,
+            "wav_path": str(entry.wav_path),
+        }

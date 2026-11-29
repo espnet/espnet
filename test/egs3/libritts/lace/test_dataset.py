@@ -13,6 +13,7 @@ from egs3.libritts.lace.dataset.builder import LibriTTSBuilder
 from egs3.libritts.lace.dataset.dataset import LibriTTSCodecDataset
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.components.data.dataset_module import instantiate_dataset_reference
+from espnet3.contract.kinds.audio import Audio
 
 SUBSETS = [
     "train-clean-100",
@@ -86,6 +87,37 @@ def test_builder_writes_manifests_and_dataset_reads_them(tmp_path):
         }
     )
     assert isinstance(built, LibriTTSCodecDataset) and len(built) == 2
+
+
+def test_inference_samples_carry_the_rate_of_their_file(tmp_path):
+    """An inference sample at another rate reaches the model resampled."""
+    _write_corpus(tmp_path)
+    LibriTTSBuilder().build(recipe_dir=tmp_path)
+    test = LibriTTSCodecDataset(split="test", recipe_dir=tmp_path, inference=True)
+    # Replace the first test utterance by one second of audio at 16 kHz.
+    one_second = np.sin(np.arange(16000) / 20.0).astype(np.float32)
+    sf.write(test[0]["wav_path"], one_second, 16000)
+
+    rate, waveform = test[0]["audio"]
+    assert rate == 16000
+    assert waveform.dtype == np.float32 and waveform.shape == (16000,)
+    # The audio contract of a 24 kHz model resamples it and keeps the second
+    # whole. A bare array would have been taken as 16000 samples at 24 kHz.
+    audio = Audio.coerce(test[0]["audio"], 24000)
+    assert audio.rate == 24000
+    assert audio.array.shape[-1] == 24000
+
+    untouched_rate, untouched = test[1]["audio"]
+    assert untouched_rate == 24000 and untouched.shape == (2400,)
+
+
+def test_training_samples_stay_bare_arrays(tmp_path):
+    """The training loader gets the waveform alone, as its preprocessor expects."""
+    _write_corpus(tmp_path)
+    LibriTTSBuilder().build(recipe_dir=tmp_path)
+    train = LibriTTSCodecDataset(split="train", recipe_dir=tmp_path)
+    assert isinstance(train[0]["audio"], np.ndarray)
+    assert train[0]["audio"].dtype == np.float32
 
 
 def test_interrupted_build_leaves_no_manifest_that_counts_as_built(
