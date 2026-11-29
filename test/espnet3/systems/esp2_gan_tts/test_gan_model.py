@@ -78,6 +78,26 @@ pytestmark = pytest.mark.usefixtures("patch_dataset_reference")
 # | test_step_skips_batch_on_nan_loss           | A NaN loss aborts the batch. |
 # | test_step_skips_discriminator_turn          | Skipped turn clears the      |
 # |                                             | model cache and runs G only. |
+# | test_forward_gan_turn_accepts_one_element_loss | espnet2's shape-(1,) loss |
+# |                                             | is a valid scalar.           |
+# | test_forward_gan_turn_rejects_bad_loss_or_stats | A non-tensor or          |
+# |                          | multi-value loss and non-dict stats all raise.   |
+#
+# generator-output cache (VITS keeps it on ``model.tts``)
+# | Test Name                                   | Description                  |
+# |---------------------------------------------|------------------------------|
+# | test_clear_model_cache_resets_nested_cache  | The cache of a submodule is  |
+# |                                             | found and dropped.           |
+# | test_clear_model_cache_leaves_non_caching_modules | A module that does not |
+# |                          | cache generator outputs keeps its ``_cache``.    |
+# | test_generator_runs_once_per_batch_and_the_cache_is_consumed | Without   |
+# |                          | skipping, nothing stays cached after a batch.    |
+# | test_skipped_discriminator_turn_leaves_no_cache_behind | Consecutive     |
+# |                          | skipped batches each run a fresh generator pass. |
+# | test_turns_after_a_skipped_discriminator_use_their_own_batch | The batch |
+# |                          | after a skip never sees the skipped batch's G(x).|
+# | test_aborted_batch_leaves_no_cache_behind   | A NaN loss between the turns |
+# |                                             | does not strand the cache.   |
 # | test_step_falls_back_for_non_gan_model      | Non-GAN models use the base  |
 # |                                             | implementation.              |
 #
@@ -343,6 +363,42 @@ def test_forward_gan_turn_rejects_non_dict_output():
         module._forward_gan_turn(make_batch(), forward_generator=True)
 
 
+def test_forward_gan_turn_accepts_one_element_loss():
+    """espnet2 GAN models return the loss with shape ``(1,)``; that is a scalar."""
+    output = {"loss": torch.ones(1), "stats": {}, "weight": None, "optim_idx": 0}
+    module = make_module(DummyGANModel(output=output))
+
+    step, stats, weight = module._forward_gan_turn(make_batch(), forward_generator=True)
+
+    assert step.loss.shape == (1,)
+    assert stats == {}
+    assert weight is None
+
+
+@pytest.mark.parametrize(
+    "output, match",
+    [
+        ({"loss": 1.0, "stats": {}, "optim_idx": 0}, "loss must be a tensor"),
+        ({"stats": {}, "optim_idx": 0}, "loss must be a tensor"),
+        (
+            {"loss": torch.zeros(2), "stats": {}, "optim_idx": 1},
+            "'discriminator' loss must be a scalar tensor",
+        ),
+        (
+            {"loss": torch.zeros(()), "stats": None, "optim_idx": 0},
+            "stats must be a dict",
+        ),
+        ({"loss": torch.zeros(()), "optim_idx": 0}, "stats must be a dict"),
+    ],
+)
+def test_forward_gan_turn_rejects_bad_loss_or_stats(output, match):
+    """A loss that is not one tensor value, or stats that are not a dict, raise."""
+    module = make_module(DummyGANModel(output=output))
+
+    with pytest.raises(AssertionError, match=match):
+        module._forward_gan_turn(make_batch(), forward_generator=True)
+
+
 def test_step_runs_both_turns_and_updates():
     """A training step runs both turns, logs them and steps both optimizers."""
     model = DummyGANModel()
@@ -423,6 +479,200 @@ def test_step_falls_back_for_non_gan_model(monkeypatch):
     module._step(make_batch(), batch_idx=3, mode="train")
 
     assert calls == [(3, "train")]
+
+
+# ---------------------------------------------------------------
+# generator-output cache
+# ---------------------------------------------------------------
+
+
+class _CachingTTS(nn.Module):
+    """The generator-output cache of espnet2's VITS, on two linear layers.
+
+    Both turns need ``G(x)``. The turn that runs first computes and stores it,
+    the other turn reuses it and resets the cache, exactly as
+    ``espnet2.gan_tts.vits.vits.VITS`` does: a generator turn stores only in
+    training, and a turn resets the cache when it reused it or outside
+    training. ``turns`` records each turn with whether the ``G(x)`` it used
+    was computed from the batch it was called with.
+    """
+
+    def __init__(self):
+        """Create the two linear modules and the empty cache."""
+        super().__init__()
+        self.generator = nn.Linear(2, 2)
+        self.discriminator = nn.Linear(2, 1)
+        self.cache_generator_outputs = True
+        self._cache = None
+        self.generator_runs = 0
+        self.turns = []
+
+    def forward(self, x, forward_generator):
+        """Run one turn and return its loss."""
+        reuse_cache = self.cache_generator_outputs and self._cache is not None
+        if reuse_cache:
+            outs = self._cache
+        else:
+            outs = (self.generator(x), x)
+            self.generator_runs += 1
+
+        store = self.training if forward_generator else True
+        if store and self.cache_generator_outputs and not reuse_cache:
+            self._cache = outs
+
+        fake, source = outs
+        if forward_generator:
+            self.turns.append(("generator", source is x))
+            loss = self.discriminator(fake).sum()
+        else:
+            self.turns.append(("discriminator", source is x))
+            loss = self.discriminator(x).sum() - self.discriminator(fake.detach()).sum()
+
+        if reuse_cache or not self.training:
+            self._cache = None
+        return loss
+
+
+class _NestedCacheGANModel(AbsGANESPnetModel):
+    """A GAN-TTS model whose cache lives on ``model.tts``, as VITS's does.
+
+    ``nan_turns`` lists the turns (``"generator"``/``"discriminator"``), one
+    per forward call, whose loss comes back NaN.
+    """
+
+    def __init__(self, nan_turns=()):
+        """Wrap the caching module the way ``ESPnetGANTTSModel`` wraps VITS."""
+        super().__init__()
+        self.tts = _CachingTTS()
+        self.nan_turns = list(nan_turns)
+
+    def forward(self, forward_generator: bool = True, **batch):
+        """Run one turn and return the GAN output dict."""
+        x = batch["x"]
+        loss = self.tts(x, forward_generator)
+        turn = "generator" if forward_generator else "discriminator"
+        if self.nan_turns and self.nan_turns.pop(0) == turn:
+            loss = loss * float("nan")
+        return {
+            "loss": loss,
+            "stats": {"loss": loss.detach()},
+            "weight": torch.tensor(float(x.shape[0])),
+            "optim_idx": 0 if forward_generator else 1,
+        }
+
+    def collect_feats(self, **batch):
+        """Return no features; ``collect_stats`` is not exercised here."""
+        return {}
+
+
+def test_clear_model_cache_resets_nested_cache():
+    """Without a ``clear_cache`` method, the caching submodule is reset."""
+    model = _NestedCacheGANModel()
+    model.tts._cache = object()
+    module = make_module(model)
+
+    module._clear_model_cache()
+
+    assert model.tts._cache is None
+
+
+def test_clear_model_cache_leaves_non_caching_modules():
+    """A ``_cache`` on a module that does not cache generator outputs is kept."""
+    model = _NestedCacheGANModel()
+    model.tts.cache_generator_outputs = False
+    kept = object()
+    model.tts._cache = kept
+    module = make_module(model)
+
+    module._clear_model_cache()
+
+    assert model.tts._cache is kept
+
+
+@pytest.mark.parametrize("generator_first", [True, False])
+def test_generator_runs_once_per_batch_and_the_cache_is_consumed(generator_first):
+    """Without skipping, the second turn reuses G(x) and nothing stays cached."""
+    model = _NestedCacheGANModel()
+    module = make_module(model, gan={"generator_first": generator_first})
+    prepare_manual_optimization(module)
+
+    for batch_idx in range(2):
+        module._step(make_batch(), batch_idx, "train")
+        assert model.tts._cache is None
+
+    assert model.tts.generator_runs == 2
+    assert all(own_batch for _, own_batch in model.tts.turns)
+
+
+@pytest.mark.parametrize("generator_first", [True, False])
+def test_skipped_discriminator_turn_leaves_no_cache_behind(generator_first):
+    """Every batch whose discriminator turn is skipped runs a fresh generator pass.
+
+    The generator turn stores G(x) for a discriminator turn that never comes.
+    Left in place, the next generator turn would reuse it, and backpropagate
+    through a graph the previous backward already freed.
+    """
+    model = _NestedCacheGANModel()
+    module = make_module(
+        model,
+        gan={"generator_first": generator_first, "skip_discriminator_prob": 1.0},
+    )
+    _, _, _, stepped = prepare_manual_optimization(module)
+
+    for batch_idx in range(3):
+        module._step(make_batch(), batch_idx, "train")
+        assert model.tts._cache is None
+
+    assert model.tts.generator_runs == 3
+    assert model.tts.turns == [("generator", True)] * 3
+    assert stepped == ["generator"] * 3
+
+
+@pytest.mark.parametrize("generator_first", [True, False])
+def test_turns_after_a_skipped_discriminator_use_their_own_batch(
+    generator_first, monkeypatch
+):
+    """The batch after a skipped discriminator turn never sees the old G(x).
+
+    With the discriminator turn first, the skipped batch's generator turn is
+    the last one to run, so its G(x) would otherwise wait for the next batch's
+    discriminator turn and be scored against that batch's real input.
+    """
+    model = _NestedCacheGANModel()
+    module = make_module(model, gan={"generator_first": generator_first})
+    prepare_manual_optimization(module)
+    skips = iter([True, False])
+    monkeypatch.setattr(module, "_should_skip_discriminator", lambda mode: next(skips))
+
+    module._step(make_batch(), 0, "train")
+    assert model.tts._cache is None
+    module._step(make_batch(), 1, "train")
+    assert model.tts._cache is None
+
+    second_batch = (
+        ["generator", "discriminator"]
+        if generator_first
+        else ["discriminator", "generator"]
+    )
+    assert [turn for turn, _ in model.tts.turns] == ["generator"] + second_batch
+    assert all(own_batch for _, own_batch in model.tts.turns)
+    assert model.tts.generator_runs == 2
+
+
+def test_aborted_batch_leaves_no_cache_behind():
+    """A NaN loss on the first turn drops the G(x) that turn had stored."""
+    model = _NestedCacheGANModel(nan_turns=["discriminator"])
+    module = make_module(model)
+    _, _, _, stepped = prepare_manual_optimization(module)
+
+    module._step(make_batch(), 0, "train")
+    assert stepped == []
+    assert model.tts._cache is None
+
+    module._step(make_batch(), 1, "train")
+    assert sorted(stepped) == ["discriminator", "generator"]
+    assert all(own_batch for _, own_batch in model.tts.turns)
+    assert model.tts.generator_runs == 2
 
 
 # ---------------------------------------------------------------

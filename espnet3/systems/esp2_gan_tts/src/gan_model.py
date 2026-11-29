@@ -195,9 +195,34 @@ class GANTTSLightningModule(ESPnetLightningModule):
         return normalized
 
     def _clear_model_cache(self) -> None:
-        """Drop cached generator outputs when a discriminator turn is skipped."""
+        """Drop the generator outputs a batch left cached for a turn that never ran."""
         if hasattr(self.model, "clear_cache"):
             self.model.clear_cache()
+            return
+        # espnet2 GAN models (gan_codec, gan_tts) keep generator outputs in
+        # `_cache` on the module that defines `cache_generator_outputs`: the
+        # turn that runs first stores them, the other turn reuses them and
+        # resets the cache. When that other turn does not run, they stay.
+        # Examples of the failure otherwise (cache_generator_outputs: true +
+        # skip_discriminator_prob > 0):
+        # - generator first: batch N's generator turn stores its outputs and
+        #   calls backward(), freeing their autograd graph; batch N+1's
+        #   generator turn reuses them instead of running a fresh forward, and
+        #   its backward() fails with "Trying to backward through the graph a
+        #   second time". After the last training batch it is the first
+        #   validation batch that reuses them, for other utterances.
+        # - discriminator first: batch N's generator turn is the last to run,
+        #   so its outputs wait for batch N+1's discriminator turn, which
+        #   scores them against batch N+1's real audio.
+        # espnet2's own GANTrainer resets the cache on skip, but hardcodes
+        # `model.codec._cache = None`; this version finds the caching module
+        # generically, so it also works for GAN-TTS (`model.tts`).
+        for module in self.model.modules():
+            if (
+                getattr(module, "cache_generator_outputs", False)
+                and getattr(module, "_cache", None) is not None
+            ):
+                module._cache = None
 
     def _should_skip_discriminator(self, mode: str) -> bool:
         """Decide (and broadcast under DDP) whether to skip this batch's D turn."""
@@ -218,10 +243,9 @@ class GANTTSLightningModule(ESPnetLightningModule):
     ) -> Tuple[OptimizationStep, Dict[str, torch.Tensor], torch.Tensor | None]:
         """Run one G or D turn and map its dict output onto an OptimizationStep.
 
-        Only the checks espnet2's ``GANTrainer`` makes are repeated here (dict
-        output, valid ``optim_idx``); ``loss``/``stats``/``weight`` follow the
-        ``AbsGANESPnetModel`` contract and are validated downstream by
-        ``_check_nan_inf_loss`` / ``_log_stats``.
+        The output is checked against the ``AbsGANESPnetModel`` contract
+        before anything is backpropagated: a dict, a valid ``optim_idx``, a
+        ``loss`` tensor holding one value and a ``stats`` dict.
         """
         output = self.model(**batch[1], forward_generator=forward_generator)
         if not isinstance(output, dict):
@@ -231,8 +255,28 @@ class GANTTSLightningModule(ESPnetLightningModule):
 
         optim_idx = self._normalize_optim_idx(output.get("optim_idx"))
         name = self._GAN_STEP_NAMES[optim_idx]
-        step = OptimizationStep(loss=output["loss"], name=name)
-        return step, output["stats"], output.get("weight")
+
+        loss = output.get("loss")
+        if not isinstance(loss, torch.Tensor):
+            raise AssertionError(
+                f"GAN '{name}' loss must be a tensor, but got {type(loss)!r}."
+            )
+        # espnet2 GAN models return the loss as a one-element tensor (shape
+        # ``(1,)``), so "scalar" means one value, whatever the number of dims.
+        if loss.numel() != 1:
+            raise AssertionError(
+                f"GAN '{name}' loss must be a scalar tensor, but got shape "
+                f"{tuple(loss.shape)}."
+            )
+
+        stats = output.get("stats")
+        if not isinstance(stats, dict):
+            raise AssertionError(
+                f"GAN '{name}' stats must be a dict, but got {type(stats)!r}."
+            )
+
+        weight = output.get("weight")
+        return OptimizationStep(loss=loss, name=name), stats, weight
 
     @staticmethod
     def _trainable_parameters(optimizer) -> List[torch.nn.Parameter]:
@@ -331,39 +375,54 @@ class GANTTSLightningModule(ESPnetLightningModule):
         self._log_stats("train", stats, weight, extra_stats=extra_stats)
 
     def _step(self, batch, batch_idx, mode):
-        """Run both GAN turns for one batch; non-GAN models use the base step."""
+        """Run both GAN turns for one batch; non-GAN models use the base step.
+
+        A batch that ends without both turns leaves no generator outputs cached.
+        """
         if not isinstance(self.model, AbsGANESPnetModel):
             return super()._step(batch, batch_idx, mode)
 
         if bool(self._gan_option("no_forward_run", False)):
             return None
 
-        for turn_name, forward_generator in self._turns_in_order():
-            if turn_name == "discriminator" and self._should_skip_discriminator(mode):
+        turns = self._turns_in_order()
+        turns_run = 0
+        try:
+            for turn_name, forward_generator in turns:
+                if not forward_generator and self._should_skip_discriminator(mode):
+                    continue
+
+                forward_start = time.perf_counter()
+                step, stats, weight = self._forward_gan_turn(batch, forward_generator)
+                forward_time = time.perf_counter() - forward_start
+
+                any_invalid = self._check_nan_inf_loss([step.loss], batch_idx)
+                if any_invalid:
+                    return None
+
+                if mode == "train":
+                    self._run_gan_optimizer_update(
+                        step=step,
+                        stats=stats,
+                        weight=weight,
+                        batch_idx=batch_idx,
+                        turn_name=turn_name,
+                        forward_time=forward_time,
+                    )
+                else:
+                    extra_stats = {
+                        f"{step.name}/loss": step.loss.detach(),
+                        f"{turn_name}_forward_time": forward_time,
+                    }
+                    self._log_stats(mode, stats, weight, extra_stats=extra_stats)
+                turns_run += 1
+            return None
+        finally:
+            # Generator outputs are cached to be shared by the two turns of one
+            # batch. Whenever a batch ends without both turns (a skipped
+            # discriminator turn, a NaN loss, an error), drop what is left, so
+            # the next batch never starts from this batch's outputs. This runs
+            # after the generator turn too: with the discriminator turn first,
+            # it is the generator turn that leaves its outputs behind.
+            if turns_run < len(turns):
                 self._clear_model_cache()
-                continue
-
-            forward_start = time.perf_counter()
-            step, stats, weight = self._forward_gan_turn(batch, forward_generator)
-            forward_time = time.perf_counter() - forward_start
-
-            any_invalid = self._check_nan_inf_loss([step.loss], batch_idx)
-            if any_invalid:
-                return None
-
-            if mode == "train":
-                self._run_gan_optimizer_update(
-                    step=step,
-                    stats=stats,
-                    weight=weight,
-                    batch_idx=batch_idx,
-                    turn_name=turn_name,
-                    forward_time=forward_time,
-                )
-            else:
-                extra_stats = {
-                    f"{step.name}/loss": step.loss.detach(),
-                    f"{turn_name}_forward_time": forward_time,
-                }
-                self._log_stats(mode, stats, weight, extra_stats=extra_stats)
-        return None
