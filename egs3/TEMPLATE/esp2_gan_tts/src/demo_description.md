@@ -1,4 +1,4 @@
-This is a multi-speaker GAN-TTS model (VITS, say): it speaks the text you give it in the voice of a short reference recording.
+This is a multi-speaker GAN-TTS model: it speaks the text you give it in the voice of a short reference recording.
 
 **Inputs**
 
