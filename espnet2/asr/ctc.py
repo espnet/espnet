@@ -62,6 +62,13 @@ class CTC(torch.nn.Module):
                 brctc_risk_strategy, brctc_group_strategy, brctc_risk_factor
             )
 
+        elif self.ctc_type == "gtnctc":
+            # A config that still names the removed backend gets a message
+            # that says so, instead of the generic one below.
+            raise ValueError(
+                'ctc_type "gtnctc" was removed; use "builtin" (torch.nn.CTCLoss)'
+            )
+
         else:
             raise ValueError(
                 f'ctc_type must be "builtin", "builtin2" or "brctc": {self.ctc_type}'
