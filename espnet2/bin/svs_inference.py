@@ -785,7 +785,7 @@ def get_parser():
     group.add_argument(
         "--use_singomd",
         default=False,
-        type=bool,
+        type=str2bool,
         help="whether to use singomd",
     )
 
