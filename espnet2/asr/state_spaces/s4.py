@@ -612,7 +612,9 @@ def combination(measures, N, R, S, **ssm_args):
 class OptimModule(nn.Module):
     """Module that registers buffers/parameters with optimizer hyperparameters.
 
-    Each registered parameter gets its own learning rate and no weight decay.
+    A parameter registered with an explicit lr carries that learning rate, and
+    every registered parameter carries weight_decay=0.0, in its `_optim`
+    attribute for the optimizer setup to read.
     """
 
     def register(self, name, tensor, lr=None):

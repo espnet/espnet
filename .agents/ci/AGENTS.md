@@ -37,10 +37,11 @@ execution checks can take substantially longer; when a change does not touch
 them when that package or a caller's parallel execution behavior changes.
 
 That full suite is the CI reference; use the relevant subset during development.
-Verify formatting with black/isort check mode, run pycodestyle, and use
-`bash ci/test_flake8.sh espnet3` with flake8-docstrings and hacking installed.
-The unit script runs pycodestyle with its repository exclusions and flake8-docstrings
-over `splet/`; it also runs `test/splet/` in the pytest command above. Do not
+Verify formatting with black/isort check mode and lint with `bash ci/test_ruff.sh`,
+which runs ruff over the repository at the version `.pre-commit-config.yaml` pins
+(rules in `[tool.ruff]` in `pyproject.toml`, including the docstring rules for
+`espnet3/` and `splet/`). The unit script runs the same lint; it also runs
+`test/splet/` in the pytest command above. Do not
 describe a narrowed local invocation as the full CI check.
 
 ## Integration behavior
