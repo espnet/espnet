@@ -54,11 +54,20 @@ def write_vad_dir(
         out_dir: Output data directory.
         recordings: rec-id -> wav.scp entry (a path or a command ending in "|").
         speech: rec-id -> merged speech intervals in seconds. Recordings with
-            no speech at all are skipped: diar.sh would give them a label with
-            zero speakers.
+            no speech left at the 10 ms resolution of segments are skipped:
+            diar.sh would give them a label with zero speakers.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    kept = sorted(r for r in recordings if speech.get(r))
+    # Each interval at the 10 ms resolution of segments, in centiseconds; the
+    # same values give the segment id and the written times. An interval empty
+    # at that resolution is dropped, and a recording left with none is skipped.
+    centis = {}
+    for rec in recordings:
+        rounded = [(round(s * 100), round(e * 100)) for s, e in speech.get(rec, [])]
+        rounded = [(s, e) for s, e in rounded if e > s]
+        if rounded:
+            centis[rec] = rounded
+    kept = sorted(centis)
     with (
         (out_dir / "wav.scp").open("w") as wav,
         (out_dir / "segments").open("w") as seg,
@@ -66,12 +75,10 @@ def write_vad_dir(
     ):
         for rec in kept:
             wav.write(f"{rec} {recordings[rec]}\n")
-            for start, end in speech[rec]:
-                if round(end * 100) <= round(start * 100):
-                    continue  # empty at the 10 ms resolution of segments
+            for start, end in centis[rec]:
                 # rec-id prefix keeps utt2spk and spk2utt in the same sort order
-                utt = f"{rec}-{round(start * 100):08d}-{round(end * 100):08d}"
-                seg.write(f"{utt} {rec} {start:.2f} {end:.2f}\n")
+                utt = f"{rec}-{start:08d}-{end:08d}"
+                seg.write(f"{utt} {rec} {start / 100:.2f} {end / 100:.2f}\n")
                 u2s.write(f"{utt} {rec}\n")
     return len(kept)
 
