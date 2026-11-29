@@ -341,7 +341,12 @@ class LibriTTSBuilder(DatasetBuilder):
         for split, entries in split_entries.items():
             manifest_path = data_dir / _BUILDER_CONFIG["manifest_paths"][split]
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
-            with manifest_path.open("w", encoding="utf-8") as f:
+            # `is_built` only checks that the manifests exist, so a manifest
+            # gets its final name once it is complete. An interrupted write
+            # leaves a `.partial` file, and the next run builds again.
+            partial_path = manifest_path.with_name(f"{manifest_path.name}.partial")
+            with partial_path.open("w", encoding="utf-8") as f:
                 for utt_id, wav_path, text, speaker in entries:
                     sid = speaker_to_id[speaker]
                     f.write(f"{utt_id}\t{wav_path}\t{text}\t{sid}\n")
+            partial_path.replace(manifest_path)

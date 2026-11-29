@@ -88,6 +88,52 @@ def test_builder_writes_manifests_and_dataset_reads_them(tmp_path):
     assert isinstance(built, LibriTTSCodecDataset) and len(built) == 2
 
 
+def test_interrupted_build_leaves_no_manifest_that_counts_as_built(
+    tmp_path, monkeypatch
+):
+    """A write that stops part-way leaves no file under a manifest's final name."""
+    from egs3.libritts.lace.dataset import builder as builder_module
+
+    class Interrupt:
+        """A text field that stops the write when its row is formatted."""
+
+        def __format__(self, spec):
+            """Raise in place of the row's text."""
+            raise RuntimeError("write interrupted")
+
+    _write_corpus(tmp_path)
+    real_scan = builder_module._scan_subset_entries
+
+    def scan(subset_dir):
+        """Return the real rows, with the last test row made unwritable."""
+        entries = sorted(real_scan(subset_dir), key=lambda entry: entry[0])
+        if subset_dir.name == "test-clean":
+            utt_id, wav_path, _, speaker = entries[-1]
+            entries[-1] = (utt_id, wav_path, Interrupt(), speaker)
+        return entries
+
+    monkeypatch.setattr(builder_module, "_scan_subset_entries", scan)
+    builder = LibriTTSBuilder()
+
+    with pytest.raises(RuntimeError, match="write interrupted"):
+        builder.build(recipe_dir=tmp_path)
+
+    assert not (tmp_path / "data" / "manifest" / "test.tsv").exists()
+    assert not builder.is_built(recipe_dir=tmp_path)
+
+    monkeypatch.setattr(builder_module, "_scan_subset_entries", real_scan)
+    builder.build(recipe_dir=tmp_path)
+
+    assert builder.is_built(recipe_dir=tmp_path)
+    manifest = tmp_path / "data" / "manifest"
+    assert len((manifest / "test.tsv").read_text().splitlines()) == 2
+    assert sorted(path.name for path in manifest.iterdir()) == [
+        "test.tsv",
+        "train.tsv",
+        "valid.tsv",
+    ]
+
+
 def test_dataset_requires_built_manifests(tmp_path):
     """Loading a split before ``create_dataset`` raises."""
     with pytest.raises(RuntimeError, match="not built yet"):
