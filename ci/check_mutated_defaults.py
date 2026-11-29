@@ -64,14 +64,17 @@ MUTATING_METHODS = {
 MUTABLE_CALLS = {"dict", "list", "set"}
 
 # Directories --repo skips, relative to the repository root: the vendored
-# code and docs that the pre-commit hook also excludes, plus tools/, which
-# holds installed environments (venv, kaldi) in CI. Hidden directories and
-# symbolic links are skipped as well.
+# code and docs that the pre-commit hook also excludes, plus tools/ and
+# test_utils/bats-*, where CI installs third-party code (venv, kaldi, moses,
+# bats). Hidden directories and symbolic links are skipped as well.
 REPO_EXCLUDES = {
     "doc",
     "egs2/TEMPLATE/asr1/steps",
     "egs2/TEMPLATE/asr1/utils",
     "egs2/TEMPLATE/tts1/sid",
+    "test_utils/bats-assert",
+    "test_utils/bats-core",
+    "test_utils/bats-support",
     "tools",
 }
 
