@@ -634,7 +634,7 @@ def get_parser():
     group = parser.add_argument_group("Dynamic quantization related")
     parser.add_argument(
         "--quantize_asr_model",
-        type=bool,
+        type=str2bool,
         default=False,
         help="Apply dynamic quantization to ASR model.",
     )
@@ -659,7 +659,7 @@ def get_parser():
     group = parser.add_argument_group("Streaming related")
     parser.add_argument(
         "--streaming",
-        type=bool,
+        type=str2bool,
         default=False,
         help="Whether to perform chunk-by-chunk inference.",
     )
@@ -678,7 +678,7 @@ def get_parser():
     )
     parser.add_argument(
         "--display_hypotheses",
-        type=bool,
+        type=str2bool,
         default=False,
         help="""Whether to display hypotheses during inference. If streaming=True,
         partial hypotheses will also be shown.""",
