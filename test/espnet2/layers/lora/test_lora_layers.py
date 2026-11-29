@@ -393,9 +393,7 @@ def test_dora_forward_uses_one_dropout_mask():
     torch.manual_seed(0)
     dropout_x = layer.lora_dropout(x)
     delta = layer.lora_B @ layer.lora_A * layer.scaling
-    m_over_norm = layer.lora_m.view(-1) / torch.linalg.norm(
-        layer.weight + delta, dim=1
-    )
+    m_over_norm = layer.lora_m.view(-1) / torch.linalg.norm(layer.weight + delta, dim=1)
     expected = (
         torch.nn.functional.linear(x, layer.weight, layer.bias)
         + (m_over_norm - 1) * torch.nn.functional.linear(dropout_x, layer.weight)
