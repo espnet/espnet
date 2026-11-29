@@ -1111,21 +1111,21 @@ class AbsTask(ABC):
             "--chunk_random_access",
             type=str2bool,
             default=False,
-            help="With --iterator_type chunk: read each chunk on its own from the "
-            "data instead of splitting whole loaded sequences. A sequence of L "
-            "samples (first shape file) gives the chunks [i*S, i*S+W), W = "
-            "--chunk_length (a single length), S = int(W * --chunk_shift_ratio), "
-            "for i = 0 .. (L - W) // S, and [L - W, L) when that grid does not "
-            "end at L, so that the end of every sequence is read. A sequence shorter than W "
-            "gives the one chunk [0, L), padded in its mini-batch and masked by "
-            "its length, with --chunk_discard_short_samples false; with true (the "
-            "default) it gives none. Loaders with read_span (Omni-IO, RTTM) "
-            "read only the chunk. The chunks, ordered by sequence id, form "
-            "mini-batches as --batch_type unsorted does, and the mini-batches are "
-            "shuffled each epoch as the sequence iterator shuffles them. "
-            "--chunk_left_context C: the chunks of --chunk_left_context_keys are "
-            "read as [i*S - C, i*S + W), zeros before the start of the sequence. "
-            "Chunks have one fixed length, so --chunk_default_fs is not supported.",
+            help="With --iterator_type chunk: read each chunk on its own from the data "
+            "instead of splitting whole loaded sequences. A sequence of L samples "
+            "(first shape file) gives the chunks [i*S, i*S+W), W = --chunk_length (a "
+            "single length), S = int(W * --chunk_shift_ratio), for i = 0 .. (L - W) //"
+            " S, and [L - W, L) when that grid does not end at L, so that the end of "
+            "every sequence is read. A sequence shorter than W gives the one chunk [0,"
+            " L), padded in its mini-batch and masked by its length, with "
+            "--chunk_discard_short_samples false; with true (the default) it gives "
+            "none. Loaders with read_span (Omni-IO, RTTM) read only the chunk. The "
+            "chunks, ordered by sequence id, form mini-batches as --batch_type "
+            "unsorted does, and the mini-batches are shuffled each epoch as the "
+            "sequence iterator shuffles them. --chunk_left_context C: the chunks of "
+            "--chunk_left_context_keys are read as [i*S - C, i*S + W), zeros before "
+            "the start of the sequence. Chunks have one fixed length, so "
+            "--chunk_default_fs is not supported.",
         )
         group.add_argument(
             "--chunk_upsampling_factor",
