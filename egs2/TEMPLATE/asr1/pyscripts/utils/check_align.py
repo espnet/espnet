@@ -35,12 +35,15 @@ def compare(key, score, label, silence=["<AP>", "<SP>"]):
         g2p_type=args.g2p,
     )
     index = 0
+    pre_phn = None
     for i in range(len(score)):
         syb = score[i][2]
         # multi note in one syllable
         if syb in silence:
             continue
         if syb == "—":
+            if pre_phn is None:
+                raise ValueError("Slur before any syllable in {}".format(key))
             if index < len(label):
                 if label[index][2] == pre_phn:
                     score[i].append(pre_phn)
