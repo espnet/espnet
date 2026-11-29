@@ -208,13 +208,32 @@ def modifications(func, names):
 COPY_FUNCTIONS = {"copy", "deepcopy"}
 
 
-def is_new_object(value):
+def copy_imports(tree):
+    """Return the names bound to the copy module and to its copy functions.
+
+    Returns (modules, functions): the names `import copy [as x]` binds, and
+    the names `from copy import copy, deepcopy [as y]` binds. A bare copy()
+    or deepcopy() counts as a copy only when the file imports it from there.
+    """
+    modules, functions = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules |= {a.asname or a.name for a in node.names if a.name == "copy"}
+        elif isinstance(node, ast.ImportFrom) and node.module == "copy":
+            functions |= {
+                a.asname or a.name for a in node.names if a.name in COPY_FUNCTIONS
+            }
+    return modules, functions
+
+
+def is_new_object(value, copy_names):
     """Return True if the expression always evaluates to a newly built object.
 
     That is a list, dict or set display or comprehension, a call of dict(),
-    list(), set(), copy() or deepcopy() (also as copy.copy and copy.deepcopy),
-    or a .copy() method call.
+    list() or set(), a .copy() method call, or a call of the copy module's
+    copy() or deepcopy() through the names in copy_names (see copy_imports).
     """
+    modules, functions = copy_names
     if isinstance(
         value,
         (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp),
@@ -224,19 +243,19 @@ def is_new_object(value):
         return False
     func = value.func
     if isinstance(func, ast.Name):
-        return func.id in MUTABLE_CALLS | COPY_FUNCTIONS
+        return func.id in MUTABLE_CALLS or func.id in functions
     if isinstance(func, ast.Attribute):
         if func.attr == "copy" and not value.args and not value.keywords:
             return True
         return (
             func.attr in COPY_FUNCTIONS
             and isinstance(func.value, ast.Name)
-            and func.value.id == "copy"
+            and func.value.id in modules
         )
     return False
 
 
-def copies(func, names):
+def copies(func, names, copy_names):
     """Map each name to the end positions of the statements that copy it.
 
     A copy is an assignment of a new object (see is_new_object) directly in
@@ -251,7 +270,7 @@ def copies(func, names):
             targets = [node.target]
         else:
             continue
-        if not is_new_object(node.value):
+        if not is_new_object(node.value, copy_names):
             continue
         for name in bound_names(targets) & names:
             rebound[name].append((node.end_lineno, node.end_col_offset))
@@ -262,13 +281,14 @@ def check_source(source, filename):
     """Return one error message per modified default argument in source."""
     errors = []
     tree = ast.parse(source, filename)
+    copy_names = copy_imports(tree)
     for func in ast.walk(tree):
         if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         names = mutable_defaults(func)
         if not names:
             continue
-        rebound = copies(func, names)
+        rebound = copies(func, names, copy_names)
         found = sorted(
             modifications(func, names), key=lambda m: (m[1].lineno, m[1].col_offset)
         )

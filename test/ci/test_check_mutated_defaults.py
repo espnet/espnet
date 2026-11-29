@@ -85,6 +85,8 @@ def test_flags_copy_made_after_the_modification():
         "params = copy.deepcopy(params)",
         "params = copy.copy(params)",
         "params = deepcopy(params)",
+        "params = cp.deepcopy(params)",
+        "params = dc(params)",
         "params = dict(params)",
         "params = dict(params, b=0)",
         "params = params.copy()",
@@ -96,6 +98,9 @@ def test_flags_copy_made_after_the_modification():
 def test_ignores_default_copied_first(copy_line):
     assert _errors(f"""
     import copy
+    import copy as cp
+    from copy import deepcopy
+    from copy import deepcopy as dc
 
     def f(params={{}}):
         {copy_line}
@@ -260,3 +265,16 @@ def test_repo_mode_skips_excluded_directories(tmp_path, capsys):
 def test_main_needs_files_or_repo():
     with pytest.raises(SystemExit):
         checker.main([])
+
+
+def test_flags_copy_function_not_from_the_copy_module():
+    # A local deepcopy() that returns its argument is not a copy.
+    errors = _errors("""
+    def deepcopy(obj):
+        return obj
+
+    def f(params={}):
+        params = deepcopy(params)
+        params.update(a=1)
+    """)
+    assert len(errors) == 1
