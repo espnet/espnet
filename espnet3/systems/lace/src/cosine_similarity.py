@@ -1,5 +1,6 @@
 """Cosine-similarity threshold compression model."""
 
+from bisect import bisect_right
 from typing import Optional, Union
 
 import torch
@@ -24,6 +25,9 @@ class CosineSimilarityCompression(BaseCompressionModel):
     When ``anchor_boundary`` is given (anchored layers of the RVQ wrapper),
     boundaries are additionally restricted to the anchor set, so later
     layers can only segment at positions already chosen by earlier layers.
+    The segment-length cap follows the same rule. It splits an anchored
+    layer on anchors only, and a segment stays longer than the cap where no
+    anchor lies within reach.
 
     Example:
         .. code-block:: python
@@ -41,7 +45,8 @@ class CosineSimilarityCompression(BaseCompressionModel):
             max_tokens_per_group: Hard cap on segment length in frames
                 (FlexiCodec's ``max_tokens_per_group``). A segment that
                 would naturally be longer is split into chunks of this size,
-                with a possibly shorter leftover at its end. ``None``
+                with a possibly shorter leftover at its end. An anchored
+                layer is split on anchors only (see ``forward``). ``None``
                 disables the cap.
         """
         super().__init__()
@@ -130,6 +135,69 @@ class CosineSimilarityCompression(BaseCompressionModel):
             new_boundary = new_boundary.masked_fill(padding_mask, 0)
         return new_boundary
 
+    def _apply_max_segment_length_on_anchors(
+        self,
+        boundary: torch.Tensor,
+        anchor_boundary: torch.Tensor,
+        padding_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """Split over-long segments of an anchored layer on anchors only.
+
+        The counterpart of ``_apply_max_segment_length`` for a layer whose
+        boundaries have to stay inside ``anchor_boundary``. A segment longer
+        than the cap is split at the latest anchor the cap still reaches, so
+        segments stay as long as the cap allows. Where no anchor lies within
+        reach, the segment runs on to the next anchor and exceeds the cap,
+        since a boundary outside the anchor set is not allowed. The existing
+        boundaries are kept, and padded frames neither count toward a
+        segment nor serve as anchors. With every frame an anchor this gives
+        the boundaries of ``_apply_max_segment_length``.
+        """
+        if self.max_tokens_per_group is None:
+            return boundary
+
+        cap = self.max_tokens_per_group
+        num_frames = boundary.shape[1]
+        is_boundary = boundary.bool()
+        is_anchor = anchor_boundary.bool() | is_boundary
+        if padding_mask is not None:
+            is_boundary = is_boundary & ~padding_mask
+            is_anchor = is_anchor & ~padding_mask
+
+        new_boundary = boundary.clone()
+        for index in range(boundary.shape[0]):
+            end = num_frames
+            if padding_mask is not None:
+                valid = (~padding_mask[index]).nonzero().flatten()
+                end = int(valid[-1]) + 1 if valid.numel() > 0 else 0
+            anchors = is_anchor[index, 1:end].nonzero().flatten().add(1).tolist()
+            cuts = is_boundary[index, 1:end].nonzero().flatten().add(1).tolist()
+            # Walk the segments from left to right. `start` is where the
+            # current segment begins and `segment_end` where it ends so far.
+            start = 0
+            while True:
+                cut = bisect_right(cuts, start)
+                segment_end = cuts[cut] if cut < len(cuts) else end
+                if segment_end - start <= cap:
+                    if segment_end >= end:
+                        break
+                    start = segment_end
+                    continue
+                # Anchors up to `start + cap` are within reach of the cap.
+                reach = bisect_right(anchors, start + cap)
+                if reach > 0 and anchors[reach - 1] > start:
+                    split = anchors[reach - 1]
+                elif reach < len(anchors) and anchors[reach] < segment_end:
+                    split = anchors[reach]
+                else:
+                    if segment_end >= end:
+                        break
+                    start = segment_end
+                    continue
+                new_boundary[index, split] = 1
+                start = split
+        return new_boundary
+
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
@@ -150,7 +218,9 @@ class CosineSimilarityCompression(BaseCompressionModel):
                 (B,) tensor, or None for trivial per-frame segmentation.
             padding_mask: (B, T) bool tensor; ``True`` marks padding positions.
             anchor_boundary: (B, T) binary tensor; when given, boundaries
-                are restricted to these anchor positions.
+                are restricted to these anchor positions. This includes the
+                splits the segment-length cap adds, so a segment exceeds
+                the cap where no anchor lies within reach of it.
             **kwargs: Ignored; accepted so all compression models share one
                 call signature.
 
@@ -181,8 +251,14 @@ class CosineSimilarityCompression(BaseCompressionModel):
             stop_tokens = stop_tokens * anchor_boundary[:, 1:].bool().long()
         boundary = self._build_boundary(stop_tokens, B, device, padding_mask)
         # Optional FlexiCodec-style hard cap on segment length. No-op when
-        # ``self.max_tokens_per_group is None``.
-        boundary = self._apply_max_segment_length(boundary, padding_mask)
+        # ``self.max_tokens_per_group is None``. An anchored layer is split
+        # on anchors only, so its boundaries stay inside the anchor set.
+        if anchor_boundary is not None:
+            boundary = self._apply_max_segment_length_on_anchors(
+                boundary, anchor_boundary, padding_mask
+            )
+        else:
+            boundary = self._apply_max_segment_length(boundary, padding_mask)
         boundary_soft = boundary.float()
         segment_idx = torch.cumsum(boundary, dim=1)
         average_vectors = self._average_segments(x, segment_idx, padding_mask)

@@ -204,6 +204,29 @@ def test_anchor_start_layer_restricts_later_layers(original_quantizer):
         assert torch.equal(explicit_idx, anchored_idx)
 
 
+@pytest.mark.parametrize("rate, seed", [(0.0, 0), (0.2, 1)])
+def test_anchored_layers_stay_inside_the_anchor_set_with_the_length_cap(
+    original_quantizer, rate, seed
+):
+    """The segment-length cap does not move an anchored layer off its anchors."""
+    # The default model, whose cap of 4 frames is on.
+    wrapped = _build_wrapped(original_quantizer, CosineSimilarityCompression())
+    wrapped.eval()
+    torch.manual_seed(seed)
+    x = torch.randn(2, HIDDEN_DIM, 60)
+    _, _, segments = wrapped.encode_with_segments(
+        x, FRAME_RATE, rate=rate, anchor_start_layer=1
+    )
+    boundaries = []
+    for segment_idx in segments:
+        boundary = torch.zeros_like(segment_idx, dtype=torch.bool)
+        boundary[:, 1:] = segment_idx[:, 1:] != segment_idx[:, :-1]
+        boundaries.append(boundary)
+    anchor = boundaries[0]
+    for boundary in boundaries[1:]:
+        assert (boundary & ~anchor).sum() == 0
+
+
 def test_quantizer_dropout_codec_returns_five_values():
     """A quantizer-dropout codec (DAC) keeps its 5-tuple return."""
     torch.manual_seed(0)
