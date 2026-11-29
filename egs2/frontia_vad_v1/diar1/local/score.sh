@@ -42,6 +42,9 @@ n=0
 for dset in "$@"; do
     dir=${diar_exp}/diarized_${dset}/scoring
     mkdir -p "${dir}"
+    # Results of an earlier, larger grid at this collar would be reported with
+    # this one: remove them, so that only the settings scored now are read.
+    rm -f "${dir}"/result_th*_med*_collar"${collar}"
     # <recording> <channel> <start> <end> in seconds: the whole recording
     awk -v fs="${fs}" '{ printf "%s 1 0 %.6f\n", $1, $2 / fs }' \
         "${data_feats}/${dset}/utt2num_samples" > "${dir}/uem"
@@ -61,7 +64,8 @@ log "${n} scorings in ${jobs} jobs, log: ${logdir}/score.*.log"
 ${decode_cmd} JOB=1:"${jobs}" "${logdir}"/score.JOB.log bash -e "${logdir}"/score.JOB.sh
 
 if [ -d "${diar_exp}/diarized_${tune_set}/scoring" ]; then
-    python3 local/show_vad_result.py "${diar_exp}" --tune_set "${tune_set}"
+    python3 local/show_vad_result.py "${diar_exp}" --tune_set "${tune_set}" \
+        --collar "${collar}"
 else
     log "No ${tune_set} scored: no RESULTS_vad.md"
 fi
