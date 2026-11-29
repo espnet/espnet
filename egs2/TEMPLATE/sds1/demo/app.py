@@ -56,6 +56,10 @@ HISTORY_TURNS = 6
 # How long the microphone stays ignored after a reply's own length: the reply
 # reaches the browser and starts playing a while after it is returned.
 ECHO_SECS = 1.0
+# A turn whose loudest sample is below this (about -30 dBFS) is room noise the
+# VAD took for speech, and ASR makes words of it (a 0.01 peak became
+# "people."), so it is not sent to ASR. Speech on the Space peaked at 0.38-1.0.
+QUIET_PEAK = 0.03
 # The rate the VAD returns a turn at, and the ASR models read.
 TARGET_SR = 16000
 # The default model of each stage. The Space's variables can name others.
@@ -244,7 +248,7 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
         if "LLM first text" not in seconds and piece.strip():
             seconds["LLM first text"] = time.perf_counter() - t0
         reply += piece
-    reply = reply.strip()
+    reply = _whole_sentences(reply.strip())
     seconds["LLM"] = time.perf_counter() - t0
     if not reply:
         return heard, "", None, seconds
@@ -253,6 +257,19 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
     seconds["TTS"] = time.perf_counter() - t0
     wav = np.asarray(wav.cpu() if torch.is_tensor(wav) else wav, dtype=np.float32)
     return heard, reply, (int(rate), wav), seconds
+
+
+def _whole_sentences(reply):
+    """The reply up to its last full stop, when REPLY_TOKENS cut it mid-sentence.
+
+    The system prompt asks for one sentence, but the models often write more,
+    and the token limit then stops them in the middle of one; that half
+    sentence is dropped. A reply with no sentence end at all is kept whole.
+    """
+    if re.search(r"[.!?\u2026][\"')\]]*$", reply):
+        return reply
+    ends = list(re.finditer(r"[.!?\u2026][\"')\]]*(?=\s)", reply))
+    return reply[: ends[-1].end()] if ends else reply
 
 
 # --------------------------------------------------------------- the session
@@ -316,6 +333,19 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
     if turn is None:
         return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
     sent = (TARGET_SR, turn)
+    peak = float(np.abs(turn).max()) if len(turn) else 0.0
+    if peak < QUIET_PEAK:
+        # room noise the VAD took for speech: shown, not sent to ASR
+        print(
+            f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak {peak:.3f}: "
+            "too quiet, skipped",
+            flush=True,
+        )
+        rows = [
+            ["turn (s of audio)", round(len(turn) / TARGET_SR, 2)],
+            ["ASR heard", f"(too quiet: peak {peak:.3f} < {QUIET_PEAK}, not sent)"],
+        ]
+        return session, gr.skip(), gr.skip(), sent, rows
     if len(turn) / TARGET_SR >= MAX_SECS:
         gr.Warning(f"A turn is cut at {MAX_SECS} s; what follows is the next turn.")
     heard, reply, audio, seconds = respond(
@@ -324,8 +354,7 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
     rows = _timings(seconds, session.vad, turn, heard)
     # one line per turn in the Space's log: what was cut, heard and replied
     print(
-        f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak "
-        f"{float(np.abs(turn).max()) if len(turn) else 0.0:.3f}, "
+        f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak {peak:.3f}, "
         f"{asr_choice} / {llm_choice}: heard {heard!r} -> reply {reply!r}; "
         + ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in seconds.items()),
         flush=True,

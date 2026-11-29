@@ -56,7 +56,10 @@ microphone is ignored while it plays and for a second after (`ECHO_SECS`: the
 reply starts playing in the browser a while after it is returned), so that the
 system does not answer itself, and the VAD starts afresh after it. A turn whose
 transcript has no word (ASR returns nothing, or only punctuation, for noise
-or an echo) is shown but not answered.
+or an echo) is shown but not answered, and so is a turn whose loudest sample
+is below 0.03 (`QUIET_PEAK`, about -30 dBFS): room noise the VAD took for
+speech, which ASR would make words of. A reply cut by the token limit ends at
+its last full sentence.
 
 The page plays back the turn exactly as the VAD sent it to ASR, and shows its
 length and what ASR heard, so that a wrong reply can be traced to the VAD's
