@@ -30,7 +30,8 @@ To fine-tune a codec you trained with an ESPnet3 codec recipe instead, run its `
 
 Run the following commands from `egs3/libritts/lace/`.
 `path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`.
-The commands use the DAC config; pass `conf/training_lace_encodec.yaml` or `conf/training_lace_soundstream.yaml` for the other two codecs.
+The commands use the DAC config.
+Pass `conf/training_lace_encodec.yaml` or `conf/training_lace_soundstream.yaml` for the other two codecs.
 
 ```bash
 . ./path.sh

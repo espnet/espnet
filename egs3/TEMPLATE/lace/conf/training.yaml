@@ -16,7 +16,7 @@
 # SoundStream, see `egs3/libritts/lace/README.md`) share: the dataset wiring,
 # the compression model, the optimizers and schedule, the chunk batches and
 # the trainer settings. A recipe config names its experiment and the
-# pretrained codec to fine-tune and overrides only what it changes; see
+# pretrained codec to fine-tune and overrides only what it changes. See
 # `egs3/libritts/lace/conf/training_lace_dac.yaml` for a worked example.
 
 ##########################################################
@@ -43,8 +43,8 @@ inference_dir: ${exp_dir}/inference
 # Options for the `create_dataset` stage. Codec recipes are builder-driven:
 # `BaseSystem.create_dataset` forwards every key in this block as a keyword
 # argument to the recipe `DatasetBuilder`'s `is_source_prepared`,
-# `prepare_source` and `build`. Only `recipe_dir` is set here; a recipe adds
-# the options of its own builder.
+# `prepare_source` and `build`. Only `recipe_dir` is set here, and a recipe
+# adds the options of its own builder.
 create_dataset:
   recipe_dir: ${recipe_dir}
 
@@ -153,7 +153,7 @@ model:
 # Note:
 # - In the multiple-optimizer path, do not use trainer-level
 #   `trainer.gradient_clip_val` or `trainer.gradient_clip_algorithm`.
-#   Configure clipping per optimizer as below; `gradient_clip_algorithm`
+#   Configure clipping per optimizer as below. `gradient_clip_algorithm`
 #   (`norm` or `value`) can be set beside `gradient_clip_val`.
 optimizers:
   generator:
@@ -282,10 +282,10 @@ dataloader:
 #                    TRAINER SETTING                     #
 ##########################################################
 # These settings map to `lightning.Trainer(...)`. `num_device` and `strategy`
-# are the single-device defaults; a multi-GPU recipe config sets
-# `num_device` and `strategy: ddp_find_unused_parameters_true`, as each GAN
-# turn leaves one module without gradients, which the default DDP strategy
-# rejects on the first step.
+# are the single-device defaults. A multi-GPU recipe config sets `num_device`
+# and `strategy: ddp_find_unused_parameters_true`, as each GAN turn leaves one
+# module without gradients, which the default DDP strategy rejects on the
+# first step.
 trainer:
   accelerator: auto
   devices: ${num_device}

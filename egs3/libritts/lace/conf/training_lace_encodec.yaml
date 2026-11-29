@@ -23,7 +23,7 @@
 ##########################################################
 #                  SYSTEM AND PATH SETTING               #
 ##########################################################
-# The batch size of the template is per GPU; for another number of GPUs,
+# The batch size of the template is per GPU. For another number of GPUs,
 # change `num_device` and `dataloader.train.iter_factory.batch_size` together.
 num_device: 4
 exp_tag: encodec
@@ -32,7 +32,7 @@ exp_tag: encodec
 #                 DATASET CREATION SETTING               #
 ##########################################################
 # `create_dataset` takes the keyword arguments of `LibriTTSBuilder`
-# (dataset/builder.py); uncomment to delete each `.tar.gz` after extraction.
+# (dataset/builder.py). Uncomment to delete each `.tar.gz` after extraction.
 # create_dataset:
 #   remove_archive: true
 
