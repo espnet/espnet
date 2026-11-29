@@ -17,12 +17,24 @@ except Exception:
     has_mir_eval = False
 else:
     has_mir_eval = True
+# Only a missing package counts as unavailable; any other error raised while
+# importing gradio or gtn stops the run.
 try:
     import gradio  # noqa: F401
-except Exception:
+except ModuleNotFoundError as e:
+    if e.name != "gradio":
+        raise
     has_gradio = False
 else:
     has_gradio = True
+try:
+    import gtn  # noqa: F401
+except ModuleNotFoundError as e:
+    if e.name != "gtn":
+        raise
+    has_gtn = False
+else:
+    has_gtn = True
 
 # Packages that `pip install espnet[all]` does not install on Linux. A module
 # whose import fails with ModuleNotFoundError for one of these is skipped; any
@@ -94,7 +106,10 @@ for dirname in ["espnet2", "espnet3", "egs3"]:
             or (not has_mir_eval and module_name == "espnet2.bin.enh_scoring")
             or module_name == "espnet2.tasks.enh_asr"
             # gtn_ctc raises RuntimeError, not ModuleNotFoundError, without gtn.
-            or module_name == "espnet2.legacy.nets.pytorch_backend.gtn_ctc"
+            or (
+                not has_gtn
+                and module_name == "espnet2.legacy.nets.pytorch_backend.gtn_ctc"
+            )
             # These build gradio UI objects at import time and raise
             # ImportError, not ModuleNotFoundError, without gradio.
             or (
