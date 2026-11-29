@@ -10,7 +10,10 @@ per utterance on the CPU in the data loader workers. For each utterance:
    back to the power of step 1.
 3. With probability ``noise_apply_prob``, add a random noise at a random offset,
    repeated when it is shorter than the utterance, at an SNR drawn uniformly from
-   ``noise_db_range`` relative to the power of step 1.
+   ``noise_db_range`` relative to the power of step 1. Every recording of the
+   list is equally likely, whatever its length or source: a source with more
+   files is drawn more often (a rotating pool, below, caps the hours per kind and
+   fills them source by source instead).
 4. With probability ``music_apply_prob``, add a random recording of a second
    list (``music_scp``) the same way, at an SNR drawn from its own
    ``music_db_range``.
@@ -18,6 +21,10 @@ per utterance on the CPU in the data loader workers. For each utterance:
    channel: band-limited to a cut-off drawn from ``telephone_cutoff_range``,
    resampled to 8 kHz, optionally high-passed at ``telephone_highpass_hz``,
    optionally companded to 8 bits (mu-law or A-law, 50/50) and resampled back.
+   A simplified channel written for this module: the 300-3400 Hz band of
+   ITU-T G.712 and the companding of G.711 (see mu_law_8bit), with ideal
+   zero-phase filters in the frequency domain. It does not model other codecs
+   (e.g. AMR-NB, GSM, G.729), packet loss, echo or the phase response of a line.
 6. Otherwise, with probability ``lowpass_apply_prob``, low-pass it at a cut-off
    drawn from ``lowpass_cutoff_range`` at its own rate (no resampling): a band
    limit between telephone and full band, as in recordings made or stored at a
@@ -35,7 +42,10 @@ the device holds one bank at the cap. The step counter is a buffer
 (``rotate_step``, in the state dict), so a resumed training continues with the
 subsets it would have drawn. Each swap logs the subset's hours by kind, source and
 licence, the share of the pool drawn so far, and the time spent waiting and copying;
-with ``rotate_log`` it also appends them to that TSV (one file per rank).
+with ``rotate_log`` it also appends them to that TSV (one file per rank). Each
+subset is drawn independently of the earlier ones, so a file of the pool may be
+drawn again before every file has been drawn once; the logged share of the pool
+shows how much a training has covered.
 
 The labels are not changed: none of the steps moves the speech in time.
 
@@ -85,7 +95,13 @@ def _db_range(name: str, value) -> Tuple[float, float]:
 
 
 def mu_law_8bit(x: torch.Tensor, mu: float = 255.0) -> torch.Tensor:
-    """Compress x (in [-1, 1]) with the mu-law, quantise to 8 bits, and expand."""
+    """Compress x (in [-1, 1]) with the mu-law, quantise to 8 bits, and expand.
+
+    The continuous mu-law of ITU-T G.711 (mu = 255) with 256 uniform steps
+    (midrise), not G.711's 8-segment piecewise-linear code, so it is not
+    bit-exact: test_companding_is_close_to_the_g711_codec checks that it stays
+    within 1.5 G.711 steps of the codec and within 3.5 dB of its SQNR.
+    """
     y = torch.sign(x) * torch.log1p(mu * x.abs()) / np.log1p(mu)
     y = torch.round(y * 127.5 - 0.5) + 0.5  # 256 levels, midrise
     y = (y / 127.5).clamp(-1, 1)
@@ -93,7 +109,11 @@ def mu_law_8bit(x: torch.Tensor, mu: float = 255.0) -> torch.Tensor:
 
 
 def a_law_8bit(x: torch.Tensor, a: float = 87.6) -> torch.Tensor:
-    """Compress x (in [-1, 1]) with the A-law, quantise to 8 bits, and expand."""
+    """Compress x (in [-1, 1]) with the A-law, quantise to 8 bits, and expand.
+
+    The continuous A-law of ITU-T G.711 (A = 87.6) with 256 uniform steps, not
+    G.711's 8-segment code; see mu_law_8bit for how close it is to the codec.
+    """
     ax = x.abs()
     log_a = 1 + np.log(a)
     y = torch.where(
@@ -176,7 +196,10 @@ class BatchWavAugment(torch.nn.Module):
             utterance.
         telephone_companding_prob: Probability of 8-bit companding at 8 kHz,
             per telephone utterance; mu-law (G.711 mu, 255) or A-law (G.711 A,
-            87.6) with equal probability.
+            87.6) with equal probability. Each utterance is scaled to its peak
+            before companding, so the quantisation noise follows the
+            utterance's own level; on a real line a quiet talker gets a lower
+            SQNR than a loud one.
         telephone_transition_hz: Width in Hz of the raised-cosine transition of
             the low-pass and the high-pass.
         lowpass_apply_prob: Probability of the wide-band low-pass, per utterance

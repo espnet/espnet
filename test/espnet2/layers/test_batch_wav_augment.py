@@ -1262,6 +1262,73 @@ def test_companding_has_256_levels_and_small_error(fn):
     assert (y - x).abs().max() < 0.05
 
 
+def _g711_mu_law(x16):
+    """int16 through the 8-segment G.711 mu-law codec and back (as g711.c).
+
+    Checked against Python's audioop (lin2ulaw, ulaw2lin; removed in Python
+    3.13) on all 65536 int16 values.
+    """
+    pcm = x16.astype(np.int64) >> 2  # 14 bits
+    neg = pcm < 0
+    mag = np.minimum(np.where(neg, -pcm, pcm), 8159) + 33
+    ends = [0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF]
+    seg = np.searchsorted(ends, mag, side="left")
+    q = np.where(seg > 7, 0xF, (mag >> (seg + 1)) & 0xF)  # clipped: top code
+    seg = np.minimum(seg, 7)
+    t = (((q << 3) + 0x84) << seg) - 0x84
+    return np.where(neg, -t, t).astype(np.int16)
+
+
+def _g711_a_law(x16):
+    """int16 through the 8-segment G.711 A-law codec and back (as g711.c).
+
+    Checked against Python's audioop (lin2alaw, alaw2lin) on all 65536 int16
+    values.
+    """
+    pcm = x16.astype(np.int64) >> 3  # 13 bits
+    neg = pcm < 0
+    mag = np.where(neg, -pcm - 1, pcm)
+    ends = [0x1F, 0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF]
+    seg = np.minimum(np.searchsorted(ends, mag, side="left"), 7)
+    mag = np.minimum(mag, 0xFFF)
+    q = np.where(seg < 2, mag >> 1, mag >> np.maximum(seg, 1)) & 0xF
+    t = (q << 4) + np.where(seg == 0, 8, 0x108)
+    t = np.where(seg > 1, t << np.maximum(seg - 1, 0), t)
+    return np.where(neg, -t, t).astype(np.int16)
+
+
+@pytest.mark.parametrize(
+    "fn, g711", [(mu_law_8bit, _g711_mu_law), (a_law_8bit, _g711_a_law)]
+)
+def test_companding_is_close_to_the_g711_codec(fn, g711):
+    """The continuous law with 256 uniform steps approximates G.711.
+
+    Not bit-exact: G.711 follows the law with 8 linear segments. Each output
+    lies within 1.5 G.711 steps of G.711's (1.40 mu-law, 1.15 A-law
+    measured), and the SQNR of a sine from 0 to -40 dBFS within 3.5 dB of
+    G.711's (2.8 dB at most measured).
+    """
+    x16 = np.arange(-32768, 32768, dtype=np.int16)
+    ref = g711(x16).astype(np.float64)
+    ours = fn(torch.from_numpy(x16 / 32768.0)).double().numpy() * 32768
+    levels = np.unique(ref)
+    step = np.diff(levels)[np.clip(np.searchsorted(levels, ref), 0, len(levels) - 2)]
+    assert (np.abs(ours - ref) / step).max() < 1.5
+
+    t = np.arange(8000)
+    for db in (0, -10, -20, -30, -40):
+        sine = 10 ** (db / 20) * 0.99 * np.sin(2 * np.pi * 440 * t / 8000)
+        s16 = np.round(sine * 32767).astype(np.int16)
+        clean = s16 / 32768.0
+
+        def sqnr(y):
+            return 10 * np.log10(clean.var() / ((y - clean) ** 2).mean())
+
+        g = g711(s16) / 32768.0
+        o = fn(torch.from_numpy(clean)).double().numpy()
+        assert abs(sqnr(o) - sqnr(g)) < 3.5, (db, sqnr(o), sqnr(g))
+
+
 def test_telephone_companding_adds_quantisation_noise_in_band():
     torch.manual_seed(0)
     speech = torch.randn(4, 16000) * 0.1
