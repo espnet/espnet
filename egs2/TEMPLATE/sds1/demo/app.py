@@ -264,6 +264,7 @@ class Session:
         self.vad = turn_detector(vad_choice)
         self.history = []  # {"role", "content"} of the turns so far
         self.mute_until = 0.0  # time.time() until which the reply plays
+        self.logged_input = False
 
 
 def _int16(samples):
@@ -300,6 +301,14 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
         session = Session(vad_choice)
         session.history = history
     rate, samples = chunk
+    if not session.logged_input:
+        # the Space's log shows what the browser sends, once per session
+        session.logged_input = True
+        print(
+            f"[sds] session input: rate {rate}, dtype "
+            f"{np.asarray(samples).dtype}, shape {np.asarray(samples).shape}",
+            flush=True,
+        )
     if time.time() < session.mute_until:
         # the reply is playing: what the microphone hears now is the reply
         return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
@@ -313,6 +322,14 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
         turn, session.history, asr_choice, llm_choice, tts_choice
     )
     rows = _timings(seconds, session.vad, turn, heard)
+    # one line per turn in the Space's log: what was cut, heard and replied
+    print(
+        f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak "
+        f"{float(np.abs(turn).max()) if len(turn) else 0.0:.3f}, "
+        f"{asr_choice} / {llm_choice}: heard {heard!r} -> reply {reply!r}; "
+        + ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in seconds.items()),
+        flush=True,
+    )
     if not heard or audio is None:
         # nothing recognised, or nothing replied: no turn to add
         return session, gr.skip(), gr.skip(), sent, rows
