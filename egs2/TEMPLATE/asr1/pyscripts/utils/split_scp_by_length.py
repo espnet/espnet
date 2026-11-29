@@ -90,13 +90,14 @@ def main():
         )
     parts = assign(keys, lengths, len(args.outputs))
 
-    files = [p.open("w", encoding="utf-8") for p in args.outputs]
-    try:
-        for line, part in zip(lines, parts):
-            files[part].write(line)
-    finally:
-        for f in files:
-            f.close()
+    # Write one output file at a time: with a large number of outputs (e.g.
+    # --nj 1024), opening all of them at once can exceed the open file limit.
+    lines_of_part = [[] for _ in args.outputs]
+    for line, part in zip(lines, parts):
+        lines_of_part[part].append(line)
+    for path, part_lines in zip(args.outputs, lines_of_part):
+        with path.open("w", encoding="utf-8") as f:
+            f.writelines(part_lines)
 
 
 if __name__ == "__main__":
