@@ -11,14 +11,13 @@
 # - `train`: uses most fields in this file
 #
 # This is the shared default merged under every LACE recipe's training config
-# (`espnet3.systems.launch` merges them). Kept as empty as possible so it
-# never conflicts with a concrete recipe config: a LACE run fine-tunes a
-# published espnet2 GAN codec (Encodec, SoundStream, DAC, FunCodec) whose
-# architecture comes with the bundle and whose optimizer, chunk length and
-# checkpoint criteria follow that codec's recipe, so only generic,
-# non-conflicting path/system scaffolding lives here. Everything run-specific is left null for the recipe
-# config to fill in; see `egs3/libritts/lace/conf/training.yaml` for a worked
-# example.
+# (`espnet3.systems.launch` merges them). It holds the LACE fine-tuning
+# defaults, the setup the three published LACE models (DAC, EnCodec and
+# SoundStream, see `egs3/libritts/lace/README.md`) share: the dataset wiring,
+# the compression model, the optimizers and schedule, the chunk batches and
+# the trainer settings. A recipe config names its experiment and the
+# pretrained codec to fine-tune and overrides only what it changes; see
+# `egs3/libritts/lace/conf/training_lace_dac.yaml` for a worked example.
 
 ##########################################################
 #                  SYSTEM AND PATH SETTING               #
@@ -44,12 +43,10 @@ inference_dir: ${exp_dir}/inference
 # Options for the `create_dataset` stage. Codec recipes are builder-driven:
 # `BaseSystem.create_dataset` forwards every key in this block as a keyword
 # argument to the recipe `DatasetBuilder`'s `is_source_prepared`,
-# `prepare_source` and `build`. Left empty so no stray kwarg reaches them.
-#
-# Example:
-# create_dataset:
-#   recipe_dir: ${recipe_dir}
-create_dataset: {}
+# `prepare_source` and `build`. Only `recipe_dir` is set here; a recipe adds
+# the options of its own builder.
+create_dataset:
+  recipe_dir: ${recipe_dir}
 
 ##########################################################
 #                    DATASET DEFINITION                  #
@@ -74,14 +71,12 @@ create_dataset: {}
 # The recipe `Dataset` should return a dict keyed `"audio"` for GAN-codec
 # tasks, matching `CommonPreprocessor(speech_name="audio")`.
 #
-# A LACE recipe usually fine-tunes on the pretrained codec recipe's data, so
-# its entries point at that recipe's dataset module with `data_src` instead
-# of shipping a `dataset/` package of their own.
+# The default entries omit `data_src`, so the recipe's own `dataset/` package
+# serves the `train` and `valid` splits. OmegaConf replaces lists as a whole,
+# so a recipe that fine-tunes on another recipe's data restates the entries
+# with `data_src`:
 #
-# Example:
 # dataset:
-#   _target_: espnet3.components.data.data_organizer.DataOrganizer
-#   recipe_dir: ${recipe_dir}
 #   train:
 #     - data_src: libritts/esp2_codec
 #       data_src_args:
@@ -90,19 +85,22 @@ create_dataset: {}
 #     - data_src: libritts/esp2_codec
 #       data_src_args:
 #         split: valid
-#   test:
-#     - name: eval_local
-#       data_src: libritts/esp2_codec
-#       data_src_args:
-#         split: test
-#   preprocessor:
-#     _target_: espnet2.train.preprocessor.CommonPreprocessor
-#     train: true
-#     token_type: null
-#     speech_name: audio
-#     force_single_channel: true
-#     audio_pad_value: 0.0
 dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  recipe_dir: ${recipe_dir}
+  train:
+    - data_src_args:
+        split: train
+  valid:
+    - data_src_args:
+        split: valid
+  preprocessor:
+    _target_: espnet2.train.preprocessor.CommonPreprocessor
+    train: true
+    token_type: null
+    speech_name: audio
+    force_single_channel: true
+    audio_pad_value: 0.0
 
 ##########################################################
 #                      MODEL SETTING                     #
@@ -116,68 +114,82 @@ dataset:
 # the compression model named under `compression_model`. `LACESystem.train`
 # writes this block to `${exp_dir}/lace_model.yaml` for the infer stage.
 #
-# Example:
+# The codec is the one thing a recipe has to name:
+#
 # model:
-#   _target_: espnet3.systems.lace.src.lace.LACE
-#   pretrained_model_tag: espnet/libritts_esp2_codec_train_encodec_libritts
-#   freeze_codec_module_name: none   # none | encoder | decoder
-#   compression_model:
-#     name: cosine_similarity        # cosine_similarity | density_peak | dp_segmentation | identity
-#     params: {}
-#     min_rate: 0.1
-#     max_rate: 1.0
-#     random_rate: per_quantizer     # per_quantizer | per_sample | none
-#     eval_rate: 0.5
+#   pretrained_model_tag: espnet/libritts_dac_24k
 model:
+  _target_: espnet3.systems.lace.src.lace.LACE
+  freeze_codec_module_name: none   # none | encoder | decoder
+  compression_model:
+    name: dp_segmentation          # cosine_similarity | density_peak | dp_segmentation | identity
+    params:
+      max_span: 4
+    # Training samples a rate per forward pass in [min_rate, max_rate];
+    # validation always uses eval_rate. Higher rate = more segments = less
+    # compression.
+    min_rate: 0.25
+    max_rate: 1.0
+    random_rate: per_quantizer     # per_quantizer | per_sample | none
+    eval_rate: 0.5
 
 ##########################################################
 #            OPTIMIZER & SCHEDULER SETTING               #
 ##########################################################
 # GAN-based neural codecs (Encodec, SoundStream, DAC, FunCodec, ...) train a
-# generator and a discriminator with separate optimizers, so codec recipes
-# normally use the named multiple-optimizer path below rather than the single
-# optimizer one.
+# generator and a discriminator with separate optimizers, so LACE recipes use
+# the named multiple-optimizer path below rather than the single optimizer
+# one.
+#
+# The values are those the three published LACE models were fine-tuned with:
+# AdamW (betas 0.5/0.9) at 1.0e-4 on both players, gradients clipped at 1.0,
+# and the learning rate decayed after every update.
 #
 # `params: generator` / `params: discriminator` match against dotted
 # parameter-name segments (e.g. `model.codec.generator.*` /
 # `model.codec.discriminator.*`), which `ESPnetGANCodecModel.__init__`
 # requires to exist.
 #
-# Example:
-# optimizers:
-#   generator:
-#     optimizer:
-#       _target_: torch.optim.Adam
-#       lr: 0.0002                 # optimizer config for `generator`
-#     params: generator            # substring used to select parameters
-#     accum_grad_steps: 1          # number of backward passes before optimizer.step()
-#     step_every_n_iters: 1        # only step on every N-th training iteration
-#     gradient_clip_val: 1.0       # per-optimizer gradient clipping value
-#     gradient_clip_algorithm: norm  # `norm` or `value`
-#   discriminator:
-#     optimizer:
-#       _target_: torch.optim.Adam
-#       lr: 0.0002
-#     params: discriminator
-#
-# schedulers:
-#   generator:
-#     scheduler:
-#       _target_: torch.optim.lr_scheduler.ExponentialLR
-#       gamma: 0.999875            # scheduler-specific argument
-#     interval: epoch              # `epoch` schedulers run in `on_train_epoch_end()`
-#   discriminator:
-#     scheduler:
-#       _target_: torch.optim.lr_scheduler.ExponentialLR
-#       gamma: 0.999875
-#     interval: epoch
-#
 # Note:
 # - In the multiple-optimizer path, do not use trainer-level
 #   `trainer.gradient_clip_val` or `trainer.gradient_clip_algorithm`.
-#   Configure clipping per optimizer as shown above.
+#   Configure clipping per optimizer as below; `gradient_clip_algorithm`
+#   (`norm` or `value`) can be set beside `gradient_clip_val`.
 optimizers:
+  generator:
+    optimizer:
+      _target_: torch.optim.AdamW
+      lr: 1.0e-4
+      betas: [0.5, 0.9]
+      eps: 1.0e-9
+      weight_decay: 0.0
+    params: generator            # substring used to select parameters
+    accum_grad_steps: 1          # number of backward passes before optimizer.step()
+    step_every_n_iters: 1        # only step on every N-th training iteration
+    gradient_clip_val: 1.0       # per-optimizer gradient clipping value
+  discriminator:
+    optimizer:
+      _target_: torch.optim.AdamW
+      lr: 1.0e-4
+      betas: [0.5, 0.9]
+      eps: 1.0e-9
+      weight_decay: 0.0
+    params: discriminator
+    accum_grad_steps: 1
+    step_every_n_iters: 1
+    gradient_clip_val: 1.0
+
 schedulers:
+  generator:
+    scheduler:
+      _target_: torch.optim.lr_scheduler.ExponentialLR
+      gamma: 0.999998
+    interval: step               # `epoch` schedulers run in `on_train_epoch_end()`
+  discriminator:
+    scheduler:
+      _target_: torch.optim.lr_scheduler.ExponentialLR
+      gamma: 0.999998
+    interval: step
 
 # Single optimizer path (only for a non-GAN codec model; most codec models
 # are GAN-based and should use the `optimizers`/`schedulers` path above):
@@ -199,6 +211,15 @@ scheduler_monitor:
 ##########################################################
 # Checkpoint selection criteria passed to ESPnet3 callbacks.
 best_model_criterion:
+  - - valid/mel_loss
+    - 5
+    - min
+  - - train/mel_loss
+    - 5
+    - min
+  - - step
+    - 5
+    - max
 
 # Optional random seed used by collect_stats/train.
 seed:
@@ -218,17 +239,71 @@ parallel:
 ##########################################################
 #                   DATALOADER SETTING                   #
 ##########################################################
+# Chunk-based iteration: 16 one-second chunks (at 24 kHz) per batch on every
+# GPU.
 dataloader:
+  collate_fn:
+    _target_: espnet2.train.collate_fn.CommonCollateFn
+    float_pad_value: 0.0
+    int_pad_value: 0
+  train:
+    iter_factory:
+      _target_: espnet2.iterators.chunk_iter_factory.ChunkIterFactory
+      batch_size: 16               # chunks per batch per GPU
+      chunk_length: 24000
+      num_cache_chunks: 64
+      num_samples_per_epoch: 10000
+      shuffle: true
+      num_workers: 4
+      collate_fn: ${dataloader.collate_fn}
+      batches:
+        type: unsorted
+        batch_size: 1        # required by ChunkIterFactory's per-sample sampler
+        batch_bins: 0        # required by signature, unused for "unsorted"
+        shape_files:
+          - ${data_dir}/manifest/train.tsv
+  valid:
+    iter_factory:
+      _target_: espnet2.iterators.chunk_iter_factory.ChunkIterFactory
+      batch_size: ${dataloader.train.iter_factory.batch_size}
+      chunk_length: ${dataloader.train.iter_factory.chunk_length}
+      num_cache_chunks: ${dataloader.train.iter_factory.num_cache_chunks}
+      shuffle: false
+      num_workers: ${dataloader.train.iter_factory.num_workers}
+      collate_fn: ${dataloader.collate_fn}
+      batches:
+        type: unsorted
+        batch_size: 1
+        batch_bins: 0
+        shape_files:
+          - ${data_dir}/manifest/valid.tsv
 
 ##########################################################
 #                    TRAINER SETTING                     #
 ##########################################################
-# These settings map to `lightning.Trainer(...)`.
+# These settings map to `lightning.Trainer(...)`. `num_device` and `strategy`
+# are the single-device defaults; a multi-GPU recipe config sets
+# `num_device` and `strategy: ddp_find_unused_parameters_true`, as each GAN
+# turn leaves one module without gradients, which the default DDP strategy
+# rejects on the first step.
 trainer:
   accelerator: auto
   devices: ${num_device}
   num_nodes: ${num_nodes}
   strategy: auto
+  accumulate_grad_batches: 1
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 500
+  max_steps: 30000
+
+  gan:
+    generator_first: true         # update the generator before the discriminator
+    skip_discriminator_prob: 0.3  # skip the discriminator turn with this probability
+
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger
 
 ##########################################################
 #                      FIT SETTING                       #

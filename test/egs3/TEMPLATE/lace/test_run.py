@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from hydra.utils import get_class
+from omegaconf import OmegaConf
 
 from espnet3.contract.inference import load_inference_contract
 from espnet3.contract.stages import stage_names
@@ -29,6 +30,42 @@ def test_default_training_config_has_no_task_or_init():
     assert "init" not in config
     assert config.exp_dir == "./exp/training"  # ${recipe_dir}/exp/${self_name:}
     assert config.trainer.devices == 1
+
+
+def test_default_training_config_holds_the_lace_defaults():
+    """The template supplies what the published models share, but no codec."""
+    config = load_default_config("training.yaml", PACKAGE)
+    assert config.model._target_ == "espnet3.systems.lace.src.lace.LACE"
+    assert "pretrained_model_tag" not in config.model
+    assert "pretrained_model_dir" not in config.model
+    compression = config.model.compression_model
+    assert compression.name == "dp_segmentation"
+    assert compression.params == {"max_span": 4}
+    assert (compression.min_rate, compression.max_rate) == (0.25, 1.0)
+    assert compression.random_rate == "per_quantizer"
+    assert set(config.optimizers) == set(config.schedulers)
+    assert set(config.optimizers) == {"generator", "discriminator"}
+    for player in ("generator", "discriminator"):
+        entry = config.optimizers[player]
+        assert entry.optimizer._target_ == "torch.optim.AdamW"
+        assert entry.optimizer.lr == 1.0e-4
+        assert list(entry.optimizer.betas) == [0.5, 0.9]
+        assert entry.params == player
+        assert entry.gradient_clip_val == 1.0
+        schedule = config.schedulers[player]
+        assert schedule.scheduler._target_ == "torch.optim.lr_scheduler.ExponentialLR"
+        assert schedule.scheduler.gamma == 0.999998
+        assert schedule.interval == "step"
+    assert config.optimizer is None and config.scheduler is None
+    assert config.dataloader.train.iter_factory.chunk_length == 24000
+    assert config.dataloader.train.iter_factory.batch_size == 16
+    assert config.trainer.max_steps == 30000
+    assert config.trainer.strategy == "auto"  # one device unless a recipe says so
+    assert config.trainer.gan.generator_first is True
+    assert config.create_dataset.recipe_dir == "."
+    for split in ("train", "valid"):
+        (entry,) = config.dataset[split]
+        assert "data_src" not in entry  # the recipe's own dataset package
 
 
 def test_inference_defaults_wire_the_codec_to_the_lace_runner():
@@ -88,25 +125,6 @@ def test_publication_defaults_pack_a_lean_bundle():
 # ---------------- recipe overlays ----------------
 
 
-def test_libritts_training_config_resolves():
-    """The recipe training config merges over the template and targets ``LACE``."""
-    config = load_and_merge_config(
-        RECIPE_CONF / "training.yaml", "training.yaml", default_package=PACKAGE
-    )
-    assert config.get("task") is None
-    assert config.model._target_ == "espnet3.systems.lace.src.lace.LACE"
-    assert (
-        config.model.pretrained_model_tag
-        == "espnet/libritts_esp2_codec_train_encodec_libritts"
-    )
-    assert "pretrained_model_dir" not in config.model
-    assert config.create_dataset.recipe_dir == "."
-    assert config.data_dir == "./data"
-    for split in ("train", "valid"):
-        (entry,) = config.dataset[split]
-        assert "data_src" not in entry  # the recipe's own dataset package
-
-
 @pytest.mark.parametrize(
     "codec, tag",
     [
@@ -123,8 +141,15 @@ def test_libritts_codec_configs_describe_the_published_models(codec, tag):
         default_package=PACKAGE,
     )
     assert config.exp_tag == codec
+    assert config.get("task") is None
     assert config.model._target_ == "espnet3.systems.lace.src.lace.LACE"
     assert config.model.pretrained_model_tag == tag
+    assert "pretrained_model_dir" not in config.model
+    assert config.create_dataset.recipe_dir == "."
+    assert config.data_dir == "./data"
+    for split in ("train", "valid"):
+        (entry,) = config.dataset[split]
+        assert "data_src" not in entry  # the recipe's own dataset package
     compression = config.model.compression_model
     assert compression.name == "dp_segmentation"
     assert compression.params == {"max_span": 4}
@@ -139,7 +164,17 @@ def test_libritts_codec_configs_describe_the_published_models(codec, tag):
     for player in ("generator", "discriminator"):
         assert config.optimizers[player].optimizer.lr == 1.0e-4
         assert config.optimizers[player].gradient_clip_val == 1.0
+        assert config.schedulers[player].scheduler.gamma == 0.999998
         assert config.schedulers[player].interval == "step"
+
+
+@pytest.mark.parametrize("codec", ["dac", "encodec", "soundstream"])
+def test_libritts_codec_configs_carry_only_their_overrides(codec):
+    """A per-codec config names its run, codec and GPUs; the rest is inherited."""
+    config = OmegaConf.load(RECIPE_CONF / f"training_lace_{codec}.yaml")
+    assert set(config) == {"num_device", "exp_tag", "model", "trainer"}
+    assert set(config.model) == {"pretrained_model_tag"}
+    assert set(config.trainer) == {"strategy"}
 
 
 def test_libritts_inference_config_keeps_the_template_runner_and_contract():

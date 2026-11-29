@@ -2,42 +2,18 @@
 #                    TRAINING SETTING                    #
 ##########################################################
 # One-batch LACE run on the AN4 sample for `ci/test_integration_espnet3.sh`.
-# Merged over egs3/TEMPLATE/lace/conf/training.yaml, which supplies the path
-# scaffold and the trainer defaults. The template leaves the dataset, model,
-# optimizers and dataloader empty, so they are all set here; they follow
-# egs3/libritts/lace/conf/training.yaml, except that the base codec is a small
+# Merged over egs3/TEMPLATE/lace/conf/training.yaml, which supplies the LACE
+# defaults: the dataset wiring (this recipe's own `dataset/` package), the
+# compression model, the optimizers and schedule, the chunk iterator and the
+# trainer settings. This file only shrinks the run: the base codec is a small
 # untrained EnCodec at 16 kHz built from `codec` + `codec_conf`, so nothing is
-# downloaded. `task:` stays unset, as LACESystem requires.
-
-create_dataset:
-  recipe_dir: ${recipe_dir}
-
-##########################################################
-#                    DATASET DEFINITION                  #
-##########################################################
-# `data_src` is omitted, so the recipe's own `dataset/__init__.py` is loaded.
-dataset:
-  _target_: espnet3.components.data.data_organizer.DataOrganizer
-  recipe_dir: ${recipe_dir}
-  train:
-    - data_src_args:
-        split: train
-  valid:
-    - data_src_args:
-        split: valid
-  preprocessor:
-    _target_: espnet2.train.preprocessor.CommonPreprocessor
-    train: true
-    token_type: null
-    speech_name: audio
-    force_single_channel: true
-    audio_pad_value: 0.0
+# downloaded, and one batch of two one-second chunks is trained. `task:` stays
+# unset, as LACESystem requires.
 
 ##########################################################
 #                    LACE MODEL SETTING                  #
 ##########################################################
 model:
-  _target_: espnet3.systems.lace.src.lace.LACE
   codec: encodec
   codec_conf:
     sampling_rate: 16000
@@ -110,43 +86,6 @@ model:
     lambda_feat_match: 2.0
     cache_generator_outputs: true
     use_loss_balancer: false
-  freeze_codec_module_name: none
-  compression_model:
-    name: cosine_similarity
-    params: {}
-    min_rate: 0.1
-    max_rate: 1.0
-    random_rate: per_quantizer
-    eval_rate: 0.5
-
-##########################################################
-#                OPTIMIZER / SCHEDULER SETTING           #
-##########################################################
-optimizers:
-  generator:
-    optimizer:
-      _target_: torch.optim.AdamW
-      lr: 3.0e-4
-      betas: [0.5, 0.9]
-    params: generator
-  discriminator:
-    optimizer:
-      _target_: torch.optim.AdamW
-      lr: 3.0e-4
-      betas: [0.5, 0.9]
-    params: discriminator
-
-schedulers:
-  generator:
-    scheduler:
-      _target_: torch.optim.lr_scheduler.ExponentialLR
-      gamma: 0.999875
-    interval: epoch
-  discriminator:
-    scheduler:
-      _target_: torch.optim.lr_scheduler.ExponentialLR
-      gamma: 0.999875
-    interval: epoch
 
 ##########################################################
 #                OTHER TRAINING SETTING                  #
@@ -159,42 +98,16 @@ best_model_criterion:
 ##########################################################
 #                    DATALOADER SETTING                  #
 ##########################################################
+# The valid iterator follows these values through the template's
+# interpolations.
 dataloader:
-  collate_fn:
-    _target_: espnet2.train.collate_fn.CommonCollateFn
-    float_pad_value: 0.0
-    int_pad_value: 0
   train:
     iter_factory:
-      _target_: espnet2.iterators.chunk_iter_factory.ChunkIterFactory
       batch_size: 2
       chunk_length: 16000
       num_cache_chunks: 2
       num_samples_per_epoch: null
-      shuffle: true
       num_workers: 0
-      collate_fn: ${dataloader.collate_fn}
-      batches:
-        type: unsorted
-        batch_size: 1
-        batch_bins: 0
-        shape_files:
-          - ${data_dir}/manifest/train.tsv
-  valid:
-    iter_factory:
-      _target_: espnet2.iterators.chunk_iter_factory.ChunkIterFactory
-      batch_size: ${dataloader.train.iter_factory.batch_size}
-      chunk_length: ${dataloader.train.iter_factory.chunk_length}
-      num_cache_chunks: ${dataloader.train.iter_factory.num_cache_chunks}
-      shuffle: false
-      num_workers: 0
-      collate_fn: ${dataloader.collate_fn}
-      batches:
-        type: unsorted
-        batch_size: 1
-        batch_bins: 0
-        shape_files:
-          - ${data_dir}/manifest/valid.tsv
 
 ##########################################################
 #                    TRAINER SETTING                     #
@@ -206,7 +119,6 @@ trainer:
   limit_val_batches: 1
 
   gan:
-    generator_first: true
     skip_discriminator_prob: 0.0
 
   # Keep the TensorBoard logs under `exp/`, where `rm -rf exp data` in the

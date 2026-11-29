@@ -3,7 +3,7 @@
 ##########################################################
 # Quick usage:
 #   python run.py --stages pack_model upload_model \
-#       --training_config conf/training.yaml \
+#       --training_config conf/training_lace_dac.yaml \
 #       --inference_config conf/inference.yaml \
 #       --publication_config conf/publication.yaml
 #

@@ -3,7 +3,7 @@
 ##########################################################
 # Quick usage:
 #   python run.py --stages infer \
-#       --training_config conf/training.yaml \
+#       --training_config conf/training_lace_dac.yaml \
 #       --inference_config conf/inference.yaml
 #
 # Merged over egs3/TEMPLATE/lace/conf/inference.yaml, which supplies the
@@ -13,8 +13,8 @@
 # the fine-tuned checkpoint strictly, and the test set is written back as
 # 24 kHz WAV files listed in `${inference_dir}/test/resyn_audio.scp`.
 #
-# For a rate sweep, copy this file once per rate (e.g. conf/inference_r025.yaml)
-# and change `rate`; the inference dir is named after the config file.
+# For a rate sweep, copy this file under a new name for each rate and change
+# `rate`; the inference dir is named after the config file.
 
 dataset:
   test:
