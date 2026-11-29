@@ -239,6 +239,37 @@ def test_generator_gradient_holds_only_its_own_loss(tmp_path):
     assert torch.allclose(captured[0], reference.generator.weight.grad)
 
 
+def test_generator_backward_reaches_the_discriminator_without_touching_its_gradient(
+    tmp_path,
+):
+    """D(G(x)) backpropagates into D, as DDP needs, and D's gradient stays as it was.
+
+    DistributedDataParallel waits for a gradient on every parameter the loss
+    reaches, so a backward restricted to the generator's parameters stops
+    multi-GPU training at the next step. The gradient the generator loss
+    leaves on the discriminator must still not reach the discriminator's
+    own update.
+    """
+    model = CoupledGANModel(cache_generator_outputs=False)
+    module, _ = make_module(
+        tmp_path,
+        model=model,
+        gan={"generator_first": True, "skip_discriminator_prob": 1.0},
+    )
+    reached = []
+    for name, parameter in model.discriminator.named_parameters():
+        parameter.register_hook(lambda grad, name=name: reached.append(name))
+    held = torch.full_like(model.discriminator.weight, 7.0)
+    model.discriminator.weight.grad = held
+
+    module._step(make_batch([[0.1, 0.2], [0.5, 0.6]]), 0, "train")
+
+    assert sorted(reached) == ["bias", "weight"]
+    assert model.discriminator.weight.grad is held
+    assert torch.equal(held, torch.full_like(held, 7.0))
+    assert model.discriminator.bias.grad is None
+
+
 # ---------------- gradient accumulation ----------------
 
 

@@ -195,14 +195,26 @@ class GANLightningModule(ESPnetLightningModule):
         return OptimizationStep(loss=loss, name=name), stats, weight
 
     @staticmethod
-    def _trainable_parameters(optimizer) -> List[torch.nn.Parameter]:
-        """Return the parameters ``optimizer`` updates that require gradients."""
-        return [
-            parameter
+    def _parameters_of_other_optimizers(
+        optimizer, named_optimizers: Dict[str, Any]
+    ) -> List[torch.nn.Parameter]:
+        """Return the parameters only the other optimizers update."""
+        own = {
+            id(parameter)
             for group in optimizer.param_groups
             for parameter in group["params"]
-            if parameter.requires_grad
-        ]
+        }
+        seen = set()
+        others = []
+        for other in named_optimizers.values():
+            if other is optimizer:
+                continue
+            for group in other.param_groups:
+                for parameter in group["params"]:
+                    if id(parameter) not in own and id(parameter) not in seen:
+                        seen.add(id(parameter))
+                        others.append(parameter)
+        return others
 
     def _run_gan_optimizer_update(
         self,
@@ -217,10 +229,10 @@ class GANLightningModule(ESPnetLightningModule):
 
         Mirrors the base module's accumulation, clipping and scheduler
         handling for the optimizer ``step.name`` selects, and logs the
-        turn's loss, timings and learning rates with ``stats``. The backward
-        is restricted to the parameters of the turn's own optimizer, so a loss
-        that also reaches the other network leaves that network's accumulated
-        gradients untouched.
+        turn's loss, timings and learning rates with ``stats``. A loss that
+        also reaches the other network leaves that network's accumulated
+        gradients as they were: they are set aside for the backward and put
+        back after it.
         """
         named_optimizers = self._get_named_optimizers()
         spec_by_name = {spec.name: spec for spec in self._optimizer_specs}
@@ -248,16 +260,27 @@ class GANLightningModule(ESPnetLightningModule):
             optimizer.zero_grad()
 
         backward_start = time.perf_counter()
-        # Differentiate this turn's loss only with respect to the parameters
-        # its own optimizer updates. The generator loss reaches the
-        # discriminator through D(G(x)), so a plain backward would also add to
-        # the discriminator's gradients; with ``accum_grad_steps`` or
-        # ``step_every_n_iters`` above 1 those are still being accumulated
-        # and would be stepped with the other turn's loss mixed in.
-        self.manual_backward(
-            step.loss / spec.accum_grad_steps,
-            inputs=self._trainable_parameters(optimizer),
+        # The generator loss reaches the discriminator through D(G(x)), so
+        # its backward also writes gradients on the discriminator. With
+        # ``accum_grad_steps`` or ``step_every_n_iters`` above 1 the
+        # discriminator is still accumulating its own, and those must not be
+        # stepped with the other turn's loss mixed in. The gradients of the
+        # other optimizers are therefore set aside here and put back after
+        # the backward. The backward itself stays unrestricted. Under
+        # DistributedDataParallel every parameter the loss reaches has to
+        # receive a gradient, and ``backward(inputs=...)`` leaves the reducer
+        # waiting for the excluded ones, which fails at the next backward.
+        other_parameters = self._parameters_of_other_optimizers(
+            optimizer, named_optimizers
         )
+        held_gradients = [parameter.grad for parameter in other_parameters]
+        for parameter in other_parameters:
+            parameter.grad = None
+        try:
+            self.manual_backward(step.loss / spec.accum_grad_steps)
+        finally:
+            for parameter, gradient in zip(other_parameters, held_gradients):
+                parameter.grad = gradient
         extra_stats[f"{turn_name}_backward_time"] = time.perf_counter() - backward_start
         state.accum_counter += 1
 
