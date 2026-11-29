@@ -28,7 +28,6 @@ module_list = [
     ("numpy", None, None),
     ("fairseq", None, "installers/install_fairseq.sh"),
     ("phonemizer", None, "installers/install_phonemizer.sh"),
-    ("gtn", None, "installers/install_gtn.sh"),
     ("s3prl", None, "installers/install_s3prl.sh"),
     ("transformers", None, "installers/install_transformers.sh"),
     ("speechbrain", None, "installers/install_speechbrain.sh"),
@@ -39,7 +38,6 @@ module_list = [
     ("pykeops", None, "installers/install_cauchy_mult.sh"),
     ("whisper", None, "installers/install_whisper.sh"),
     ("RawNet3", None, "installers/install_rawnet.sh"),
-    ("reazonspeech", None, "installers/install_reazonspeech.sh"),
     ("discrete_speech_metrics", None, "installers/install_discrete_speech_metrics.sh"),
     ("lightning", None, "installers/install_lightning.sh"),
 ]
