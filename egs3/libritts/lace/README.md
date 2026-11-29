@@ -3,54 +3,59 @@
 LACE (Layer-Adaptive Codec Encoding) fine-tuning of a neural codec on LibriTTS, the ESPnet3 recipe of [LACE: Layer-Wise Compression for Dynamic Frame Rate Codecs](https://arxiv.org/abs/2609.17509) (SLT 2026).
 LACE wraps the residual vector quantizer of a trained codec so that, before every codebook layer, similar neighbouring frames are merged into segments and each layer runs at its own, lower frame rate.
 The compression `rate` controls how much is merged: a higher rate keeps more segments and compresses less.
-The model code lives in `espnet3/systems/lace`; the default configuration fine-tunes the LibriTTS EnCodec published from the ESPnet3 codec recipe, [`espnet/libritts_esp2_codec_train_encodec_libritts`](https://huggingface.co/espnet/libritts_esp2_codec_train_encodec_libritts).
+The model code lives in `espnet3/systems/lace`.
+The recipe has one training config for each codec of the paper: `conf/training_lace_dac.yaml`, `conf/training_lace_encodec.yaml` and `conf/training_lace_soundstream.yaml`.
+Each names its experiment and the LibriTTS codec of the ESPnet model zoo it fine-tunes, and everything the three share is the default in `egs3/TEMPLATE/lace/conf/training.yaml`.
 
 ## Data Preparation
 
 On the first run `create_dataset` downloads the five LibriTTS subsets into `downloads/LibriTTS`, roughly 80 GB, and writes the `train`/`valid`/`test` manifests under `data/manifest`:
 
 ```bash
-python run.py --stages create_dataset --training_config conf/training.yaml
+python run.py --stages create_dataset --training_config conf/training_lace_dac.yaml
 ```
+
+The three training configs read the same manifests, so this runs once.
 
 If LibriTTS is already on disk, point the recipe at it rather than downloading a second copy: set `builder.dataset_path` in `dataset/config.yaml` to the directory that holds the `LibriTTS` folder.
 An absolute path is used exactly as written, and a relative one is resolved from the recipe directory.
 A subset counts as prepared only once it carries a `.complete` marker, which `create_dataset` writes after extracting that subset; a corpus staged any other way needs the markers created by hand (`touch <dataset_path>/LibriTTS/<subset>/.complete`), or the recipe downloads the subsets again.
 
-The codec that is fine-tuned is a published ESPnet3 model bundle (the `pack_model` output of the codec recipe, uploaded by its `upload_model` stage).
-`model.pretrained_model_tag` names it by its Hugging Face id, and `espnet_model_zoo` downloads and caches it on first use.
-An espnet2 zoo model (`meta.yaml` with `train_config`) is accepted the same way, as long as its checkpoint matches the current espnet2 code.
+`model.pretrained_model_tag` names the codec that is fine-tuned by its Hugging Face id, and `espnet_model_zoo` downloads and caches it on first use.
+The three configs name espnet2 models of the ESPnet model zoo (`meta.yaml` with `train_config`), which load as long as their checkpoint matches the current espnet2 code.
+A model bundle published from an ESPnet3 codec recipe (its `pack_model` output, uploaded by its `upload_model` stage) is accepted the same way.
 To fine-tune a codec you trained with an ESPnet3 codec recipe instead, run its `pack_model` stage and set `model.pretrained_model_dir` to the resulting `model_pack` directory (or `pretrained_model_tag` to the repo its `upload_model` stage pushed to).
 
 ## Commands
 
 Run the following commands from `egs3/libritts/lace/`.
 `path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`.
+The commands use the DAC config; pass `conf/training_lace_encodec.yaml` or `conf/training_lace_soundstream.yaml` for the other two codecs.
 
 ```bash
 . ./path.sh
 
 # 1) Build the manifests
-python run.py --stages create_dataset --training_config conf/training.yaml
+python run.py --stages create_dataset --training_config conf/training_lace_dac.yaml
 
 # 2) Fine-tune the pretrained codec with the LACE wrapper
-python run.py --stages train --training_config conf/training.yaml
+python run.py --stages train --training_config conf/training_lace_dac.yaml
 
 # 3) Resynthesize the test set at the compression rate set in the config, then score it
 python run.py --stages infer measure \
-    --training_config conf/training.yaml \
+    --training_config conf/training_lace_dac.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 
 # 4) Pack a self-contained bundle, then upload it
 python run.py --stages pack_model upload_model \
-    --training_config conf/training.yaml \
+    --training_config conf/training_lace_dac.yaml \
     --inference_config conf/inference.yaml \
     --publication_config conf/publication.yaml
 
 # 5) Build the Gradio demo and push it as a Space
 python run.py --stages pack_demo upload_demo \
-    --training_config conf/training.yaml \
+    --training_config conf/training_lace_dac.yaml \
     --demo_config conf/demo.yaml
 ```
 
@@ -60,9 +65,10 @@ Training writes the wrapped model spec to `exp/${exp_tag}/lace_model.yaml`.
 `conf/inference.yaml` rebuilds the model from that spec and loads `exp/${exp_tag}/last.ckpt` on top (`espnet3.systems.lace.src.inference.LACEAudioCoding`); the template's inference contract takes the test set's `audio` and writes the resynthesized waveforms as WAV files listed in `exp/${exp_tag}/inference/test/resyn_audio.scp`.
 `measure` scores them against the test set's own waveforms (`dataset:wav_path` in `conf/metrics.yaml`) with versa.
 Set `model.rate` in `conf/inference.yaml` to choose the compression rate, and `model.anchor_start_layer` to make later layers reuse the boundaries of earlier ones.
-To sweep rates, copy the config once per rate (for example `conf/inference_r025.yaml`): the output directory is named after the config file, so the runs do not overwrite each other.
+To sweep rates, copy `conf/inference.yaml` under a new name for each rate and change `model.rate`: the output directory is named after the config file, so the runs do not overwrite each other.
 
-`model.compression_model.name` in `conf/training.yaml` selects how frames are merged:
+`model.compression_model.name` selects how frames are merged.
+The three configs inherit `dp_segmentation` from the template, and a training config can set another one:
 
 | Name | Boundary rule | Meaning of `rate` |
 |---|---|---|
@@ -84,26 +90,13 @@ Outside the recipe, a packed or published model loads through `espnet3.publicati
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_packed("exp/train_encodec_lace_libritts/model_pack", rate=0.25)
+model = InferenceModel.from_packed("exp/dac/model_pack", rate=0.25)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
 A published bundle loads the same way by its Hugging Face id, with `InferenceModel.from_pretrained(tag, rate=...)`.
 
 ## Results
-
-### EnCodec with LACE
-
-- Training config: `conf/training.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-
-`conf/training.yaml` fine-tunes the LibriTTS EnCodec with the `cosine_similarity` compression model, and `conf/metrics.yaml` scores the test-set resynthesis with the VERSA `signal_metric` and `pseudo_mos` groups.
-No evaluation results are available for this configuration yet.
-
-#### Pretrained model
-
-No pretrained model is available for this configuration yet.
 
 ### DAC with LACE (DP segmentation)
 

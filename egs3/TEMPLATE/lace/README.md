@@ -9,7 +9,8 @@ It provides the shared default configs, the model card and the demo app; see `eg
 ## Data
 
 A recipe's `dataset/` package builds the manifests and returns `{"audio": waveform}` items, matching `CommonPreprocessor(speech_name="audio")`.
-`conf/training.yaml:model.pretrained_model_tag` names the published codec bundle to fine-tune (or `model.pretrained_model_dir` for a local `pack_model` output), and `model.compression_model` picks the segmentation.
+The template's `conf/training.yaml` holds the LACE fine-tuning defaults: the dataset wiring, the `dp_segmentation` compression model, the optimizers and schedule, the chunk batches and the trainer settings.
+A recipe's training config names the published codec to fine-tune with `model.pretrained_model_tag` (or `model.pretrained_model_dir` for a local `pack_model` output) and overrides only what it changes, such as `model.compression_model` to pick another segmentation.
 
 Inference takes anything that carries audio: a path, a `(rate, samples)` pair or an array.
 It is resampled to the codec's rate and averaged to one channel before encoding, as declared in `conf/inference.yaml`'s `contract`, and the resynthesis is returned as `resyn_audio`.
