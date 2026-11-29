@@ -586,11 +586,13 @@ def release_commit(version):
     never pushed is not a target GitHub can tag, and a checkout behind origin
     would pin an older commit than the one being released.
     """
-    if sh("git", "show", "HEAD:version.txt") != version:
+    head = sh("git", "rev-parse", "HEAD")
+    # version.txt is read from the sha itself, so the commit checked is the
+    # commit returned even if HEAD moves in between.
+    if sh("git", "show", f"{head}:version.txt") != version:
         return None
     if sh("git", "status", "--porcelain") != "":
         return None
-    head = sh("git", "rev-parse", "HEAD")
     remote = sh("git", "ls-remote", "origin", "refs/heads/master")
     origin_master = remote.split()[0] if remote else None
     if head != origin_master:
@@ -640,11 +642,11 @@ def apply_changes(repo, milestone, version, notes):
     # already says: publishing a draft whose tag_name has become
     # untagged-<hash> creates a tag of that name - one was left on the
     # 202610.post1 commit - and no v.YYYYMM tag, so nothing is uploaded.
-    target = {}
-    sha = release_commit(version)
-    if sha:
-        target["target_commitish"] = sha
+    # A published release only has its notes updated and is sent no commit,
+    # so only a draft is checked against HEAD and origin.
     release = find_release(repo, tag, title)
+    sha = release_commit(version) if release is None or release.draft else None
+    target = {"target_commitish": sha} if sha else {}
     if release is None:
         release = repo.create_git_release(
             tag=tag, name=title, message=notes, draft=True, **target
@@ -680,7 +682,7 @@ def apply_changes(repo, milestone, version, notes):
             f"the draft release targets {release.target_commitish!r}, not HEAD "
             f"({sha}). Do not publish it until it targets the release commit."
         )
-    if not sha:
+    if release.draft and not sha:
         print(
             "  not pinned to a commit: HEAD is not the release yet. Re-run --apply "
             "once the version bump is merged, and it pins the merge."

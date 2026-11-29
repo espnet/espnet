@@ -253,13 +253,15 @@ class _FakeRepo:
 SHA = "92d65c5a4866c06007c0f36216b592859407e5eb"
 
 
-def _apply(module, tmp_path, monkeypatch, repo, sha=SHA):
+def _apply(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
     version_file = tmp_path / "version.txt"
     version_file.write_text("202611\n")
     monkeypatch.setattr(module, "VERSION_FILE", version_file)
     monkeypatch.setattr(module, "update_readme", lambda version: None)
     monkeypatch.setattr(module, "update_pins", lambda version: None)
-    monkeypatch.setattr(module, "release_commit", lambda version: sha)
+    monkeypatch.setattr(
+        module, "release_commit", release_commit or (lambda version: sha)
+    )
     return module.apply_changes(repo, None, "202611", "notes")
 
 
@@ -310,6 +312,19 @@ def test_a_published_release_keeps_its_tag(tmp_path, monkeypatch):
     ((call, args),) = repo.calls
     assert call == "update"
     assert "tag_name" not in args and "target_commitish" not in args
+
+
+def test_a_published_release_is_not_checked_against_origin(tmp_path, monkeypatch):
+    module = _module()
+    repo = _FakeRepo([("v.202611", "ESPnet version 202611", False)])
+
+    def behind_origin(version):
+        sys.exit("HEAD is not master on origin")
+
+    _apply(module, tmp_path, monkeypatch, repo, release_commit=behind_origin)
+    ((call, args),) = repo.calls
+    assert call == "update"
+    assert "target_commitish" not in args
 
 
 def test_a_draft_that_reads_back_unpinned_stops_the_script(tmp_path, monkeypatch):
@@ -385,5 +400,24 @@ def test_a_release_commit_not_on_origin_stops_the_script(monkeypatch, ls_remote)
 )
 def test_there_is_no_release_commit_before_the_bump_is_in(monkeypatch, show, status):
     module = _module()
-    _git(monkeypatch, module, show=show, status=status)
+    _git(monkeypatch, module, rev_parse=SHA, show=show, status=status)
     assert module.release_commit("202611") is None
+
+
+def test_version_txt_is_read_from_the_commit_returned(monkeypatch):
+    module = _module()
+    calls = []
+    answers = {
+        "rev-parse": SHA,
+        "show": "202611",
+        "status": "",
+        "ls-remote": f"{SHA}\trefs/heads/master",
+    }
+
+    def sh(*args):
+        calls.append(args)
+        return answers[args[1]]
+
+    monkeypatch.setattr(module, "sh", sh)
+    assert module.release_commit("202611") == SHA
+    assert ("git", "show", f"{SHA}:version.txt") in calls
