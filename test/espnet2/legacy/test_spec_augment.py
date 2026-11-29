@@ -39,3 +39,15 @@ def test_check_kwargs_accepts_any_keyword_with_var_keyword():
     check_kwargs(fixed, {"scale": 2})
     with pytest.raises(TypeError, match="unexpected keyword argument 'shift'"):
         check_kwargs(fixed, {"shift": 1})
+
+
+def test_check_kwargs_names_the_caller_and_skips_builtins():
+    from espnet2.legacy.utils.check_kwargs import check_kwargs
+
+    def fixed(x, scale=1):
+        return x
+
+    with pytest.raises(TypeError, match=r"^Scale\(\) got an unexpected"):
+        check_kwargs(fixed, {"shift": 1}, name="Scale")
+    # min has no inspectable signature, so nothing can be checked.
+    check_kwargs(min, {"anything": 1})
