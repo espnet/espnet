@@ -6,19 +6,19 @@ import sys
 import traceback
 
 try:
-    import k2
+    import k2  # noqa: F401
 except Exception:
     has_k2 = False
 else:
     has_k2 = True
 try:
-    import mir_eval
+    import mir_eval  # noqa: F401
 except Exception:
     has_mir_eval = False
 else:
     has_mir_eval = True
 try:
-    import gradio
+    import gradio  # noqa: F401
 except Exception:
     has_gradio = False
 else:
