@@ -524,6 +524,21 @@ if [ "${task}" == "diar" ] || [ "${task}" == "all" ]; then
     # The prediction of a frame does not change when later samples are removed
     ${python} local/check_causal_inference.py \
         exp/diar_train_vad_tcn_causal_debug_raw_num_workers0 dump/raw/train_vad/wav.scp
+    # frontia_vad_v1's scoring on this VAD: --collar reaches the report, and a
+    # smaller threshold grid leaves no result of the larger one
+    vad_exp=$(pwd)/exp/diar_train_vad_tcn_causal_debug_raw_num_workers0
+    vad_dump=$(pwd)/dump/raw
+    (
+        cd ../../frontia_vad_v1/diar1
+        . ./path.sh
+        local/score.sh --nj 2 --collar 0.25 --thresholds "0.4 0.6" --medians 1 \
+            --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
+        grep -q "collar 0.25" "${vad_exp}/RESULTS_vad.md"
+        local/score.sh --nj 1 --collar 0.25 --thresholds 0.6 --medians 1 \
+            --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
+        results=("${vad_exp}"/diarized_test_vad/scoring/result_th*_med*_collar0.25)
+        [ "${#results[@]}" -eq 1 ] && [ "${results[0]##*/}" = result_th0.6_med1_collar0.25 ]
+    )
     # Dual-mode VAD (one set of weights, look-ahead 0 and 6 frames): online it reads
     # no future sample; offline it reads exactly 6 frames ahead
     ./run.sh --ngpu 0 --stage 5 --stop-stage 7 --python "${python}" --num_spk 1 \
