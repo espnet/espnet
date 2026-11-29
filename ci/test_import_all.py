@@ -49,12 +49,15 @@ def module_name_of(path):
 
 
 def missing_optional_package(exc):
-    """Return the optional package whose absence raised exc, or None."""
-    for e in (exc, exc.__cause__, exc.__context__):
-        if isinstance(e, ModuleNotFoundError) and e.name:
-            top = e.name.split(".")[0]
-            if top in OPTIONAL_PACKAGES:
-                return top
+    """Return the optional package whose absence raised exc, or None.
+
+    Only exc itself counts: an error raised while handling a missing package
+    is a different failure and is reported.
+    """
+    if isinstance(exc, ModuleNotFoundError) and exc.name:
+        top = exc.name.split(".")[0]
+        if top in OPTIONAL_PACKAGES:
+            return top
     return None
 
 
