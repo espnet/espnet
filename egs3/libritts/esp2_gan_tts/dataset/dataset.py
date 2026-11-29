@@ -99,7 +99,7 @@ class LibriTTSDataset(BaseDataset):
         scores against, when ``inference``; all plain ``str``
 
     Examples:
-        Declared from ``conf/training.yaml`` through ``DataOrganizer``:
+        Declared from ``conf/training_vits_speechbrain.yaml`` through ``DataOrganizer``:
         ```yaml
         dataset:
           train:
@@ -210,7 +210,7 @@ class LibriTTSDataset(BaseDataset):
             if xvector_dir is None:
                 raise ValueError(
                     "xvector_dir must be supplied when load_xvector is True. "
-                    "Pass it via data_src_args in training.yaml, e.g. "
+                    "Pass it via data_src_args in the training config, e.g. "
                     "xvector_dir: ${xvector.save_path}/${xvector.spk_embed_tag}_train"
                 )
             self.xvector_dir = Path(xvector_dir)

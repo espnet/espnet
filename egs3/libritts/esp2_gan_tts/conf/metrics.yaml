@@ -7,6 +7,6 @@
 #
 # Quick usage:
 #   python run.py --stages measure \
-#       --training_config conf/training.yaml \
+#       --training_config conf/training_vits_speechbrain.yaml \
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml

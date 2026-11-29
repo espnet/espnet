@@ -3,9 +3,11 @@
 ##########################################################
 # Quick usage:
 #   python run.py --stages pack_demo \
-#       --training_config conf/training.yaml --demo_config conf/demo.yaml
+#       --training_config conf/training_vits_speechbrain.yaml \
+#       --demo_config conf/demo.yaml
 #   python run.py --stages upload_demo \
-#       --training_config conf/training.yaml --demo_config conf/demo.yaml
+#       --training_config conf/training_vits_speechbrain.yaml \
+#       --demo_config conf/demo.yaml
 #
 # Assumptions:
 # - `pack_model` has already created the model pack referenced by the
@@ -20,9 +22,9 @@
 ##########################################################
 #               SPEAKER EMBEDDING SETTING                #
 ##########################################################
-# Same extractor as `xvector` in conf/training.yaml (SpeechBrain ECAPA-TDNN,
-# 192-dim); the template default is espnet's RawNet3, whose embeddings this
-# model was not trained on.
+# Same extractor as `xvector` in conf/training_vits_speechbrain.yaml
+# (SpeechBrain ECAPA-TDNN, 192-dim); the template default is espnet's RawNet3,
+# whose embeddings this model was not trained on.
 xvector:
   toolkit: speechbrain
   pretrained_model: speechbrain/spkrec-ecapa-voxceleb

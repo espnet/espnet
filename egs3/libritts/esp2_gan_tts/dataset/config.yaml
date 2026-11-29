@@ -21,7 +21,8 @@ builder:
   # 22.05 kHz (`run.sh --fs 22050`, resampled by `format_wav_scp`), so `build`
   # writes a PCM_16 copy at this rate under `<data_path>/<audio_path>` and the
   # manifests point at it. Keep `fs` equal to `dataset.preprocessor.fs`,
-  # `mel_loss_params.fs` and `tts_conf.sampling_rate` in conf/training.yaml.
+  # `mel_loss_params.fs` and `tts_conf.sampling_rate` in
+  # conf/training_vits_speechbrain.yaml.
   fs: 22050
   audio_path: wav
   split_subsets:

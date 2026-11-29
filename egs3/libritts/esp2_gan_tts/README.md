@@ -8,15 +8,13 @@ The configs under `conf/` are merged over `egs3/TEMPLATE/esp2_gan_tts/conf/`, so
 `create_dataset` downloads the OpenSLR subsets listed in `dataset/config.yaml` into `downloads/LibriTTS/`, resamples the audio to 22.05 kHz under `data/` and builds the per-split TSV manifests:
 
 ```bash
-python run.py --stages create_dataset --training_config conf/training.yaml
+python run.py --stages create_dataset --training_config conf/training_vits_speechbrain.yaml
 ```
 
 Each finished extraction is marked with `downloads/LibriTTS/<subset>/.complete`.
 If you already have LibriTTS on disk, symlink or copy it to `downloads/LibriTTS/` and create that marker for every subset yourself (for example `touch downloads/LibriTTS/train-clean-100/.complete`); without it the stage treats the subset as unfinished and downloads it again.
 
-`compute_xvectors` then extracts one speaker embedding per utterance.
-This model was trained against SpeechBrain ECAPA-TDNN embeddings, so `conf/training.yaml` pins `xvector.toolkit: speechbrain` (needs `pip install speechbrain`).
-The template default is espnet's own `espnet/voxcelebs12_rawnet3` extractor, which needs no extra dependency; switching requires retraining with a matching `spk_embed_dim`.
+`compute_xvectors` then extracts one speaker embedding per utterance with the extractor the training config names under `xvector`; the one this recipe's model uses, and the package it needs, are listed with that model under [Results](#results).
 
 ## Commands
 
@@ -27,48 +25,48 @@ Run the following commands from `egs3/libritts/esp2_gan_tts/`.
 . ./path.sh
 
 # 1) Download LibriTTS and build per-split TSV manifests (run once)
-python run.py --stages create_dataset --training_config conf/training.yaml
+python run.py --stages create_dataset --training_config conf/training_vits_speechbrain.yaml
 
 # 2) Extract x-vector speaker embeddings (one .pt file per utterance)
-python run.py --stages compute_xvectors --training_config conf/training.yaml
+python run.py --stages compute_xvectors --training_config conf/training_vits_speechbrain.yaml
 
 # 3) Filter utterances by duration
-python run.py --stages remove_long_short --training_config conf/training.yaml
+python run.py --stages remove_long_short --training_config conf/training_vits_speechbrain.yaml
 
 # 4) Build the phoneme token list
-python run.py --stages create_token_list --training_config conf/training.yaml
+python run.py --stages create_token_list --training_config conf/training_vits_speechbrain.yaml
 
 # 5) Collect feature statistics (resumable: set collect_stats.num_shards>1)
-python run.py --stages collect_stats --training_config conf/training.yaml
+python run.py --stages collect_stats --training_config conf/training_vits_speechbrain.yaml
 
 # 6) Train VITS
-python run.py --stages train --training_config conf/training.yaml
+python run.py --stages train --training_config conf/training_vits_speechbrain.yaml
 
 # 7) Synthesize from test text
 python run.py --stages infer \
-    --training_config conf/training.yaml \
+    --training_config conf/training_vits_speechbrain.yaml \
     --inference_config conf/inference.yaml
 
 # 8) Compute the metrics
 python run.py --stages measure \
-    --training_config conf/training.yaml \
+    --training_config conf/training_vits_speechbrain.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 
 # 9) Bundle the trained model for release (packs the phoneme token list too)
 python run.py --stages pack_model \
-    --training_config conf/training.yaml \
+    --training_config conf/training_vits_speechbrain.yaml \
     --inference_config conf/inference.yaml \
     --publication_config conf/publication.yaml
 
 # 10) Upload it to the Hugging Face Hub (run `hf auth login` first)
 python run.py --stages upload_model \
-    --training_config conf/training.yaml \
+    --training_config conf/training_vits_speechbrain.yaml \
     --publication_config conf/publication.yaml
 
 # 11) Pack the Gradio demo, then upload it as a Space
-python run.py --stages pack_demo   --training_config conf/training.yaml --demo_config conf/demo.yaml
-python run.py --stages upload_demo --training_config conf/training.yaml --demo_config conf/demo.yaml
+python run.py --stages pack_demo   --training_config conf/training_vits_speechbrain.yaml --demo_config conf/demo.yaml
+python run.py --stages upload_demo --training_config conf/training_vits_speechbrain.yaml --demo_config conf/demo.yaml
 ```
 
 Stages always execute in this order, whatever order `--stages` lists them in, so `--stages all` runs the whole pipeline.
@@ -84,9 +82,14 @@ Because this recipe trains a multi-speaker VITS, the demo takes **text plus a re
 
 ### VITS
 
-- Training config: `conf/training.yaml`
+- Training config: `conf/training_vits_speechbrain.yaml`
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
+- Speaker embedding: SpeechBrain ECAPA-TDNN ([`speechbrain/spkrec-ecapa-voxceleb`](https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb), 192 values), set under `xvector` in the training config
+- Extra dependency: `pip install speechbrain`, needed by `compute_xvectors` and by the demo
+
+The model is conditioned on those embeddings (`spk_embed_dim: 192`), which is why the config pins `xvector.toolkit: speechbrain` in place of the template default, espnet's own `espnet/voxcelebs12_rawnet3` extractor, which needs no extra package.
+Switching the extractor requires retraining with a matching `spk_embed_dim`.
 
 The published model is the `step577710` checkpoint of this recipe's VITS configuration, scored by the `measure` stage through VERSA on the LibriTTS test set (4,507 utterances):
 

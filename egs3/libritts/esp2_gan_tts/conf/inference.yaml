@@ -3,7 +3,7 @@
 ##########################################################
 # Quick usage:
 #   python run.py --stages infer \
-#       --training_config conf/training.yaml \
+#       --training_config conf/training_vits_speechbrain.yaml \
 #       --inference_config conf/inference.yaml
 #
 # Merged over egs3/TEMPLATE/esp2_gan_tts/conf/inference.yaml, which supplies
@@ -17,6 +17,6 @@
 ##########################################################
 #               SPEAKER EMBEDDING SETTING                #
 ##########################################################
-# Must match `xvector` in conf/training.yaml.
+# Must match `xvector` in conf/training_vits_speechbrain.yaml.
 xvector:
   spk_embed_tag: spkrec-ecapa-voxceleb
