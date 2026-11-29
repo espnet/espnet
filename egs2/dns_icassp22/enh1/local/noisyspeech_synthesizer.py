@@ -369,8 +369,6 @@ def main_body():
 
     if cfg["noise_dir"] != "None":
         noise_dir = cfg["noise_dir"]
-    if not os.path.exists(noise_dir):
-        raise AssertionError("Noise data is required")
 
     params["n_jobs"] = int(cfg["nj"])
     params["fs"] = int(cfg["sampling_rate"])
@@ -504,6 +502,10 @@ def main_body():
         shuffle(noisefilenames)
         params["noisefilenames"] = noisefilenames
     else:
+        # No noise files from noise_csv or directly under noise_dir: the
+        # subdirectories of noise_dir are the only remaining source.
+        if not os.path.exists(noise_dir):
+            raise AssertionError("Noise data is required")
         noisedirs = glob.glob(os.path.join(noise_dir, "*"))
         if cfg["noise_types_excluded"] != "None":
             dirstoexclude = cfg["noise_types_excluded"].split(",")
