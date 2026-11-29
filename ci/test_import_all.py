@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import glob
 import importlib
+import os
 import sys
 import traceback
 
@@ -17,11 +18,55 @@ except Exception:
 else:
     has_mir_eval = True
 
+# Packages that `pip install espnet[all]` does not install on Linux. A module
+# whose import fails with ModuleNotFoundError for one of these is skipped; any
+# other import error still fails the run.
+#   cauchy_mult, kenlm, longformer: built by tools/installers
+#   deepspeed: in no extra
+#   litgpt, whisper: the [sds] extra, which [all] leaves out
+OPTIONAL_PACKAGES = {
+    "cauchy_mult",
+    "deepspeed",
+    "kenlm",
+    "litgpt",
+    "longformer",
+    "whisper",
+}
+
+# Files that are not modules to import.
+NOT_MODULES = {
+    # Cython build script: importing it runs setup().
+    "espnet2/gan_tts/vits/monotonic_align/setup.py",
+}
+
+
+def module_name_of(path):
+    """Return the dotted module name of a .py file; a package for __init__.py."""
+    parts = path[: -len(".py")].split("/")
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def missing_optional_package(exc):
+    """Return the optional package whose absence raised exc, or None."""
+    for e in (exc, exc.__cause__, exc.__context__):
+        if isinstance(e, ModuleNotFoundError) and e.name:
+            top = e.name.split(".")[0]
+            if top in OPTIONAL_PACKAGES:
+                return top
+    return None
+
 
 failed_imports = []
+skipped = []
+n_imported = 0
 for dirname in ["espnet2", "espnet3", "egs3"]:
-    for f in glob.glob(f"{dirname}/**/*.py"):
-        module_name = f.replace("/", ".")[:-3]
+    for f in sorted(glob.glob(f"{dirname}/**/*.py", recursive=True)):
+        f = f.replace(os.sep, "/")
+        if f in NOT_MODULES:
+            continue
+        module_name = module_name_of(f)
 
         if (
             (
@@ -35,18 +80,31 @@ for dirname in ["espnet2", "espnet3", "egs3"]:
             )
             or (not has_mir_eval and module_name == "espnet2.bin.enh_scoring")
             or module_name == "espnet2.tasks.enh_asr"
+            # gtn_ctc raises RuntimeError, not ModuleNotFoundError, without gtn.
+            or module_name == "espnet2.legacy.nets.pytorch_backend.gtn_ctc"
         ):
             print(f"[Skip] import {module_name}", file=sys.stderr)
+            skipped.append((module_name, "listed"))
             continue
         else:
             print(f"import {module_name}", file=sys.stderr)
 
         try:
             importlib.import_module(module_name)
+            n_imported += 1
         except Exception as e:
+            package = missing_optional_package(e)
+            if package is not None:
+                print(f"[Skip] {module_name}: no {package}", file=sys.stderr)
+                skipped.append((module_name, f"no {package}"))
+                continue
             reason = traceback.format_exc()
             failed_imports.append((module_name, reason))
 
+
+print(f"Imported {n_imported} modules, skipped {len(skipped)}:")
+for name, why in skipped:
+    print(f"  {name} ({why})")
 
 if failed_imports:
     print(f"Error: Failed to import {len(failed_imports)} modules")
