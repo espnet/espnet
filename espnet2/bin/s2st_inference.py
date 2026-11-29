@@ -766,8 +766,6 @@ def inference(
         shutil.rmtree(output_dir / "probs")
     if output_dict.get("wav") is None:
         shutil.rmtree(output_dir / "wav")
-    if output_dict.get("st_subtask_token") is not None:
-        shutil.rmtree(output_dict / "st_subtask")
 
 
 def get_parser():
