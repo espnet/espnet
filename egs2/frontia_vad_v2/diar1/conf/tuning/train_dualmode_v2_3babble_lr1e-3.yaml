@@ -84,6 +84,7 @@ wav_augment_conf:
 # 10 s chunks of the recordings, each read on its own (as conf/train.yaml)
 iterator_type: chunk
 chunk_random_access: true
+chunk_discard_short_samples: false  # a recording shorter than chunk_length is one padded chunk
 chunk_length: 160000
 chunk_shift_ratio: 1.0
 # each epoch draws its chunks per domain (utt2category), domain c getting a share
