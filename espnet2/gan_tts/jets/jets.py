@@ -3,6 +3,7 @@
 
 """JETS module for GAN-TTS task."""
 
+import copy
 from typing import Any, Dict, Optional
 
 import torch
@@ -244,6 +245,7 @@ class JETS(AbsGANTTS):
             plot_pred_mos (bool): Whether to plot predicted MOS during the training.
             mos_pred_tool (str): MOS prediction tool name.
         """
+        generator_params = copy.deepcopy(generator_params)
         super().__init__()
 
         # define modules

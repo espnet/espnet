@@ -3,6 +3,7 @@
 
 """VITS module for GAN-TTS task."""
 
+import copy
 from typing import Any, Dict, Optional
 
 import torch
@@ -209,6 +210,7 @@ class VITS(AbsGANTTS):
             mos_pred_tool (str): MOS prediction tool name.
 
         """
+        generator_params = copy.deepcopy(generator_params)
         super().__init__()
 
         # define modules

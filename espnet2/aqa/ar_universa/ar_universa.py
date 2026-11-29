@@ -3,6 +3,7 @@
 
 """ARECHO autoregressive metric prediction with published checkpoint names."""
 
+import copy
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import torch
@@ -159,6 +160,10 @@ class ARUniversa(AbsUniversa):
             **kwargs: Additional parameters.
 
         """
+        audio_encoder_params = copy.deepcopy(audio_encoder_params)
+        text_encoder_params = copy.deepcopy(text_encoder_params)
+        cross_attention_params = copy.deepcopy(cross_attention_params)
+        metric_decoder_params = copy.deepcopy(metric_decoder_params)
         super().__init__()
 
         # Precheck parameters
