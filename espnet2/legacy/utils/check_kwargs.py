@@ -15,6 +15,8 @@ def check_kwargs(func, kwargs, name=None):
         params = inspect.signature(func).parameters
     except ValueError:
         return
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return
     if name is None:
         name = func.__name__
     for k in kwargs.keys():
