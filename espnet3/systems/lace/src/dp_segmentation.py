@@ -33,6 +33,13 @@ class DPSegmentationCompression(BaseCompressionModel):
     boundaries are hard (non-differentiable); gradients still flow through
     the subsequent segment-averaging step.
 
+    When ``anchor_boundary`` is given (anchored layers of the RVQ wrapper),
+    the DP cuts on anchors only. The anchor set takes priority over the
+    other two constraints: a segment is longer than ``max_span`` where no
+    anchor lies inside it, and a target count the anchors cannot give is
+    raised to the fewest segments they allow, or lowered to one segment per
+    anchor gap.
+
     Example:
         .. code-block:: python
 
@@ -212,10 +219,17 @@ class DPSegmentationCompression(BaseCompressionModel):
         """Run the DP with boundaries restricted to the anchor positions.
 
         ``x_b`` is one unpadded (valid_length, D) sequence and
-        ``anchor_positions`` its (K,) sorted anchors in [1, valid_length).
-        Only segments that start and end on an anchor (or on the sequence
-        ends) keep a finite cost, so the optimal segmentation can cut only
-        at a subset of ``anchor_positions``.
+        ``anchor_positions`` its (K,) sorted anchors in [1, valid_length),
+        which may be empty. Only segments that start and end on an anchor
+        (or on the sequence ends) keep a finite cost, so the segmentation
+        cuts only at a subset of ``anchor_positions``.
+
+        The anchors take priority over the other two constraints. A segment
+        may be longer than ``max_span`` when no anchor lies inside it, since
+        nothing can split it. ``num_segments`` is kept when the anchors can
+        give it. A smaller count than they allow is raised to the fewest
+        segments they allow, and a larger one is lowered to ``K + 1``, a cut
+        at every anchor.
         """
         valid_length = x_b.shape[0]
         device = x_b.device
@@ -230,9 +244,18 @@ class DPSegmentationCompression(BaseCompressionModel):
         )  # (M,) with M = K + 2
 
         cost_table = self._compute_cost_table(x_b)  # (valid_length, max_span)
+        bounded_span = cost_table.shape[1]
+
+        # Gaps between neighbouring candidates hold no anchor. One wider
+        # than the span bound still has to be a segment, so the table is
+        # widened to its length.
+        gaps = positions[1:] - positions[:-1]
+        widest_span = max(bounded_span, int(gaps.max().item()))
 
         # Initialize everything as invalid (infinite cost)
-        constrained_cost = torch.full_like(cost_table, float("inf"))
+        constrained_cost = cost_table.new_full(
+            (valid_length, widest_span), float("inf")
+        )
 
         # Create a matrix of all possible spans: (M, M)
         p_end = positions.view(-1, 1)  # (M, 1)
@@ -240,9 +263,7 @@ class DPSegmentationCompression(BaseCompressionModel):
         spans = p_end - p_start  # (M, M) matrix of all spans
 
         # Build a boolean mask for valid spans
-        mask = (spans > 0) & (spans <= cost_table.shape[1])
-        if self.max_span is not None:
-            mask &= spans <= self.max_span
+        mask = (spans > 0) & (spans <= bounded_span)
 
         # Extract the valid end positions and valid spans
         valid_ends = p_end.expand_as(spans)[mask]
@@ -253,9 +274,27 @@ class DPSegmentationCompression(BaseCompressionModel):
             valid_ends - 1, valid_spans - 1
         ]
 
-        # Run constrained DP
-        segment_idx_b = self._run_dp(constrained_cost, valid_length, num_segments)
-        return segment_idx_b
+        # Anchor-free gaps wider than the span bound, one segment each.
+        for start, end in zip(positions[:-1].tolist(), positions[1:].tolist()):
+            if end - start > bounded_span:
+                frames = x_b[start:end]
+                distortion = (frames - frames.mean(dim=0, keepdim=True)).norm(dim=-1)
+                constrained_cost[end - 1, end - start - 1] = distortion.sum()
+
+        # A cut at every anchor is always allowed and gives the most segments.
+        max_segments = positions.numel() - 1
+        target = min(num_segments, max_segments)
+        d, parent = self._run_dp_forward(constrained_cost, valid_length, target)
+        if d[valid_length, target].item() == float("-inf"):
+            # Too few segments for these anchors. Adding an anchor to an
+            # allowed cut set keeps it allowed, so every count from the
+            # fewest allowed one up to ``max_segments`` can be reached.
+            d, parent = self._run_dp_forward(
+                constrained_cost, valid_length, max_segments
+            )
+            reachable = d[valid_length, target:] > float("-inf")
+            target += int(reachable.nonzero()[0].item())
+        return self._backtrack_dp(parent, valid_length, target)
 
     # ------------------------------------------------------------------
     # Fallback
@@ -299,11 +338,12 @@ class DPSegmentationCompression(BaseCompressionModel):
                 inherited from prior codebooks (1 = boundary). When
                 provided, boundaries may only be placed on anchor positions:
                 the DP selects the subset of anchors that minimises the
-                total L2 distortion for the target segment count. When no
-                anchor falls inside a sequence, that sequence uses the
-                plain unconstrained DP; when the target count cannot be
-                reached with the anchors, it falls back to uniform
-                segmentation.
+                total L2 distortion for the target segment count. The
+                anchors take priority over the count and over ``max_span``.
+                A count they cannot give becomes the nearest one they can,
+                a segment with no anchor inside may be longer than
+                ``max_span``, and a sequence without any anchor stays one
+                segment.
             **kwargs: Ignored; accepted so all compression models share one
                 call signature.
 
@@ -376,22 +416,17 @@ class DPSegmentationCompression(BaseCompressionModel):
             with torch.no_grad():
                 # Anchor-augmented path: select the best subset of anchor
                 # positions as boundaries, minimizing total L2 distortion.
-                anchors_b = None
                 if use_anchors:
                     # Anchors live at positions 1..valid_length-1 (position 0
                     # is never a boundary by convention).
                     anchors_b = (
                         anchor_boundary[b, 1:valid_length].nonzero(as_tuple=True)[0] + 1
                     )
-                    if anchors_b.numel() > 0:
-                        segment_idx_b = self._run_dp_anchor_subset(
-                            x_b,
-                            anchors_b,
-                            num_segments,
-                        )
-                    else:
-                        cost = self._compute_cost_table(x_b)
-                        segment_idx_b = self._run_dp(cost, valid_length, num_segments)
+                    segment_idx_b = self._run_dp_anchor_subset(
+                        x_b,
+                        anchors_b,
+                        num_segments,
+                    )
                 else:
                     cost = self._compute_cost_table(x_b)
                     segment_idx_b = self._run_dp(cost, valid_length, num_segments)
