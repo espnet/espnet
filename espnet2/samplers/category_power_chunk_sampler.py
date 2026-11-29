@@ -32,15 +32,23 @@ class CategoryPowerChunkSampler(AbsSampler):
     category.
 
     :math:`\beta = 1` keeps every chunk once (the sizes of the categories),
-    :math:`\beta = 0` gives every category the same number of chunks. A category
-    with :math:`m_c > n_c` repeats all its chunks :math:`\lfloor m_c / n_c
-    \rfloor` times and draws the rest without replacement; one with
-    :math:`m_c < n_c` draws :math:`m_c` of its chunks without replacement, a
-    different subset each epoch.
+    :math:`\beta = 0` gives every category the same number of chunks. With
+    :math:`m_c = q n_c + r`, each epoch takes every chunk of the category
+    :math:`q` times (a new order each time) and :math:`r` more, without
+    replacement within the epoch. The :math:`r` chunks walk the category
+    across epochs: :math:`K = \lceil n_c / r \rceil` consecutive epochs form a
+    cycle, one random order of the :math:`n_c` chunks, of which each epoch takes
+    the next :math:`r`; the last epoch of a cycle, left with fewer, adds the
+    first chunks of a second random order that it does not hold yet. So every
+    chunk of a category that is drawn less than once per epoch is drawn within
+    each cycle of K epochs, and none twice in an epoch, while
+    :math:`m_c` stays the same every epoch.
 
     The drawn chunks are shuffled and split into mini-batches of about
-    ``batch_size`` chunks, as UnsortedBatchSampler splits its keys. ``generate``
-    draws for one seed (the iterator passes the epoch).
+    ``batch_size`` chunks, as UnsortedBatchSampler splits its keys.
+    ``generate(seed)`` draws epoch ``seed - self.seed``: the iterator passes
+    the epoch (from 1) plus its seed, which is the seed of this sampler.
+    Epochs 1 to K form the first cycle, K + 1 to 2K the second, and so on.
 
     Args:
         chunks: All chunks, (sequence id, start, end).
@@ -48,7 +56,8 @@ class CategoryPowerChunkSampler(AbsSampler):
         batch_size: Chunks per mini-batch.
         upsampling_factor: beta, in [0, 1].
         num_batches: Keep only the first mini-batches of each epoch.
-        seed: Seed used by ``__iter__``.
+        seed: The seed of the walk and the shuffles; ``__iter__`` draws
+            epoch 1.
         rank, world_size: With distributed training, each rank keeps the
             chunks ``rank::world_size`` of every mini-batch (all ranks draw
             the same mini-batches, as they share the seed).
@@ -111,16 +120,34 @@ class CategoryPowerChunkSampler(AbsSampler):
             for i, c in enumerate(self.categories)
         }
 
+    def _rng(self, *keys: int) -> np.random.Generator:
+        """A generator for (self.seed, *keys); negative keys are folded."""
+        return np.random.default_rng([self.seed % 2**32] + [k % 2**32 for k in keys])
+
+    def _walk(self, ci: int, n: int, r: int, epoch: int) -> np.ndarray:
+        """The r chunk indices (of n) of category ci in this epoch's walk."""
+        cycle, k = divmod(epoch - 1, -(-n // r))  # epochs count from 1
+        part = self._rng(ci, cycle, 0).permutation(n)[k * r : (k + 1) * r]
+        if len(part) < r:  # the last epoch of the cycle
+            free = np.ones(n, dtype=bool)
+            free[part] = False
+            extra = self._rng(ci, cycle, 1).permutation(n)
+            part = np.concatenate([part, extra[free[extra]][: r - len(part)]])
+        return part
+
     def generate(self, seed: int) -> List[List[Chunk]]:
-        rng = np.random.RandomState(seed)
+        """The mini-batches of epoch ``seed - self.seed``."""
+        epoch = seed - self.seed
         drawn: List[Chunk] = []
         for i, c in enumerate(self.categories):
             pool = self.category2chunks[c]
             repeats, rest = divmod(self.num_drawn[i], len(pool))
+            rng = self._rng(i, epoch, 2)
             idx = [rng.permutation(len(pool)) for _ in range(repeats)]
-            idx.append(rng.choice(len(pool), rest, replace=False))
-            drawn.extend(pool[j] for j in np.concatenate(idx))
-        order = rng.permutation(len(drawn))
+            if rest:
+                idx.append(self._walk(i, len(pool), rest, epoch))
+            drawn.extend(pool[j] for j in np.concatenate(idx).astype(int))
+        order = self._rng(epoch, 3).permutation(len(drawn))
         drawn = [drawn[j] for j in order]
         # the split of UnsortedBatchSampler (drop_last=False)
         n = max(len(drawn) // self.batch_size, 1)
@@ -138,7 +165,7 @@ class CategoryPowerChunkSampler(AbsSampler):
         return n if self.num_batches is None else min(n, self.num_batches)
 
     def __iter__(self):
-        return iter(self.generate(self.seed))
+        return iter(self.generate(self.seed + 1))
 
     def __repr__(self) -> str:
         return (

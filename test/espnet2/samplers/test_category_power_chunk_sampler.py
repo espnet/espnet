@@ -134,3 +134,65 @@ def test_same_shares_as_category_power_sampler(tmp_path, beta):
     assert list(probs.values()) == list(
         category_power_weights(list(sizes.values()), beta)
     )
+
+
+def _drawn(s, epoch):
+    """The chunks of an epoch (from 1), as the iterator asks for them."""
+    return [c for b in s.generate(s.seed + epoch) for c in b]
+
+
+def test_downsampled_category_is_covered_within_each_cycle():
+    """a: 90 chunks, 33 or 34 per epoch at beta 0, so a cycle of 3 epochs.
+
+    Epochs 1-3 and 4-6 each draw every chunk of a; no epoch draws one twice.
+    """
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.0, seed=5)
+    n, m = s.category_counts()["a"]
+    assert n == 90 and m < n and -(-n // m) == 3
+    every_a = {c for c in _chunks() if UTT2CAT[c[0]] == "a"}
+    for cycle in ((1, 2, 3), (4, 5, 6)):
+        seen = set()
+        for epoch in cycle:
+            a = [c for c in _drawn(s, epoch) if UTT2CAT[c[0]] == "a"]
+            assert len(a) == m and len(set(a)) == m
+            seen |= set(a)
+        assert seen == every_a
+    # a new order in each cycle
+    first = [c for c in _drawn(s, 1) if UTT2CAT[c[0]] == "a"]
+    assert set(first) != {c for c in _drawn(s, 4) if UTT2CAT[c[0]] == "a"}
+
+
+def test_upsampled_category_repeats_every_chunk():
+    """Every chunk of an upsampled category comes q times, the rest walks it.
+
+    b: 9 chunks, 33 or 34 per epoch: every chunk 3 times, and 6 or 7 more
+    walking the category, so all of b a 4th time within 2 epochs.
+    """
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.0)
+    n, m = s.category_counts()["b"]
+    q, r = divmod(m, n)
+    assert (n, q) == (9, 3) and r > 0
+    every_b = [c for c in _chunks() if UTT2CAT[c[0]] == "b"]
+    total = Counter()
+    for epoch in (1, 2):
+        counts = Counter(c for c in _drawn(s, epoch) if UTT2CAT[c[0]] == "b")
+        assert sum(counts.values()) == m
+        assert all(q <= counts[c] <= q + 1 for c in every_b)
+        total += counts
+    assert all(total[c] >= 2 * q + 1 for c in every_b)
+    # c, one chunk, is drawn m_c times
+    assert (
+        sum(UTT2CAT[c[0]] == "c" for c in _drawn(s, 1)) == s.category_counts()["c"][1]
+    )
+
+
+@pytest.mark.parametrize("beta", [0.3, 0.5])
+def test_drawn_chunks_per_category_are_the_planned_counts(beta):
+    """What generate() returns, not only category_counts(), follows n_c^beta."""
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, beta)
+    w = {c: n**beta for c, n in {"a": 90, "b": 9, "c": 1}.items()}
+    for epoch in (1, 2, 3):
+        counts = _per_category(s.generate(s.seed + epoch))
+        for c, (n, m) in s.category_counts().items():
+            assert counts[c] == m
+            assert abs(m - 100 * w[c] / sum(w.values())) < 1

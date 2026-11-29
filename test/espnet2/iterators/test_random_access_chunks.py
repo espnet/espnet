@@ -389,17 +389,25 @@ def _with_categories(d, beta, train=True, batch_size=2):
 
 
 def test_upsampling_balances_categories_per_epoch(data):
-    """recA: 10 chunks (big), recB + recC: 4 + 1 (small); beta 0: 8 + 7 of 15."""
+    """recA: 10 chunks (big), recB + recC: 4 + 1 (small); beta 0: 8 + 7 of 15.
+
+    Every small chunk comes in every epoch (7 of 5), and every big chunk within
+    epochs 1 and 2 (8 of 10 per epoch, a cycle of 2 epochs).
+    """
     d, sigs = data
     factory = _with_categories(d, 0.0)
+    every_small = {f"recB-{s:010d}" for s in range(0, 4000, 1000)}
+    every_small.add("recC-0000000000")
+    big_seen = set()
     for epoch in (1, 2):
         ids = [i for ids, _ in factory.build_iter(epoch) for i in ids]
         assert len(ids) == 15
-        assert sum(i.startswith("recA-") for i in ids) == 8
+        big = [i for i in ids if i.startswith("recA-")]
+        assert len(big) == 8 and len(set(big)) == 8
+        big_seen |= set(big)
         small = [i for i in ids if not i.startswith("recA-")]
-        assert len(small) == 7 and set(small) <= {
-            f"{r}-{s:010d}" for r in ("recB", "recC") for s in range(0, 4000, 1000)
-        } | {"recC-0000000000"}
+        assert len(small) == 7 and set(small) == every_small
+    assert big_seen == {f"recA-{s:010d}" for s in range(0, 10000, 1000)}
     # the chunks still carry their own samples
     for ids, batch in factory.build_iter(1):
         for k, cid in enumerate(ids):
