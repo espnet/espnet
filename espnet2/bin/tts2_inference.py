@@ -451,8 +451,8 @@ def inference(
                 axes = fig.subplots(att_w.shape[0], att_w.shape[1])
                 if len(att_w) == 1:
                     axes = [[axes]]
-                for ax, att_w in zip(axes, att_w):
-                    for ax_, att_w_ in zip(ax, att_w):
+                for ax, att_w_row in zip(axes, att_w):
+                    for ax_, att_w_ in zip(ax, att_w_row):
                         ax_.imshow(att_w_.astype(np.float32), aspect="auto")
                         ax_.set_xlabel("Input")
                         ax_.set_ylabel("Output")

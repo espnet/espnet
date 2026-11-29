@@ -175,7 +175,7 @@ class SavingProxyForStorage:
         )
 
     def __reduce_ex__(self, protocol_version):
-        assert False, "this should be handled with out of band"
+        raise AssertionError("this should be handled with out of band")
 
 
 class SavingProxyForTensor:

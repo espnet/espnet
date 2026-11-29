@@ -198,9 +198,9 @@ class Speech2Speech:
                 st_subtask_beam_search.to(
                     device=device, dtype=getattr(torch, dtype)
                 ).eval()
-                for st_subtask_scorers in st_subtask_scorers.values():
-                    if isinstance(st_subtask_scorers, torch.nn.Module):
-                        st_subtask_scorers.to(
+                for st_subtask_scorer in st_subtask_scorers.values():
+                    if isinstance(st_subtask_scorer, torch.nn.Module):
+                        st_subtask_scorer.to(
                             device=device, dtype=getattr(torch, dtype)
                         ).eval()
                 logging.info(f"st_subtask Beam_search: {st_subtask_beam_search}")
@@ -704,8 +704,8 @@ def inference(
                     axes = fig.subplots(att_w.shape[0], att_w.shape[1])
                     if len(att_w) == 1:
                         axes = [[axes]]
-                    for ax, att_w in zip(axes, att_w):
-                        for ax_, att_w_ in zip(ax, att_w):
+                    for ax, att_w_row in zip(axes, att_w):
+                        for ax_, att_w_ in zip(ax, att_w_row):
                             ax_.imshow(att_w_.astype(np.float32), aspect="auto")
                             ax_.set_xlabel("Input")
                             ax_.set_ylabel("Output")
@@ -747,7 +747,7 @@ def inference(
                 st_subtask_wrtier["token"][key] = " ".join(
                     output_dict["st_subtask_token"]
                 )
-                st_subtask_wrtier["token_int"][key] == " ".join(
+                st_subtask_wrtier["token_int"][key] = " ".join(
                     map(str, output_dict["st_subtask_token_int"])
                 )
                 if output_dict.get("st_subtask_text") is not None:
