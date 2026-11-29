@@ -31,17 +31,21 @@ ${model_detail_section}
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("${hf_repo}")
-output = model("speech.wav")  # a path, a (rate, samples) pair, or an array
+model = InferenceModel.from_pretrained(${usage_model_args})
+output = model({"audio": "speech.wav"})  # a path, a (rate, samples) pair, or an array
 audio = output["resyn_audio"]  # the resynthesized Audio: audio.array (float32) at audio.rate
-
-# Any LACEAudioCoding argument replaces the packed one, e.g. the compression rate:
-model = InferenceModel.from_pretrained("${hf_repo}", rate=0.25)
 ```
 
 The input is encoded with the LACE codec at its compression rate and decoded
 back; it is resampled to the codec's rate and averaged to one channel before
 encoding.
+
+Any `LACEAudioCoding` argument replaces the packed one, for example the
+compression rate:
+
+```python
+model = InferenceModel.from_pretrained(${usage_model_args}, rate=0.25)
+```
 
 ## Packaging
 
