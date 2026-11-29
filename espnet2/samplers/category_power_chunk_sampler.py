@@ -7,6 +7,7 @@ import numpy as np
 from typeguard import typechecked
 
 from espnet2.samplers.abs_sampler import AbsSampler
+from espnet2.samplers.category_power_sampler import category_power_weights
 
 Chunk = Tuple[str, int, int]
 
@@ -21,6 +22,14 @@ class CategoryPowerChunkSampler(AbsSampler):
     :math:`N` chunks, of which category :math:`c` gets
 
     .. math:: m_c \approx N \frac{n_c^\beta}{\sum_{c'} n_{c'}^\beta}.
+
+    This is the power-law weighting of CategoryPowerSampler (``batch_type
+    catpow``; Pratap et al., "Scaling Speech Technology to 1,000+ Languages",
+    https://arxiv.org/abs/2305.13516) applied to chunks; both compute the
+    shares with ``category_power_weights``. Unlike CategoryPowerSampler, which
+    draws the category of each utterance at random, m_c is fixed (rounded so
+    that the m_c sum to N), so every epoch has the same number of chunks per
+    category.
 
     :math:`\beta = 1` keeps every chunk once (the sizes of the categories),
     :math:`\beta = 0` gives every category the same number of chunks. A category
@@ -71,10 +80,10 @@ class CategoryPowerChunkSampler(AbsSampler):
                 raise KeyError(f"{chunk[0]} is not in utt2category")
             self.category2chunks[utt2category[chunk[0]]].append(chunk)
         self.categories = sorted(self.category2chunks)
-        sizes = np.array([len(self.category2chunks[c]) for c in self.categories])
-        weights = sizes.astype(np.float64) ** upsampling_factor
+        sizes = [len(self.category2chunks[c]) for c in self.categories]
         self.num_drawn = self._round_to_total(
-            len(chunks) * weights / weights.sum(), len(chunks)
+            len(chunks) * category_power_weights(sizes, upsampling_factor),
+            len(chunks),
         )
         self.batch_size = batch_size
         self.num_batches = num_batches

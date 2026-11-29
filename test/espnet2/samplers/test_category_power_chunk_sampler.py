@@ -1,8 +1,14 @@
 from collections import Counter
 
+import numpy as np
 import pytest
 
 from espnet2.samplers.category_power_chunk_sampler import CategoryPowerChunkSampler
+from espnet2.samplers.category_power_sampler import (
+    CategoryDatasetPowerSampler,
+    CategoryPowerSampler,
+    category_power_weights,
+)
 
 
 def _chunks():
@@ -90,3 +96,41 @@ def test_bad_factor(beta):
 def test_sequence_without_category():
     with pytest.raises(KeyError):
         CategoryPowerChunkSampler(_chunks() + [("z", 0, 10)], UTT2CAT, 8, 0.5)
+
+
+@pytest.mark.parametrize("beta", [0.0, 0.3, 0.5, 1.0])
+def test_same_shares_as_category_power_sampler(tmp_path, beta):
+    """The chunk sampler gives each category catpow's share P(l), rounded.
+
+    One utterance per category whose size is the number of chunks of that
+    category, so that catpow's bins and the chunk counts are the same n_l.
+    CategoryDatasetPowerSampler with one dataset gives the same P(l | d).
+    """
+    sizes = {"a": 90, "b": 9, "c": 1}
+    (tmp_path / "category2utt").write_text("".join(f"{c} u{c}\n" for c in sizes))
+    (tmp_path / "shape").write_text("".join(f"u{c} {n}\n" for c, n in sizes.items()))
+    (tmp_path / "dataset2utt").write_text("d " + " ".join(f"u{c}" for c in sizes))
+    (tmp_path / "utt2dataset").write_text("".join(f"u{c} d\n" for c in sizes))
+    files = dict(
+        batch_bins=1000,
+        shape_files=[str(tmp_path / "shape")],
+        category2utt_file=str(tmp_path / "category2utt"),
+    )
+    catpow = CategoryPowerSampler(upsampling_factor=beta, **files)
+    by_dataset = CategoryDatasetPowerSampler(
+        category_upsampling_factor=beta,
+        dataset2utt_file=str(tmp_path / "dataset2utt"),
+        utt2dataset_file=str(tmp_path / "utt2dataset"),
+        **files,
+    )
+    chunk = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, beta)
+
+    probs = dict(zip(catpow.categories, catpow.category_probs))
+    assert probs == pytest.approx(by_dataset.dataset_category_probs["d"], abs=0)
+    expected = CategoryPowerChunkSampler._round_to_total(
+        100 * np.array([probs[c] for c in chunk.categories]), 100
+    )
+    assert chunk.num_drawn == expected
+    assert list(probs.values()) == list(
+        category_power_weights(list(sizes.values()), beta)
+    )
