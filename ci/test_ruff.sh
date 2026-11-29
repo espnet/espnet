@@ -15,4 +15,11 @@ if [ "$(ruff --version 2>/dev/null || true)" != "ruff ${version}" ]; then
     python3 -m pip install "ruff==${version}"
 fi
 ruff --version
-ruff check --output-format full .
+# CI installs third-party code in-tree: kaldi, moses, fairseq, ... under
+# tools/ and bats under test_utils/. ruff does not reliably skip them through
+# .gitignore there (a debian12 job reported 25,338 errors in them), so they
+# are excluded by path, as pycodestyle excluded them. The tracked files under
+# tools/ are still checked by the pre-commit hook.
+ruff check --output-format full \
+    --extend-exclude tools,test_utils/bats-core,test_utils/bats-support,test_utils/bats-assert \
+    .
