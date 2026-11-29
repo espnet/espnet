@@ -23,6 +23,12 @@ echo "::group::=== Run pycodestyle tests ==="
 pycodestyle --exclude "${exclude}" --show-source --show-pep8
 echo "::endgroup::"
 
+# Functions that modify their own mutable default argument. pre-commit.ci
+# runs the same check on changed files, but it is not a required check.
+echo "::group::=== Check mutated default arguments ==="
+python3 ci/check_mutated_defaults.py --repo .
+echo "::endgroup::"
+
 # test/espnet2/layers/test_create_adapter*.py build an S3prlFrontend at import
 # time, so the hubert_base checkpoint is fetched during pytest collection. When
 # huggingface.co rate limits the download, s3prl writes the HTML error page to

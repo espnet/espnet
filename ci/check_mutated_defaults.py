@@ -30,10 +30,15 @@ through an attribute the argument was stored in (`self.params = params`), or
 inside a nested function or class.
 
 Usage: check_mutated_defaults.py FILE [FILE ...]
+       check_mutated_defaults.py --repo DIR
+
+pre-commit passes the files to check. CI uses --repo, which checks every .py
+file under DIR except the directories in REPO_EXCLUDES.
 """
 
 import argparse
 import ast
+import os
 import sys
 
 # Methods of list, dict and set that modify the object in place.
@@ -57,6 +62,18 @@ MUTATING_METHODS = {
 }
 
 MUTABLE_CALLS = {"dict", "list", "set"}
+
+# Directories --repo skips, relative to the repository root: the vendored
+# code and docs that the pre-commit hook also excludes, plus tools/, which
+# holds installed environments (venv, kaldi) in CI. Hidden directories and
+# symbolic links are skipped as well.
+REPO_EXCLUDES = {
+    "doc",
+    "egs2/TEMPLATE/asr1/steps",
+    "egs2/TEMPLATE/asr1/utils",
+    "egs2/TEMPLATE/tts1/sid",
+    "tools",
+}
 
 # Nodes that open a new scope whose names are not the function's parameters.
 NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -265,12 +282,36 @@ def check_source(source, filename):
     return errors
 
 
+def repo_files(root):
+    """Return the .py files under root, skipping REPO_EXCLUDES, in sorted order."""
+    files = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = os.path.relpath(dirpath, root)
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if not d.startswith(".")
+            and os.path.normpath(os.path.join(rel, d)) not in REPO_EXCLUDES
+            and not os.path.islink(os.path.join(dirpath, d))
+        ]
+        files += [
+            os.path.join(dirpath, f)
+            for f in filenames
+            if f.endswith(".py") and not os.path.islink(os.path.join(dirpath, f))
+        ]
+    return sorted(files)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("files", nargs="+")
+    parser.add_argument("files", nargs="*")
+    parser.add_argument("--repo", help="check every .py file under this directory")
     args = parser.parse_args(argv)
+    if bool(args.files) == bool(args.repo):
+        parser.error("give either files or --repo")
+    files = repo_files(args.repo) if args.repo else args.files
     errors = []
-    for filename in args.files:
+    for filename in files:
         with open(filename, encoding="utf-8") as f:
             source = f.read()
         try:
@@ -279,6 +320,8 @@ def main(argv=None):
             errors.append(f"{filename}:{e.lineno}: cannot parse: {e.msg}")
     for error in errors:
         print(error)
+    if args.repo:
+        print(f"checked {len(files)} files, {len(errors)} errors")
     return 1 if errors else 0
 
 
