@@ -536,6 +536,53 @@ def test_skipped_discriminator_turn_drops_the_cache(tmp_path):
     assert model.generator_runs == 2
 
 
+def test_generator_outputs_of_a_skipped_batch_do_not_reach_the_next_one(
+    tmp_path, monkeypatch
+):
+    """With the discriminator first, a skipped batch leaves no G(x) behind."""
+    model = CoupledGANModel()
+    module, _ = make_module(tmp_path, model=model, gan={"generator_first": False})
+    skips = iter([True, False])
+    monkeypatch.setattr(module, "_should_skip_discriminator", lambda mode: next(skips))
+    seen = []
+    real_outputs = model._generator_outputs
+
+    def outputs(x):
+        """Record how many rows went in and how many came back."""
+        fake = real_outputs(x)
+        seen.append((x.shape[0], fake.shape[0]))
+        return fake
+
+    model._generator_outputs = outputs
+
+    module._step(make_batch([[0.1, 0.2], [0.5, 0.6]]), 0, "train")
+    assert model._cache is None
+    module._step(make_batch([[0.3, 0.4], [0.7, 0.8], [0.9, 1.0]]), 1, "train")
+
+    assert model._cache is None
+    assert seen == [(2, 2), (3, 3), (3, 3)]
+    assert model.generator_runs == 2
+
+
+def test_invalid_generator_loss_leaves_no_cached_outputs(tmp_path):
+    """A batch stopped by a bad generator loss does not hand G(x) to the next one."""
+    model = CoupledGANModel()
+    real_forward = model.forward
+
+    def forward(**kwargs):
+        """Poison the generator loss."""
+        out = real_forward(**kwargs)
+        if kwargs["forward_generator"]:
+            out["loss"] = out["loss"] * float("nan")
+        return out
+
+    model.forward = forward
+    module, _ = make_module(tmp_path, model=model, gan={"generator_first": True})
+
+    assert module._step(build_train_batch(module), 0, "train") is None
+    assert model._cache is None
+
+
 # ---------------- invalid losses ----------------
 
 

@@ -107,12 +107,13 @@ class GANLightningModule(ESPnetLightningModule):
         return normalized
 
     def _clear_model_cache(self) -> None:
-        """Drop the generator outputs a skipped discriminator turn left cached.
+        """Drop the generator outputs a batch left cached.
 
         espnet2 GAN models (gan_codec, gan_tts) keep generator outputs in
         ``_cache`` on the module that defines ``cache_generator_outputs``,
-        expecting the discriminator turn to consume and reset it. When that
-        turn is skipped, the stale cache must be dropped here.
+        expecting the second turn of the batch to consume and reset it. When
+        that turn does not run, the stale cache must be dropped here, which
+        ``_step`` does at the end of every batch.
 
         Note:
             Without this (``cache_generator_outputs: true`` plus
@@ -330,32 +331,41 @@ class GANLightningModule(ESPnetLightningModule):
         if bool(self._get_gan_option("no_forward_run", False)):
             return None
 
-        for turn_name, forward_generator in self._get_turn_order():
-            if turn_name == "discriminator" and self._should_skip_discriminator(mode):
-                self._clear_model_cache()
-                continue
+        try:
+            for turn_name, forward_generator in self._get_turn_order():
+                if turn_name == "discriminator" and self._should_skip_discriminator(
+                    mode
+                ):
+                    continue
 
-            forward_start = time.perf_counter()
-            step, stats, weight = self._forward_gan_turn(batch, forward_generator)
-            forward_time = time.perf_counter() - forward_start
+                forward_start = time.perf_counter()
+                step, stats, weight = self._forward_gan_turn(batch, forward_generator)
+                forward_time = time.perf_counter() - forward_start
 
-            any_invalid = self._check_nan_inf_loss([step.loss], batch_idx)
-            if any_invalid:
-                return None
+                any_invalid = self._check_nan_inf_loss([step.loss], batch_idx)
+                if any_invalid:
+                    return None
 
-            if mode == "train":
-                self._run_gan_optimizer_update(
-                    step=step,
-                    stats=stats,
-                    weight=weight,
-                    batch_idx=batch_idx,
-                    turn_name=turn_name,
-                    forward_time=forward_time,
-                )
-            else:
-                extra_stats = {
-                    f"{step.name}/loss": step.loss.detach(),
-                    f"{turn_name}_forward_time": forward_time,
-                }
-                self._log_stats(mode, stats, weight, extra_stats=extra_stats)
+                if mode == "train":
+                    self._run_gan_optimizer_update(
+                        step=step,
+                        stats=stats,
+                        weight=weight,
+                        batch_idx=batch_idx,
+                        turn_name=turn_name,
+                        forward_time=forward_time,
+                    )
+                else:
+                    extra_stats = {
+                        f"{step.name}/loss": step.loss.detach(),
+                        f"{turn_name}_forward_time": forward_time,
+                    }
+                    self._log_stats(mode, stats, weight, extra_stats=extra_stats)
+        finally:
+            # The second turn of a batch consumes the generator outputs the
+            # first one cached. When it does not run (the discriminator turn
+            # is skipped, or a bad loss ends the batch), they are dropped
+            # here, whichever turn comes first, so the next batch never
+            # reuses them.
+            self._clear_model_cache()
         return None
