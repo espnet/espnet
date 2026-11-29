@@ -29,6 +29,7 @@ from espnet2.legacy.nets.scorers.ctc import CTCPrefixScorer
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.s2t.ctc_utils import buffered_frame_counts
+from espnet2.s2t.preprocessor_conf import train_preprocessor_conf
 from espnet2.tasks.lm import LMTask
 from espnet2.tasks.s2t import S2TTask
 from espnet2.text.build_tokenizer import build_tokenizer
@@ -364,10 +365,12 @@ class Speech2Text:
         if self.ctc_only:
             from espnet2.tasks.s2t_ctc import S2TTask as S2TCTCTask
 
+            task = S2TCTCTask
             s2t_model, s2t_train_args = S2TCTCTask.build_model_from_file(
                 s2t_train_config, s2t_model_file, device
             )
         else:
+            task = S2TTask
             s2t_model, s2t_train_args = S2TTask.build_model_from_file(
                 s2t_train_config, s2t_model_file, device
             )
@@ -608,7 +611,7 @@ class Speech2Text:
 
         self.s2t_model = s2t_model
         self.s2t_train_args = s2t_train_args
-        self.preprocessor_conf = s2t_train_args.preprocessor_conf
+        self.preprocessor_conf = train_preprocessor_conf(task, s2t_train_args)
         self.converter = converter
         self.tokenizer = tokenizer
         self.beam_search = beam_search
@@ -849,8 +852,12 @@ class Speech2Text:
             device=self.device,
         )
 
-    def _encode(self, speech, text_prev, lang_sym, task_sym):
-        """Encoder output for a batch of utterances, whichever model this is."""
+    def _encode(self, speech, text_prev, lang_sym, task_sym, audio_frames=False):
+        """Encoder output for a batch of utterances, whichever model this is.
+
+        With `audio_frames`, the positions the OWSM-CTC prefix (language and
+        task) occupies are dropped, so row i is audio frame i for either model.
+        """
         if self.ctc_only:
             batch = self._ctc_batch(speech, text_prev, lang_sym, task_sym)
         else:
@@ -870,6 +877,8 @@ class Speech2Text:
         intermediate_outs = None
         if isinstance(enc, tuple):
             enc, intermediate_outs = enc
+        if audio_frames and self.ctc_only:
+            enc = self.s2t_model.frames(enc, batch["prefix"])
         return enc, intermediate_outs
 
     def _collapse_ctc_path(self, enc: torch.Tensor) -> ListOfHypothesis:
@@ -1200,10 +1209,15 @@ class Speech2Text:
         The training buffer and context durations must cover whole encoder
         frames; otherwise a ValueError is raised instead of accumulating drift.
         An omitted context defaults to two seconds rounded to the nearest frame.
+        `lang_sym` and `task_sym` only matter to an OWSM-CTC model, whose encoder
+        is conditioned on them. A model without a CTC head, such as an
+        encoder-decoder model trained with ctc_weight 0, raises a ValueError.
         """
+        if getattr(self.s2t_model, "ctc", None) is None:
+            raise ValueError(
+                "this model has no CTC head, so there are no CTC posteriors to read"
+            )
         speech = self.read_audio(speech)
-        lang_id = self.converter.token2id[lang_sym or self.lang_sym]
-        task_id = self.converter.token2id[task_sym or self.task_sym]
 
         buffer_len_in_secs = self.preprocessor_conf["speech_length"]
         if context_len_in_secs is None:
@@ -1231,30 +1245,10 @@ class Speech2Text:
         kept = []
         for idx in range(0, batched.size(0), batch_size):
             window = batched[idx : idx + batch_size]
-            n = window.size(0)
-            prev = torch.tensor([self.s2t_model.na], dtype=torch.long).repeat(n, 1)
-            prefix = torch.tensor([lang_id, task_id], dtype=torch.long).repeat(n, 1)
-            batch = to_device(
-                {
-                    "speech": window,
-                    "speech_lengths": window.new_full(
-                        [n], dtype=torch.long, fill_value=window.size(1)
-                    ),
-                    "text_prev": prev,
-                    "text_prev_lengths": prev.new_full(
-                        [n], dtype=torch.long, fill_value=prev.size(1)
-                    ),
-                    "prefix": prefix,
-                    "prefix_lengths": prefix.new_full(
-                        [n], dtype=torch.long, fill_value=prefix.size(1)
-                    ),
-                },
-                device=self.device,
+            # the "not available" id itself: a tokenizer may split the string
+            enc, _ = self._encode(
+                window, [self.s2t_model.na], lang_sym, task_sym, audio_frames=True
             )
-            enc, _ = self.s2t_model.encode(**batch)
-            if isinstance(enc, tuple):
-                enc = enc[0]
-            enc = self.s2t_model.frames(enc, prefix)
             frames = self.s2t_model.ctc.log_softmax(enc)
             # A buffer is context + chunk + context. Keep exactly its middle
             # chunk_frames, starting at context_frames. The convolutional
