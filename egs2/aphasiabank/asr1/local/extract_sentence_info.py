@@ -148,7 +148,7 @@ def main():
                     elif args.tag_insertion == "both":
                         trans = f"[{aphasia_type}] {trans} [{aphasia_type}]"
                     else:
-                        assert False
+                        raise AssertionError
 
                 if lang is not None:
                     trans = f"[{lang}] {trans}"

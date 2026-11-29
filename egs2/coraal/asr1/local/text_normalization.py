@@ -152,7 +152,7 @@ def normalize_text(text):
 
     # general string cleaning
     text = re.sub(
-        r"([a-z])\-([a-z])", r"\1 \2", text, 0, re.IGNORECASE
+        r"([a-z])\-([a-z])", r"\1 \2", text, flags=re.IGNORECASE
     )  # replace inter-word hyphen with space
 
     # replace special characters (punctuation) with space, except $ and apostrophes

@@ -363,14 +363,14 @@ def main_body():
     if cfg["speech_dir"] != "None":
         clean_dir = cfg["speech_dir"]
     if not os.path.exists(clean_dir):
-        assert False, "Clean speech data is required"
+        raise AssertionError("Clean speech data is required")
 
     noise_dir = os.path.join(os.path.dirname(__file__), "datasets/noise")
 
     if cfg["noise_dir"] != "None":
         noise_dir = cfg["noise_dir"]
     if not os.path.exists:
-        assert False, "Noise data is required"
+        raise AssertionError("Noise data is required")
 
     params["n_jobs"] = int(cfg["nj"])
     params["fs"] = int(cfg["sampling_rate"])

@@ -96,7 +96,7 @@ def pypinyin_g2p_phone_without_prosody(text):
                     if final == "ue":
                         final = "ve"
                     if final == "u":
-                        final == "v"
+                        final = "v"
                 else:
                     final = "i" + final
                 phones.append(final)

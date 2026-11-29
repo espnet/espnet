@@ -66,7 +66,7 @@ def compare(key, score, label, silence=["<AP>", "<SP>"]):
         for p in phns:
             if index >= len(label):
                 pattern = r"_[0]*"
-                key_name = re.split(pattern, key[:-5], 1)[-1]
+                key_name = re.split(pattern, key[:-5], maxsplit=1)[-1]
                 print(
                     "Error in {}, copy this code to `get_error_dict`"
                     ' in prep_segments.py under `if input_type == "xml"`.\n'
@@ -88,7 +88,7 @@ def compare(key, score, label, silence=["<AP>", "<SP>"]):
                 )
     if index != len(label):
         pattern = r"_[0]*"
-        key_name = re.split(pattern, key[:-5], 1)[-1]
+        key_name = re.split(pattern, key[:-5], maxsplit=1)[-1]
         print(
             "Error in {}, copy this code to `get_error_dict` in prep_segments.py"
             ' under `if input_type == "hts"`.\n'
