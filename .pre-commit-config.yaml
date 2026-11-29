@@ -31,3 +31,18 @@ repos:
     hooks:
     -   id: isort
         exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)
+
+-   repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+    -   id: ruff-check
+        # Only the two rules that catch an __all__ that breaks star-import:
+        # PLE0604 (an object instead of a name string) and F822 (a name the
+        # module does not define). flake8 has no equivalent of the first and
+        # pyflakes skips the second in __init__.py, and ci/test_import_all.py
+        # never reads __all__. --preview is what makes ruff apply F822 to
+        # __init__.py; without it the rule skips those files as pyflakes does.
+        # It also flags a submodule named in a package's __all__, which
+        # star-import does load: mark that name with `# noqa: F822`.
+        args: [--preview, --select, "PLE0604,F822"]
+        exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)
