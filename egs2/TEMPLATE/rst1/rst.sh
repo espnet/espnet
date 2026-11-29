@@ -214,8 +214,12 @@ if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ]; then
         _dir=${expdir}/inference_${test_set}
         _logdir=${_dir}/logdir
         mkdir -p "${_logdir}" "${_dir}/wav"
-        # Each utterance is restored on its own, so the outputs do not depend on
-        # which job an utterance is in: the keys can be split by length.
+        # Each utterance is restored on its own and deterministically: the
+        # feature predictor and the supported vocoders run in eval mode and draw
+        # no random numbers from a job-wide sequence. So an utterance's output
+        # does not depend on which job it is in, and the keys can be split by
+        # length. A sampling decoder or vocoder (e.g. diffusion) would break
+        # this; split by line count for it, as enh.sh does for diffusion_model.
         _nj=$(min "${inference_nj}" "$(wc -l < "${_data}/wav.scp")")
         split_scps=()
         for n in $(seq "${_nj}"); do
