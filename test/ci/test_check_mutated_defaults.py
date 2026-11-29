@@ -83,8 +83,13 @@ def test_flags_copy_made_after_the_modification():
     "copy_line",
     [
         "params = copy.deepcopy(params)",
+        "params = copy.copy(params)",
+        "params = deepcopy(params)",
         "params = dict(params)",
+        "params = dict(params, b=0)",
+        "params = params.copy()",
         "params = {**params}",
+        "params = {k: v for k, v in params.items()}",
         "params: dict = dict(params)",
     ],
 )
@@ -184,6 +189,29 @@ def test_main_reports_files_and_exit_status(tmp_path, capsys):
         """
         def f(params={}):
             return [p for params in [params.setdefault("x", [])] for p in params]
+        """,
+        # A later iterable is evaluated before its own target is bound.
+        """
+        def f(xs=(1,), params={}):
+            return [y for x in xs for params in params.setdefault("x", [])]
+        """,
+        # Rebinding to the same object is not a copy.
+        """
+        def f(params={}):
+            params = params
+            params.update(x=1)
+        """,
+        # `or` returns the default itself when it is not empty.
+        """
+        def f(params={"a": 1}):
+            params = params or {}
+            params.update(x=1)
+        """,
+        # A conditional expression may return the default itself.
+        """
+        def f(flag=False, params={}):
+            params = dict(params) if flag else params
+            params.update(x=1)
         """,
     ],
 )

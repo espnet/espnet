@@ -16,10 +16,14 @@ is to copy the argument at the top of the function:
 
     params = copy.deepcopy(params)
 
-An assignment to the parameter name counts as that copy when it is a
-statement directly in the function body (not inside an if, loop, try or with)
-and it ends before the modification starts. A comprehension whose own loop
-variable has the parameter's name does not touch the parameter.
+An assignment to the parameter name counts as that copy when its value is
+a new object (a copy call such as `copy.deepcopy(x)`, `dict(x)`, `list(x)`,
+`set(x)` or `x.copy()`, or a list, dict or set display or comprehension), it
+is a statement directly in the function body (not inside an if, loop, try or
+with), and it ends before the modification starts. `params = params` and
+`params = params or {}` keep the default object and do not count. Inside a
+comprehension, a loop variable with the parameter's name hides the parameter
+from the point that loop binds it.
 
 Not detected: a modification made by a function the argument is passed to,
 through an attribute the argument was stored in (`self.params = params`), or
@@ -107,8 +111,9 @@ def own_scope(func):
     """Yield (node, shadowed) for the nodes in the body of func.
 
     Nested functions and classes are skipped. Inside a comprehension,
-    shadowed holds the names its own loop variables bind; the iterable of
-    its first generator is evaluated outside it and is not shadowed.
+    shadowed holds the names its loop variables have bound so far: each
+    generator's iterable is evaluated before its own target is bound, so it
+    sees only the targets of the generators before it.
     """
     stack = [
         (node, frozenset()) for node in func.body if not isinstance(node, NESTED_SCOPES)
@@ -117,12 +122,11 @@ def own_scope(func):
         node, shadowed = stack.pop()
         yield node, shadowed
         if isinstance(node, COMPREHENSIONS):
-            inner = shadowed | bound_names(g.target for g in node.generators)
-            stack.append((node.generators[0].iter, shadowed))
-            for i, generator in enumerate(node.generators):
+            inner = shadowed
+            for generator in node.generators:
+                stack.append((generator.iter, inner))
+                inner = inner | bound_names([generator.target])
                 stack.append((generator.target, inner))
-                if i > 0:
-                    stack.append((generator.iter, inner))
                 stack.extend((cond, inner) for cond in generator.ifs)
             if isinstance(node, ast.DictComp):
                 stack += [(node.key, inner), (node.value, inner)]
@@ -181,11 +185,43 @@ def modifications(func, names):
     return modified
 
 
-def copies(func, names):
-    """Map each name to the end positions of the statements that rebind it.
+COPY_FUNCTIONS = {"copy", "deepcopy"}
 
-    Only assignments directly in the function body count, so a copy made in
-    one branch of an if does not cover a modification on the other path.
+
+def is_new_object(value):
+    """Return True if the expression always evaluates to a newly built object.
+
+    That is a list, dict or set display or comprehension, a call of dict(),
+    list(), set(), copy() or deepcopy() (also as copy.copy and copy.deepcopy),
+    or a .copy() method call.
+    """
+    if isinstance(
+        value,
+        (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp),
+    ):
+        return True
+    if not isinstance(value, ast.Call):
+        return False
+    func = value.func
+    if isinstance(func, ast.Name):
+        return func.id in MUTABLE_CALLS | COPY_FUNCTIONS
+    if isinstance(func, ast.Attribute):
+        if func.attr == "copy" and not value.args and not value.keywords:
+            return True
+        return (
+            func.attr in COPY_FUNCTIONS
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "copy"
+        )
+    return False
+
+
+def copies(func, names):
+    """Map each name to the end positions of the statements that copy it.
+
+    A copy is an assignment of a new object (see is_new_object) directly in
+    the function body, so a copy made in one branch of an if does not cover
+    a modification on the other path.
     """
     rebound = {name: [] for name in names}
     for node in func.body:
@@ -194,6 +230,8 @@ def copies(func, names):
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
             targets = [node.target]
         else:
+            continue
+        if not is_new_object(node.value):
             continue
         for name in bound_names(targets) & names:
             rebound[name].append((node.end_lineno, node.end_col_offset))
