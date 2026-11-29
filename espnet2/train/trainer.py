@@ -61,6 +61,31 @@ except Exception:
     s3prl = None
 
 
+def check_adapter_options(
+    adapter: Optional[str], use_adapter: bool, save_strategy: str
+) -> None:
+    """Raise if the adapter options cannot be trained or saved.
+
+    ``adapter_only`` is rejected for ``lora``: ``create_adapter`` ends in
+    ``model.eval()``, which merges the zero-initialized LoRA delta into the
+    frozen weights, and the SVD-based backends keep their factors in buffers
+    that ``lora_state_dict`` does not save. An adapter-only checkpoint
+    therefore loads back without any effect of the adapter.
+    """
+    if not use_adapter:
+        return
+    if adapter == "houlsby" and s3prl is None:
+        print("Error: S3PRL is not properly installed.")
+        print("Please install S3PRL: cd ${MAIN_ROOT}/tools && make s3prl.done")
+        raise RuntimeError("Requiring S3PRL. ")
+    if adapter == "lora" and save_strategy == "adapter_only":
+        raise ValueError(
+            "save_strategy 'adapter_only' is not supported for adapter 'lora': "
+            "the saved checkpoint cannot be loaded back. "
+            "Use 'all' or 'required_grad_only'."
+        )
+
+
 @dataclasses.dataclass
 class TrainerOptions:
     ngpu: int
@@ -206,11 +231,7 @@ class Trainer:
         adapter = getattr(trainer_options, "adapter", None)
         use_adapter = getattr(trainer_options, "use_adapter", False)
         save_strategy = getattr(trainer_options, "save_strategy", "all")
-        if use_adapter:
-            if adapter == "houlsby" and s3prl is None:
-                print("Error: S3PRL is not properly installed.")
-                print("Please install S3PRL: cd ${MAIN_ROOT}/tools && make s3prl.done")
-                raise RuntimeError("Requiring S3PRL. ")
+        check_adapter_options(adapter, use_adapter, save_strategy)
 
         if trainer_options.resume and (output_dir / "checkpoint.pth").exists():
             cls.resume(

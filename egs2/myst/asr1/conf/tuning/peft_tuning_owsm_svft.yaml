@@ -144,9 +144,4 @@ adapter_conf:
     dropout_rate: 0.0
     adapter_type: svft        # SVFT: train a banded matrix in the SVD basis
     off_diag: 0               # 0 = diagonal only (SVFT-plain); >0 adds band width
-    # NOTE: upstream espnet flattened Conv2dSubsampling -- `encoder.embed.out`
-    # is now a plain Linear (was Sequential(Linear, PosEnc) on the fork's
-    # base), so the old `"embed.out.0"` target matches nothing in current
-    # upstream. Updated to `"embed.out"`. `decoder.embed.0` still matches
-    # (decoder.embed is still a Sequential).
-    target_modules: ["attn.linear_q", "attn.linear_k", "attn.linear_v", "attn.linear_out", "embed.out", "cgmlp.channel_proj1.0", "cgmlp.channel_proj2", "feed_forward.w_1", "feed_forward.w_2", "feed_forward_macaron.w_1", "feed_forward_macaron.w_2", "merge_proj", "decoder.embed.0", "output_layer"]
+    target_modules: ["attn.linear_q", "attn.linear_k", "attn.linear_v", "attn.linear_out", "embed.out", "cgmlp.channel_proj1.0", "cgmlp.channel_proj2", "feed_forward.w_1", "feed_forward.w_2", "feed_forward_macaron.w_1", "feed_forward_macaron.w_2", "merge_proj", "output_layer"]

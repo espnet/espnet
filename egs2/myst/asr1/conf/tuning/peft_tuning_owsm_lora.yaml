@@ -143,4 +143,4 @@ adapter_conf:
     alpha: 64
     dropout_rate: 0.0
     adapter_type: lora        # picks espnet2.layers.lora.Linear (vanilla LoRA)
-    target_modules: ["attn.linear_q", "attn.linear_k", "attn.linear_v", "attn.linear_out", "embed.out", "cgmlp.channel_proj1.0", "cgmlp.channel_proj2", "feed_forward.w_1", "feed_forward.w_2", "feed_forward_macaron.w_1", "feed_forward_macaron.w_2", "merge_proj", "decoder.embed.0", "output_layer"]
+    target_modules: ["attn.linear_q", "attn.linear_k", "attn.linear_v", "attn.linear_out", "embed.out", "cgmlp.channel_proj1.0", "cgmlp.channel_proj2", "feed_forward.w_1", "feed_forward.w_2", "feed_forward_macaron.w_1", "feed_forward_macaron.w_2", "merge_proj", "output_layer"]

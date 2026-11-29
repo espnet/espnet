@@ -287,7 +287,7 @@ class DoraLinear(nn.Linear, LoRALayer):
             result += (
                 m_over_norm
                 * (
-                    self.lora_dropout(x)
+                    dropout_x
                     @ self.lora_A.transpose(0, 1)
                     @ self.lora_B.transpose(0, 1)
                 )

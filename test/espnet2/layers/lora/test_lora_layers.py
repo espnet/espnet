@@ -377,3 +377,28 @@ def test_ssvd_rotation_map_cayley_is_orthogonal():
 def test_ssvd_rotation_map_validation():
     with pytest.raises(ValueError, match="rotation_map"):
         _make_layer(SSVDLinear, rotation_map="expm")
+
+
+def test_dora_forward_uses_one_dropout_mask():
+    """The W term and the BA term of DoRA see the same dropped-out input."""
+    layer = _make_layer(DoraLinear, lora_dropout=0.5)
+    torch.nn.init.normal_(layer.lora_B)
+    layer.train()
+    x = torch.randn(BATCH, IN_FEATURES)
+    layer(x)  # initialises the magnitude from the pretrained weight
+
+    torch.manual_seed(0)
+    y = layer(x)
+
+    torch.manual_seed(0)
+    dropout_x = layer.lora_dropout(x)
+    delta = layer.lora_B @ layer.lora_A * layer.scaling
+    m_over_norm = layer.lora_m.view(-1) / torch.linalg.norm(
+        layer.weight + delta, dim=1
+    )
+    expected = (
+        torch.nn.functional.linear(x, layer.weight, layer.bias)
+        + (m_over_norm - 1) * torch.nn.functional.linear(dropout_x, layer.weight)
+        + m_over_norm * torch.nn.functional.linear(dropout_x, delta)
+    )
+    torch.testing.assert_close(y, expected)
