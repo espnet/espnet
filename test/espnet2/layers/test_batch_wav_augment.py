@@ -1545,3 +1545,18 @@ def test_lowpass_cutoff_above_nyquist_is_refused_only_when_used():
     BatchWavAugment(
         telephone_apply_prob=1.0, fs=8000, telephone_cutoff_range="3400_3950"
     )
+
+
+def test_additive_weighting_by_duration(tmp_path):
+    """Weighting by duration draws a recording in proportion to its length."""
+    scp = write_noises(tmp_path, [(1000, 1), (9000, 1)])
+    lengths = torch.full((20000,), 800)
+    for weighting, share in (("file", 0.5), ("duration", 0.9)):
+        aug = BatchWavAugment(
+            noise_scp=scp, noise_apply_prob=1.0, additive_weighting=weighting
+        ).train()
+        torch.manual_seed(0)
+        which = aug.draw(lengths)["noise_which"]
+        assert abs(which.float().mean().item() - share) < 0.02, weighting
+    with pytest.raises(ValueError, match="additive_weighting"):
+        BatchWavAugment(noise_scp=scp, additive_weighting="hours")

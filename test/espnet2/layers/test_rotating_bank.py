@@ -43,7 +43,7 @@ def big_pool(tmp_path):
 
 def test_subset_respects_caps_and_draws_sources_in_turn(tmp_path):
     pool = Pool(big_pool(tmp_path), "noise=2,babble=0.5")
-    sub = pool.draw((0, 0, 0))
+    sub = pool.subset((0, 0), 0)
     hours = {
         k: sum(r.duration_s for r in sub if r.kind == k) / 3600
         for k in ("noise", "babble")
@@ -55,14 +55,68 @@ def test_subset_respects_caps_and_draws_sources_in_turn(tmp_path):
     assert sum(r.source == "small" for r in sub) == 3
 
 
-def test_same_seed_same_subset_other_seed_other_subset(tmp_path):
+def test_same_seed_and_k_same_subset_whatever_was_drawn_before(tmp_path):
     pool = Pool(big_pool(tmp_path), "noise=2,babble=0.5")
-    a = [r.id for r in pool.draw((7, 3, 1))]
+    a = [r.id for r in pool.subset((7, 1), 3)]
+    fresh = Pool(big_pool(tmp_path), "noise=2,babble=0.5")
+    for k in range(6):  # drawn after k = 0..5 or directly: the same subset 3
+        fresh.subset((7, 1), k)
+    assert a == [r.id for r in fresh.subset((7, 1), 3)]
     assert a == [
-        r.id for r in Pool(big_pool(tmp_path), "noise=2,babble=0.5").draw((7, 3, 1))
+        r.id for r in Pool(big_pool(tmp_path), "noise=2,babble=0.5").subset((7, 1), 3)
     ]
-    assert a != [r.id for r in pool.draw((7, 4, 1))]
-    assert a != [r.id for r in pool.draw((7, 3, 2))]  # another rank
+    assert a != [r.id for r in pool.subset((7, 1), 4)]
+    assert a != [r.id for r in pool.subset((7, 2), 3)]  # another rank
+
+
+def coverage_pool(tmp_path):
+    """Two noise sources of 40 and 7 files of 60 s, and 10 babble files."""
+    rows = [(f"a{i}", "x", "noise", "big", "CC0-1.0", 60, 0) for i in range(40)]
+    rows += [(f"b{i}", "x", "noise", "small", "CC0-1.0", 60, 0) for i in range(7)]
+    rows += [(f"c{i}", "x", "babble", "crowd", "CC0-1.0", 60, 1) for i in range(10)]
+    return write_pool(tmp_path, rows)
+
+
+def test_walk_covers_each_source_before_repeating_a_file(tmp_path):
+    """Each source comes as one permutation per pass, across subsets.
+
+    Subsets of 10 noise and 3 babble files: in the draws from a source, no file
+    repeats until every file of the source has come once.
+    """
+    pool = Pool(coverage_pool(tmp_path), {"noise": 10 / 60, "babble": 3 / 60})
+    by_source = {}
+    for k in range(40):
+        sub = pool.subset((0, 0), k)
+        assert len({r.id for r in sub}) == len(sub)  # no file twice in a subset
+        for r in sub:
+            by_source.setdefault(r.source, []).append(r.id)
+    sizes = {"big": 40, "small": 7, "crowd": 10}
+    for source, ids in by_source.items():
+        n = sizes[source]
+        passes = [ids[i : i + n] for i in range(0, len(ids) - n + 1, n)]
+        assert len(passes) >= 2
+        for p in passes:  # every whole pass is the whole source
+            assert len(set(p)) == n
+        assert passes[0] != passes[1]  # a new order for each pass
+    # the sources take turns: 5 of each of the two noise sources per subset
+    assert len(by_source["big"]) == len(by_source["small"]) == 40 * 5
+
+
+def test_walk_reaches_the_whole_pool_in_the_fewest_subsets(tmp_path):
+    """The independent draws of before needed many subsets to see every file."""
+    pool = Pool(coverage_pool(tmp_path), {"noise": 10 / 60, "babble": 3 / 60})
+    seen = set()
+    for k in range(8):  # 40 big files at 5 per subset
+        seen |= {r.id for r in pool.subset((0, 0), k) if r.source == "big"}
+    assert len(seen) == 40
+
+
+def test_a_cap_above_the_pool_takes_every_file_once(tmp_path):
+    pool = Pool(coverage_pool(tmp_path), {"noise": 100, "babble": 100})
+    for k in range(3):
+        assert sorted(r.id for r in pool.subset((0, 0), k)) == sorted(
+            r.id for r in pool.rows
+        )
 
 
 @pytest.mark.parametrize("kind", ["noise", "music", "human_nonspeech"])

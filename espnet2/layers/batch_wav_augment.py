@@ -10,10 +10,11 @@ per utterance on the CPU in the data loader workers. For each utterance:
    back to the power of step 1.
 3. With probability ``noise_apply_prob``, add a random noise at a random offset,
    repeated when it is shorter than the utterance, at an SNR drawn uniformly from
-   ``noise_db_range`` relative to the power of step 1. Every recording of the
-   list is equally likely, whatever its length or source: a source with more
-   files is drawn more often (a rotating pool, below, caps the hours per kind and
-   fills them source by source instead).
+   ``noise_db_range`` relative to the power of step 1. By default every
+   recording of the list is equally likely, whatever its length or source;
+   ``additive_weighting="duration"`` draws in proportion to the length instead.
+   A source with more files is drawn more often either way: a rotating pool
+   (below) caps the hours per kind and fills them source by source.
 4. With probability ``music_apply_prob``, add a random recording of a second
    list (``music_scp``) the same way, at an SNR drawn from its own
    ``music_db_range``.
@@ -34,18 +35,17 @@ per utterance on the CPU in the data loader workers. For each utterance:
 Rotating banks: with ``noise_pool`` (or ``music_pool``) instead of a fixed list, the
 bank is a capped subset of a larger pool (espnet2.layers.rotating_bank.Pool: hours per
 kind in ``noise_pool_hours``, drawn source by source), redrawn every
-``rotate_every_steps`` training steps. Subset k is drawn with the seed (rotate_seed, k,
-rank), loaded on a background thread into host memory (pinned with
-rotate_pin_memory) while subset k - 1 is in use, and swapped in at step
+``rotate_every_steps`` training steps. Subset k is the k-th of a walk through the pool
+with the seed (rotate_seed, rank), loaded on a background thread into host memory
+(pinned with rotate_pin_memory) while subset k - 1 is in use, and swapped in at step
 k * rotate_every_steps: the old device copy is freed before the new one is made, so
 the device holds one bank at the cap. The step counter is a buffer
 (``rotate_step``, in the state dict), so a resumed training continues with the
 subsets it would have drawn. Each swap logs the subset's hours by kind, source and
 licence, the share of the pool drawn so far, and the time spent waiting and copying;
-with ``rotate_log`` it also appends them to that TSV (one file per rank). Each
-subset is drawn independently of the earlier ones, so a file of the pool may be
-drawn again before every file has been drawn once; the logged share of the pool
-shows how much a training has covered.
+with ``rotate_log`` it also appends them to that TSV (one file per rank). The walk
+draws each source without replacement across subsets: a file of a source comes again
+only after every file of that source has come once (Pool.subset).
 
 The labels are not changed: none of the steps moves the speech in time.
 
@@ -208,6 +208,11 @@ class BatchWavAugment(torch.nn.Module):
             utterance; at most fs / 2 (8000 at 16 kHz, where the filter keeps the
             full band).
         lowpass_transition_hz: Width in Hz of its raised-cosine transition.
+        additive_weighting: How a recording of the noise or music bank is drawn.
+            "file" (default): every recording equally likely, as
+            CommonPreprocessor does. "duration": in proportion to its length,
+            so every second of the bank is equally likely and a few long
+            recordings are not drawn as rarely as each of many short ones.
     """
 
     def __init__(
@@ -246,6 +251,7 @@ class BatchWavAugment(torch.nn.Module):
         rotate_seed: int = 0,
         rotate_log: Optional[str] = None,
         rotate_pin_memory: bool = False,
+        additive_weighting: str = "file",
     ):
         """Check the options; the lists and pools are read at the first step."""
         super().__init__()
@@ -273,6 +279,11 @@ class BatchWavAugment(torch.nn.Module):
         self.noise_db_low, self.noise_db_high = _db_range(
             "noise_db_range", noise_db_range
         )
+        if additive_weighting not in ("file", "duration"):
+            raise ValueError(
+                f"additive_weighting must be file or duration: {additive_weighting}"
+            )
+        self.additive_weighting = additive_weighting
         self.music_scp = music_scp
         self.music_apply_prob = music_apply_prob if (music_scp or music_pool) else 0.0
         self.music_db_low, self.music_db_high = _db_range(
@@ -359,6 +370,7 @@ class BatchWavAugment(torch.nn.Module):
             f"fs={self.fs}, keep_on_device={self.keep_on_device}, "
             f"music_scp={self.music_scp}, music_apply_prob={self.music_apply_prob}, "
             f"music_db_range=({self.music_db_low}, {self.music_db_high}), "
+            f"additive_weighting={self.additive_weighting}, "
             f"telephone_apply_prob={self.telephone_apply_prob}, "
             f"telephone_cutoff_range=({self.telephone_cutoff_low}, "
             f"{self.telephone_cutoff_high}), "
@@ -456,8 +468,8 @@ class BatchWavAugment(torch.nn.Module):
         from espnet2.layers.rotating_bank import Pool  # noqa: F401
 
         pool = self._pools[kind]
-        seed = (self.rotate_seed, k, self._rank(), 0 if kind == "noise" else 1)
-        rows = pool.draw(seed)
+        seed = (self.rotate_seed, self._rank(), 0 if kind == "noise" else 1)
+        rows = pool.subset(seed, k)
         bank, starts, lengths = self._load_entries(
             kind, [(r.id, r.path) for r in rows], f"{pool.path} subset {k}"
         )
@@ -762,7 +774,12 @@ class BatchWavAugment(torch.nn.Module):
             if prob <= 0:
                 continue
             _, _, noise_lengths = self.bank(kind, torch.device("cpu"))
-            which = torch.randint(len(noise_lengths), (batch_size,))
+            if self.additive_weighting == "duration":
+                which = torch.multinomial(
+                    noise_lengths.double(), batch_size, replacement=True
+                )
+            else:
+                which = torch.randint(len(noise_lengths), (batch_size,))
             u = torch.rand(batch_size)
             draws[f"{kind}_apply"] = torch.rand(batch_size) < prob
             draws[f"{kind}_which"] = which

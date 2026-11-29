@@ -7,13 +7,21 @@ speech, singing or vocals). ``caps`` gives the hours to draw per kind, e.g.
 "babble", and a kind it has no cap for: nothing that is speech can enter a noise or
 music bank by accident.
 
-draw(seed) returns a subset whose hours per kind reach the kind's cap, drawn source by
-source in turn (in a random order within each source, from the seed), so that no source
-fills the cap alone. The same seed gives the same subset.
+subset(seed, k) returns subset k, whose hours per kind reach the kind's cap, drawn
+source by source in turn, so that no source fills the cap alone. Each source is walked
+without replacement across subsets: its files come in a random order (a permutation per
+pass, from the seed, the kind, the source and the pass), and a file comes again only
+after every file of its source has come once, and a source with fewer hours than the
+others starts its next pass sooner. A subset holds each file at most once: when a pass
+starts within a subset, the files already in the subset go last in it. The turn of
+the sources also carries over from one subset to the next. The same seed and k give
+the same subset, whatever subsets were drawn before (a resumed training replays the
+walk up to k).
 """
 
 import collections
 import csv
+import threading
 from dataclasses import dataclass
 from typing import Dict, List, Sequence
 
@@ -88,31 +96,84 @@ class Pool:
         self.kinds = sorted(self.caps)
         self.hours = sum(r.duration_s for r in self.rows) / 3600
 
-    def draw(self, seed: Sequence[int]) -> List[PoolRow]:
-        """Return the capped subset of every kind for this seed (a sequence of ints)."""
-        out = []
-        for ki, kind in enumerate(self.kinds):
-            rng = np.random.default_rng(np.random.SeedSequence(list(seed) + [ki]))
+        # by kind: the sources (sorted) and their files in pool order
+        self._sources: Dict[str, List[List[PoolRow]]] = {}
+        for kind in self.kinds:
             by = collections.defaultdict(list)
             for r in self.rows:
                 if r.kind == kind:
                     by[r.source].append(r)
-            queues = []
-            for source in sorted(by):
-                q = by[source]
-                queues.append([q[i] for i in rng.permutation(len(q))])
+            self._sources[kind] = [by[src] for src in sorted(by)]
+        self._walks: Dict[tuple, tuple] = {}  # seed -> (next k, walk state)
+        self._lock = threading.Lock()
+
+    def subset(self, seed: Sequence[int], k: int) -> List[PoolRow]:
+        """Return subset k (k = 0, 1, ...) of the walk of this seed (ints)."""
+        seed = tuple(int(x) for x in seed)
+        with self._lock:
+            next_k, state = self._walks.get(seed, (0, None))
+            if state is None or next_k > k:
+                next_k, state = 0, self._start(seed)
+            while next_k < k:
+                self._next(seed, state)
+                next_k += 1
+            out = self._next(seed, state)
+            self._walks[seed] = (k + 1, state)
+        return out
+
+    def _start(self, seed):
+        """Return the walk state before subset 0.
+
+        Per kind: the turn, and each source's [pass, position in the pass, order of
+        the pass].
+        """
+        return {
+            kind: {
+                "turn": 0,
+                "sources": [
+                    [0, 0, self._order(seed, ki, si, 0, len(files))]
+                    for si, files in enumerate(self._sources[kind])
+                ],
+            }
+            for ki, kind in enumerate(self.kinds)
+        }
+
+    @staticmethod
+    def _order(seed, ki, si, npass, n):
+        rng = np.random.default_rng(
+            np.random.SeedSequence(list(seed) + [ki, si, npass])
+        )
+        return rng.permutation(n)
+
+    def _next(self, seed, state) -> List[PoolRow]:
+        """Draw the next subset and advance the walk."""
+        out = []
+        for ki, kind in enumerate(self.kinds):
+            files, st = self._sources[kind], state[kind]
             cap, total = self.caps[kind] * 3600, 0.0
-            while queues and total < cap:
-                nxt = []
-                for q in queues:
-                    if total >= cap:
-                        break
-                    r = q.pop()
-                    out.append(r)
-                    total += r.duration_s
-                    if q:
-                        nxt.append(q)
-                queues = nxt
+            # a subset holds each file at most once: a source stops for this
+            # subset when it has given all its files
+            taken = [set() for _ in files]  # indices of each source in this subset
+            while total < cap and any(len(t) < len(f) for t, f in zip(taken, files)):
+                si = st["turn"]
+                st["turn"] = (si + 1) % len(files)
+                if len(taken[si]) == len(files[si]):
+                    continue
+                src = st["sources"][si]
+                if src[1] == len(files[si]):  # the pass is over: start the next
+                    src[0] += 1
+                    src[1] = 0
+                    order = self._order(seed, ki, si, src[0], len(files[si]))
+                    # files already in this subset go last in the new pass
+                    src[2] = np.array(
+                        [i for i in order if i not in taken[si]]
+                        + [i for i in order if i in taken[si]]
+                    )
+                i = int(src[2][src[1]])
+                src[1] += 1
+                taken[si].add(i)
+                out.append(files[si][i])
+                total += files[si][i].duration_s
         return out
 
 
