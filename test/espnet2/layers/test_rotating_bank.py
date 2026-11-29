@@ -251,3 +251,66 @@ def test_swap_keeps_the_device(tmp_path):
     # with keep_on_device the host keeps only starts and lengths
     host = aug._cache[("noise", "host")]
     assert host[0].numel() == 0 and int(host[2].sum()) == bank[0].numel()
+
+
+@pytest.mark.parametrize("cap", ["noise=nan", "noise=inf", "noise=0", "noise=-1"])
+def test_a_cap_that_is_not_positive_and_finite_is_refused(tmp_path, cap):
+    with pytest.raises(ValueError, match="positive, finite"):
+        Pool(coverage_pool(tmp_path), cap + ",babble=1")
+
+
+def test_a_pool_copies_and_pickles_with_its_walk(tmp_path):
+    import copy
+    import pickle
+
+    pool = Pool(coverage_pool(tmp_path), {"noise": 10 / 60, "babble": 3 / 60})
+    pool.subset((0, 0), 0)
+    for clone in (copy.deepcopy(pool), pickle.loads(pickle.dumps(pool))):
+        assert clone._lock is not pool._lock
+        # the copy continues the walk at subset 1, as the original does
+        assert [r.id for r in clone.subset((0, 0), 1)] == [
+            r.id for r in Pool(coverage_pool(tmp_path), pool.caps).subset((0, 0), 1)
+        ]
+
+
+def _swapped(tmp_path, keep_on_device):
+    """A rotating augmenter after its first swap to the meta device."""
+    aug = rotating(tmp_path, keep_on_device=keep_on_device)
+    aug._rotate(torch.device("meta"))
+    return aug
+
+
+def test_without_keep_on_device_the_bank_is_not_copied_to_the_device(tmp_path):
+    aug = _swapped(tmp_path, keep_on_device=False)
+    assert ("noise", "meta") not in aug._cache
+    assert aug._cache[("noise", "host")][0].numel() > 0
+    aug = _swapped(tmp_path, keep_on_device=True)
+    assert ("noise", "meta") in aug._cache
+
+
+def test_the_host_placeholder_is_never_used_as_a_bank(tmp_path):
+    """keep_on_device leaves only starts and lengths on the host."""
+    aug = _swapped(tmp_path, keep_on_device=True)
+    assert aug._cache[("noise", "host")][0].numel() == 0
+    draws = aug.draw(torch.full((2,), 8000))  # reads the lengths from the host
+    assert ("noise", "cpu") not in aug._cache and len(draws["noise_which"]) == 2
+    with pytest.raises(RuntimeError, match="keep_on_device holds"):
+        aug.bank("noise", torch.device("cpu"))
+
+
+def test_a_dataparallel_replica_refuses_rotating_banks(tmp_path):
+    aug = rotating(tmp_path)
+    replica = aug._replicate_for_data_parallel()
+    with pytest.raises(RuntimeError, match="DataParallel"):
+        replica(torch.randn(2, 8000) * 0.1, None)
+
+
+def test_a_warmed_augmenter_copies_and_pickles(tmp_path):
+    import copy
+    import pickle
+
+    aug = rotating(tmp_path)
+    aug(torch.randn(2, 8000) * 0.1, None)  # reads the pool and loads subset 0
+    assert aug._pools is not None
+    copy.deepcopy(aug)
+    pickle.loads(pickle.dumps(aug))

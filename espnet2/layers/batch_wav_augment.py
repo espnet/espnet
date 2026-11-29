@@ -443,6 +443,13 @@ class BatchWavAugment(torch.nn.Module):
             host = self._cache.get((kind, "host"))
             if host is None:
                 raise RuntimeError(f"the rotating {kind} bank is not loaded yet")
+            if host[0].numel() == 0 and int(host[2].sum()) > 0:
+                # keep_on_device left only starts and lengths on the host
+                raise RuntimeError(
+                    f"keep_on_device holds the rotating {kind} bank on "
+                    f"{[k[1] for k in self._cache if k[0] == kind and k[1] != 'host']}"
+                    f" only, not on {device}: keep the batches on one device"
+                )
             self._cache[key] = tuple(t.to(device) for t in host)
             return self._cache[key]
         if bank is None:
@@ -454,6 +461,17 @@ class BatchWavAugment(torch.nn.Module):
                     self._cache[key] = tuple(t.to(device) for t in self._cache[host])
                 bank = self._cache[key]
         return bank
+
+    def _lengths(self, kind: str) -> torch.Tensor:
+        """The lengths of the recordings of a bank, on the host.
+
+        A rotating bank's are read from its host entry, which keep_on_device
+        leaves without samples, so that no device copy is made from it.
+        """
+        host = self._cache.get((kind, "host"))
+        if kind in self.pool_specs and host is not None:
+            return host[2]
+        return self.bank(kind, torch.device("cpu"))[2]
 
     # ------------------------------------------------------------ rotating banks
     def _rank(self) -> int:
@@ -506,7 +524,9 @@ class BatchWavAugment(torch.nn.Module):
             for key in [x for x in self._cache if x[0] == kind]:
                 del self._cache[key]  # free the old subset before the new copy
             self._cache[(kind, "host")] = (bank, starts, lengths)
-            if device.type != "cpu":
+            # Without keep_on_device the noise is cut from the host bank, so the
+            # device gets no copy of it.
+            if self.keep_on_device and device.type != "cpu":
                 self._cache[(kind, str(device))] = tuple(
                     t.to(device, non_blocking=True) for t in (bank, starts, lengths)
                 )
@@ -773,7 +793,7 @@ class BatchWavAugment(torch.nn.Module):
         ):
             if prob <= 0:
                 continue
-            _, _, noise_lengths = self.bank(kind, torch.device("cpu"))
+            noise_lengths = self._lengths(kind)
             if self.additive_weighting == "duration":
                 which = torch.multinomial(
                     noise_lengths.double(), batch_size, replacement=True
@@ -1025,6 +1045,15 @@ class BatchWavAugment(torch.nn.Module):
                 lengths = speech_lengths.to(device).long()
             valid = torch.arange(t, device=device) < lengths[:, None]
             if self.pool_specs:
+                if getattr(self, "_is_replica", False):
+                    # A DataParallel replica copies this module's attributes and
+                    # drops them after its forward, so the loaded subset would be
+                    # swapped in again on every batch.
+                    raise RuntimeError(
+                        "rotating noise or music banks (noise_pool, music_pool) do "
+                        "not work under DataParallel: train with "
+                        "--multiprocessing_distributed true (DistributedDataParallel)"
+                    )
                 self._rotate(device)
             if not self.keep_on_device:
                 # The noise is cut on the host from offsets that depend on the

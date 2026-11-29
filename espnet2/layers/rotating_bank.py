@@ -21,6 +21,7 @@ walk up to k).
 
 import collections
 import csv
+import math
 import threading
 from dataclasses import dataclass
 from typing import Dict, List, Sequence
@@ -62,8 +63,12 @@ class Pool:
         """Read the pool at ``path`` and check its rows against ``caps``."""
         self.path = path
         self.caps = parse_caps(caps)
-        if not self.caps or any(v <= 0 for v in self.caps.values()):
-            raise ValueError(f"{path}: give a positive cap in hours per kind: {caps}")
+        if not self.caps or not all(
+            math.isfinite(v) and v > 0 for v in self.caps.values()
+        ):
+            raise ValueError(
+                f"{path}: give a positive, finite cap in hours per kind: {caps}"
+            )
         rows = list(csv.DictReader(open(path, newline=""), delimiter="\t"))
         missing = [c for c in COLUMNS if not rows or c not in rows[0]]
         if missing:
@@ -105,6 +110,20 @@ class Pool:
                     by[r.source].append(r)
             self._sources[kind] = [by[src] for src in sorted(by)]
         self._walks: Dict[tuple, tuple] = {}  # seed -> (next k, walk state)
+        self._lock = threading.Lock()
+
+    def __getstate__(self):
+        """The state without the lock, which cannot be copied or pickled.
+
+        The walk state (_walks) is copied: a copy continues each walk where
+        the original was, independently of it.
+        """
+        state = self.__dict__.copy()
+        del state["_lock"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
         self._lock = threading.Lock()
 
     def subset(self, seed: Sequence[int], k: int) -> List[PoolRow]:

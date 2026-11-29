@@ -153,6 +153,8 @@ class CategoryPowerChunkSampler(AbsSampler):
             idx = [rng.permutation(len(pool)) for _ in range(repeats)]
             if rest:
                 idx.append(self._walk(i, len(pool), rest, epoch))
+            if not idx:  # a quota of 0 (possible with num_batches)
+                continue
             drawn.extend(pool[j] for j in np.concatenate(idx).astype(int))
         order = self._rng(epoch, 3).permutation(len(drawn))
         drawn = [drawn[j] for j in order]
@@ -164,6 +166,13 @@ class CategoryPowerChunkSampler(AbsSampler):
         if self.num_batches is not None:
             batches = batches[: self.num_batches]
         if self.world_size > 1:
+            for batch in batches:
+                if len(batch) < self.world_size:
+                    # a rank would get an empty mini-batch
+                    raise RuntimeError(
+                        f"The batch-size must be equal or more than world_size: "
+                        f"{len(batch)} < {self.world_size}"
+                    )
             batches = [b[self.rank :: self.world_size] for b in batches]
         return batches
 

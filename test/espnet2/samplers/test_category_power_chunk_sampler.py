@@ -221,3 +221,22 @@ def test_largest_remainder_counts():
     x = 1000 * x / x.sum()
     c = largest_remainder_counts(x, 1000)
     assert c.sum() == 1000 and np.all(np.abs(c - x) < 1)
+
+
+def test_a_category_with_a_quota_of_zero_is_skipped():
+    """beta 1, one batch of 8: a 7, b 1, c 0 chunks."""
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 1.0, num_batches=1)
+    assert s.category_counts()["c"] == (1, 0)
+    (batch,) = s.generate(s.seed + 1)
+    assert len(batch) == 8
+    assert _per_category([batch]) == Counter({"a": 7, "b": 1})
+
+
+def test_a_batch_smaller_than_world_size_stops_the_draw():
+    """One chunk, two ranks: rank 1 would get an empty mini-batch."""
+    for rank in (0, 1):
+        s = CategoryPowerChunkSampler(
+            [("c1", 0, 10)], {"c1": "c"}, 8, 0.5, rank=rank, world_size=2
+        )
+        with pytest.raises(RuntimeError, match="1 < 2"):
+            s.generate(s.seed + 1)

@@ -124,6 +124,20 @@ class ESPnetDiarizationModel(AbsESPnetModel):
         """
         assert speech.shape[0] == spk_labels.shape[0], (speech.shape, spk_labels.shape)
         batch_size = speech.shape[0]
+        if (
+            self.valid_category_file is not None
+            and "utt_id" in kwargs
+            and len(kwargs["utt_id"]) != batch_size
+        ):
+            # DataParallel splits the tensors but gives every replica the whole
+            # utt_id list, so the categories would not line up with the rows.
+            # Checked in training too, so that it stops at the first step.
+            raise RuntimeError(
+                f"valid_category_file needs one utt_id per row, got "
+                f"{len(kwargs['utt_id'])} for {batch_size}: DataParallel does not "
+                "split utt_id. Train with --multiprocessing_distributed true "
+                "(DistributedDataParallel), or without valid_category_file."
+            )
 
         if self.wav_augment is not None:
             # The module augments in training mode only; in eval mode it only

@@ -951,3 +951,31 @@ def test_valid_category_file_is_read_at_the_first_validation_step(tmp_path):
     with torch.no_grad():
         stats = model(**kw)[1]
     assert {"valid_frac_x", "valid_loss_num_x", "valid_acc_num_x"} <= set(stats)
+
+
+def test_utt_ids_not_split_with_the_batch_stop_the_model(tmp_path):
+    """DataParallel gives each replica every utt_id: refused at the first step."""
+    categories = tmp_path / "utt2category"
+    categories.write_text("a x\nb x\n")
+    base = _small_model(1)
+    model = ESPnetDiarizationModel(
+        frontend=base.frontend,
+        specaug=None,
+        normalize=None,
+        label_aggregator=base.label_aggregator,
+        encoder=base.encoder,
+        decoder=base.decoder,
+        attractor=None,
+        valid_category_file=str(categories),
+    ).train()
+    kw = dict(
+        speech=torch.randn(1, 300),
+        speech_lengths=torch.tensor([300]),
+        spk_labels=torch.randint(high=2, size=(1, 300, 1)).float(),
+        spk_labels_lengths=torch.tensor([300]),
+        utt_id=["a-0000000000", "b-0000000000"],  # two ids, one row
+    )
+    with pytest.raises(RuntimeError, match="one utt_id per row, got 2 for 1"):
+        model(**kw)
+    kw["utt_id"] = ["a-0000000000"]
+    model(**kw)
