@@ -31,3 +31,14 @@ repos:
     hooks:
     -   id: isort
         exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)
+
+-   repo: local
+    hooks:
+    -   id: check-mutated-defaults
+        name: check mutated default arguments
+        # Fails on a function that modifies its own list, dict or set default
+        # argument; see the script's docstring for why ruff's B006 is not used.
+        entry: python ci/check_mutated_defaults.py
+        language: python
+        types: [python]
+        exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)

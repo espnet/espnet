@@ -1,0 +1,156 @@
+"""ci/check_mutated_defaults.py on small sources.
+
+The check is only useful if it flags every way a function writes into its
+own default and stays quiet on defaults that are copied or only read, so
+both sides are pinned here.
+"""
+
+import importlib.util
+import textwrap
+from pathlib import Path
+
+import pytest
+
+_SCRIPT = Path(__file__).parents[2] / "ci" / "check_mutated_defaults.py"
+_spec = importlib.util.spec_from_file_location("check_mutated_defaults", _SCRIPT)
+checker = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(checker)
+
+
+def _errors(source):
+    return checker.check_source(textwrap.dedent(source), "x.py")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "params.update(a=1)",
+        "params.setdefault('a', 1)",
+        "params.pop('a')",
+        "params['a'] = 1",
+        "params['a']['b'] = 1",
+        "params['a'].update(b=1)",
+        "del params['a']",
+        "params['a'] += 1",
+        "params |= {'a': 1}",
+        "first, params['a'] = 0, 1",
+        "[params.update(a=i) for i in range(2)]",
+    ],
+)
+def test_flags_modified_dict_default(body):
+    source = f"""
+    def f(x, params={{"a": {{}}}}):
+        {body}
+    """
+    errors = _errors(source)
+    assert len(errors) == 1
+    assert "f() modifies its default argument 'params'" in errors[0]
+    assert errors[0].startswith("x.py:3:")
+
+
+@pytest.mark.parametrize("default", ["[]", "[1, 2]", "list()", "set()"])
+def test_flags_modified_list_and_set_defaults(default):
+    method = "add" if "set" in default else "append"
+    errors = _errors(f"""
+    def f(items={default}):
+        items.{method}(3)
+    """)
+    assert len(errors) == 1
+
+
+def test_flags_keyword_only_default_and_method():
+    errors = _errors("""
+    class Model:
+        def __init__(self, *, conf={"a": 1}):
+            conf.update(b=2)
+    """)
+    assert len(errors) == 1
+    assert "__init__() modifies its default argument 'conf'" in errors[0]
+
+
+def test_flags_copy_made_after_the_modification():
+    errors = _errors("""
+    import copy
+
+    def f(params={}):
+        params.update(a=1)
+        params = copy.deepcopy(params)
+    """)
+    assert len(errors) == 1
+
+
+@pytest.mark.parametrize(
+    "copy_line",
+    [
+        "params = copy.deepcopy(params)",
+        "params = dict(params)",
+        "params = {**params}",
+        "params: dict = dict(params)",
+    ],
+)
+def test_ignores_default_copied_first(copy_line):
+    assert _errors(f"""
+    import copy
+
+    def f(params={{}}):
+        {copy_line}
+        params.update(a=1)
+        params["b"] = 2
+    """) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # Only read.
+        """
+        def f(params={"a": 1}):
+            return Model(**params, b=params["a"])
+        """,
+        # The modified object is a copy, not the default.
+        """
+        def f(params={"a": 1}):
+            conf = params.copy()
+            conf.update(b=2)
+            params.copy().update(c=3)
+        """,
+        # Immutable or None defaults.
+        """
+        def f(params=None, sizes=(1, 2)):
+            params = params or {}
+            params.update(a=1)
+        """,
+        # A parameter without a default.
+        """
+        def f(params, other={}):
+            params.update(a=1)
+        """,
+        # A nested function with its own parameter of the same name.
+        """
+        def f(params={}):
+            def g(params):
+                params.update(a=1)
+            return g
+        """,
+        # An attribute of the same name.
+        """
+        class Model:
+            def __init__(self, params={}):
+                self.params = {}
+                self.params.update(a=1)
+        """,
+    ],
+)
+def test_ignores_defaults_that_are_not_modified(source):
+    assert _errors(source) == []
+
+
+def test_main_reports_files_and_exit_status(tmp_path, capsys):
+    bad = tmp_path / "bad.py"
+    bad.write_text("def f(params={}):\n    params['a'] = 1\n")
+    good = tmp_path / "good.py"
+    good.write_text("def f(params={}):\n    return params\n")
+
+    assert checker.main([str(good)]) == 0
+    assert checker.main([str(good), str(bad)]) == 1
+    assert f"{bad}:2: f() modifies" in capsys.readouterr().out
