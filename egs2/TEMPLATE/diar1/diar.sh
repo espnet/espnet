@@ -229,20 +229,30 @@ if ! "${skip_data_prep}"; then
                 _suf=""
             fi
             # .stage2_done is written last, with the audio format and rate of the dump;
-            # a set is skipped only if the files later stages read are still there
+            # a set is skipped only if the files later stages read are still there,
+            # and its utt2category matches data/<set>/reco2category (or both are
+            # absent): a dump made before reco2category was added or changed is redone
             _dump="${data_feats}${_suf}/${dset}"
             _done="${_dump}/.stage2_done"
             if "${skip_dumped}" && [ -f "${_done}" ] \
                     && [ "$(<"${_done}")" = "${audio_format} ${fs}" ] \
                     && [ -s "${_dump}/wav.scp" ] && [ -s "${_dump}/utt2num_samples" ] \
-                    && [ -s "${_dump}/espnet_rttm" ] && [ -f "${_dump}/feats_type" ]; then
+                    && [ -s "${_dump}/espnet_rttm" ] && [ -f "${_dump}/feats_type" ] \
+                    && { if [ -f "data/${dset}/reco2category" ]; then
+                             cmp -s "data/${dset}/reco2category" "${_dump}/utt2category"
+                         else
+                             [ ! -e "${_dump}/utt2category" ]
+                         fi; }; then
                 log "Skip ${dset}: ${data_feats}${_suf}/${dset} is already dumped"
                 continue
             fi
             rm -f "${_done}"
             utils/copy_data_dir.sh --validate_opts --non-print data/"${dset}" "${data_feats}${_suf}/${dset}"
             rm -f ${data_feats}${_suf}/${dset}/{wav.scp,reco2file_and_channel}
-            # the category of each recording (wav.scp key), for --chunk_upsampling_factor
+            # the category of each recording (wav.scp key), for --chunk_upsampling_factor;
+            # removed first, so that one from an earlier dump does not outlive a
+            # reco2category that is gone from data/
+            rm -f "${data_feats}${_suf}/${dset}/utt2category"
             if [ -f "data/${dset}/reco2category" ]; then
                 cp "data/${dset}/reco2category" "${data_feats}${_suf}/${dset}/utt2category"
             fi
