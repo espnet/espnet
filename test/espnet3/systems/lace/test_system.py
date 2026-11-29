@@ -1,7 +1,10 @@
 """Unit tests for espnet3.systems.lace.system."""
 
 from test.espnet3.systems.lace._codec_dummies import write_tiny_bundle
-from test.espnet3.systems.lace._gan_dummies import DummyGANModel
+from test.espnet3.systems.lace._gan_dummies import (
+    DummyGANModel,
+    build_gan_training_config,
+)
 
 import pytest
 import torch.nn as nn
@@ -100,6 +103,18 @@ def test_build_lace_model_config_accepts_plain_dict_and_drops_hydra_keys():
     assert spec == {"codec": "encodec"}
 
 
+def test_build_lace_model_config_drops_freeze_param():
+    """``freeze_param`` is the Lightning wrapper's key, not a ``LACE`` argument."""
+    spec = build_lace_model_config(
+        {
+            "_target_": "espnet3.systems.lace.src.lace.LACE",
+            "freeze_param": ["codec.generator.encoder"],
+            "pretrained_model_tag": "espnet/libritts_encodec_24k",
+        }
+    )
+    assert spec == {"pretrained_model_tag": "espnet/libritts_encodec_24k"}
+
+
 def test_build_lace_model_config_rejects_task_built_model_block():
     """A model block without ``_target_`` is not a LACE spec."""
     with pytest.raises(ValueError, match="model._target_"):
@@ -148,6 +163,64 @@ def test_build_trainer_uses_gan_path_for_gan_model(tmp_path, monkeypatch):
     )
     system = LACESystem(training_config=config)
     assert system._build_trainer() == "gan_trainer"
+
+
+def test_build_trainer_keeps_freeze_param_out_of_the_model_constructor(
+    tmp_path, monkeypatch
+):
+    """The model is built without ``freeze_param``, which stays in the config."""
+    config = _build_training_config(tmp_path)
+    config.model.freeze_param = ["generator"]
+    seen = {}
+
+    def instantiate(model_config):
+        """Record the constructor config and return a GAN model."""
+        seen["keys"] = sorted(model_config)
+        return DummyGANModel()
+
+    monkeypatch.setattr(sysmod, "instantiate", instantiate)
+    monkeypatch.setattr(sysmod, "build_gan_trainer", lambda c, model: c)
+    system = LACESystem(training_config=config)
+
+    trainer_config = system._build_trainer()
+
+    assert "freeze_param" not in seen["keys"]
+    assert "compression_model" in seen["keys"]
+    assert list(trainer_config.model.freeze_param) == ["generator"]
+
+
+def test_freeze_param_freezes_the_selected_parameters_of_a_lace_model(tmp_path):
+    """A ``model.freeze_param`` selector reaches the built LACE model."""
+    write_tiny_bundle(tmp_path / "bundle")
+    config = build_gan_training_config(tmp_path / "exp")
+    config.model = {
+        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "_convert_": "all",
+        "pretrained_model_dir": str(tmp_path / "bundle"),
+        "freeze_param": ["codec.generator.decoder"],
+        "compression_model": COMPRESSION,
+    }
+    config.best_model_criterion = [["valid/loss", 1, "min"]]
+    config.trainer = {
+        "accelerator": "cpu",
+        "devices": 1,
+        "num_nodes": 1,
+        "max_epochs": 1,
+        "log_every_n_steps": 1,
+        "logger": {
+            "_target_": "lightning.pytorch.loggers.TensorBoardLogger",
+            "save_dir": str(tmp_path / "tb"),
+            "name": "lace_test",
+        },
+    }
+    system = LACESystem(training_config=config)
+
+    model = system._build_trainer().model.model
+
+    decoder = list(model.codec.generator.decoder.parameters())
+    encoder = list(model.codec.generator.encoder.parameters())
+    assert decoder and not any(p.requires_grad for p in decoder)
+    assert encoder and all(p.requires_grad for p in encoder)
 
 
 def test_build_trainer_uses_plain_path_for_non_gan_model(tmp_path, monkeypatch):

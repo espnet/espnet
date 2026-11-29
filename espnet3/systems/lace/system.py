@@ -39,6 +39,10 @@ logger = logging.getLogger(__name__)
 
 MODEL_CONFIG_NAME = "lace_model.yaml"
 
+# Keys of the ``model`` block that ESPnet3's Lightning wrapper reads after the
+# model is built (``model.freeze_param``). They are not ``LACE`` arguments.
+_LIGHTNING_MODULE_KEYS = ("freeze_param",)
+
 
 def build_lace_model_config(
     model_config: Union[DictConfig, Dict[str, Any]],
@@ -52,7 +56,9 @@ def build_lace_model_config(
     Returns:
         Plain dict of ``LACE`` keyword arguments: ``_target_``
         and the other Hydra instantiate keys (``_convert_``, ``_partial_``,
-        ...) are removed, and interpolations are resolved.
+        ...) are removed, as is ``freeze_param``, which the Lightning
+        wrapper applies after the model is built, and interpolations are
+        resolved.
 
     Raises:
         ValueError: If ``model_config`` has no ``_target_``; a task-built
@@ -85,8 +91,13 @@ def build_lace_model_config(
             f"got model keys {sorted(spec)}."
         )
     # Hydra's own keys (`_target_`, plus `_convert_: all`, which the recipe
-    # config loader adds to every target node) are not builder arguments.
-    return {key: value for key, value in spec.items() if not _is_hydra_key(key)}
+    # config loader adds to every target node) are not builder arguments, and
+    # neither are the keys the Lightning wrapper owns.
+    return {
+        key: value
+        for key, value in spec.items()
+        if not _is_hydra_key(key) and key not in _LIGHTNING_MODULE_KEYS
+    }
 
 
 def _is_hydra_key(key: str) -> bool:
@@ -158,7 +169,12 @@ class LACESystem(BaseSystem):
     def _build_trainer(self) -> ESPnet3LightningTrainer:
         """Instantiate the model and wrap it in the GAN or the plain trainer."""
         config = self.training_config
-        model = instantiate(config.model)
+        # `freeze_param` stays in `config.model`, where the Lightning module
+        # reads it, and is kept out of the `LACE` constructor arguments.
+        model_config = OmegaConf.to_container(config.model, resolve=True)
+        for key in _LIGHTNING_MODULE_KEYS:
+            model_config.pop(key, None)
+        model = instantiate(model_config)
         if isinstance(model, AbsGANESPnetModel):
             return build_gan_trainer(config, model)
 
