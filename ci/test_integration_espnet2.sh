@@ -359,6 +359,27 @@ if [ "${task}" == "enh" ] || [ "${task}" == "all" ]; then
             ./run.sh --ngpu 0 --stage 2 --stop-stage 10 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" --enh-args "--num_workers 0"
             ./run.sh --ngpu 0 --stage 6 --stop-stage 10 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" \
                 --enh_config conf/train_with_chunk_iterator_debug.yaml --enh-args "--num_workers 0"
+
+            echo "==== feats_type=${t} diffusion model: inference split by line count ==="
+            # A diffusion model draws its noise sequentially within a job, so enh.sh
+            # splits its inference by line count also with --split_by_length true.
+            # On train_nodev (4 keys) with 3 jobs the line and the length split differ.
+            ./run.sh --ngpu 0 --stage 6 --stop-stage 7 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" \
+                --enh_config conf/train_diffusion_debug.yaml --enh_tag diffusion_debug --enh-args "--num_workers 0" \
+                --test_sets train_nodev --inference_nj 3
+            _dset=dump/${t}/train_nodev
+            _logdir=exp/enh_diffusion_debug/enhanced_train_nodev/logdir
+            utils/split_scp.pl "${_dset}/wav.scp" "${_logdir}"/by_line.{1,2,3}.scp
+            scripts/utils/split_by_length.sh "${_dset}/wav.scp" "${_dset}/utt2num_samples" "${_logdir}"/by_length.{1,2,3}.scp
+            _splits_differ=false
+            for n in 1 2 3; do
+                diff "${_logdir}/keys.${n}.scp" "${_logdir}/by_line.${n}.scp"
+                cmp -s "${_logdir}/by_line.${n}.scp" "${_logdir}/by_length.${n}.scp" || _splits_differ=true
+            done
+            if ! "${_splits_differ}"; then
+                echo "The line and the length split of ${_dset} coincide; the check above proves nothing" >&2
+                exit 1
+            fi
         done
         # Remove generated files in order to reduce the disk usage
         rm -rf exp dump data
