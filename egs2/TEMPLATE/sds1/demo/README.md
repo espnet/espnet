@@ -1,0 +1,85 @@
+---
+title: Spoken dialogue
+emoji: 🗣️
+colorFrom: indigo
+colorTo: blue
+sdk: gradio
+python_version: "3.12"
+sdk_version: 6.27.0
+app_file: app.py
+pinned: false
+license: apache-2.0
+short_description: Talk to a VAD, ASR, LLM and TTS cascade, live
+tags:
+  - espnet
+  - spoken-dialogue
+  - voice-activity-detection
+  - automatic-speech-recognition
+  - text-to-speech
+models:
+  - espnet/frontia_vad_v2_3
+  - espnet/frontia_vad_v1_online
+  - espnet/owsm_ctc_v4_1B
+  - pyf98/owsm_ctc_v3.1_1B
+  - espnet/owsm_v4_base_102M
+  - Qwen/Qwen3-1.7B
+  - Qwen/Qwen3-0.6B
+  - HuggingFaceTB/SmolLM2-360M-Instruct
+  - HuggingFaceTB/SmolLM3-3B
+  - espnet/kan-bayashi_ljspeech_vits
+  - espnet/kan-bayashi_ljspeech_tacotron2
+---
+
+# Spoken dialogue
+
+The source of a Hugging Face Space for a cascaded spoken dialogue system,
+kept in this repository like the other demos. It is the live counterpart of
+the notebook
+[`Demos/sds_latency_demo.ipynb`](https://github.com/espnet/notebook/blob/master/Demos/sds_latency_demo.ipynb)
+and offers its model choices:
+
+| stage | choices (default first) | class |
+|---|---|---|
+| VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), frontia v1 online, WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
+| ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M, Whisper small | `OWSMCTCModel`, `OWSMModel`, `WhisperASRModel` |
+| LLM | Qwen3 1.7B, Qwen3 0.6B, SmolLM2 360M, SmolLM3 3B | `HuggingFaceLLM` |
+| TTS | VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
+
+## How a turn runs
+
+The microphone streams to the VAD in chunks of 0.1 s. The VAD is a
+`TurnDetector` per session and runs on the CPU: ZeroGPU attaches a GPU only
+while a `@spaces.GPU` function runs, and the chunks arrive between those
+calls. When the VAD finds the end of a turn, one GPU call (`respond`) runs ASR,
+the LLM (streamed, at most 64 tokens) and TTS, and the reply plays back. The
+microphone is ignored while it plays, so that the system does not answer
+itself, and the VAD starts afresh after it.
+
+Each turn shows the milliseconds of every stage: the VAD's wait after the end
+of speech (`endpoint_delay_s`: hangover, median filter and, offline, the
+look-ahead), ASR, the LLM's first text and whole reply, and TTS.
+
+The LLM sees the system prompt and the last six turns. A turn is cut at 30 s
+(`MAX_SECS`): the VAD splits a longer one, and the rest is the next turn.
+
+## Running and publishing
+
+```sh
+pip install -r requirements.txt gradio
+python app.py   # http://127.0.0.1:7860
+```
+
+`ASR_MODEL_TAG`, `LLM_MODEL_TAG` and `TTS_MODEL_TAG` replace the default of
+their stage. `DEVICE` decides where ASR, the LLM and TTS run and takes
+precedence over everything else; with it unset the choice is CUDA on ZeroGPU
+(`SPACES_ZERO_GPU`) or when torch reports a GPU, and CPU otherwise. The
+defaults are loaded when the app starts; the other choices when first picked.
+
+The Space runs on ZeroGPU. To publish, from the ESPnet checkout:
+
+```sh
+hf auth login
+hf upload espnet/spoken-dialogue egs2/TEMPLATE/sds1/demo . --repo-type space
+```
+
+then set the Space's hardware to ZeroGPU in its settings.

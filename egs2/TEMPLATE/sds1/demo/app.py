@@ -1,0 +1,384 @@
+"""A spoken dialogue system, live: VAD, ASR, an LLM and TTS in a cascade.
+
+The source of a Hugging Face Space, kept in espnet at egs2/TEMPLATE/sds1/demo.
+It is the live counterpart of the notebook Demos/sds_latency_demo.ipynb in
+espnet/notebook, with the same model choices, and runs on espnet2.sds:
+
+- the microphone streams to a voice activity detector (FrontiaVADModel or
+  WebrtcVADModel, both espnet2.sds.vad.turn_detector.TurnDetector), which
+  runs on the CPU for each session and returns the user's turn once it ends;
+- the turn goes through ASR (OWSM-CTC, OWSM or Whisper), the LLM
+  (HuggingFaceLLM, streamed) and TTS (ESPnetTTSModel) in one @spaces.GPU
+  call, and the reply plays back;
+- each turn shows how long every stage took.
+
+The VAD runs outside the GPU calls because ZeroGPU attaches a GPU only while a
+decorated function runs, and the microphone's chunks arrive between them; the
+VAD models are a few hundred kilobytes and keep up on a CPU.
+"""
+
+# The ZeroGPU package patches torch as it is imported, so it has to come
+# first - before torch, and before anything that imports torch.
+try:  # only Hugging Face's runners have it
+    import spaces  # isort: skip
+except ImportError:  # running elsewhere: the decorator does nothing
+
+    class spaces:  # noqa: N801 - stands in for the module
+        @staticmethod
+        def GPU(func=None, **kwargs):
+            return func if func is not None else (lambda f: f)
+
+
+import os  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import gradio as gr  # noqa: E402
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+
+from espnet2.bin.diar_inference import (  # noqa: E402
+    VAD_MODELS,
+    VAD_RULES,
+    VoiceActivityDetector,
+)
+from espnet2.sds.vad.frontia_vad import FrontiaVADModel  # noqa: E402
+
+# A turn is cut at MAX_SECS (the VAD splits it there; the rest is the next
+# turn), and each turn is one GPU call: ASR of at most MAX_SECS of audio, a
+# reply of at most REPLY_TOKENS tokens, and its synthesis fit in GPU_SECONDS.
+MAX_SECS = 30
+GPU_SECONDS = 60
+REPLY_TOKENS = 64
+# The conversation the LLM sees: the system prompt and the last turns.
+HISTORY_TURNS = 6
+# The rate the VAD returns a turn at, and the ASR models read.
+TARGET_SR = 16000
+# The default model of each stage. The Space's variables can name others.
+ASR_MODEL_TAG = os.environ.get("ASR_MODEL_TAG", "espnet/owsm_ctc_v4_1B")
+LLM_MODEL_TAG = os.environ.get("LLM_MODEL_TAG", "Qwen/Qwen3-1.7B")
+TTS_MODEL_TAG = os.environ.get("TTS_MODEL_TAG", "espnet/kan-bayashi_ljspeech_vits")
+# ZeroGPU attaches the GPU only while a @spaces.GPU function runs, so
+# torch.cuda.is_available() is False here and asking it would pin the models to
+# the CPU on the very hardware bought to run them. SPACES_ZERO_GPU is the
+# runtime's own marker; `spaces` being importable is not, since anyone can
+# install it.
+ZERO_GPU = bool(os.environ.get("SPACES_ZERO_GPU"))
+if os.environ.get("DEVICE"):
+    DEVICE = os.environ["DEVICE"]
+elif ZERO_GPU or torch.cuda.is_available():
+    DEVICE = "cuda"
+else:
+    DEVICE = "cpu"
+SYSTEM = (
+    "You are a helpful assistant in a spoken conversation. Reply to what the "
+    "user just said in one short, natural sentence."
+)
+
+# The choices of the lecture notebook, label -> how to build the model. The
+# default of each stage comes first.
+VAD_CHOICES = {
+    # frontia-vad as ESPnet runs it: online (no look-ahead) and offline (its
+    # largest look-ahead, 0.99 s), with VAD_RULES' threshold and median
+    "frontia v2.3 (online)": ("frontia", VAD_MODELS["online"], 0, VAD_RULES["online"]),
+    "frontia v2.3 (offline, +0.99 s)": (
+        "frontia",
+        VAD_MODELS["offline"],
+        "max",
+        VAD_RULES["offline"],
+    ),
+    "frontia v1 (online)": ("frontia", "espnet/frontia_vad_v1_online", 0, (0.7, 11)),
+    "WebRTC": ("webrtc", None, 0, None),
+}
+ASR_CHOICES = {
+    "OWSM-CTC v4 1B": ("owsm_ctc", ASR_MODEL_TAG),
+    "OWSM-CTC v3.1 1B": ("owsm_ctc", "pyf98/owsm_ctc_v3.1_1B"),
+    "OWSM v4 base 102M": ("owsm", "espnet/owsm_v4_base_102M"),
+    "Whisper small": ("whisper", "small"),
+}
+LLM_CHOICES = {
+    "Qwen3 1.7B": LLM_MODEL_TAG,
+    "Qwen3 0.6B": "Qwen/Qwen3-0.6B",
+    "SmolLM2 360M": "HuggingFaceTB/SmolLM2-360M-Instruct",
+    "SmolLM3 3B": "HuggingFaceTB/SmolLM3-3B",
+}
+TTS_CHOICES = {
+    "VITS (LJSpeech)": TTS_MODEL_TAG,
+    "Tacotron 2 (LJSpeech)": "espnet/kan-bayashi_ljspeech_tacotron2",
+}
+
+TITLE = "Spoken dialogue"
+DESCRIPTION = f"""# Spoken dialogue
+
+Talk to a cascaded spoken dialogue system built with
+[ESPnet](https://github.com/espnet/espnet): a voice activity detector decides
+when your turn has ended, speech recognition transcribes it, a language model
+replies, and speech synthesis speaks the reply. Choose the model of each stage
+below; each turn shows how long every stage took.
+
+Press record and speak; pause after you finish, and the reply follows. A turn
+is cut at {MAX_SECS} s. The microphone is ignored while the reply plays, so
+that the system does not answer itself. Headphones help.
+"""
+ARTICLE = """Source of this Space:
+[`egs2/TEMPLATE/sds1/demo`](https://github.com/espnet/espnet/tree/master/egs2/TEMPLATE/sds1/demo).
+The same cascade, one stage at a time, is the notebook
+[`sds_latency_demo`](https://github.com/espnet/notebook/blob/master/Demos/sds_latency_demo.ipynb),
+and the full system with its evaluation is
+[`egs2/TEMPLATE/sds1`](https://github.com/espnet/espnet/tree/master/egs2/TEMPLATE/sds1).
+"""
+
+
+# --------------------------------------------------------------------- models
+# Loaded when first chosen, on DEVICE, and kept: a choice made once is quick
+# the next time, by anyone. The lock keeps two sessions from loading the same
+# model twice.
+_models = {}
+_load_lock = threading.Lock()
+
+
+def _build(kind, choice):
+    if kind == "asr":
+        family, tag = ASR_CHOICES[choice]
+        if family == "owsm_ctc":
+            from espnet2.sds.asr.owsm_ctc_asr import OWSMCTCModel
+
+            model = OWSMCTCModel(tag=tag, device=DEVICE)
+        elif family == "owsm":
+            from espnet2.sds.asr.owsm_asr import OWSMModel
+
+            model = OWSMModel(tag=tag, device=DEVICE)
+        else:
+            from espnet2.sds.asr.whisper_asr import WhisperASRModel
+
+            model = WhisperASRModel(
+                tag=tag,
+                device=DEVICE,
+                dtype="float16" if DEVICE == "cuda" else "float32",
+            )
+    elif kind == "llm":
+        from espnet2.sds.llm.hugging_face_llm import HuggingFaceLLM
+
+        model = HuggingFaceLLM(
+            tag=LLM_CHOICES[choice],
+            device=DEVICE,
+            dtype="float16" if DEVICE == "cuda" else "float32",
+            max_new_tokens=REPLY_TOKENS,
+        )
+    elif kind == "tts":
+        from espnet2.sds.tts.espnet_tts import ESPnetTTSModel
+
+        model = ESPnetTTSModel(tag=TTS_CHOICES[choice], device=DEVICE)
+    else:  # "vad": the frame model, shared; each session has its own detector
+        _, tag, _, (threshold, median) = VAD_CHOICES[choice]
+        model = VoiceActivityDetector.load(
+            tag, device="cpu", threshold=threshold, median=median
+        )
+    return model
+
+
+def model(kind, choice):
+    """The model of a stage for a choice, loading it the first time."""
+    key = (kind, choice)
+    if key not in _models:
+        with _load_lock:
+            if key not in _models:
+                _models[key] = _build(kind, choice)
+    return _models[key]
+
+
+def turn_detector(choice):
+    """A new VAD for one session: it keeps the session's stream state."""
+    family, _, look_ahead, _ = VAD_CHOICES[choice]
+    if family == "webrtc":
+        from espnet2.sds.vad.webrtc_vad import WebrtcVADModel
+
+        return WebrtcVADModel(max_turn_ms=MAX_SECS * 1000, target_sr=TARGET_SR)
+    detector = model("vad", choice)
+    if look_ahead == "max":
+        look_ahead = detector.max_look_ahead
+    return FrontiaVADModel.from_detector(
+        detector,
+        look_ahead=look_ahead,
+        max_turn_ms=MAX_SECS * 1000,
+        target_sr=TARGET_SR,
+    )
+
+
+# The defaults are loaded when the Space starts, so the first turn is quick.
+for _kind, _choices in (
+    ("asr", ASR_CHOICES),
+    ("llm", LLM_CHOICES),
+    ("tts", TTS_CHOICES),
+    ("vad", VAD_CHOICES),
+):
+    model(_kind, next(iter(_choices)))
+
+
+# ------------------------------------------------------------------- one turn
+@spaces.GPU(duration=GPU_SECONDS)
+def respond(turn, history, asr_choice, llm_choice, tts_choice):
+    """ASR, LLM and TTS of one turn (float32 at TARGET_SR).
+
+    Returns what was heard, the reply, its audio (rate, samples) and the
+    seconds each stage took.
+    """
+    seconds = {}
+    t0 = time.perf_counter()
+    heard = model("asr", asr_choice).forward(turn).strip()
+    seconds["ASR"] = time.perf_counter() - t0
+    if not heard:
+        return "", "", None, seconds
+    messages = [{"role": "system", "content": SYSTEM}]
+    messages += history[-2 * HISTORY_TURNS :]
+    messages.append({"role": "user", "content": heard})
+    t0 = time.perf_counter()
+    reply = ""
+    for piece in model("llm", llm_choice).stream(messages):
+        if "LLM first text" not in seconds and piece.strip():
+            seconds["LLM first text"] = time.perf_counter() - t0
+        reply += piece
+    reply = reply.strip()
+    seconds["LLM"] = time.perf_counter() - t0
+    if not reply:
+        return heard, "", None, seconds
+    t0 = time.perf_counter()
+    rate, wav = model("tts", tts_choice).forward(reply)
+    seconds["TTS"] = time.perf_counter() - t0
+    wav = np.asarray(wav.cpu() if torch.is_tensor(wav) else wav, dtype=np.float32)
+    return heard, reply, (int(rate), wav), seconds
+
+
+# --------------------------------------------------------------- the session
+class Session:
+    """One microphone conversation: its VAD, its history, and the mute."""
+
+    def __init__(self, vad_choice):
+        self.vad_choice = vad_choice
+        self.vad = turn_detector(vad_choice)
+        self.history = []  # {"role", "content"} of the turns so far
+        self.mute_until = 0.0  # time.time() until which the reply plays
+
+
+def _int16(samples):
+    """One channel of a microphone chunk as int16 PCM, as AbsVAD takes it."""
+    samples = np.asarray(samples)
+    if samples.ndim > 1:
+        samples = samples[:, 0]
+    if samples.dtype == np.int16:
+        return samples
+    if samples.dtype.kind == "f":
+        return (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
+    # other integer widths, scaled to 16 bits
+    shift = 8 * samples.dtype.itemsize - 16
+    return (samples.astype(np.int64) >> max(shift, 0)).astype(np.int16)
+
+
+def _timings(seconds, vad):
+    """The stages of a turn and their milliseconds, VAD's wait first."""
+    rows = [["VAD (end of turn)", round(vad.endpoint_delay_s * 1000)]]
+    rows += [[stage, round(s * 1000)] for stage, s in seconds.items()]
+    return rows
+
+
+def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
+    """Feed one microphone chunk to the VAD; answer the turn when it ends."""
+    if chunk is None:
+        return session, gr.skip(), gr.skip(), gr.skip()
+    if session is None or session.vad_choice != vad_choice:
+        history = session.history if session is not None else []
+        session = Session(vad_choice)
+        session.history = history
+    rate, samples = chunk
+    if time.time() < session.mute_until:
+        # the reply is playing: what the microphone hears now is the reply
+        return session, gr.skip(), gr.skip(), gr.skip()
+    turn = session.vad.forward(_int16(samples), int(rate))
+    if turn is None:
+        return session, gr.skip(), gr.skip(), gr.skip()
+    if len(turn) / TARGET_SR >= MAX_SECS:
+        gr.Warning(f"A turn is cut at {MAX_SECS} s; what follows is the next turn.")
+    heard, reply, audio, seconds = respond(
+        turn, session.history, asr_choice, llm_choice, tts_choice
+    )
+    if not heard or audio is None:
+        # nothing recognised, or nothing replied: no turn to add
+        return session, gr.skip(), gr.skip(), _timings(seconds, session.vad)
+    session.history += [
+        {"role": "user", "content": heard},
+        {"role": "assistant", "content": reply},
+    ]
+    # ignore the microphone while the reply plays, and start the next turn
+    # afresh after it
+    session.mute_until = time.time() + len(audio[1]) / audio[0] + 0.3
+    session.vad.reset()
+    return session, session.history, audio, _timings(seconds, session.vad)
+
+
+def finish(session):
+    """When the microphone stops: forget the stream, keep the conversation."""
+    if session is not None:
+        session.vad.reset()
+    return session
+
+
+def clear():
+    """A new conversation."""
+    return None, [], None, []
+
+
+def preload(kind):
+    """Load a stage's model when it is chosen, not at the next turn."""
+
+    def load(choice):
+        if kind == "vad" and VAD_CHOICES[choice][0] == "webrtc":
+            return  # nothing to load: WebrtcVADModel is built per session
+        model(kind, choice)
+
+    return load
+
+
+# ----------------------------------------------------------------------- page
+with gr.Blocks(title=TITLE) as demo:
+    gr.Markdown(DESCRIPTION)
+    with gr.Row():
+        vad_choice = gr.Dropdown(
+            list(VAD_CHOICES), value=next(iter(VAD_CHOICES)), label="VAD"
+        )
+        asr_choice = gr.Dropdown(
+            list(ASR_CHOICES), value=next(iter(ASR_CHOICES)), label="ASR"
+        )
+        llm_choice = gr.Dropdown(
+            list(LLM_CHOICES), value=next(iter(LLM_CHOICES)), label="LLM"
+        )
+        tts_choice = gr.Dropdown(
+            list(TTS_CHOICES), value=next(iter(TTS_CHOICES)), label="TTS"
+        )
+    session_state = gr.State()
+    mic = gr.Audio(sources=["microphone"], streaming=True, label="Microphone")
+    reply_audio = gr.Audio(label="Reply", autoplay=True, interactive=False)
+    chat = gr.Chatbot(label="Conversation")
+    latency = gr.Dataframe(headers=["stage", "ms"], label="Latency of the last turn")
+    new_conversation = gr.Button("New conversation")
+    gr.Markdown(ARTICLE)
+
+    mic.stream(
+        listen,
+        [session_state, mic, vad_choice, asr_choice, llm_choice, tts_choice],
+        [session_state, chat, reply_audio, latency],
+        # a chunk every 0.1 s: the VAD's decision waits at most this long
+        stream_every=0.1,
+    )
+    mic.stop_recording(finish, session_state, session_state)
+    new_conversation.click(clear, None, [session_state, chat, reply_audio, latency])
+    for kind, dropdown in (
+        ("vad", vad_choice),
+        ("asr", asr_choice),
+        ("llm", llm_choice),
+        ("tts", tts_choice),
+    ):
+        dropdown.change(preload(kind), dropdown, None)
+
+
+if __name__ == "__main__":
+    demo.launch()
