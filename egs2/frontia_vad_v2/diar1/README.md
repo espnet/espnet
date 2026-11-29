@@ -208,7 +208,7 @@ the same dumps without Common Voice into `dump_v2_1_nocv/raw` (stage 5 only,
 
 ```sh
 local/data.sh --config conf/data_v2_1_nocv.conf --stage 5 --stop_stage 5
-CMD_BACKEND=pbs ./run.sh --stage 4 --stop_stage 4 --dumpdir dump_v2_1_nocv \
+./run.sh --stage 4 --stop_stage 4 --dumpdir dump_v2_1_nocv \
     --expdir exp_v2_1nocv --nj 512 --split_by_length true \
     --stats_args "--batch_size 1 --num_workers 28"
 ./run.sh --stage 5 --stop_stage 5 --ngpu 4 --dumpdir dump_v2_1_nocv --expdir exp_v2_1nocv \
@@ -298,12 +298,13 @@ frame shift and offset given there.
 ## Running
 
 Set `VAD_CORPORA` (and the v1 corpus paths) in `db.sh`. The parallel work of every
-stage goes through `cmd.sh`: `CMD_BACKEND=local` (the default) runs the tasks with
-`run.pl` on this machine; `pbs`, `slurm` or `sge` submit each task as a job with
-`pbs.pl`, `slurm.pl` or `queue.pl`, configured in `conf/pbs.conf`, `conf/slurm.conf` or
-`conf/queue.conf`. Those files hold generic settings; a site puts its own there (the
-queue, the project or account, the resource type of CPU and GPU tasks, e.g.
-`option gpu=0 ...` and `option gpu=* ...` lines), the way it sets its paths in `db.sh`.
+stage goes through `cmd.sh`, the TEMPLATE copy: with `cmd_backend='local'` (the
+default) the tasks run with `run.pl` on this machine; set `cmd_backend` to `pbs`,
+`slurm` or `sge` in `cmd.sh` to submit each task as a job with `pbs.pl`, `slurm.pl`
+or `queue.pl`, configured in `conf/pbs.conf`, `conf/slurm.conf` or `conf/queue.conf`.
+Those files hold generic settings; a site puts its own there (the queue, the project
+or account, the resource type of CPU and GPU tasks, e.g. `option gpu=0 ...` and
+`option gpu=* ...` lines), the way it sets its paths in `db.sh`.
 The task counts are options:
 
 | stage | tasks | option |
@@ -314,11 +315,18 @@ The task counts are options:
 | inference (diar.sh 6) | `${cuda_cmd}` / `${decode_cmd}` | `--inference_nj`, `--split_by_length true` |
 
 Every stage except training follows the same pattern on a cluster: many small
-tasks, of which at most 64 CPU tasks or 8 GPU tasks run at once (`cmd.sh` gives
-`--max-jobs-run 64` to `train_cmd` and `decode_cmd`, `--max-jobs-run 8` to
-`cuda_cmd`, for pbs.pl and slurm.pl): data preparation (`--prep_tasks`,
-`--align_tasks`), statistics (`--nj`), inference and scoring of the test sets
-(`--inference_nj`; run.sh also gives diar.sh `--inference_max_jobs_run 8`).
+tasks, of which at most 64 CPU tasks or 8 GPU tasks should run at once: data
+preparation (`--prep_tasks`, `--align_tasks`), statistics (`--nj`), inference and
+scoring of the test sets (`--inference_nj`; run.sh gives diar.sh
+`--inference_max_jobs_run 8`). diar.sh and local/data.sh read `cmd.sh` themselves,
+so the cap goes into the cluster branch of `cmd.sh`:
+
+```sh
+    export train_cmd="pbs.pl --max-jobs-run 64"   # slurm.pl in the slurm branch
+    export cuda_cmd="pbs.pl --max-jobs-run 8"
+    export decode_cmd="pbs.pl --max-jobs-run 64"
+```
+
 Every GPU stage (alignment, inference) runs as one array of one-GPU tasks, so
 the cap of 8 GPUs at once holds whatever the number of tasks; do not submit GPU
 jobs one by one. Training runs as one job on the GPUs it is given.
