@@ -106,6 +106,9 @@ pytestmark = pytest.mark.usefixtures("patch_dataset_reference")
 # |---------------------------------------------|------------------------------|
 # | test_update_accumulates_before_stepping     | accum_grad_steps defers the  |
 # |                                             | optimizer step.              |
+# | test_generator_backward_reaches_the_discriminator_without_touching_its_gradient |
+# |                          | D(G(x)) backpropagates into D, as DDP needs, and |
+# |                          | D's own gradient is left as it was.              |
 # | test_update_applies_gradient_clipping       | gradient_clip_val reaches    |
 # |                                             | clip_gradients.              |
 # | test_update_rejects_unknown_optimizer       | An unknown step name raises. |
@@ -766,6 +769,35 @@ def test_accumulating_discriminator_holds_only_its_own_loss(generator_first):
     expected = sum(batch[1]["x"].sum(dim=0) for batch in batches) / 2
     assert len(captured) == 1
     assert torch.allclose(captured[0], expected.unsqueeze(0))
+
+
+def test_generator_backward_reaches_the_discriminator_without_touching_its_gradient():
+    """D(G(x)) backpropagates into D, as DDP needs, and D's gradient stays as it was.
+
+    DistributedDataParallel waits for a gradient on every parameter the loss
+    reaches, so a backward restricted to the generator's parameters stops
+    multi-GPU training at the next step. The gradient the generator loss
+    leaves on the discriminator must still not reach the discriminator's own
+    update.
+    """
+    model = _CoupledGANModel()
+    module = make_module(
+        model, gan={"generator_first": True, "skip_discriminator_prob": 1.0}
+    )
+    prepare_manual_optimization(module)
+    reached = []
+    for name, parameter in model.discriminator.named_parameters():
+        parameter.register_hook(lambda grad, name=name: reached.append(name))
+    held = torch.full_like(model.discriminator.weight, 7.0)
+    model.discriminator.weight.grad = held
+
+    batch = (["u1", "u2"], {"x": torch.tensor([[0.1, 0.2], [0.5, 0.6]])})
+    module._step(batch, 0, "train")
+
+    assert sorted(reached) == ["bias", "weight"]
+    assert model.discriminator.weight.grad is held
+    assert torch.equal(held, torch.full_like(held, 7.0))
+    assert model.discriminator.bias.grad is None
 
 
 def test_update_applies_gradient_clipping():
