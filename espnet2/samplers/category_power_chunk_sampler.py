@@ -7,7 +7,10 @@ import numpy as np
 from typeguard import typechecked
 
 from espnet2.samplers.abs_sampler import AbsSampler
-from espnet2.samplers.category_power_sampler import category_power_weights
+from espnet2.samplers.category_power_sampler import (
+    category_power_weights,
+    largest_remainder_counts,
+)
 
 Chunk = Tuple[str, int, int]
 
@@ -19,17 +22,24 @@ class CategoryPowerChunkSampler(AbsSampler):
     chunk ``(sequence id, start, end)`` belongs to the category of its sequence
     (``utt2category``). With :math:`n_c` chunks in category :math:`c`,
     :math:`N = \sum_c n_c` and :math:`\beta` the upsampling factor, an epoch has
-    :math:`N` chunks, of which category :math:`c` gets
+    :math:`T` chunks (:math:`T = N`, or ``num_batches * batch_size`` when that
+    is smaller), of which category :math:`c` gets
 
-    .. math:: m_c \approx N \frac{n_c^\beta}{\sum_{c'} n_{c'}^\beta}.
+    .. math:: m_c \approx T \frac{n_c^\beta}{\sum_{c'} n_{c'}^\beta}.
+
+    :math:`n_c` is the number of chunks of category :math:`c`, not its
+    duration as in CategoryPowerSampler (bins). The two differ by the part of
+    a sequence that is not a whole chunk; --chunk_random_access puts the end
+    of every sequence in a chunk (and, with --chunk_discard_short_samples
+    false, a sequence shorter than a chunk in one), so every sequence counts.
 
     This is the power-law weighting of CategoryPowerSampler (``batch_type
     catpow``; Pratap et al., "Scaling Speech Technology to 1,000+ Languages",
     https://arxiv.org/abs/2305.13516) applied to chunks; both compute the
     shares with ``category_power_weights``. Unlike CategoryPowerSampler, which
     draws the category of each utterance at random, m_c is fixed (rounded so
-    that the m_c sum to N), so every epoch has the same number of chunks per
-    category.
+    that the m_c sum to T, ``largest_remainder_counts``), so every epoch has
+    the same number of chunks per category.
 
     :math:`\beta = 1` keeps every chunk once (the sizes of the categories),
     :math:`\beta = 0` gives every category the same number of chunks. With
@@ -55,7 +65,9 @@ class CategoryPowerChunkSampler(AbsSampler):
         utt2category: Category of each sequence id.
         batch_size: Chunks per mini-batch.
         upsampling_factor: beta, in [0, 1].
-        num_batches: Keep only the first mini-batches of each epoch.
+        num_batches: Draw only num_batches * batch_size chunks per epoch (when
+            fewer than N), with the same shares, so that category_counts()
+            holds for the mini-batches that are used.
         seed: The seed of the walk and the shuffles; ``__iter__`` draws
             epoch 1.
         rank, world_size: With distributed training, each rank keeps the
@@ -90,10 +102,13 @@ class CategoryPowerChunkSampler(AbsSampler):
             self.category2chunks[utt2category[chunk[0]]].append(chunk)
         self.categories = sorted(self.category2chunks)
         sizes = [len(self.category2chunks[c]) for c in self.categories]
-        self.num_drawn = self._round_to_total(
-            len(chunks) * category_power_weights(sizes, upsampling_factor),
-            len(chunks),
+        total = len(chunks)
+        if num_batches is not None:
+            total = min(total, num_batches * batch_size)
+        counts = largest_remainder_counts(
+            total * category_power_weights(sizes, upsampling_factor), total
         )
+        self.num_drawn = {i: int(n) for i, n in enumerate(counts)}
         self.batch_size = batch_size
         self.num_batches = num_batches
         self.seed = seed
@@ -104,14 +119,6 @@ class CategoryPowerChunkSampler(AbsSampler):
                 f"The batch-size must be equal or more than world_size: "
                 f"{batch_size} < {world_size}"
             )
-
-    @staticmethod
-    def _round_to_total(x: np.ndarray, total: int) -> Dict[int, int]:
-        """Largest-remainder rounding of x to integers that sum to total."""
-        floor = np.floor(x).astype(int)
-        order = np.argsort(-(x - floor), kind="stable")
-        floor[order[: total - floor.sum()]] += 1
-        return {i: int(n) for i, n in enumerate(floor)}
 
     def category_counts(self) -> Dict[str, Tuple[int, int]]:
         """(chunks in the data, chunks drawn per epoch) of each category."""

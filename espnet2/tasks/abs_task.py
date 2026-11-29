@@ -209,6 +209,24 @@ class IteratorOptions:
     train: bool
 
 
+def random_access_chunks(
+    uid: str, length: int, W: int, S: int, keep_short: bool
+) -> List[Tuple[str, int, int]]:
+    """The chunks (uid, start, end) of --chunk_random_access for one sequence.
+
+    [i*S, i*S + W) for i = 0 .. (length - W) // S, then [length - W, length)
+    when the grid does not end at the sequence's end, so that every sample is in
+    a chunk. A sequence shorter than W gives [0, length) with keep_short, and no
+    chunk without it; an empty sequence gives none.
+    """
+    if length < W:
+        return [(uid, 0, length)] if keep_short and length > 0 else []
+    chunks = [(uid, start, start + W) for start in range(0, length - W + 1, S)]
+    if chunks[-1][1] != length - W:
+        chunks.append((uid, length - W, length))
+    return chunks
+
+
 def _drop_init_this_version_removed(args: argparse.Namespace) -> None:
     """Ignore an initialization this version no longer has, when loading.
 
@@ -1097,7 +1115,11 @@ class AbsTask(ABC):
             "data instead of splitting whole loaded sequences. A sequence of L "
             "samples (first shape file) gives the chunks [i*S, i*S+W), W = "
             "--chunk_length (a single length), S = int(W * --chunk_shift_ratio), "
-            "for i = 0 .. (L - W) // S. Loaders with read_span (Omni-IO, RTTM) "
+            "for i = 0 .. (L - W) // S, and [L - W, L) when that grid does not "
+            "end at L, so that the end of every sequence is read. A sequence shorter than W "
+            "gives the one chunk [0, L), padded in its mini-batch and masked by "
+            "its length, with --chunk_discard_short_samples false; with true (the "
+            "default) it gives none. Loaders with read_span (Omni-IO, RTTM) "
             "read only the chunk. The chunks, ordered by sequence id, form "
             "mini-batches as --batch_type unsorted does, and the mini-batches are "
             "shuffled each epoch as the sequence iterator shuffles them. "
@@ -2332,10 +2354,11 @@ class AbsTask(ABC):
             k: int(v.split(",")[0])
             for k, v in read_2columns_text(iter_options.shape_files[0]).items()
         }
+        keep_short = not getattr(args, "chunk_discard_short_samples", True)
         chunks = [
-            (uid, start, start + W)
+            chunk
             for uid in sorted(lengths)
-            for start in range(0, lengths[uid] - W + 1, S)
+            for chunk in random_access_chunks(uid, lengths[uid], W, S, keep_short)
         ]
         if len(chunks) == 0:
             raise RuntimeError(f"no sequence is {W} samples or longer: {mode}")

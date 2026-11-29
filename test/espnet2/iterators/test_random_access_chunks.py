@@ -146,12 +146,19 @@ def test_chunks_cover_each_sequence_from_its_start(data, shift_ratio):
     W, S = 2000, int(2000 * shift_ratio)
     batches = list(_factory(d, shift_ratio=shift_ratio, train=False).build_iter(1))
     ids = list(itertools.chain(*(ids for ids, _ in batches)))
-    want = [
-        f"{rec}-{st:010d}"
-        for rec in sorted(sigs)
-        for st in range(0, len(sigs[rec]) - W + 1, S)
-    ]
-    assert ids == want  # recC is shorter than a chunk; tails are dropped
+    # recA (10500): the grid, then 8500 for its last 2000 samples; recB (4000):
+    # the grid ends at its end; recC (1500) is shorter than a chunk: none
+    starts = {
+        2000: {"recA": [0, 2000, 4000, 6000, 8000, 8500], "recB": [0, 2000]},
+        1000: {"recA": list(range(0, 9000, 1000)) + [8500], "recB": [0, 1000, 2000]},
+    }[S]
+    want = [f"{rec}-{st:010d}" for rec in sorted(starts) for st in starts[rec]]
+    assert ids == want
+    for rec, sts in starts.items():  # every sample is in a chunk
+        covered = np.zeros(len(sigs[rec]), dtype=bool)
+        for st in sts:
+            covered[st : st + W] = True
+        assert covered.all()
     rttm = RttmReader(str(d / "espnet_rttm"))
     for ids_, batch in batches:
         assert batch["speech"].shape[1] == W
@@ -170,11 +177,8 @@ def test_chunks_cover_each_sequence_from_its_start(data, shift_ratio):
 def test_batches_are_those_of_the_unsorted_sampler(data, tmp_path):
     """Same mini-batches as --batch_type unsorted over a key file of the chunks."""
     d, sigs = data
-    keys = [
-        f"{rec}-{st:010d}"
-        for rec in sorted(sigs)
-        for st in range(0, len(sigs[rec]) - 2000 + 1, 2000)
-    ]
+    starts = {"recA": [0, 2000, 4000, 6000, 8000, 8500], "recB": [0, 2000]}
+    keys = [f"{rec}-{st:010d}" for rec in sorted(starts) for st in starts[rec]]
     key_file = tmp_path / "keys"
     key_file.write_text("".join(f"{k} 2000\n" for k in keys))
     want = [list(b) for b in UnsortedBatchSampler(batch_size=2, key_file=str(key_file))]
@@ -227,7 +231,7 @@ def test_left_context_on_the_speech_only(data, context):
                 batch["spk_labels"][i].numpy(), rttm[rec][st : st + W]
             )
             n += 1
-    assert n == 7  # recA: 5 chunks, recB: 2 chunks
+    assert n == 8  # recA: 5 chunks and its last 2000 samples, recB: 2 chunks
 
 
 def test_left_context_needs_fixed_rate(data):
@@ -362,7 +366,8 @@ def test_chunks_at_any_rate_and_length(
             np.testing.assert_array_equal(
                 batch["spk_labels"][i].numpy(), rttm["rec"][st : st + W]
             )
-    assert starts == list(range(0, L - W + 1, S))
+    grid = list(range(0, L - W + 1, S))
+    assert starts == grid + ([L - W] if grid[-1] != L - W else [])
 
 
 def _with_categories(d, beta, train=True, batch_size=2):
@@ -388,26 +393,31 @@ def _with_categories(d, beta, train=True, batch_size=2):
     )
 
 
-def test_upsampling_balances_categories_per_epoch(data):
-    """recA: 10 chunks (big), recB + recC: 4 + 1 (small); beta 0: 8 + 7 of 15.
+ALL_BIG = [f"recA-{s:010d}" for s in list(range(0, 10000, 1000)) + [9500]]
+ALL_SMALL = [f"recB-{s:010d}" for s in range(0, 4000, 1000)] + [
+    "recC-0000000000",
+    "recC-0000000500",
+]
 
-    Every small chunk comes in every epoch (7 of 5), and every big chunk within
-    epochs 1 and 2 (8 of 10 per epoch, a cycle of 2 epochs).
+
+def test_upsampling_balances_categories_per_epoch(data):
+    """recA: 11 chunks (big), recB + recC: 4 + 2 (small); beta 0: 9 + 8 of 17.
+
+    Every small chunk comes in every epoch (8 of 6), and every big chunk within
+    epochs 1 and 2 (9 of 11 per epoch, a cycle of 2 epochs).
     """
     d, sigs = data
     factory = _with_categories(d, 0.0)
-    every_small = {f"recB-{s:010d}" for s in range(0, 4000, 1000)}
-    every_small.add("recC-0000000000")
     big_seen = set()
     for epoch in (1, 2):
         ids = [i for ids, _ in factory.build_iter(epoch) for i in ids]
-        assert len(ids) == 15
+        assert len(ids) == 17
         big = [i for i in ids if i.startswith("recA-")]
-        assert len(big) == 8 and len(set(big)) == 8
+        assert len(big) == 9 and len(set(big)) == 9
         big_seen |= set(big)
         small = [i for i in ids if not i.startswith("recA-")]
-        assert len(small) == 7 and set(small) == every_small
-    assert big_seen == {f"recA-{s:010d}" for s in range(0, 10000, 1000)}
+        assert len(small) == 8 and set(small) == set(ALL_SMALL)
+    assert big_seen == set(ALL_BIG)
     # the chunks still carry their own samples
     for ids, batch in factory.build_iter(1):
         for k, cid in enumerate(ids):
@@ -420,11 +430,7 @@ def test_upsampling_balances_categories_per_epoch(data):
 
 def test_upsampling_factor_one_and_validation_keep_every_chunk(data):
     d, _ = data
-    want = sorted(
-        [f"recA-{s:010d}" for s in range(0, 10000, 1000)]
-        + [f"recB-{s:010d}" for s in range(0, 4000, 1000)]
-        + ["recC-0000000000"]
-    )
+    want = sorted(ALL_BIG + ALL_SMALL)
     for factory in (_with_categories(d, 1.0), _with_categories(d, 0.0, train=False)):
         ids = [i for ids, _ in factory.build_iter(1) for i in ids]
         assert sorted(ids) == want
@@ -489,4 +495,48 @@ def test_recording_without_speech_gets_zero_labels(data):
             if cid.startswith("recA2-"):
                 seen += 1
                 assert batch["spk_labels"][k].sum() == 0
-    assert seen == 5
+    assert seen == 6  # 5 on the grid, and the last 2000 of 10500 samples
+
+
+def test_short_sequence_is_one_padded_chunk_when_kept(data):
+    """A sequence shorter than a chunk is one chunk when kept.
+
+    recC (1500) < W (2000): one chunk [0, 1500) with
+    --chunk_discard_short_samples false, padded in its batch, with its length.
+    """
+    d, sigs = data
+    factory = _factory(d, train=False, extra=["--chunk_discard_short_samples", "false"])
+    rttm = RttmReader(str(d / "espnet_rttm"))
+    found = False
+    for ids, batch in factory.build_iter(1):
+        for i, cid in enumerate(ids):
+            n = int(batch["speech_lengths"][i])
+            if cid == "recC-0000000000":
+                found = True
+                assert n == 1500
+                np.testing.assert_allclose(
+                    batch["speech"][i, :n].numpy(), sigs["recC"], atol=1e-7
+                )
+                assert int(batch["spk_labels_lengths"][i]) == 1500
+                np.testing.assert_array_equal(
+                    batch["spk_labels"][i, :1500].numpy(), rttm["recC"]
+                )
+            else:
+                assert n == 2000
+    assert found
+
+
+def test_random_access_chunks_of_one_sequence():
+    from espnet2.tasks.abs_task import random_access_chunks
+
+    assert random_access_chunks("r", 10, 4, 4, False) == [
+        ("r", 0, 4),
+        ("r", 4, 8),
+        ("r", 6, 10),
+    ]
+    # the grid ends at the end: no extra chunk
+    assert random_access_chunks("r", 12, 4, 4, False)[-1] == ("r", 8, 12)
+    assert len(random_access_chunks("r", 12, 4, 4, False)) == 3
+    assert random_access_chunks("r", 3, 4, 4, False) == []
+    assert random_access_chunks("r", 3, 4, 4, True) == [("r", 0, 3)]
+    assert random_access_chunks("r", 0, 4, 4, True) == []

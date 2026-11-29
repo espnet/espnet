@@ -38,6 +38,20 @@ def category_power_weights(
     return probs
 
 
+def largest_remainder_counts(x: Sequence[float], total: int) -> np.ndarray:
+    """Round x (non-negative, summing to about total) to integers summing to total.
+
+    Each entry gets its floor, and the entries with the largest fractional
+    parts get one more until the sum is total (largest-remainder rounding);
+    ties go to the earlier entry. E.g. category quotas total * P(l).
+    """
+    x = np.asarray(x, dtype=np.float64)
+    floor = np.floor(x).astype(int)
+    order = np.argsort(-(x - floor), kind="stable")
+    floor[order[: total - floor.sum()]] += 1
+    return floor
+
+
 class CategoryPowerSampler(AbsSampler):
     r"""A category-balanced batch sampler with power-law sampling.
 

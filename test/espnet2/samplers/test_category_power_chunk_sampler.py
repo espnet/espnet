@@ -8,6 +8,7 @@ from espnet2.samplers.category_power_sampler import (
     CategoryDatasetPowerSampler,
     CategoryPowerSampler,
     category_power_weights,
+    largest_remainder_counts,
 )
 
 
@@ -127,10 +128,10 @@ def test_same_shares_as_category_power_sampler(tmp_path, beta):
 
     probs = dict(zip(catpow.categories, catpow.category_probs))
     assert probs == pytest.approx(by_dataset.dataset_category_probs["d"], abs=0)
-    expected = CategoryPowerChunkSampler._round_to_total(
+    expected = largest_remainder_counts(
         100 * np.array([probs[c] for c in chunk.categories]), 100
     )
-    assert chunk.num_drawn == expected
+    assert list(chunk.num_drawn.values()) == expected.tolist()
     assert list(probs.values()) == list(
         category_power_weights(list(sizes.values()), beta)
     )
@@ -196,3 +197,27 @@ def test_drawn_chunks_per_category_are_the_planned_counts(beta):
         for c, (n, m) in s.category_counts().items():
             assert counts[c] == m
             assert abs(m - 100 * w[c] / sum(w.values())) < 1
+
+
+def test_num_batches_draws_its_chunks_with_the_shares():
+    """3 mini-batches of 8: 24 chunks per epoch, shared as category_counts()."""
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.5, num_batches=3)
+    counts = s.category_counts()
+    assert sum(m for _, m in counts.values()) == 24
+    full = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.5).category_counts()
+    for c, (_, m) in counts.items():
+        assert abs(m - 24 * full[c][1] / 100) < 1
+    for epoch in (1, 2):
+        batches = s.generate(s.seed + epoch)
+        assert len(batches) == len(s) == 3
+        got = _per_category(batches)
+        assert {c: got[c] for c in counts} == {c: m for c, (_, m) in counts.items()}
+
+
+def test_largest_remainder_counts():
+    assert largest_remainder_counts([1.5, 1.5, 1.0], 4).tolist() == [2, 1, 1]
+    assert largest_remainder_counts([0.2, 0.3, 0.5], 1).tolist() == [0, 0, 1]
+    x = np.random.default_rng(0).random(50)
+    x = 1000 * x / x.sum()
+    c = largest_remainder_counts(x, 1000)
+    assert c.sum() == 1000 and np.all(np.abs(c - x) < 1)
