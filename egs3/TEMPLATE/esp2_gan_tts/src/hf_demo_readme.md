@@ -14,6 +14,15 @@ ${tags}
 
 ${description}
 
+## Run locally
+
+In the packed demo directory, install the dependencies and start the app:
+
+```bash
+python -m pip install gradio -r requirements.txt
+python app.py
+```
+
 ## Demo
 
 - Space: `${hf_repo}`
@@ -23,7 +32,7 @@ ${description}
 
 ## Citation
 
-```bibtex
+```
 @inproceedings{watanabe2018espnet,
   author={Shinji Watanabe and Takaaki Hori and Shigeki Karita and Tomoki Hayashi and
     Jiro Nishitoba and Yuya Unno and Nelson Yalta and Jahn Heymann and Matthew Wiesner

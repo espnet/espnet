@@ -29,22 +29,27 @@ ${model_detail_section}
 ## Usage
 
 ```python
+import numpy as np
+
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("${hf_repo}")
+model = InferenceModel.from_pretrained(${usage_model_args})
+# Stand-in for the speaker x-vector of the voice to use: a 1-D float array
+# with as many values as the model's `spk_embed_dim` (192 in this example).
+spembs = np.zeros(192, dtype=np.float32)
 output = model(
     {
         "text": "The text to synthesize.",
-        "spembs": spembs,  # the speaker x-vector, a 1-D array
+        "spembs": spembs,
     }
 )
 audio = output["wav"]  # an Audio: audio.array (float32) at audio.rate
 ```
 
-`spembs` must come from the extractor the model was trained with
-(`xvector.spk_embed_tag` in `conf/training.yaml`); the demo launcher in
-`egs3/TEMPLATE/esp2_gan_tts/src/app.py` computes it from a reference
-recording.
+The zeros above only show the call. A real `spembs` must come from the
+extractor the model was trained with (`xvector` in the training config below);
+the demo launcher in `egs3/TEMPLATE/esp2_gan_tts/src/app.py` computes it from a
+reference recording.
 
 ## Packaging
 
@@ -59,7 +64,7 @@ ${results_note}
 
 <details><summary>expand</summary>
 
-```yaml
+```
 ${train_config}
 ```
 
@@ -67,7 +72,7 @@ ${train_config}
 
 ### Citing ESPnet
 
-```bibtex
+```
 @inproceedings{watanabe2018espnet,
   author={Shinji Watanabe and Takaaki Hori and Shigeki Karita and Tomoki Hayashi and
     Jiro Nishitoba and Yuya Unno and Nelson Yalta and Jahn Heymann and Matthew Wiesner
