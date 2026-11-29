@@ -26,19 +26,17 @@ metrics:
         # a one-source resynthesis sir is +inf and sar equals sdr, so they
         # are not declared below and do not reach the results)
         - name: signal_metric
-        # pseudo subjective metrics: utmos, dnsmos, plcmos
+        # pseudo subjective metrics: utmos, dnsmos
         - name: pseudo_mos
-          predictor_types: [utmos, dnsmos, plcmos]
+          predictor_types: [utmos, dnsmos]
           predictor_args:
             utmos:
               fs: 16000
             dnsmos:
               fs: 16000
-            plcmos:
-              fs: 16000
       # The scores the configuration above promises and the only ones that
       # reach metrics.json; `measure` fails if versa drops one.
-      outputs: [sdr, si_snr, ci_sdr, utmos, dns_overall, dns_p808, plcmos]
+      outputs: [sdr, si_snr, ci_sdr, utmos, dns_overall, dns_p808]
       wav_key: wav
       ref_key: ref
       use_gpu: true
