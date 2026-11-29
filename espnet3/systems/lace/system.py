@@ -14,7 +14,9 @@ LACE (Layer-Adaptive Codec Encoding) run needs in ``collect_stats`` and
   ``train`` writes the equivalent, ``${exp_dir}/lace_model.yaml``: the
   ``model`` block as ``LACE`` keyword arguments, which
   ``LACEAudioCoding`` passes back to ``LACE`` before loading
-  the fine-tuned checkpoint.
+  the fine-tuned checkpoint. A codec named by a local directory
+  (``pretrained_model_dir``) is written as the architecture that bundle
+  holds, so the spec and the fine-tuned checkpoint load without it.
 """
 
 import logging
@@ -34,6 +36,11 @@ from espnet3.components.trainers.trainer import ESPnet3LightningTrainer
 from espnet3.parallel.parallel import set_parallel
 from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.lace.src.gan_trainer import build_gan_trainer
+from espnet3.systems.lace.src.lace import (
+    DEFAULT_CODEC_TASK,
+    read_bundle_artifacts,
+    read_bundle_model_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,10 +112,51 @@ def _is_hydra_key(key: str) -> bool:
     return key.startswith("_") and key.endswith("_")
 
 
+def _describe_local_codec(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Replace a local bundle directory in ``spec`` by the codec it holds.
+
+    The fine-tuned checkpoint overwrites every weight of the base codec, so
+    inference needs the bundle for its architecture only. Writing that
+    architecture (``codec``, ``codec_conf`` and the ``task`` it is built
+    with) in place of ``pretrained_model_dir`` lets the spec load where the
+    directory does not exist. Any other spec is returned as it is.
+    """
+    bundle_dir = spec.get("pretrained_model_dir")
+    if bundle_dir is None:
+        return spec
+    task, codec_config = read_bundle_model_config(
+        read_bundle_artifacts(bundle_dir), spec.get("task", DEFAULT_CODEC_TASK)
+    )
+    if codec_config.get("codec") is None or codec_config.get("codec_conf") is None:
+        logger.warning(
+            "The bundle in %s leaves its `codec` or `codec_conf` to espnet2's "
+            "defaults, so the spec keeps the directory and loads only where "
+            "that directory exists.",
+            bundle_dir,
+        )
+        return spec
+    described = {}
+    for key, value in spec.items():
+        if key == "pretrained_model_dir":
+            described["codec"] = codec_config["codec"]
+            described["codec_conf"] = codec_config["codec_conf"]
+            described["task"] = task
+        elif key != "task":
+            described[key] = value
+    return described
+
+
 def write_lace_model_config(
     model_config: Union[DictConfig, Dict[str, Any]], output_path: Union[str, Path]
 ) -> Path:
-    """Write the ``LACE`` constructor spec of a training config to YAML.
+    """Write the spec inference rebuilds a ``LACE`` model from to YAML.
+
+    The spec is the ``LACE`` constructor arguments of the training config. A
+    codec named by ``pretrained_model_tag``, or built from ``codec`` and
+    ``codec_conf``, is written as it stands. A codec named by
+    ``pretrained_model_dir`` is written as the ``codec``, ``codec_conf`` and
+    ``task`` its bundle holds, because the fine-tuned checkpoint carries
+    every weight and the directory may not exist where the spec is loaded.
 
     Args:
         model_config: The ``model`` block of a LACE training config.
@@ -118,14 +166,26 @@ def write_lace_model_config(
         The written path.
 
     Raises:
-        ValueError: Propagated from :func:`build_lace_model_config`.
+        ValueError: Propagated from :func:`build_lace_model_config`, or if
+            the bundle in ``pretrained_model_dir`` has an unknown layout.
+        FileNotFoundError: If ``pretrained_model_dir`` has no ``meta.yaml``.
 
     Example:
         .. code-block:: python
 
-            >>> write_lace_model_config(config.model, "exp/lace_model.yaml")
+            >>> model_config = {
+            ...     "_target_": "espnet3.systems.lace.src.lace.LACE",
+            ...     "pretrained_model_dir": "exp/train_encodec/model_pack",
+            ...     "compression_model": {"name": "dp_segmentation"},
+            ... }
+            >>> path = write_lace_model_config(model_config, "exp/lace_model.yaml")
+            >>> sorted(yaml.safe_load(path.read_text()))
+            ['codec', 'codec_conf', 'compression_model', 'task']
+
+    Note:
+        Only the bundle's config file is read here, never its weights.
     """
-    spec = build_lace_model_config(model_config)
+    spec = _describe_local_codec(build_lace_model_config(model_config))
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
@@ -256,6 +316,8 @@ class LACESystem(BaseSystem):
             ValueError: If ``training_config.task`` is set or
                 ``training_config.model`` has no ``_target_``, i.e. the
                 config does not build a LACE model.
+            FileNotFoundError: If ``model.pretrained_model_dir`` is not a
+                model bundle.
 
         Example:
             Invoked by ``run.py`` for the ``train`` stage:

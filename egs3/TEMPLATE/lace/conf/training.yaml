@@ -112,7 +112,9 @@ dataset:
 # local pack_model output) or fresh from `codec`/`codec_conf`, strict-loads
 # the bundle's weights, and then wraps its residual vector quantizer with
 # the compression model named under `compression_model`. `LACESystem.train`
-# writes this block to `${exp_dir}/lace_model.yaml` for the infer stage.
+# writes this block to `${exp_dir}/lace_model.yaml` for the infer stage, with
+# a `pretrained_model_dir` replaced by the `codec` and `codec_conf` that
+# bundle holds, so inference does not need the directory.
 #
 # The codec is the one thing a recipe has to name:
 #

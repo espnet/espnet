@@ -16,7 +16,7 @@ espnet3 ``pack_model`` output (``training_config`` + ``model_file``).
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 import torch
 import yaml
@@ -35,6 +35,9 @@ from espnet3.systems.lace.src.quantizer import CompressionResidualVectorQuantize
 logger = logging.getLogger(__name__)
 
 FREEZE_CHOICES = ("none", "encoder", "decoder")
+
+#: The espnet2 task a codec is built with when its bundle does not name one.
+DEFAULT_CODEC_TASK = "espnet2.tasks.gan_codec.GANCodecTask"
 
 #: ``discriminator_params`` keys of the multi-scale discriminator branch that
 #: espnet2's ``DACDiscriminator`` had until 9209eb47036 (Aug 2024). The
@@ -145,8 +148,62 @@ def read_bundle_artifacts(bundle_dir: Union[str, Path]) -> Dict[str, str]:
     return artifacts
 
 
+def read_bundle_model_config(
+    artifacts: Dict[str, str], task: str = DEFAULT_CODEC_TASK
+) -> Tuple[str, Dict[str, Any]]:
+    """Read the task and the model config a bundle's codec is built from.
+
+    Only the bundle's config file is read, never its weights, so this is the
+    way to learn a codec's architecture without loading it.
+
+    Args:
+        artifacts: Artifact paths as returned by ``read_bundle_artifacts`` or
+            ``ModelDownloader.download_and_unpack``. Two layouts are
+            understood: an espnet2 zoo model (``train_config``, the
+            espnet2-style ``config.yaml``) and an espnet3 ``pack_model``
+            bundle (``training_config``, whose ``task`` and ``model`` blocks
+            describe the codec).
+        task: espnet2 task path used with an espnet2 zoo model, whose
+            ``config.yaml`` does not name its task. Ignored for espnet3
+            bundles, which carry their own ``task``.
+
+    Returns:
+        The task path and the model config (``codec``, ``codec_conf`` and,
+        for an espnet2 zoo model, the rest of its ``config.yaml``), with the
+        keys of :data:`LEGACY_DAC_DISCRIMINATOR_KEYS` removed.
+
+    Raises:
+        ValueError: If ``artifacts`` names neither ``train_config`` nor
+            ``training_config``.
+
+    Example:
+        .. code-block:: python
+
+            >>> artifacts = read_bundle_artifacts("exp/train_encodec/model_pack")
+            >>> task, model_config = read_bundle_model_config(artifacts)
+            >>> task, model_config["codec"]
+            ('espnet2.tasks.gan_codec.GANCodecTask', 'encodec')
+    """
+    if "train_config" in artifacts:
+        # espnet2 zoo model: config.yaml is the task's argparse namespace.
+        with open(artifacts["train_config"], encoding="utf-8") as f:
+            model_config = yaml.safe_load(f)
+    elif "training_config" in artifacts:
+        # espnet3 pack_model bundle: the recipe's resolved training config.
+        training_config = OmegaConf.load(artifacts["training_config"])
+        task = training_config.task
+        model_config = OmegaConf.to_container(training_config.model, resolve=True)
+        model_config.pop("freeze_param", None)
+    else:
+        raise ValueError(
+            "Bundle names neither 'train_config' (espnet2 zoo model) nor "
+            f"'training_config' (espnet3 pack_model bundle): {sorted(artifacts)}"
+        )
+    return task, drop_legacy_dac_discriminator_keys(model_config)
+
+
 def build_codec_from_bundle(
-    artifacts: Dict[str, str], task: str = "espnet2.tasks.gan_codec.GANCodecTask"
+    artifacts: Dict[str, str], task: str = DEFAULT_CODEC_TASK
 ) -> AbsGANESPnetModel:
     """Build an unwrapped codec from bundle artifacts and strict-load its weights.
 
@@ -186,22 +243,7 @@ def build_codec_from_bundle(
 
     if "model_file" not in artifacts:
         raise ValueError(f"Bundle has no 'model_file' artifact: {sorted(artifacts)}")
-    if "train_config" in artifacts:
-        # espnet2 zoo model: config.yaml is the task's argparse namespace.
-        with open(artifacts["train_config"], encoding="utf-8") as f:
-            model_config = yaml.safe_load(f)
-    elif "training_config" in artifacts:
-        # espnet3 pack_model bundle: the recipe's resolved training config.
-        training_config = OmegaConf.load(artifacts["training_config"])
-        task = training_config.task
-        model_config = OmegaConf.to_container(training_config.model, resolve=True)
-        model_config.pop("freeze_param", None)
-    else:
-        raise ValueError(
-            "Bundle names neither 'train_config' (espnet2 zoo model) nor "
-            f"'training_config' (espnet3 pack_model bundle): {sorted(artifacts)}"
-        )
-    model_config = drop_legacy_dac_discriminator_keys(model_config)
+    task, model_config = read_bundle_model_config(artifacts, task)
     model = get_espnet_model(task, model_config)
     state_dict = read_model_state(artifacts["model_file"])
     model.load_state_dict(fill_missing_snake_alpha(model, state_dict), strict=True)
@@ -444,8 +486,9 @@ class LACE(ESPnetGANCodecModel):
     before the quantizer is wrapped, so this constructor is the recipe's only
     weight-loading mechanism. Inference rebuilds the same architecture from
     the spec ``LACESystem.train`` writes to ``${exp_dir}/lace_model.yaml``
-    (this constructor's keyword arguments) and loads the fine-tuned
-    checkpoint on top. The state dict keeps the espnet2 layout
+    (this constructor's keyword arguments, with a ``pretrained_model_dir``
+    written as the ``codec`` and ``codec_conf`` that bundle holds) and loads
+    the fine-tuned checkpoint on top. The state dict keeps the espnet2 layout
     (``codec.generator...``, ``codec.discriminator...``), with the wrapped
     quantizer under ``codec.generator.quantizer.rvq``.
 
@@ -491,7 +534,7 @@ class LACE(ESPnetGANCodecModel):
         pretrained_model_dir: Optional[str] = None,
         codec: Optional[str] = None,
         codec_conf: Optional[Dict[str, Any]] = None,
-        task: str = "espnet2.tasks.gan_codec.GANCodecTask",
+        task: str = DEFAULT_CODEC_TASK,
         freeze_codec_module_name: str = "none",
     ):
         """Build the base codec, load its weights, then wrap its quantizer.

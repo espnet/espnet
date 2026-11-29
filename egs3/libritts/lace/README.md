@@ -82,8 +82,7 @@ For the first two models a higher rate therefore means more segments and less co
 During training a rate is sampled per forward pass in `[min_rate, max_rate]`; validation and inference use a fixed rate.
 
 The bundle `pack_model` writes carries `lace_model.yaml` and the fine-tuned checkpoint; the pretrained codec it names by Hugging Face id is downloaded again when the bundle is loaded.
-A model fine-tuned from `model.pretrained_model_dir` names that directory instead, so its bundle loads only where the directory exists.
-Fine-tune from a published codec (`pretrained_model_tag`) for a bundle that loads anywhere.
+For a model fine-tuned from `model.pretrained_model_dir`, `lace_model.yaml` holds the architecture of that codec (`codec`, `codec_conf` and `task`) instead of the directory, so its bundle loads without the directory and downloads nothing.
 Nothing in the bundle imports recipe code: the packed `conf/inference.yaml` names only installed classes and declares its contract inline, so the bundle loads with `trust_user_code=False`.
 The demo stages require `--training_config` because the demo config resolves `${exp_tag}` from it.
 `conf/demo.yaml` points the demo at `${upload_demo.hf_repo}`, so `upload_model` has to publish to that repo before the Space can load a model.

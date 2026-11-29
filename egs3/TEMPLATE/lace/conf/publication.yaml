@@ -57,7 +57,8 @@ data_dir: ${recipe_dir}/data
 #
 # A LACE model carries no tokenizer or token list, so the bundle is the
 # `lace_model.yaml` spec in `${exp_dir}` (which names the pretrained codec
-# by its Hugging Face id, so it is self-contained) plus ONE checkpoint. The
+# by its Hugging Face id, or holds the architecture of a codec taken from a
+# local directory, so it is self-contained) plus ONE checkpoint. The
 # `exclude` list below drops every checkpoint from the bulk copy (`last.ckpt`,
 # step and epoch checkpoints, the `*.pth` averaging stubs), so the recipe MUST
 # register the checkpoint that its `conf/inference.yaml` `model.model_file`

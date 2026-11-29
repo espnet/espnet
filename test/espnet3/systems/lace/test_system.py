@@ -1,6 +1,11 @@
 """Unit tests for espnet3.systems.lace.system."""
 
-from test.espnet3.systems.lace._codec_dummies import write_tiny_bundle
+import shutil
+from test.espnet3.systems.lace._codec_dummies import (
+    TASK,
+    build_tiny_codec_conf,
+    write_tiny_bundle,
+)
 from test.espnet3.systems.lace._gan_dummies import (
     DummyGANModel,
     build_gan_training_config,
@@ -121,31 +126,170 @@ def test_build_lace_model_config_rejects_task_built_model_block():
         build_lace_model_config({"codec": "encodec", "codec_conf": {}})
 
 
-def test_write_lace_model_config_creates_parents_and_round_trips(tmp_path):
-    """The written YAML reads back as the built spec."""
-    config = _build_training_config(tmp_path)
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"pretrained_model_tag": "espnet/libritts_encodec_24k"},
+        {"codec": "encodec", "codec_conf": {"sampling_rate": 120}},
+    ],
+)
+def test_write_lace_model_config_creates_parents_and_round_trips(tmp_path, source):
+    """A codec named by its id, or built fresh, is written as the built spec."""
+    model_config = {
+        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "_convert_": "all",
+        "freeze_codec_module_name": "encoder",
+        "compression_model": COMPRESSION,
+        **source,
+    }
     output_path = tmp_path / "exp" / "nested" / MODEL_CONFIG_NAME
 
-    written = write_lace_model_config(config.model, output_path)
+    written = write_lace_model_config(model_config, output_path)
 
     assert written == output_path
     assert yaml.safe_load(output_path.read_text()) == build_lace_model_config(
-        config.model
+        model_config
     )
 
 
-def test_written_spec_rebuilds_the_trained_architecture(tmp_path):
-    """The spec rebuilds the wrapped model layout used during fine-tuning."""
-    write_tiny_bundle(tmp_path / "bundle", lightning=True)
+@pytest.mark.parametrize("layout", ["espnet2", "espnet3"])
+def test_written_spec_of_a_local_codec_holds_its_architecture(tmp_path, layout):
+    """A local bundle directory is written as the codec it holds, not as a path."""
+    write_tiny_bundle(tmp_path / "bundle", layout=layout)
     config = _build_training_config(tmp_path)
-    trained = LACE(**build_lace_model_config(config.model))
 
     spec = yaml.safe_load(
         write_lace_model_config(config.model, tmp_path / MODEL_CONFIG_NAME).read_text()
     )
-    rebuilt = LACE(**spec)
 
-    assert spec["pretrained_model_dir"] == str(tmp_path / "bundle")
+    assert spec == {
+        "codec": "encodec",
+        "codec_conf": build_tiny_codec_conf(),
+        "task": TASK,
+        "freeze_codec_module_name": "encoder",
+        "compression_model": COMPRESSION,
+    }
+
+
+def test_written_spec_takes_the_task_of_an_espnet3_bundle(tmp_path):
+    """An espnet3 bundle names its own task, which the ``task`` argument yields to."""
+    write_tiny_bundle(tmp_path / "bundle", layout="espnet3")
+    config = _build_training_config(tmp_path)
+    config.model.task = "not.the.bundle.Task"
+
+    spec = yaml.safe_load(
+        write_lace_model_config(config.model, tmp_path / MODEL_CONFIG_NAME).read_text()
+    )
+
+    assert spec["task"] == TASK
+    LACE(**spec)
+
+
+def test_written_spec_keeps_the_task_argument_for_an_espnet2_bundle(tmp_path):
+    """An espnet2 zoo model names no task, so the model block's ``task`` is kept."""
+    write_tiny_bundle(tmp_path / "bundle", layout="espnet2")
+    config = _build_training_config(tmp_path)
+    config.model.task = TASK
+
+    spec = yaml.safe_load(
+        write_lace_model_config(config.model, tmp_path / MODEL_CONFIG_NAME).read_text()
+    )
+
+    assert spec["task"] == TASK
+    assert list(spec).count("task") == 1
+
+
+def test_written_spec_drops_the_legacy_dac_discriminator_keys(tmp_path):
+    """The spec holds the config the codec was built from, after the DAC cleanup."""
+    bundle = tmp_path / "bundle"
+    (bundle / "exp").mkdir(parents=True)
+    (bundle / "exp" / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "codec": "dac",
+                "codec_conf": {
+                    "discriminator_params": {
+                        "scales": 3,
+                        "scale_downsample_pooling": "AvgPool1d",
+                        "msmpmb_discriminator_params": {"rates": []},
+                    }
+                },
+            }
+        )
+    )
+    (bundle / "meta.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "files": {"model_file": "exp/model.pth"},
+                "yaml_files": {"train_config": "exp/config.yaml"},
+            }
+        )
+    )
+    config = _build_training_config(tmp_path)
+
+    spec = yaml.safe_load(
+        write_lace_model_config(config.model, tmp_path / MODEL_CONFIG_NAME).read_text()
+    )
+
+    assert spec["codec"] == "dac"
+    assert spec["codec_conf"] == {
+        "discriminator_params": {"msmpmb_discriminator_params": {"rates": []}}
+    }
+
+
+@pytest.mark.parametrize("missing", ["codec", "codec_conf"])
+def test_written_spec_keeps_the_directory_of_a_bundle_it_cannot_describe(
+    tmp_path, missing, caplog
+):
+    """A bundle that leaves its codec to espnet2's defaults stays a path."""
+    bundle = tmp_path / "bundle"
+    (bundle / "exp").mkdir(parents=True)
+    model_config = {"codec": "encodec", "codec_conf": build_tiny_codec_conf()}
+    del model_config[missing]
+    (bundle / "exp" / "config.yaml").write_text(yaml.safe_dump(model_config))
+    (bundle / "meta.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "files": {"model_file": "exp/model.pth"},
+                "yaml_files": {"train_config": "exp/config.yaml"},
+            }
+        )
+    )
+    config = _build_training_config(tmp_path)
+
+    with caplog.at_level("WARNING"):
+        spec = yaml.safe_load(
+            write_lace_model_config(
+                config.model, tmp_path / MODEL_CONFIG_NAME
+            ).read_text()
+        )
+
+    assert spec == build_lace_model_config(config.model)
+    assert "loads only where that directory exists" in caplog.text
+
+
+def test_write_lace_model_config_rejects_a_missing_bundle_directory(tmp_path):
+    """A local codec that is not there is reported before training starts."""
+    config = _build_training_config(tmp_path)
+    with pytest.raises(FileNotFoundError, match="meta.yaml"):
+        write_lace_model_config(config.model, tmp_path / MODEL_CONFIG_NAME)
+
+
+@pytest.mark.parametrize("layout", ["espnet2", "espnet3"])
+def test_written_spec_rebuilds_the_trained_architecture(tmp_path, layout):
+    """The spec rebuilds the fine-tuned layout once the base codec is gone."""
+    write_tiny_bundle(tmp_path / "bundle", layout=layout, lightning=True)
+    config = _build_training_config(tmp_path)
+    trained = LACE(**build_lace_model_config(config.model))
+    spec = yaml.safe_load(
+        write_lace_model_config(config.model, tmp_path / MODEL_CONFIG_NAME).read_text()
+    )
+    shutil.rmtree(tmp_path / "bundle")
+
+    rebuilt = LACE(**spec)
+    rebuilt.load_state_dict(trained.state_dict(), strict=True)
+
+    assert "pretrained_model_dir" not in spec
     assert list(rebuilt.state_dict()) == list(trained.state_dict())
 
 
@@ -273,6 +417,7 @@ def test_collect_stats_runs_pipeline(tmp_path, monkeypatch):
 
 def test_train_writes_spec_then_fits_with_fit_kwargs(tmp_path, monkeypatch):
     """``train`` writes ``lace_model.yaml`` and forwards the ``fit`` block."""
+    write_tiny_bundle(tmp_path / "bundle")
     config = _build_training_config(tmp_path, seed=123, fit={"ckpt_path": "last"})
     trainer = _DummyTrainer()
     calls = _patch_runtime(monkeypatch, trainer)
@@ -282,9 +427,13 @@ def test_train_writes_spec_then_fits_with_fit_kwargs(tmp_path, monkeypatch):
 
     spec_path = tmp_path / "exp" / MODEL_CONFIG_NAME
     assert spec_path.is_file()
-    assert yaml.safe_load(spec_path.read_text()) == build_lace_model_config(
-        config.model
-    )
+    assert yaml.safe_load(spec_path.read_text()) == {
+        "codec": "encodec",
+        "codec_conf": build_tiny_codec_conf(),
+        "task": TASK,
+        "freeze_codec_module_name": "encoder",
+        "compression_model": COMPRESSION,
+    }
     assert trainer.fit_called
     assert trainer.fit_kwargs == {"ckpt_path": "last"}
     assert calls["seed"] == 123
@@ -293,6 +442,7 @@ def test_train_writes_spec_then_fits_with_fit_kwargs(tmp_path, monkeypatch):
 
 def test_train_with_null_stats_dir_and_empty_fit(tmp_path, monkeypatch):
     """A null ``stats_dir`` and an empty ``fit`` block are fine."""
+    write_tiny_bundle(tmp_path / "bundle")
     config = _build_training_config(tmp_path, stats_dir=None, fit={})
     trainer = _DummyTrainer()
     _patch_runtime(monkeypatch, trainer)

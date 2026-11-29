@@ -1,5 +1,6 @@
 """Unit tests for espnet3.systems.lace.src.inference."""
 
+import shutil
 from test.espnet3.systems.lace._codec_dummies import (
     HOP_LENGTH,
     NUM_CODEBOOKS,
@@ -156,6 +157,47 @@ def test_packed_bundle_loads_untrusted_and_matches_the_backend(finetuned, tmp_pa
     assert np.array_equal(output["resyn_audio"].array, expected)
     # A (rate, samples) pair at another rate is resampled to the codec's.
     assert model((240, np.zeros(480, dtype=np.float32)))["resyn_audio"].rate == 120
+
+
+@pytest.mark.parametrize("layout", ["espnet2", "espnet3"])
+def test_packed_bundle_loads_after_its_base_codec_directory_is_gone(tmp_path, layout):
+    """A model fine-tuned from a local codec directory loads without it.
+
+    The spec holds the codec's architecture, so the bundle needs nothing
+    outside itself. Its output equals that of the model that was fine-tuned
+    while the directory was there.
+    """
+    write_tiny_bundle(tmp_path / "bundle", layout=layout, lightning=True)
+    model_config = {
+        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "compression_model": COMPRESSION,
+        "pretrained_model_dir": str(tmp_path / "bundle"),
+    }
+    spec_path = write_lace_model_config(model_config, tmp_path / "lace_model.yaml")
+    model_file = tmp_path / "finetuned.ckpt"
+    torch.save(
+        {"state_dict": LACE(**build_lace_model_config(model_config)).state_dict()},
+        model_file,
+    )
+    pack = tmp_path / "model_pack"
+    _write_pack(pack, str(spec_path), str(model_file))
+    audio = np.random.RandomState(0).randn(240).astype(np.float32)
+    # The reference names the directory, as a spec did before, and is run
+    # while the directory is still there.
+    directory_spec = tmp_path / "directory_spec.yaml"
+    directory_spec.write_text(yaml.safe_dump(build_lace_model_config(model_config)))
+    expected = LACEAudioCoding(
+        train_config=str(directory_spec), model_file=str(model_file), rate=0.5
+    )(torch.as_tensor(audio))["resyn_audio"]
+
+    shutil.rmtree(tmp_path / "bundle")
+    coding = LACEAudioCoding(
+        train_config=str(spec_path), model_file=str(model_file), rate=0.5
+    )
+    packed = InferenceModel.from_packed(pack)
+
+    assert torch.equal(coding(torch.as_tensor(audio))["resyn_audio"], expected)
+    assert np.array_equal(packed(audio)["resyn_audio"].array, expected.numpy())
 
 
 def test_packed_bundle_takes_backend_overrides(finetuned, tmp_path):

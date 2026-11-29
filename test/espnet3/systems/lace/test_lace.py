@@ -1,6 +1,7 @@
 """Unit tests for espnet3.systems.lace.src.lace."""
 
 from test.espnet3.systems.lace._codec_dummies import (
+    TASK,
     build_tiny_codec_conf,
     build_tiny_codec_model,
     write_tiny_bundle,
@@ -24,6 +25,7 @@ from espnet3.systems.lace.src.lace import (
     freeze_codec_module,
     load_model_state_strict,
     read_bundle_artifacts,
+    read_bundle_model_config,
     read_model_state,
 )
 from espnet3.systems.lace.src.quantizer import CompressionResidualVectorQuantizer
@@ -114,6 +116,25 @@ def test_read_bundle_artifacts(tmp_path):
     }
     with pytest.raises(FileNotFoundError, match="no meta.yaml"):
         read_bundle_artifacts(tmp_path / "missing")
+
+
+@pytest.mark.parametrize("layout", ["espnet2", "espnet3"])
+def test_read_bundle_model_config_reads_both_layouts_without_weights(tmp_path, layout):
+    """The codec's task and config come from the bundle's config file alone."""
+    write_tiny_bundle(tmp_path, layout=layout)
+    artifacts = read_bundle_artifacts(tmp_path)
+    del artifacts["model_file"]
+
+    task, model_config = read_bundle_model_config(artifacts, "the.given.Task")
+
+    assert task == ("the.given.Task" if layout == "espnet2" else TASK)
+    assert model_config == {"codec": "encodec", "codec_conf": build_tiny_codec_conf()}
+
+
+def test_read_bundle_model_config_rejects_unknown_layouts():
+    """A bundle without a training config cannot describe its codec."""
+    with pytest.raises(ValueError, match="neither"):
+        read_bundle_model_config({"model_file": "x", "inference_config": "y"})
 
 
 def test_build_codec_from_bundle_rejects_unknown_layouts(tmp_path):
