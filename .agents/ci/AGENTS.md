@@ -8,7 +8,7 @@ and remove generated `exp/` and `data/` directories in their fixture recipes.
 
 | Script | Coverage |
 |---|---|
-| `test_python_espnet3.sh` | flake8 wrapper, repository pycodestyle, timed pytest over test/espnet3, test/ci, and test/splet, coverage |
+| `test_python_espnet3.sh` | Repository ruff lint, timed pytest over test/espnet3, test/ci, and test/splet, coverage |
 | `test_integration_espnet3.sh` | Main ESPnet3 integration flow for Systems and recipes, including serial/parallel checks |
 | `check_espnet3_parallel_workers.py` | Compares serial and parallel inference/statistics artifacts |
 | `test_integration_espnet3_publication.sh` | Training through model packing, optional upload, external bundle loading, demo packing/UI checks |
@@ -16,7 +16,7 @@ and remove generated `exp/` and `data/` directories in their fixture recipes.
 | `test_demo_ui.py` | Playwright checks for the packed Gradio demo |
 | `check_inference_imports.py` | Inference import dependency checks |
 | `test_import_all.py` | Repository module import smoke test |
-| `test_flake8.sh` | Legacy lint plus strict docstring lint for the supplied package |
+| `test_ruff.sh` | Repository ruff lint at the version in `.pre-commit-config.yaml` |
 
 CI helper tests live in `test/ci/`; framework tests mirror `espnet3/` in
 `test/espnet3/`. See the workflows under `.github/workflows/` for dependency
