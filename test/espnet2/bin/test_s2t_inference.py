@@ -674,6 +674,36 @@ def test_an_encoder_decoder_model_needs_no_language_symbol(
     assert [s.text for s in segments] == ["a i", "i a"]
 
 
+@pytest.mark.parametrize("config", ["ctc_config_file", "s2t_long_form_config_file"])
+def test_ctc_log_probs_feeds_the_encoder_as_best_path_does(
+    config, request, monkeypatch
+):
+    """Both read the CTC head, so the encoder must see the same batch in both.
+
+    Either model: OWSM-CTC gets the language, task and "not available"
+    previous text, the encoder-decoder model the audio alone.
+    """
+    speech2text = Speech2Text(s2t_train_config=request.getfixturevalue(config))
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    window = 6 * speech2text.sample_rate
+    calls = []
+    encode = speech2text.s2t_model.encode
+
+    def recording_encode(**batch):
+        calls.append({k: v.tolist() for k, v in batch.items() if k not in ("speech",)})
+        return encode(**batch)
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", recording_encode)
+
+    na = [speech2text.s2t_model.na]
+    speech2text.best_path(np.zeros(window, dtype=np.float32), text_prev=na)
+    speech2text.ctc_log_probs(np.zeros(2 * speech2text.sample_rate, np.float32))
+
+    assert len(calls) > 1
+    assert all(call == calls[0] for call in calls[1:])
+    assert ("prefix" in calls[0]) is speech2text.ctc_only
+
+
 def test_ctc_log_probs_needs_a_ctc_head(s2t_long_form_config_file, monkeypatch):
     speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
     monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
