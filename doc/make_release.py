@@ -137,13 +137,24 @@ def release_version(milestone_title):
     return version if RELEASE_VERSION.fullmatch(version) else None
 
 
+# The tags ESPnet has released under: v.YYYYMM with .postN or, before 202610,
+# -patchN, and the v.0.x.y series before that. Matching the shape first keeps
+# out tags that PEP 440 would parse but that name no release, such as
+# v.202610.1, which would otherwise sort above v.202610.post2.
+RELEASE_TAG = re.compile(
+    r"v\.(?:[0-9]{6}(?:\.post[0-9]+|-patch[0-9]+)?|0\.[0-9]+\.[0-9]+)"
+)
+
+
 def tag_version(name):
     """The release a tag names, as a Version, or None if it names none.
 
     The tags before 202610 spell a patch -patchN, which is not PEP 440, so it
-    is read as the .postN it stands for. Anything else that does not parse -
-    the untagged-<hash> a draft release can leave behind - is not a release.
+    is read as the .postN it stands for. A tag outside RELEASE_TAG - the
+    untagged-<hash> a draft release can leave behind - is not a release.
     """
+    if not RELEASE_TAG.fullmatch(name):
+        return None
     spelled = re.sub(r"-patch([0-9]+)$", r".post\1", version_of(name))
     try:
         parsed = Version(spelled)
@@ -570,12 +581,25 @@ def release_commit(version):
     HEAD is the release once version.txt there names it and nothing is left
     uncommitted. Before that - the run that writes version.txt - the commit to
     release does not exist yet, and pinning HEAD would tag the commit before it.
+
+    Exits if HEAD is the release but is not master on origin: a commit that was
+    never pushed is not a target GitHub can tag, and a checkout behind origin
+    would pin an older commit than the one being released.
     """
     if sh("git", "show", "HEAD:version.txt") != version:
         return None
     if sh("git", "status", "--porcelain") != "":
         return None
-    return sh("git", "rev-parse", "HEAD")
+    head = sh("git", "rev-parse", "HEAD")
+    remote = sh("git", "ls-remote", "origin", "refs/heads/master")
+    origin_master = remote.split()[0] if remote else None
+    if head != origin_master:
+        sys.exit(
+            f"HEAD ({head}) is not master on origin ({origin_master}). Pull or "
+            "push until they match, then re-run --apply, so the draft is pinned "
+            "to the commit that is released."
+        )
+    return head
 
 
 def find_release(repo, tag, title):
@@ -583,10 +607,16 @@ def find_release(repo, tag, title):
 
     A draft can come back from GitHub with tag_name untagged-<hash>, as the
     v.202611 one did. Looking it up by tag alone would miss it and create a
-    second draft, so a draft carrying this release's title counts too.
+    second draft, so a draft carrying this release's title counts too. The
+    title is the fallback: a release with the exact tag always wins, even when
+    GitHub lists a stray draft with the same title before it.
     """
-    for release in repo.get_releases():
-        if release.tag_name == tag or (release.draft and release.title == title):
+    releases = list(repo.get_releases())
+    for release in releases:
+        if release.tag_name == tag:
+            return release
+    for release in releases:
+        if release.draft and release.title == title:
             return release
     return None
 

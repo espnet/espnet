@@ -166,12 +166,27 @@ def test_the_previous_release_is_the_highest_version_below(version, previous):
 
 @pytest.mark.parametrize(
     "name",
-    ["untagged-0cfd089fdcf6777f43a3", "latest", "v.202611rc1", "v.202611.dev1"],
+    [
+        "untagged-0cfd089fdcf6777f43a3",
+        "latest",
+        "v.202611rc1",
+        "v.202611.dev1",
+        # PEP 440 parses these, but no ESPnet release is spelled this way
+        "v.202610.1",
+        "v202611",
+        "202611",
+        "v.0.3.0-beta",
+    ],
 )
 def test_a_tag_that_names_no_release_is_never_the_previous_one(name):
     module = _module()
     assert module.tag_version(name) is None
     assert module.previous_release(_tags(name), "202611") is None
+
+
+def test_a_non_release_tag_does_not_outrank_a_post_release():
+    tags = _tags("v.202610.1", *GITHUB_TAG_ORDER)
+    assert _module().previous_release(tags, "202611").name == "v.202610.post2"
 
 
 def test_the_first_release_has_no_previous_one():
@@ -200,13 +215,15 @@ class _FakeRepo:
     """Enough of a PyGithub Repository for apply_changes.
 
     `lose_tag` makes the read-back report untagged-<hash>, which is what
-    GitHub did with the v.202611 draft.
+    GitHub did with the v.202611 draft. `lose_target` makes it report the
+    draft targeting master instead of the pinned commit.
     """
 
-    def __init__(self, releases=(), lose_tag=False):
+    def __init__(self, releases=(), lose_tag=False, lose_target=False):
         self.releases = []
         self.calls = []
         self.lose_tag = lose_tag
+        self.lose_target = lose_target
         for tag_name, title, draft in releases:
             self._add(tag_name, title, draft)
 
@@ -228,6 +245,8 @@ class _FakeRepo:
         release = next(r for r in self.releases if r.id == id)
         if self.lose_tag:
             release.tag_name = "untagged-1c1dd7a6e62a636f0b25"
+        if self.lose_target:
+            release.target_commitish = "master"
         return release
 
 
@@ -291,3 +310,80 @@ def test_a_published_release_keeps_its_tag(tmp_path, monkeypatch):
     ((call, args),) = repo.calls
     assert call == "update"
     assert "tag_name" not in args and "target_commitish" not in args
+
+
+def test_a_draft_that_reads_back_unpinned_stops_the_script(tmp_path, monkeypatch):
+    module = _module()
+    repo = _FakeRepo(lose_target=True)
+    with pytest.raises(SystemExit, match="targets 'master'"):
+        _apply(module, tmp_path, monkeypatch, repo)
+
+
+def test_the_exact_tag_wins_over_a_draft_with_the_same_title():
+    module = _module()
+    # GitHub lists drafts first, so the stray draft comes before the release
+    repo = _FakeRepo(
+        [
+            ("untagged-1c1dd7a6e62a636f0b25", "ESPnet version 202611", True),
+            ("v.202611", "ESPnet version 202611", False),
+        ]
+    )
+    found = module.find_release(repo, "v.202611", "ESPnet version 202611")
+    assert found.tag_name == "v.202611"
+
+
+def _git(monkeypatch, module, **answers):
+    # sh() stand-in: answers keyed by the git subcommand, None for a failure
+    def sh(*args):
+        return answers[args[1].replace("-", "_")]
+
+    monkeypatch.setattr(module, "sh", sh)
+
+
+def test_the_release_commit_is_head_once_it_is_master_on_origin(monkeypatch):
+    module = _module()
+    _git(
+        monkeypatch,
+        module,
+        show="202611",
+        status="",
+        rev_parse=SHA,
+        ls_remote=f"{SHA}\trefs/heads/master",
+    )
+    assert module.release_commit("202611") == SHA
+
+
+@pytest.mark.parametrize(
+    "ls_remote",
+    [
+        # behind origin, or ahead of it with the bump not pushed
+        "0123456789abcdef0123456789abcdef01234567\trefs/heads/master",
+        # origin unreachable
+        None,
+    ],
+)
+def test_a_release_commit_not_on_origin_stops_the_script(monkeypatch, ls_remote):
+    module = _module()
+    _git(
+        monkeypatch,
+        module,
+        show="202611",
+        status="",
+        rev_parse=SHA,
+        ls_remote=ls_remote,
+    )
+    with pytest.raises(SystemExit, match="is not master on origin"):
+        module.release_commit("202611")
+
+
+@pytest.mark.parametrize(
+    "show, status",
+    [
+        ("202610.post2", ""),  # the bump is not committed yet
+        ("202611", " M version.txt"),  # this run just wrote it
+    ],
+)
+def test_there_is_no_release_commit_before_the_bump_is_in(monkeypatch, show, status):
+    module = _module()
+    _git(monkeypatch, module, show=show, status=status)
+    assert module.release_commit("202611") is None
