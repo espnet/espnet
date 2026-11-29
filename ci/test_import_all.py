@@ -88,10 +88,11 @@ def missing_optional_package(module_name, exc):
     """
     if not (isinstance(exc, ModuleNotFoundError) and exc.name):
         return None
-    top = exc.name.split(".")[0]
+    # exc.name is the top-level package only when the package itself is
+    # absent; a missing submodule of an installed package is a failure.
     for pattern, packages in OPTIONAL_IMPORTS.items():
-        if top in packages and fnmatch.fnmatchcase(module_name, pattern):
-            return top
+        if exc.name in packages and fnmatch.fnmatchcase(module_name, pattern):
+            return exc.name
     return None
 
 
