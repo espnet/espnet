@@ -301,6 +301,18 @@ def _infer_system_name(training_config: DictConfig, recipe_root: Path) -> str:
     return recipe_root.name
 
 
+def _system_for_meta(training_config: DictConfig) -> str | None:
+    """Return the system name present in the training task path, if any."""
+    task_value = getattr(training_config, "task", None)
+    if isinstance(task_value, str) and task_value:
+        parts = task_value.split(".")
+        if "systems" in parts:
+            index = parts.index("systems")
+            if index + 1 < len(parts) - 1:
+                return parts[index + 1]
+    return None
+
+
 def _instantiate_publication_model(training_config: DictConfig):
     """Instantiate the training model for README metadata generation."""
     task = training_config.get("task")
@@ -426,14 +438,6 @@ def _build_readme_context(
     git_meta = get_git_metadata(recipe_root)
     results_section = _build_results_table(results_path)
     hf_repo = getattr(getattr(publication_config, "upload_model", None), "hf_repo", "")
-    usage_load_call = (
-        f'model = InferenceModel.from_pretrained("{hf_repo}", trust_user_code=True)'
-        if hf_repo
-        else (
-            "model = InferenceModel.from_packed("
-            '"/path/to/packed_model", trust_user_code=True)'
-        )
-    )
     model_summary_section = ""
     model_detail_section = ""
     try:
@@ -474,7 +478,6 @@ def _build_readme_context(
         "task": _infer_system_name(training_config, recipe_root),
         "task_class": str(getattr(training_config, "task", "") or ""),
         "train_config": OmegaConf.to_yaml(training_config, resolve=True),
-        "usage_load_call": usage_load_call,
     }
 
 
@@ -488,6 +491,8 @@ def _render_readme(template: str, context: dict[str, str]) -> str:
 
     """
     safe = {k: "" if v is None else str(v) for k, v in context.items()}
+    safe.setdefault("usage_repo", safe.get("hf_repo") or "<your-hf-repo>")
+    safe.setdefault("usage_model_args", json.dumps(safe["usage_repo"]))
     pattern = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
     lines = []
     for line in template.splitlines():
@@ -502,16 +507,19 @@ def _write_meta(
     out_dir: Path,
     files: dict[str, str],
     yaml_files: dict[str, str],
+    system: str | None = None,
 ) -> None:
     """Write meta.yaml into the bundle output directory.
 
     Called at the end of ``pack_model`` to record all bundled artifact paths
-    and environment versions. ``InferenceModel.from_packed`` reads this file
-    to locate the inference config.
+    and environment versions for the archived recipe artifacts.
 
     """
+    from espnet3.publication.schema import PACK_SCHEMA_VERSION
+
     meta = {
-        "schema_version": 1,
+        "schema_version": PACK_SCHEMA_VERSION,
+        "system": system,
         "files": files,
         "yaml_files": yaml_files,
         "torch": str(torch.__version__),
@@ -658,6 +666,30 @@ def pack_model(
             results_path=results_path,
         )
         context.update(dict(getattr(pack_cfg, "readme_context", {}) or {}))
+        inference_path = yaml_files.get("inference_config")
+        if inference_path:
+            from espnet3.publication.inference_model import (
+                _get_bundled_module_names,
+                _load_inference_config,
+                _validate_untrusted_config,
+            )
+
+            packed_config = _load_inference_config(out_dir / inference_path, out_dir)
+            try:
+                _validate_untrusted_config(
+                    packed_config, _get_bundled_module_names(out_dir)
+                )
+            except ValueError:
+                repo = context.get("usage_repo") or context.get("hf_repo")
+                context["usage_model_args"] = (
+                    f'{json.dumps(str(repo or "<your-hf-repo>"))}, '
+                    "trust_user_code=True"
+                )
+        else:
+            logger.warning(
+                "Cannot determine whether the README example needs "
+                "trust_user_code: the bundle has no inference config."
+            )
         if not context.get("results_section"):
             logger.warning(
                 "README will not include a rendered results table. "
@@ -666,7 +698,12 @@ def pack_model(
         readme_text = _render_readme(template_path.read_text(encoding="utf-8"), context)
         (out_dir / "README.md").write_text(readme_text, encoding="utf-8")
 
-    _write_meta(out_dir, files=files, yaml_files=yaml_files)
+    _write_meta(
+        out_dir,
+        files=files,
+        yaml_files=yaml_files,
+        system=_system_for_meta(training_config),
+    )
     logger.info("Packed model to %s", out_dir)
     return out_dir
 
