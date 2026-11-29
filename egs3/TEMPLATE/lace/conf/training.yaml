@@ -294,6 +294,9 @@ trainer:
   accumulate_grad_batches: 1
   check_val_every_n_epoch: 1
   log_every_n_steps: 500
+  # Lightning counts one step for every optimizer update, so `max_steps`
+  # counts the updates of the generator and the discriminator together: a
+  # batch that runs both turns adds two.
   max_steps: 30000
 
   gan:

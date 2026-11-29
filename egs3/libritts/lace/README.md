@@ -75,13 +75,15 @@ The three configs inherit `dp_segmentation` from the template, and a training co
 |---|---|---|
 | `cosine_similarity` | Start a new segment when the cosine similarity to the previous frame drops below a threshold. | The similarity threshold. |
 | `density_peak` | VARSTok: grow clusters around density-peak seed frames, up to `max_span` frames, while neighbours stay similar enough. | The similarity threshold. |
-| `dp_segmentation` | CodecSlime: dynamic programming for the segmentation with the least L2 distortion. | The segment fraction, `round(rate * T)` segments. |
+| `dp_segmentation` | CodecSlime: dynamic programming for the segmentation with the least L2 distortion. | The segment fraction, `floor(rate * (T - 1)) + 1` segments for `T` frames and at least `ceil(T / max_span)`. |
 | `identity` | No merging; the pretrained codec with the wrapper in place, as a no-compression reference. | Ignored. |
 
 For the first two models a higher rate therefore means more segments and less compression, and `dp_segmentation` follows the same direction by construction.
 During training a rate is sampled per forward pass in `[min_rate, max_rate]`; validation and inference use a fixed rate.
 
 The bundle `pack_model` writes carries `lace_model.yaml` and the fine-tuned checkpoint; the pretrained codec it names by Hugging Face id is downloaded again when the bundle is loaded.
+A model fine-tuned from `model.pretrained_model_dir` names that directory instead, so its bundle loads only where the directory exists.
+Fine-tune from a published codec (`pretrained_model_tag`) for a bundle that loads anywhere.
 Nothing in the bundle imports recipe code: the packed `conf/inference.yaml` names only installed classes and declares its contract inline, so the bundle loads with `trust_user_code=False`.
 The demo stages require `--training_config` because the demo config resolves `${exp_tag}` from it.
 `conf/demo.yaml` points the demo at `${upload_demo.hf_repo}`, so `upload_model` has to publish to that repo before the Space can load a model.

@@ -2,8 +2,13 @@
 #                  PUBLICATION SETTING                   #
 ##########################################################
 # Quick usage:
-#   python run.py --stages pack_model   --training_config conf/training.yaml --publication_config conf/publication.yaml
-#   python run.py --stages upload_model --training_config conf/training.yaml --publication_config conf/publication.yaml
+#   python run.py --stages pack_model upload_model \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --publication_config conf/publication.yaml
+#
+# `pack_model` needs the inference config. It is packed into the bundle, and
+# a bundle without it cannot be loaded.
 #
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.

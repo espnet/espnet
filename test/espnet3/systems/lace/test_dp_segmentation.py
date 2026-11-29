@@ -15,7 +15,7 @@ def test_rate_none_returns_per_frame_segmentation():
 
 @pytest.mark.parametrize("rate, num_segments", [(0.5, 25), (1.0, 50), (0.25, 13)])
 def test_segment_count_follows_rate(rate, num_segments):
-    """The DP targets exactly ``round(rate * T)`` segments."""
+    """The DP targets exactly ``floor(rate * (T - 1)) + 1`` segments."""
     torch.manual_seed(0)
     x = torch.randn(2, 50, 8)
     output = DPSegmentationCompression(max_span=4)(x, rate=rate)

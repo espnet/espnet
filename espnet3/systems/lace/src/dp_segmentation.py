@@ -25,7 +25,8 @@ class DPSegmentationCompression(BaseCompressionModel):
         d[j, i] = max_{1 ≤ s ≤ T}  { d[j−s, i−1] − L(j, s) }
         d[0, 0] = 0
 
-    targeting exactly T' = clamp(round(rate × T), 1, T) segments.
+    targeting exactly T' = floor(rate × (T − 1)) + 1 segments, raised to
+    ceil(T / max_span) when the span bound needs more and never above T.
 
     Optimal boundaries are recovered by backtracking through stored parent
     pointers. The cost table and DP run under ``torch.no_grad()`` because
@@ -287,9 +288,12 @@ class DPSegmentationCompression(BaseCompressionModel):
         Args:
             x: (B, T, D) input features.
             rate: Compression rate in (0, 1]; a float or a per-sample (B,)
-                tensor. Target segments T' = clamp(round(rate * T), 1, T).
-                Pass ``None`` to return a trivial per-frame identity
-                segmentation.
+                tensor. The target is ``floor(rate * (T - 1)) + 1`` segments
+                without a padding mask and
+                ``max(floor(rate * L - 1), 0) + 1`` for the ``L`` valid frames
+                of a masked sequence. A finite ``max_span`` raises it to
+                ``ceil(L / max_span)``, and it never exceeds ``L``. Pass
+                ``None`` to return a trivial per-frame identity segmentation.
             padding_mask: (B, T) bool tensor; ``True`` marks padding positions.
             anchor_boundary: (B, T) binary tensor of boundary positions
                 inherited from prior codebooks (1 = boundary). When
@@ -346,11 +350,10 @@ class DPSegmentationCompression(BaseCompressionModel):
                 rate_b[b] if rate_b.dim() > 0 else rate_b
             )  # float32 scalar tensor
 
-            # Replicate CosineSimilarityCompression topk formula exactly,
-            # keeping arithmetic in float32 tensors to match its rounding:
+            # The segment budget is k + 1 for k boundaries, with the
+            # arithmetic kept in float32 tensors:
             #   no padding:   k = (r × (valid_length−1)).long()
             #   with padding: k = clamp((r × valid_length−1).long(), 0)
-            # and num_segments = k+1 in both cases.
             if valid_lengths is None:
                 num_segments = max(
                     1, int((rate_b_item * (valid_length - 1)).long().item()) + 1
