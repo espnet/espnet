@@ -551,7 +551,9 @@ if [ "${task}" == "diar" ] || [ "${task}" == "all" ]; then
     vad_dump=$(pwd)/dump/raw
     (
         cd ../../frontia_vad_v1/diar1
-        . ./path.sh
+        # The venv is already active: sourcing path.sh would activate it again, and
+        # the venv's activate restores the PATH it saved, dropping utils/ (run.pl)
+        export PATH="${PWD}/utils:${PATH}"
         local/score.sh --nj 2 --collar 0.25 --thresholds "0.4 0.6" --medians 1 \
             --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
         grep -q "collar 0.25" "${vad_exp}/RESULTS_vad.md"
