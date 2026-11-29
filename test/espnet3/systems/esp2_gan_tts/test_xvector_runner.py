@@ -1,5 +1,6 @@
 """Tests for the x-vector runner used by compute_xvectors."""
 
+import json
 from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
     make_provider,
     write_wav,
@@ -42,6 +43,16 @@ from espnet3.systems.esp2_gan_tts.src.xvector_runner import XVectorRunner
 # |                                             | ten 3-second segments.       |
 # | test_extract_rawnet_resamples               | Non-16 kHz input is          |
 # |                                             | resampled before segmenting. |
+#
+# shard results
+# | Test Name                                   | Description                  |
+# |---------------------------------------------|------------------------------|
+# | test_shard_results_merge_in_manifest_order  | Records written to two       |
+# |                          | shards come back from merge() sorted by idx.     |
+# | test_open_writers_starts_a_shard_empty      | Re-opening a shard drops the |
+# |                                             | records of its earlier run.  |
+# | test_merge_skips_shards_without_results     | A shard with no results file |
+# |                          | and blank lines contribute nothing.              |
 
 
 def test_forward_writes_embedding(manifest, tmp_path, stub_model):
@@ -244,3 +255,77 @@ def test_forward_persists_a_1d_vector_whatever_the_toolkit_returns(
     XVectorRunner.forward(0, **env)
     saved = torch.load(str(env["xvector_dir"] / "u1.pt"))
     assert tuple(saved.shape) == (192,)
+
+
+# ---------------------------------------------------------------
+# shard results
+# ---------------------------------------------------------------
+
+
+def _write_shard(shard_dir, results):
+    """Write ``results`` to one shard the way the base runner's shard loop does."""
+    shard_dir.mkdir(parents=True)
+    writers = XVectorRunner.open_writers(shard_dir)
+    for result in results:
+        XVectorRunner.write_record(writers, result, state={})
+    XVectorRunner.close_writers(writers, state={})
+
+
+def test_shard_results_merge_in_manifest_order(manifest, tmp_path, stub_model):
+    """Records written to two shards come back from ``merge`` sorted by ``idx``."""
+    provider = make_provider(manifest, tmp_path)
+    env = provider.build_env_local()
+    shards = [tmp_path / "shards" / "split.0", tmp_path / "shards" / "split.1"]
+
+    # The first shard holds the last utterance and a batched call that already
+    # found its embedding on disk; the second holds the remaining utterance.
+    XVectorRunner.forward(1, **env)
+    _write_shard(
+        shards[0],
+        [XVectorRunner.forward(2, **env), XVectorRunner.forward([1], **env)],
+    )
+    _write_shard(shards[1], [XVectorRunner.forward(0, **env)])
+
+    # One JSON object per line, in the order each shard produced them.
+    lines = (shards[0] / "results.jsonl").read_text().splitlines()
+    assert [json.loads(line)["idx"] for line in lines] == [2, 1]
+
+    runner = XVectorRunner(provider=provider, output_dir=tmp_path / "shards")
+    assert runner.merge(shards) == [
+        {"idx": 0, "utt_id": "u1", "status": "ok"},
+        {"idx": 1, "utt_id": "u2", "status": "skipped"},
+        {"idx": 2, "utt_id": "u3", "status": "ok"},
+    ]
+
+
+def test_open_writers_starts_a_shard_empty(manifest, tmp_path):
+    """A shard that runs again does not keep the records of its earlier run."""
+    shard = tmp_path / "split.0"
+    _write_shard(shard, [{"idx": 5, "utt_id": "old", "status": "ok"}])
+
+    writers = XVectorRunner.open_writers(shard)
+    assert sorted(writers) == ["results"]
+    XVectorRunner.write_record(
+        writers, {"idx": 0, "utt_id": "u1", "status": "skipped"}, state={}
+    )
+    XVectorRunner.close_writers(writers, state={})
+
+    runner = XVectorRunner(provider=make_provider(manifest, tmp_path))
+    assert runner.merge([shard]) == [{"idx": 0, "utt_id": "u1", "status": "skipped"}]
+
+
+def test_merge_skips_shards_without_results(manifest, tmp_path):
+    """A shard without ``results.jsonl``, and blank lines, contribute nothing."""
+    written = tmp_path / "split.0"
+    _write_shard(written, [{"idx": 0, "utt_id": "u1", "status": "ok"}])
+    with (written / "results.jsonl").open("a", encoding="utf-8") as results_file:
+        results_file.write("\n")
+    unfinished = tmp_path / "split.1"
+    unfinished.mkdir()
+
+    runner = XVectorRunner(provider=make_provider(manifest, tmp_path))
+
+    assert runner.merge([unfinished, written]) == [
+        {"idx": 0, "utt_id": "u1", "status": "ok"}
+    ]
+    assert runner.merge([unfinished]) == []
