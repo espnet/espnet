@@ -17,16 +17,26 @@ except Exception:
     has_mir_eval = False
 else:
     has_mir_eval = True
+try:
+    import gradio
+except Exception:
+    has_gradio = False
+else:
+    has_gradio = True
 
 # Packages that `pip install espnet[all]` does not install on Linux. A module
 # whose import fails with ModuleNotFoundError for one of these is skipped; any
 # other import error still fails the run.
 #   cauchy_mult, kenlm, longformer: built by tools/installers
 #   deepspeed: in no extra
-#   litgpt, whisper: the [sds] extra, which [all] leaves out
+#   gradio: the [demo] and [sds] extras, which [all] leaves out
+#   h5py: the [test] extra only (legacy HDF5 readers and writers)
+#   litgpt, whisper: the [sds] extra
 OPTIONAL_PACKAGES = {
     "cauchy_mult",
     "deepspeed",
+    "gradio",
+    "h5py",
     "kenlm",
     "litgpt",
     "longformer",
@@ -85,6 +95,16 @@ for dirname in ["espnet2", "espnet3", "egs3"]:
             or module_name == "espnet2.tasks.enh_asr"
             # gtn_ctc raises RuntimeError, not ModuleNotFoundError, without gtn.
             or module_name == "espnet2.legacy.nets.pytorch_backend.gtn_ctc"
+            # These build gradio UI objects at import time and raise
+            # ImportError, not ModuleNotFoundError, without gradio.
+            or (
+                not has_gradio
+                and module_name
+                in (
+                    "espnet3.publication.demo.assets",
+                    "espnet3.publication.demo.session",
+                )
+            )
         ):
             print(f"[Skip] import {module_name}", file=sys.stderr)
             skipped.append((module_name, "listed"))
