@@ -3,7 +3,6 @@
 
 """UniversaBase related modules."""
 
-import copy
 from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -122,9 +121,6 @@ class UniversaBase(AbsUniversa):
                 parameter dicts do not already set it.
 
         """
-        audio_encoder_params = copy.deepcopy(audio_encoder_params)
-        text_encoder_params = copy.deepcopy(text_encoder_params)
-        cross_attention_params = copy.deepcopy(cross_attention_params)
         super().__init__()
 
         if (
