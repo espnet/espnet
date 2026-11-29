@@ -52,8 +52,15 @@ The microphone streams to the VAD in chunks of 0.1 s. The VAD is a
 while a `@spaces.GPU` function runs, and the chunks arrive between those
 calls. When the VAD finds the end of a turn, one GPU call (`respond`) runs ASR,
 the LLM (streamed, at most 64 tokens) and TTS, and the reply plays back. The
-microphone is ignored while it plays, so that the system does not answer
-itself, and the VAD starts afresh after it.
+microphone is ignored while it plays and for a second after (`ECHO_SECS`: the
+reply starts playing in the browser a while after it is returned), so that the
+system does not answer itself, and the VAD starts afresh after it. A turn whose
+transcript has no word (ASR returns nothing, or only punctuation, for noise
+or an echo) is shown but not answered.
+
+The page plays back the turn exactly as the VAD sent it to ASR, and shows its
+length and what ASR heard, so that a wrong reply can be traced to the VAD's
+cut, the recognition, or the LLM.
 
 Each turn shows the milliseconds of every stage: the VAD's wait after the end
 of speech (`endpoint_delay_s`: hangover, median filter and, offline, the

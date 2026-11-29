@@ -30,6 +30,7 @@ except ImportError:  # running elsewhere: the decorator does nothing
 
 
 import os  # noqa: E402
+import re  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 
@@ -52,6 +53,9 @@ GPU_SECONDS = 60
 REPLY_TOKENS = 64
 # The conversation the LLM sees: the system prompt and the last turns.
 HISTORY_TURNS = 6
+# How long the microphone stays ignored after a reply's own length: the reply
+# reaches the browser and starts playing a while after it is returned.
+ECHO_SECS = 1.0
 # The rate the VAD returns a turn at, and the ASR models read.
 TARGET_SR = 16000
 # The default model of each stage. The Space's variables can name others.
@@ -227,7 +231,9 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
     t0 = time.perf_counter()
     heard = model("asr", asr_choice).forward(turn).strip()
     seconds["ASR"] = time.perf_counter() - t0
-    if not heard:
+    if not re.search(r"\w", heard):
+        # silence, noise or the reply's echo: ASR returns nothing or only
+        # punctuation (e.g. "."), and the LLM would answer that
         return "", "", None, seconds
     messages = [{"role": "system", "content": SYSTEM}]
     messages += history[-2 * HISTORY_TURNS :]
@@ -274,9 +280,13 @@ def _int16(samples):
     return (samples.astype(np.int64) >> max(shift, 0)).astype(np.int16)
 
 
-def _timings(seconds, vad):
-    """The stages of a turn and their milliseconds, VAD's wait first."""
-    rows = [["VAD (end of turn)", round(vad.endpoint_delay_s * 1000)]]
+def _timings(seconds, vad, turn, heard):
+    """The turn, then its stages and their milliseconds, VAD's wait first."""
+    rows = [
+        ["turn (s of audio)", round(len(turn) / TARGET_SR, 2)],
+        ["ASR heard", heard or "(no words: not answered)"],
+        ["VAD (end of turn)", round(vad.endpoint_delay_s * 1000)],
+    ]
     rows += [[stage, round(s * 1000)] for stage, s in seconds.items()]
     return rows
 
@@ -284,7 +294,7 @@ def _timings(seconds, vad):
 def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
     """Feed one microphone chunk to the VAD; answer the turn when it ends."""
     if chunk is None:
-        return session, gr.skip(), gr.skip(), gr.skip()
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
     if session is None or session.vad_choice != vad_choice:
         history = session.history if session is not None else []
         session = Session(vad_choice)
@@ -292,27 +302,29 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice):
     rate, samples = chunk
     if time.time() < session.mute_until:
         # the reply is playing: what the microphone hears now is the reply
-        return session, gr.skip(), gr.skip(), gr.skip()
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
     turn = session.vad.forward(_int16(samples), int(rate))
     if turn is None:
-        return session, gr.skip(), gr.skip(), gr.skip()
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+    sent = (TARGET_SR, turn)
     if len(turn) / TARGET_SR >= MAX_SECS:
         gr.Warning(f"A turn is cut at {MAX_SECS} s; what follows is the next turn.")
     heard, reply, audio, seconds = respond(
         turn, session.history, asr_choice, llm_choice, tts_choice
     )
+    rows = _timings(seconds, session.vad, turn, heard)
     if not heard or audio is None:
         # nothing recognised, or nothing replied: no turn to add
-        return session, gr.skip(), gr.skip(), _timings(seconds, session.vad)
+        return session, gr.skip(), gr.skip(), sent, rows
     session.history += [
         {"role": "user", "content": heard},
         {"role": "assistant", "content": reply},
     ]
     # ignore the microphone while the reply plays, and start the next turn
     # afresh after it
-    session.mute_until = time.time() + len(audio[1]) / audio[0] + 0.3
+    session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
     session.vad.reset()
-    return session, session.history, audio, _timings(seconds, session.vad)
+    return session, session.history, audio, sent, rows
 
 
 def finish(session):
@@ -324,7 +336,7 @@ def finish(session):
 
 def clear():
     """A new conversation."""
-    return None, [], None, []
+    return None, [], None, None, []
 
 
 def preload(kind):
@@ -357,20 +369,28 @@ with gr.Blocks(title=TITLE) as demo:
     session_state = gr.State()
     mic = gr.Audio(sources=["microphone"], streaming=True, label="Microphone")
     reply_audio = gr.Audio(label="Reply", autoplay=True, interactive=False)
+    turn_audio = gr.Audio(
+        label="Your last turn, as the VAD sent it to ASR", interactive=False
+    )
     chat = gr.Chatbot(label="Conversation")
-    latency = gr.Dataframe(headers=["stage", "ms"], label="Latency of the last turn")
+    latency = gr.Dataframe(
+        headers=["", "value"],
+        label="The last turn: what was heard and how long each stage took (ms)",
+    )
     new_conversation = gr.Button("New conversation")
     gr.Markdown(ARTICLE)
 
     mic.stream(
         listen,
         [session_state, mic, vad_choice, asr_choice, llm_choice, tts_choice],
-        [session_state, chat, reply_audio, latency],
+        [session_state, chat, reply_audio, turn_audio, latency],
         # a chunk every 0.1 s: the VAD's decision waits at most this long
         stream_every=0.1,
     )
     mic.stop_recording(finish, session_state, session_state)
-    new_conversation.click(clear, None, [session_state, chat, reply_audio, latency])
+    new_conversation.click(
+        clear, None, [session_state, chat, reply_audio, turn_audio, latency]
+    )
     for kind, dropdown in (
         ("vad", vad_choice),
         ("asr", asr_choice),
