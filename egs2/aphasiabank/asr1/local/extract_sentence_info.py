@@ -17,7 +17,10 @@ def get_args():
     parser.add_argument("--transcript-dir", type=str, required=True)
     parser.add_argument("--out-dir", type=str, required=True)
     parser.add_argument(
-        "--tag-insertion", type=str, choices=["none", "prepend", "append", "both"]
+        "--tag-insertion",
+        type=str,
+        choices=["none", "prepend", "append", "both"],
+        default="none",
     )
     parser.add_argument("--lang", type=str, default=None)
     return parser.parse_args()
