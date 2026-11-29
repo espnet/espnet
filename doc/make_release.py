@@ -612,21 +612,33 @@ def find_release(repo, tag, title):
     second draft, so a draft carrying this release's title counts too. The
     title is the fallback: a release with the exact tag always wins, even when
     GitHub lists a stray draft with the same title before it.
+
+    Exits when two releases carry the tag, or (with none carrying it) two
+    drafts carry the title: picking one would update a draft that may not be
+    the one later published.
     """
     releases = list(repo.get_releases())
-    for release in releases:
-        if release.tag_name == tag:
-            return release
-    for release in releases:
-        if release.draft and release.title == title:
-            return release
+    for matches, what in (
+        ([r for r in releases if r.tag_name == tag], f"tag_name {tag!r}"),
+        ([r for r in releases if r.draft and r.title == title], f"title {title!r}"),
+    ):
+        if len(matches) > 1:
+            urls = "\n  ".join(r.html_url for r in matches)
+            sys.exit(
+                f"{len(matches)} releases have {what}:\n  {urls}\nDelete the "
+                "stray drafts on GitHub so that one is left, then re-run."
+            )
+        if matches:
+            return matches[0]
     return None
 
 
 def apply_changes(repo, milestone, version, notes):
     """The reversible half: version.txt, and a draft release holding the notes.
 
-    Returns the release as GitHub reports it after the write.
+    Returns (release, pinned): the release as GitHub reports it after the
+    write, and whether a draft targets the release commit. A draft that is not
+    pinned must not be published (remaining_steps says so).
     """
     if VERSION_FILE.read_text().strip() != version:
         VERSION_FILE.write_text(version + "\n")
@@ -687,7 +699,57 @@ def apply_changes(repo, milestone, version, notes):
             "  not pinned to a commit: HEAD is not the release yet. Re-run --apply "
             "once the version bump is merged, and it pins the merge."
         )
-    return release
+    return release, bool(sha) and release.draft
+
+
+def remaining_steps(version, release=None, pinned=False):
+    """The steps left to do by hand, for the state --apply left the release in.
+
+    release is None without --apply. A draft that is not pinned gets no step
+    to publish it, only the way to pin it, and nothing that comes after
+    publishing.
+    """
+    steps = (
+        "\nRemaining, by hand:\n"
+        "  1. Write the README What's new summary, and merge it with the\n"
+        "     version.txt bump - the same pull request carries both.\n"
+        "  2. Fill in the Overview in the draft release.\n"
+    )
+    if release is not None and release.draft and not pinned:
+        return steps + (
+            "  3. Do NOT publish the draft yet: it is not pinned to the release\n"
+            "     commit, so publishing it would tag whatever its target is then.\n"
+            "     Merge step 1, pull master so that HEAD is the merge, and re-run\n"
+            "     --apply: it pins the draft and prints the steps to publish it."
+        )
+    upload = (
+        "     publish_python_package.yml and uploads to PyPI. It cannot be undone.\n"
+    )
+    if release is None:
+        publish = (
+            f"  3. Publish the draft. That creates tag v.{version}, which triggers\n"
+            + upload
+        )
+    elif release.draft:
+        publish = (
+            f"  3. Publish the draft (tag_name {release.tag_name}, target\n"
+            f"     {release.target_commitish}). Check both first. That creates the\n"
+            f"     tag {release.tag_name}, which triggers\n" + upload
+        )
+    else:
+        publish = (
+            f"  3. Nothing to publish: the release is published (tag\n"
+            f"     {release.tag_name}); only its notes were updated.\n"
+        )
+    return (
+        steps
+        + publish
+        + "  4. Check the run: gh run list --workflow publish_python_package.yml\n"
+        "     Both 202604 tags failed here silently. Do not assume it worked.\n"
+        "  5. Move anything still open to the next milestone and close this one.\n"
+        "  6. Create the milestone after that, so assign_milestone.yml has\n"
+        "     somewhere to put the pull requests opened from now on."
+    )
 
 
 def main():
@@ -765,29 +827,10 @@ def main():
     elif not args.apply:
         print(notes)
 
-    publish = f"  3. Publish the draft. That creates tag v.{version}, which triggers\n"
+    release, pinned = None, False
     if args.apply:
-        release = apply_changes(repo, milestone, version, notes)
-        publish = (
-            f"  3. Publish the draft (tag_name {release.tag_name}, target\n"
-            f"     {release.target_commitish}). Check both first. That creates the\n"
-            f"     tag {release.tag_name}, which triggers\n"
-        )
-
-    print(
-        "\nRemaining, by hand:\n"
-        "  1. Write the README What's new summary, and merge it with the\n"
-        "     version.txt bump - the same pull request carries both.\n"
-        "  2. Fill in the Overview in the draft release.\n"
-        + publish
-        + "     publish_python_package.yml and uploads to PyPI. It cannot be undone.\n"
-        "  4. Check the run: gh run list --workflow publish_python_package.yml\n"
-        "     Both 202604 tags failed here silently. Do not assume it worked.\n"
-        "  5. Move anything still open to the next milestone and close this one.\n"
-        "  6. Create the milestone after that, so assign_milestone.yml has\n"
-        "     somewhere to put the pull requests opened from now on.",
-        file=sys.stderr,
-    )
+        release, pinned = apply_changes(repo, milestone, version, notes)
+    print(remaining_steps(version, release, pinned), file=sys.stderr)
 
 
 if __name__ == "__main__":

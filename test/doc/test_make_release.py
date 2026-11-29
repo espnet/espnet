@@ -253,7 +253,8 @@ class _FakeRepo:
 SHA = "92d65c5a4866c06007c0f36216b592859407e5eb"
 
 
-def _apply(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
+def _apply_changes(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
+    """apply_changes's (release, pinned), with version.txt at the release."""
     version_file = tmp_path / "version.txt"
     version_file.write_text("202611\n")
     monkeypatch.setattr(module, "VERSION_FILE", version_file)
@@ -263,6 +264,11 @@ def _apply(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
         module, "release_commit", release_commit or (lambda version: sha)
     )
     return module.apply_changes(repo, None, "202611", "notes")
+
+
+def _apply(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
+    """The release apply_changes returns."""
+    return _apply_changes(module, tmp_path, monkeypatch, repo, sha, release_commit)[0]
 
 
 def test_a_new_draft_names_its_tag_and_the_release_commit(tmp_path, monkeypatch):
@@ -421,3 +427,79 @@ def test_version_txt_is_read_from_the_commit_returned(monkeypatch):
     monkeypatch.setattr(module, "sh", sh)
     assert module.release_commit("202611") == SHA
     assert ("git", "show", f"{SHA}:version.txt") in calls
+
+
+def test_an_unpinned_draft_gets_no_step_to_publish_it(tmp_path, monkeypatch):
+    """The first --apply, before the bump is merged: do not publish."""
+    module = _module()
+    repo = _FakeRepo()
+    release, pinned = _apply_changes(module, tmp_path, monkeypatch, repo, sha=None)
+    assert release.draft and not pinned
+    steps = module.remaining_steps("202611", release, pinned)
+    assert "Do NOT publish the draft yet" in steps
+    assert "re-run\n     --apply" in steps
+    assert "Publish the draft" not in steps
+    assert "PyPI" not in steps and "4. Check the run" not in steps
+
+
+def test_a_pinned_draft_gets_the_step_to_publish_it(tmp_path, monkeypatch):
+    module = _module()
+    repo = _FakeRepo()
+    release, pinned = _apply_changes(module, tmp_path, monkeypatch, repo)
+    assert pinned
+    steps = module.remaining_steps("202611", release, pinned)
+    assert f"Publish the draft (tag_name v.202611, target\n     {SHA})" in steps
+    assert "Do NOT publish" not in steps and "4. Check the run" in steps
+
+
+def test_a_published_release_gets_no_step_to_publish_it(tmp_path, monkeypatch):
+    module = _module()
+    repo = _FakeRepo([("v.202611", "ESPnet version 202611", False)])
+    release, pinned = _apply_changes(module, tmp_path, monkeypatch, repo)
+    assert not release.draft and not pinned
+    steps = module.remaining_steps("202611", release, pinned)
+    assert "Nothing to publish" in steps and "Publish the draft" not in steps
+    assert "Do NOT publish" not in steps
+
+
+def test_without_apply_the_steps_say_how_to_publish():
+    steps = _module().remaining_steps("202611")
+    assert "3. Publish the draft. That creates tag v.202611" in steps
+    assert "It cannot be undone" in steps and "6. Create the milestone" in steps
+
+
+@pytest.mark.parametrize(
+    "releases",
+    [
+        # two stray drafts with the title, none with the tag
+        [
+            ("untagged-1c1dd7a6e62a636f0b25", "ESPnet version 202611", True),
+            ("untagged-9f00aa0b11c22d33e44f", "ESPnet version 202611", True),
+        ],
+        # two drafts with the tag
+        [
+            ("v.202611", "ESPnet version 202611", True),
+            ("v.202611", "ESPnet version 202611 (copy)", True),
+        ],
+    ],
+)
+def test_two_matching_releases_stop_the_script(releases):
+    module = _module()
+    repo = _FakeRepo(releases)
+    with pytest.raises(SystemExit, match="2 releases have") as stop:
+        module.find_release(repo, "v.202611", "ESPnet version 202611")
+    for release in repo.releases:
+        assert release.html_url in str(stop.value)
+
+
+def test_one_tagged_release_wins_over_two_stray_drafts():
+    """Only a tie on the tag stops: the title is not looked at once it matches."""
+    module = _module()
+    repo = _FakeRepo(
+        [
+            ("untagged-1c1dd7a6e62a636f0b25", "ESPnet version 202611", True),
+            ("untagged-9f00aa0b11c22d33e44f", "ESPnet version 202611", True),
+            ("v.202611", "ESPnet version 202611", True),
+        ]
+    )
+    assert module.find_release(repo, "v.202611", "ESPnet version 202611").id == 3
