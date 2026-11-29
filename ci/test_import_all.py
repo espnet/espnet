@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import fnmatch
 import glob
 import importlib
 import os
@@ -36,23 +37,32 @@ except ModuleNotFoundError as e:
 else:
     has_gtn = True
 
-# Packages that `pip install espnet[all]` does not install on Linux. A module
-# whose import fails with ModuleNotFoundError for one of these is skipped; any
-# other import error still fails the run.
-#   cauchy_mult, kenlm, longformer: built by tools/installers
-#   deepspeed: in no extra
-#   gradio: the [demo] and [sds] extras, which [all] leaves out
-#   h5py: the [test] extra only (legacy HDF5 readers and writers)
-#   litgpt, whisper: the [sds] extra
-OPTIONAL_PACKAGES = {
-    "cauchy_mult",
-    "deepspeed",
-    "gradio",
-    "h5py",
-    "kenlm",
-    "litgpt",
-    "longformer",
-    "whisper",
+# Modules allowed to fail with ModuleNotFoundError, and for which packages.
+# Keys are fnmatch patterns over module names. Every package here is one that
+# `pip install espnet[all]` does not install on Linux. Any other module that
+# needs one of these packages at import time, and any other import error,
+# fails the run.
+OPTIONAL_IMPORTS = {
+    # Built by tools/installers.
+    "espnet2.asr.state_spaces.cauchy": {"cauchy_mult"},
+    "espnet2.legacy.nets.pytorch_backend.transformer.longformer_attention": {
+        "longformer"
+    },
+    "espnet2.legacy.nets.scorers.ngram": {"kenlm"},
+    # In no extra.
+    "espnet2.speechlm.trainer.deepspeed_trainer": {"deepspeed"},
+    # The [test] extra only: legacy HDF5 readers and writers.
+    "espnet2.legacy.transform.cmvn": {"h5py"},
+    "espnet2.legacy.transform.perturb": {"h5py"},
+    "espnet2.legacy.utils.cli_readers": {"h5py"},
+    "espnet2.legacy.utils.cli_writers": {"h5py"},
+    "espnet2.legacy.utils.io_utils": {"h5py"},
+    # The [sds] extra, which [all] leaves out.
+    "espnet2.sds.end_to_end.mini_omni.inference": {"litgpt", "whisper"},
+    "espnet2.sds.end_to_end.mini_omni.litgpt": {"litgpt"},
+    "espnet2.sds.end_to_end.mini_omni.litgpt.*": {"litgpt"},
+    # The [demo] and [sds] extras: the gradio app of each egs3 recipe.
+    "egs3.*.src.app": {"gradio"},
 }
 
 # Files that are not modules to import.
@@ -70,15 +80,17 @@ def module_name_of(path):
     return ".".join(parts)
 
 
-def missing_optional_package(exc):
-    """Return the optional package whose absence raised exc, or None.
+def missing_optional_package(module_name, exc):
+    """Return the package whose absence module_name may fail on, or None.
 
     Only exc itself counts: an error raised while handling a missing package
     is a different failure and is reported.
     """
-    if isinstance(exc, ModuleNotFoundError) and exc.name:
-        top = exc.name.split(".")[0]
-        if top in OPTIONAL_PACKAGES:
+    if not (isinstance(exc, ModuleNotFoundError) and exc.name):
+        return None
+    top = exc.name.split(".")[0]
+    for pattern, packages in OPTIONAL_IMPORTS.items():
+        if top in packages and fnmatch.fnmatchcase(module_name, pattern):
             return top
     return None
 
@@ -131,7 +143,7 @@ for dirname in ["espnet2", "espnet3", "egs3"]:
             importlib.import_module(module_name)
             n_imported += 1
         except Exception as e:
-            package = missing_optional_package(e)
+            package = missing_optional_package(module_name, e)
             if package is not None:
                 print(f"[Skip] {module_name}: no {package}", file=sys.stderr)
                 skipped.append((module_name, f"no {package}"))
