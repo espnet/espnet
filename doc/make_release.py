@@ -52,7 +52,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import github
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO_ROOT / "version.txt"
@@ -62,6 +62,18 @@ PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish_python_package
 # What the What's new entry says until a person writes the real summary. A
 # release that still carries it has a README that says nothing about itself.
 README_PLACEHOLDER = "TODO: what this release is about, in one or two lines."
+
+# What the Overview of the notes says until a person writes it.
+OVERVIEW_PLACEHOLDER = (
+    "<!-- Replace this paragraph. What is the release actually about? The "
+    "sections below are mechanical; this is the part that needs a person. "
+    "Lead with the requirement changes if there are any - a date-based "
+    "version number gives no hint of them. -->\n"
+)
+
+# The Overview in the notes: the heading render() writes, the text under it,
+# and the heading that follows.
+OVERVIEW = re.compile(r"(## Overview\n)(.*?)(\n## Important PRs\n)", re.S)
 
 # Files that name the current release themselves, because what reads them
 # cannot read version.txt: a `docker build` run by hand takes the Dockerfile's
@@ -155,12 +167,7 @@ def tag_version(name):
     """
     if not RELEASE_TAG.fullmatch(name):
         return None
-    spelled = re.sub(r"-patch([0-9]+)$", r".post\1", version_of(name))
-    try:
-        parsed = Version(spelled)
-    except InvalidVersion:
-        return None
-    return None if parsed.is_prerelease else parsed
+    return Version(re.sub(r"-patch([0-9]+)$", r".post\1", version_of(name)))
 
 
 def previous_release(tags, version):
@@ -540,12 +547,7 @@ def render(milestone, grouped, contributors, merged, previous_tag):
     version = version_of(milestone.title)
     out.append("# Summary\n")
     out.append("## Overview\n")
-    out.append(
-        "<!-- Replace this paragraph. What is the release actually about? The "
-        "sections below are mechanical; this is the part that needs a person. "
-        "Lead with the requirement changes if there are any - a date-based "
-        "version number gives no hint of them. -->\n"
-    )
+    out.append(OVERVIEW_PLACEHOLDER)
 
     out.append("## Important PRs\n")
     for label in PICKUP_LABELS + ["Others"]:
@@ -575,6 +577,31 @@ def render(milestone, grouped, contributors, merged, previous_tag):
     return "\n".join(out) + "\n"
 
 
+def keep_overview(notes, body):
+    """notes, with the Overview a person wrote in body in place of the placeholder.
+
+    body is what the release says now. --apply is run again to pin the draft
+    after the Overview may already be written, and sending the notes as
+    rendered would replace it with the placeholder.
+
+    Returns None if body has text but no Overview section between the headings
+    render() writes: there is then no telling what in it a person wrote.
+    """
+    if not body or not body.strip():
+        return notes
+    # GitHub stores a body edited in the browser with \r\n line ends
+    written = OVERVIEW.search(body.replace("\r\n", "\n"))
+    if written is None:
+        return None
+    if written.group(2).strip() == OVERVIEW_PLACEHOLDER.strip():
+        return notes
+    return OVERVIEW.sub(
+        lambda match: match.group(1) + written.group(2) + match.group(3),
+        notes,
+        count=1,
+    )
+
+
 def release_commit(version):
     """The sha to pin the release to: HEAD, if HEAD is the release; else None.
 
@@ -591,7 +618,13 @@ def release_commit(version):
     # commit returned even if HEAD moves in between.
     if sh("git", "show", f"{head}:version.txt") != version:
         return None
-    if sh("git", "status", "--porcelain") != "":
+    changes = sh("git", "status", "--porcelain")
+    if changes != "":
+        print(
+            f"  HEAD is the {version} release, but the working tree is not clean, "
+            "so the draft is not pinned to it. Commit or remove these, then "
+            f"re-run --apply:\n{changes}"
+        )
         return None
     remote = sh("git", "ls-remote", "origin", "refs/heads/master")
     origin_master = remote.split()[0] if remote else None
@@ -620,7 +653,7 @@ def find_release(repo, tag, title):
     releases = list(repo.get_releases())
     for matches, what in (
         ([r for r in releases if r.tag_name == tag], f"tag_name {tag!r}"),
-        ([r for r in releases if r.draft and r.title == title], f"title {title!r}"),
+        ([r for r in releases if r.draft and r.name == title], f"title {title!r}"),
     ):
         if len(matches) > 1:
             urls = "\n  ".join(r.html_url for r in matches)
@@ -659,6 +692,17 @@ def apply_changes(repo, milestone, version, notes):
     release = find_release(repo, tag, title)
     sha = release_commit(version) if release is None or release.draft else None
     target = {"target_commitish": sha} if sha else {}
+    if release is not None:
+        kept = keep_overview(notes, release.body)
+        if kept is None:
+            print(
+                "  the notes of the release have no Overview section between "
+                "'## Overview' and '## Important PRs', so they are left as they are"
+            )
+            notes = release.body
+        elif kept != notes:
+            print("  kept the Overview already written in the release")
+            notes = kept
     if release is None:
         release = repo.create_git_release(
             tag=tag, name=title, message=notes, draft=True, **target
@@ -696,8 +740,8 @@ def apply_changes(repo, milestone, version, notes):
         )
     if release.draft and not sha:
         print(
-            "  not pinned to a commit: HEAD is not the release yet. Re-run --apply "
-            "once the version bump is merged, and it pins the merge."
+            "  not pinned to a commit. Re-run --apply on a clean master whose HEAD "
+            "is the merged version bump, and it pins that commit."
         )
     return release, bool(sha) and release.draft
 

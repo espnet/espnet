@@ -124,20 +124,25 @@ def test_the_docker_pins_name_the_release_in_version_txt():
 
 
 def _tags(*names):
-    # what repo.get_tags() yields, in the order GitHub listed them for 202611
+    # what repo.get_tags() yields
     return [SimpleNamespace(name=name) for name in names]
 
 
+# The order GitHub lists these tags in: a release comes before its own
+# patches. The list is abridged, and untagged-<hash> stands where the tag a
+# published untagged draft left behind would be.
 GITHUB_TAG_ORDER = [
     "v.202611",
     "v.202610",
     "v.202610.post2",
     "v.202610.post1",
-    "v.202609-patch1",
     "untagged-0cfd089fdcf6777f43a3",
     "v.202609",
-    "v.202604-patch1",
+    "v.202609-patch3",
+    "v.202609-patch2",
+    "v.202609-patch1",
     "v.202604",
+    "v.202604-patch1",
     "v.202402",
     "v.0.10.6",
 ]
@@ -151,7 +156,8 @@ GITHUB_TAG_ORDER = [
         ("202610.post2", "v.202610.post1"),
         ("202610.post1", "v.202610"),
         # -patchN is the old spelling of .postN
-        ("202610", "v.202609-patch1"),
+        ("202610", "v.202609-patch3"),
+        ("202609.post3", "v.202609-patch2"),
         ("202609.post1", "v.202609"),
         ("202605", "v.202604-patch1"),
         ("202402", "v.0.10.6"),
@@ -194,18 +200,23 @@ def test_the_first_release_has_no_previous_one():
 
 
 class _FakeRelease:
-    def __init__(self, repo, id, tag_name, title, draft, target_commitish="master"):
+    def __init__(
+        self, repo, id, tag_name, name, draft, target_commitish="master", body=None
+    ):
         self.repo = repo
         self.id = id
         self.tag_name = tag_name
-        self.title = title
+        # PyGithub's GitRelease has the title as .name; .title is deprecated
+        self.name = name
+        self.body = body
         self.draft = draft
         self.target_commitish = target_commitish
         self.html_url = f"https://github.test/releases/{id}"
 
     def update_release(self, name, message, draft=False, prerelease=False, **kw):
         self.repo.calls.append(("update", dict(kw, name=name, draft=draft)))
-        self.title = name
+        self.name = name
+        self.body = message
         self.draft = draft
         self.tag_name = kw.get("tag_name", self.tag_name)
         self.target_commitish = kw.get("target_commitish", self.target_commitish)
@@ -227,9 +238,9 @@ class _FakeRepo:
         for tag_name, title, draft in releases:
             self._add(tag_name, title, draft)
 
-    def _add(self, tag_name, title, draft, target_commitish="master"):
+    def _add(self, tag_name, title, draft, target_commitish="master", body=None):
         release = _FakeRelease(
-            self, len(self.releases) + 1, tag_name, title, draft, target_commitish
+            self, len(self.releases) + 1, tag_name, title, draft, target_commitish, body
         )
         self.releases.append(release)
         return release
@@ -239,7 +250,7 @@ class _FakeRepo:
 
     def create_git_release(self, tag, name, message, draft=False, **kw):
         self.calls.append(("create", dict(kw, tag=tag, name=name, draft=draft)))
-        return self._add(tag, name, draft, **kw)
+        return self._add(tag, name, draft, body=message, **kw)
 
     def get_release(self, id):
         release = next(r for r in self.releases if r.id == id)
@@ -253,7 +264,9 @@ class _FakeRepo:
 SHA = "92d65c5a4866c06007c0f36216b592859407e5eb"
 
 
-def _apply_changes(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
+def _apply_changes(
+    module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None, notes="notes"
+):
     """apply_changes's (release, pinned), with version.txt at the release."""
     version_file = tmp_path / "version.txt"
     version_file.write_text("202611\n")
@@ -263,7 +276,7 @@ def _apply_changes(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=
     monkeypatch.setattr(
         module, "release_commit", release_commit or (lambda version: sha)
     )
-    return module.apply_changes(repo, None, "202611", "notes")
+    return module.apply_changes(repo, None, "202611", notes)
 
 
 def _apply(module, tmp_path, monkeypatch, repo, sha=SHA, release_commit=None):
@@ -397,17 +410,28 @@ def test_a_release_commit_not_on_origin_stops_the_script(monkeypatch, ls_remote)
         module.release_commit("202611")
 
 
+def test_there_is_no_release_commit_before_the_bump_is_committed(monkeypatch, capsys):
+    module = _module()
+    _git(monkeypatch, module, rev_parse=SHA, show="202610.post2", status="")
+    assert module.release_commit("202611") is None
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize(
-    "show, status",
+    "status",
     [
-        ("202610.post2", ""),  # the bump is not committed yet
-        ("202611", " M version.txt"),  # this run just wrote it
+        "M README.md",  # --apply just wrote the What's new entry
+        "?? notes.md",  # --output wrote the notes into the checkout
     ],
 )
-def test_there_is_no_release_commit_before_the_bump_is_in(monkeypatch, show, status):
+def test_a_working_tree_with_changes_is_not_pinned_and_says_why(
+    monkeypatch, capsys, status
+):
     module = _module()
-    _git(monkeypatch, module, rev_parse=SHA, show=show, status=status)
+    _git(monkeypatch, module, rev_parse=SHA, show="202611", status=status)
     assert module.release_commit("202611") is None
+    said = capsys.readouterr().out
+    assert "working tree is not clean" in said and status in said
 
 
 def test_version_txt_is_read_from_the_commit_returned(monkeypatch):
@@ -503,3 +527,82 @@ def test_one_tagged_release_wins_over_two_stray_drafts():
         ]
     )
     assert module.find_release(repo, "v.202611", "ESPnet version 202611").id == 3
+
+
+def _notes(module, pulls=()):
+    """The notes render() writes for v.202611 with these (number, title) pulls."""
+    user = SimpleNamespace(login="someone")
+    pulls = [SimpleNamespace(number=n, title=t, user=user) for n, t in pulls]
+    grouped = {"Bugfix": pulls} if pulls else {}
+    milestone = SimpleNamespace(title="v.202611")
+    return module.render(milestone, grouped, ["someone"], pulls, "v.202610.post2")
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])  # the browser saves \r\n
+@pytest.mark.parametrize("draft", [True, False])
+def test_a_written_overview_survives_the_next_apply(
+    tmp_path, monkeypatch, newline, draft
+):
+    """The run that pins the draft comes after the Overview may be written."""
+    module = _module()
+    first = _notes(module, [(1, "one")])
+    assert module.OVERVIEW_PLACEHOLDER in first
+    written = first.replace(
+        module.OVERVIEW_PLACEHOLDER, "Python 3.9 is dropped.\n\nTwo paragraphs.\n"
+    )
+    repo = _FakeRepo()
+    repo._add(
+        "v.202611", "ESPnet version 202611", draft, body=written.replace("\n", newline)
+    )
+
+    second = _notes(module, [(1, "one"), (2, "two")])
+    release, _ = _apply_changes(module, tmp_path, monkeypatch, repo, notes=second)
+
+    assert "Python 3.9 is dropped.\n\nTwo paragraphs.\n" in release.body
+    assert module.OVERVIEW_PLACEHOLDER not in release.body
+    # the mechanical part is still the new one
+    assert "**PR #2**: two" in release.body
+    assert release.body == second.replace(
+        module.OVERVIEW_PLACEHOLDER, "Python 3.9 is dropped.\n\nTwo paragraphs.\n"
+    )
+
+
+def test_an_overview_still_the_placeholder_is_replaced_by_the_new_notes(
+    tmp_path, monkeypatch
+):
+    module = _module()
+    repo = _FakeRepo()
+    repo._add("v.202611", "ESPnet version 202611", True, body=_notes(module))
+    second = _notes(module, [(2, "two")])
+    release, _ = _apply_changes(module, tmp_path, monkeypatch, repo, notes=second)
+    assert release.body == second
+
+
+def test_notes_with_no_overview_section_are_left_as_they_are(
+    tmp_path, monkeypatch, capsys
+):
+    """A body a person restructured is not something to merge into."""
+    module = _module()
+    repo = _FakeRepo()
+    repo._add("v.202611", "ESPnet version 202611", True, body="Written by hand.\n")
+    release, pinned = _apply_changes(
+        module, tmp_path, monkeypatch, repo, notes=_notes(module, [(2, "two")])
+    )
+    assert release.body == "Written by hand.\n"
+    assert "left as they are" in capsys.readouterr().out
+    # the tag and the commit are still set
+    assert (release.tag_name, release.target_commitish, pinned) == (
+        "v.202611",
+        SHA,
+        True,
+    )
+
+
+@pytest.mark.parametrize("body", [None, "", "\n"])
+def test_a_release_with_no_notes_gets_the_rendered_ones(tmp_path, monkeypatch, body):
+    module = _module()
+    repo = _FakeRepo()
+    repo._add("untagged-1c1dd7a6e62a636f0b25", "ESPnet version 202611", True, body=body)
+    notes = _notes(module, [(2, "two")])
+    release, _ = _apply_changes(module, tmp_path, monkeypatch, repo, notes=notes)
+    assert release.body == notes
