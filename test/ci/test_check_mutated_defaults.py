@@ -154,3 +154,57 @@ def test_main_reports_files_and_exit_status(tmp_path, capsys):
     assert checker.main([str(good)]) == 0
     assert checker.main([str(good), str(bad)]) == 1
     assert f"{bad}:2: f() modifies" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The copy's own right-hand side modifies the default before the copy.
+        """
+        def f(params={}):
+            params = dict(
+                params, x=params.setdefault("x", 1)
+            )
+        """,
+        # A copy in one branch leaves the default unprotected on the other.
+        """
+        def f(copy_first=False, params={}):
+            if copy_first:
+                params = params.copy()
+            params["x"] = 1
+        """,
+        # A loop over a new value does not run when the iterable is empty.
+        """
+        def f(params={}):
+            for params in []:
+                pass
+            params["x"] = 1
+        """,
+        # The first iterable of a comprehension is evaluated outside it.
+        """
+        def f(params={}):
+            return [p for params in [params.setdefault("x", [])] for p in params]
+        """,
+    ],
+)
+def test_flags_modification_that_a_copy_does_not_cover(source):
+    assert len(_errors(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The comprehension's loop variable shadows the parameter.
+        """
+        def f(params={"keep": 1}):
+            return [params.clear() for params in [{"other": 2}]]
+        """,
+        # A copy and a modification on the same line, in that order.
+        """
+        def f(params={}):
+            params = dict(params); params.update(a=1)
+        """,
+    ],
+)
+def test_ignores_shadowed_or_copied_on_the_same_line(source):
+    assert _errors(source) == []
