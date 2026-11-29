@@ -20,6 +20,21 @@ def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
 
 
+@pytest.mark.parametrize("value, expected", [("false", False), ("true", True)])
+def test_get_parser_bool_flag(value, expected):
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "dummy,speech,sound",
+            "--generate_interctc_outputs",
+            value,
+        ]
+    )
+    assert args.generate_interctc_outputs is expected
+
+
 def test_main():
     with pytest.raises(SystemExit):
         main()
