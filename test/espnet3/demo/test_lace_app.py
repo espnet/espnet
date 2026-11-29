@@ -180,3 +180,32 @@ def test_build_demo_works_without_spaces_package(tmp_path, monkeypatch):
     monkeypatch.setattr(lace_app, "spaces", None)
 
     assert lace_app.build_demo(tmp_path) is not None
+
+
+def test_default_demo_config_is_resolved_from_a_relative_demo_dir_once(
+    tmp_path, monkeypatch
+):
+    """``--demo-dir exp/dac/demo`` loads ``exp/dac/demo/demo.yaml``, not a nested copy.
+
+    ``load_demo_session`` resolves a relative config path from the demo
+    directory, so the default has to be relative to that directory.
+    """
+    from espnet3.publication.demo import session as session_module
+
+    demo_dir = tmp_path / "exp" / "dac" / "demo"
+    demo_dir.mkdir(parents=True)
+    (demo_dir / "demo.yaml").write_text("title: lace demo\n", encoding="utf-8")
+    loaded = []
+
+    def load_config(path):
+        """Record the config path the session resolved and stop there."""
+        loaded.append(path)
+        raise RuntimeError("stop after the path is resolved")
+
+    monkeypatch.setattr(session_module, "load_config_with_defaults", load_config)
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(RuntimeError, match="stop after the path is resolved"):
+        lace_app.build_demo(demo_dir.relative_to(tmp_path))
+
+    assert loaded == [str((demo_dir / "demo.yaml").resolve())]
