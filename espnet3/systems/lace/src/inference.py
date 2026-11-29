@@ -18,7 +18,7 @@ Example:
 
         >>> from espnet3.publication import InferenceModel
         >>> model = InferenceModel.from_pretrained(
-        ...     "espnet/libritts_lace_train_encodec_lace_libritts", rate=0.25
+        ...     "NewGame/libritts_lace_dac", rate=0.25
         ... )
         >>> model("utt.wav")["resyn_audio"].rate
         24000
@@ -67,8 +67,8 @@ class LACEAudioCoding:
         .. code-block:: python
 
             >>> coding = LACEAudioCoding(
-            ...     train_config="exp/train_encodec_lace_libritts/lace_model.yaml",
-            ...     model_file="exp/train_encodec_lace_libritts/last.ckpt",
+            ...     train_config="exp/dac/lace_model.yaml",
+            ...     model_file="exp/dac/last.ckpt",
             ...     rate=0.5,
             ... )
             >>> coding.sample_rate
@@ -163,8 +163,8 @@ class LACEAudioCoding:
             .. code-block:: python
 
                 >>> coding = LACEAudioCoding(
-                ...     train_config="exp/train_encodec_lace_libritts/lace_model.yaml",
-                ...     model_file="exp/train_encodec_lace_libritts/last.ckpt",
+                ...     train_config="exp/dac/lace_model.yaml",
+                ...     model_file="exp/dac/last.ckpt",
                 ...     rate=0.5,
                 ... )
                 >>> output = coding(torch.randn(24000))

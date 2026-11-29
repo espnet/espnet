@@ -450,19 +450,21 @@ class LACE(ESPnetGANCodecModel):
     quantizer under ``codec.generator.quantizer.rvq``.
 
     Example:
-        Wired from ``egs3/libritts/lace/conf/training.yaml`` (no top-level
-        ``task:`` key):
+        Wired from a training config with no top-level ``task:`` key. This is
+        ``egs3/libritts/lace/conf/training_lace_dac.yaml`` merged over the
+        template's defaults:
 
         .. code-block:: yaml
 
             model:
               _target_: espnet3.systems.lace.src.lace.LACE
-              pretrained_model_tag: espnet/libritts_esp2_codec_train_encodec_libritts
+              pretrained_model_tag: espnet/libritts_dac_24k
               freeze_codec_module_name: none
               compression_model:
-                name: cosine_similarity
-                params: {}
-                min_rate: 0.1
+                name: dp_segmentation
+                params:
+                  max_span: 4
+                min_rate: 0.25
                 max_rate: 1.0
                 random_rate: per_quantizer
                 eval_rate: 0.5

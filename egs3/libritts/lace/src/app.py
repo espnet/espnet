@@ -140,7 +140,7 @@ def build_demo(
 
     Examples:
         ```python
-        app = build_demo(Path("exp/train_encodec_lace_libritts/demo"))
+        app = build_demo(Path("exp/dac/demo"))
         app.launch()
         ```
     """
@@ -222,7 +222,7 @@ def main() -> None:
 
     Examples:
         ```shell
-        python app.py --demo-dir exp/train_encodec_lace_libritts/demo
+        python app.py --demo-dir exp/dac/demo
         ```
     """
     parser = argparse.ArgumentParser(description="Launch an ESPnet3 demo.")

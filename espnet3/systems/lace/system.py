@@ -255,7 +255,7 @@ class LACESystem(BaseSystem):
             .. code-block:: yaml
 
                 fit:
-                  ckpt_path: exp/train_encodec_lace_libritts/last.ckpt
+                  ckpt_path: exp/dac/last.ckpt
         """
         self._reject_stage_args("train", args, kwargs)
         self._reject_task_config()
