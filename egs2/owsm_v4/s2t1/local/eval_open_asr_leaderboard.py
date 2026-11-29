@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Evaluate an OWSM checkpoint on one Open ASR Leaderboard dataset, as it does.
+
+Data loading, the transcripts written to the results manifest, the text normalizer,
+the WER and the RTFx all come from the leaderboard repository
+(huggingface/open_asr_leaderboard, its `normalizer` package on PYTHONPATH), as in its
+`espnet/run_eval.py`; only the decoding is ESPnet's `Speech2Text`:
+
+- an encoder-decoder checkpoint decodes a minibatch of utterances of at most the
+  model's window (30 s) with `batch_decode`, and each longer utterance with
+  `decode_long`;
+- a CTC-only checkpoint decodes every utterance with `decode_long` (best path).
+
+Writes ./results/MODEL_*_DATASET_*.jsonl under --output_dir and prints the WER and the
+RTFx, as the leaderboard's scripts do.
+"""
+
+import argparse
+import os
+import time
+
+import evaluate
+import numpy as np
+import torch
+from normalizer import data_utils
+
+from espnet2.bin.s2t_inference import Speech2Text
+
+
+def get_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--model_id", required=True, help="e.g. espnet/owsm_v4_medium_1B"
+    )
+    parser.add_argument("--dataset_path", default="hf-audio/open-asr-leaderboard")
+    parser.add_argument("--dataset", default="", help="config name, '' for none")
+    parser.add_argument("--split", default="test")
+    parser.add_argument("--output_dir", required=True)
+    parser.add_argument("--device", type=int, default=0, help="-1 for CPU")
+    parser.add_argument("--dtype", default="float32")
+    parser.add_argument("--batch_size", type=int, default=16)
+    parser.add_argument("--beam_size", type=int, default=5)
+    parser.add_argument("--ctc_weight", type=float, default=0.0)
+    parser.add_argument("--lang_sym", default="<eng>")
+    parser.add_argument("--task_sym", default="<asr>")
+    parser.add_argument("--warmup_steps", type=int, default=2)
+    parser.add_argument("--max_eval_samples", type=int, default=None)
+    parser.add_argument("--streaming", action="store_true")
+    return parser
+
+
+def main(args: argparse.Namespace) -> None:
+    device = "cpu" if args.device < 0 else f"cuda:{args.device}"
+    model = Speech2Text.from_pretrained(
+        model_tag=args.model_id,
+        device=device,
+        dtype=args.dtype,
+        beam_size=args.beam_size,
+        ctc_weight=args.ctc_weight,
+        maxlenratio=0.0,
+        lang_sym=args.lang_sym,
+        task_sym=args.task_sym,
+        predict_time=False,
+        nbest=1,
+    )
+    n_params = sum(p.numel() for p in model.s2t_model.parameters()) / 1e9
+    print(f"Model size: {n_params:.2f}B parameters")
+    window = int(
+        model.preprocessor_conf["fs"] * model.preprocessor_conf["speech_length"]
+    )
+
+    def long_text(audio: np.ndarray) -> str:
+        return " ".join(t for _, _, t in model.decode_long(audio))
+
+    def transcribe(audios: list) -> list:
+        if model.ctc_only:
+            return [long_text(a) for a in audios]
+        texts = [None] * len(audios)
+        short = [i for i, a in enumerate(audios) if len(a) <= window]
+        if short:
+            results = model.batch_decode([audios[i] for i in short])
+            for i, nbest in zip(short, results):
+                texts[i] = nbest[0][3]  # text_nospecial of the best hypothesis
+        for i, a in enumerate(audios):
+            if texts[i] is None:
+                texts[i] = long_text(a)
+        return texts
+
+    # warm up on noise, not on the test set
+    rng = np.random.default_rng(0)
+    for _ in range(args.warmup_steps):
+        transcribe(
+            [rng.standard_normal(window).astype(np.float32) * 0.01] * args.batch_size
+        )
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+
+    def benchmark(batch):
+        audios = [np.asarray(a["array"], dtype=np.float32) for a in batch["audio"]]
+        n = len(audios)
+        batch["audio_length_s"] = [
+            len(a) / batch["audio"][0]["sampling_rate"] for a in audios
+        ]
+        batch["audio_filepath"] = data_utils.extract_audio_filepaths_from_batch(
+            batch, n
+        )
+        start = time.time()
+        with torch.inference_mode():
+            texts = transcribe(audios)
+        if device.startswith("cuda"):
+            torch.cuda.synchronize()
+        runtime = time.time() - start
+        batch["transcription_time_s"] = n * [runtime / n]
+        batch["predictions"] = texts  # raw; the normalizer is applied when scoring
+        batch["references"] = batch["original_text"]
+        return batch
+
+    dataset = data_utils.load_data(args)
+    dataset = data_utils.prepare_data(dataset)
+    if args.max_eval_samples:
+        if args.streaming:
+            dataset = dataset.take(args.max_eval_samples)
+        else:
+            dataset = dataset.select(range(min(args.max_eval_samples, len(dataset))))
+    dataset = dataset.map(
+        benchmark, batch_size=args.batch_size, batched=True, remove_columns=["audio"]
+    )
+
+    is_chunked = data_utils.is_chunked_dataset(args.dataset_path)
+    keys = [
+        "audio_length_s",
+        "transcription_time_s",
+        "predictions",
+        "references",
+        "audio_filepath",
+    ]
+    meta_keys = data_utils.CHUNK_METADATA_KEYS if is_chunked else []
+    results = {k: [] for k in keys + meta_keys}
+    for row in dataset:
+        for k in results:
+            results[k].append(row[k])
+
+    manifest = data_utils.write_manifest(
+        results["references"],
+        results["predictions"],
+        args.model_id,
+        args.dataset_path,
+        args.dataset,
+        args.split,
+        audio_length=results["audio_length_s"],
+        transcription_time=results["transcription_time_s"],
+        audio_filepaths=results["audio_filepath"],
+        extra_fields={k: results[k] for k in meta_keys},
+    )
+    print("Results saved at path:", os.path.abspath(manifest))
+
+    if is_chunked:
+        sessions = data_utils.merge_chunked_manifest(data_utils.read_manifest(manifest))
+        references = [s["text"] for s in sessions]
+        predictions = [s["pred_text"] for s in sessions]
+    else:
+        references, predictions = results["references"], results["predictions"]
+    wer = evaluate.load("wer").compute(
+        references=[data_utils.normalizer(r) for r in references],
+        predictions=[data_utils.normalizer(p) for p in predictions],
+    )
+    rtfx = sum(results["audio_length_s"]) / sum(results["transcription_time_s"])
+    print("WER:", round(100 * wer, 2), "%", "RTFx:", round(rtfx, 2))
+
+
+if __name__ == "__main__":
+    args = get_parser().parse_args()
+    os.makedirs(args.output_dir, exist_ok=True)
+    os.chdir(args.output_dir)  # the leaderboard writes ./results/
+    main(args)
