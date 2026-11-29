@@ -499,7 +499,7 @@ def get_parser():
     group.add_argument("--task_sym", type=str, default="asr", help="Task symbol.")
     group.add_argument(
         "--generate_interctc_outputs",
-        type=bool,
+        type=str2bool,
         default=False,
         help="Also write intermediate CTC outputs.",
     )
