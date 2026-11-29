@@ -13,9 +13,8 @@ from espnet2.layers.houlsby_adapter_layer import (
     Houlsby_Adapter,
     HoulsbyTransformerSentenceEncoderLayer,
 )
-from espnet2.layers.lora import LINEAR_BACKENDS
+from espnet2.layers.lora import LINEAR_BACKENDS, LoRALayer
 from espnet2.layers.lora import Embedding as LoraEmbedding
-from espnet2.layers.lora import LoRALayer
 
 try:
     from transformers.models.wav2vec2.modeling_wav2vec2 import (
