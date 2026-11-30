@@ -34,6 +34,20 @@ def test_get_parser_bool_flags(flag, value, expected):
     assert getattr(args, flag) is expected
 
 
+def test_get_parser_beam_search_config():
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "dummy,speech,sound",
+            "--beam_search_config",
+            "{search_type: tsd, max_sym_exp: 3}",
+        ]
+    )
+    assert args.beam_search_config == {"search_type": "tsd", "max_sym_exp": 3}
+
+
 def test_main():
     with pytest.raises(SystemExit):
         main()
