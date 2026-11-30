@@ -27,7 +27,6 @@ from typing import (
 import lightning as L
 import torch
 import torch.nn as nn
-import torch.utils._device
 import yaml
 from lightning.fabric.loggers import CSVLogger, TensorBoardLogger
 from lightning.fabric.strategies import FSDPStrategy
