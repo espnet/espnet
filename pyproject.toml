@@ -395,3 +395,27 @@ all = [
   "transformers",
   "evaluate",
 ]
+
+
+[tool.ruff]
+# Vendored code (Kaldi utils/steps, the tts1 sid scripts) and docs are not
+# linted. force-exclude applies this to files that pre-commit names one by one.
+extend-exclude = [
+  "egs2/TEMPLATE/asr1/utils",
+  "egs2/TEMPLATE/asr1/steps",
+  "egs2/TEMPLATE/tts1/sid",
+  "doc",
+]
+force-exclude = true
+
+[tool.ruff.lint]
+# Rules that report code which fails at run time, enabled for the whole tree.
+# Further rules are added a group at a time, after the tree passes them.
+#   E9: syntax errors; F63, F7: invalid comparisons and statements
+#   F82: undefined names, including names in __all__ (F822)
+#   PLE: pylint errors, including non-string items in __all__ (PLE0604)
+# preview makes F822 check __init__.py too. It also reports a submodule named
+# in a package's __all__, which star-import does load: mark that name with
+# `# noqa: F822`.
+preview = true
+select = ["E9", "F63", "F7", "F82", "PLE"]
