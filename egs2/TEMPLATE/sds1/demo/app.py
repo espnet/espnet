@@ -95,7 +95,6 @@ VAD_CHOICES = {
         "max",
         VAD_RULES["offline"],
     ),
-    "frontia v1 (online)": ("frontia", "espnet/frontia_vad_v1_online", 0, (0.7, 11)),
     "WebRTC": ("webrtc", None, 0, None),
 }
 ASR_CHOICES = {

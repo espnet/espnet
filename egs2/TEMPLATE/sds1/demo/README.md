@@ -18,7 +18,6 @@ tags:
   - text-to-speech
 models:
   - espnet/frontia_vad_v2_3
-  - espnet/frontia_vad_v1_online
   - espnet/owsm_ctc_v4_1B
   - pyf98/owsm_ctc_v3.1_1B
   - espnet/owsm_v4_base_102M
@@ -40,7 +39,7 @@ and offers its model choices:
 
 | stage | choices (default first) | class |
 |---|---|---|
-| VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), frontia v1 online, WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
+| VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
 | ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M, Whisper small | `OWSMCTCModel`, `OWSMModel`, `WhisperASRModel` |
 | LLM | Qwen3 1.7B, Qwen3 0.6B, SmolLM2 360M, SmolLM3 3B | `HuggingFaceLLM` |
 | TTS | VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
