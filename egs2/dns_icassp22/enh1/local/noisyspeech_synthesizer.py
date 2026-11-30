@@ -34,6 +34,7 @@ from scipy import signal
 import utils
 
 MAXTRIES = 50
+MAX_AUDIO_BUILD_ATTEMPTS = 50
 MAXFILELEN = 100
 
 
@@ -135,8 +136,7 @@ def build_audio(is_clean, params, index, audio_samples_length=-1):
 
 
 def gen_audio(is_clean, params, index, audio_samples_length=-1):
-    """Calls build_audio() to get an audio signal, and verify that it meets the
-    activity threshold"""
+    """Build an audio signal that satisfies the length and activity targets."""
 
     clipped_files = []
     low_activity_files = []
@@ -147,7 +147,7 @@ def gen_audio(is_clean, params, index, audio_samples_length=-1):
     else:
         activity_threshold = params["noise_activity_threshold"]
 
-    while True:
+    for _ in range(MAX_AUDIO_BUILD_ATTEMPTS):
         audio, source_files, new_clipped_files, index = build_audio(
             is_clean, params, index, audio_samples_length
         )
@@ -156,16 +156,20 @@ def gen_audio(is_clean, params, index, audio_samples_length=-1):
         if len(audio) < audio_samples_length:
             continue
 
-        if activity_threshold == 0.0:
-            break
+        if (
+            activity_threshold == 0.0
+            or activitydetector(audio=audio) > activity_threshold
+        ):
+            return audio, source_files, clipped_files, low_activity_files, index
 
-        percactive = activitydetector(audio=audio)
-        if percactive > activity_threshold:
-            break
-        else:
-            low_activity_files += source_files
+        low_activity_files += source_files
 
-    return audio, source_files, clipped_files, low_activity_files, index
+    source_type = "clean speech" if is_clean else "noise"
+    raise RuntimeError(
+        f"Could not generate {audio_samples_length} samples of {source_type} "
+        f"after {MAX_AUDIO_BUILD_ATTEMPTS} attempts. "
+        f"Check the source audio and activity threshold ({activity_threshold})."
+    )
 
 
 def main_gen_single_process(params, proc_idx, st_idx, ed_idx, total_procs):
