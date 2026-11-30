@@ -146,9 +146,12 @@ def compare(key, score, label):
     )
     index = 0
     val = []
+    pre_phn = None
     for i in range(len(score)):
         syb = score[i][2]
         if syb == "—":
+            if pre_phn is None:
+                raise ValueError("Slur before any syllable in {}".format(key))
             if index > len(label):
                 raise ValueError("Lyrics are longer than phones in {}".format(key))
             if (
