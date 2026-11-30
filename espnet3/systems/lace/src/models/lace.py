@@ -25,12 +25,16 @@ from omegaconf import OmegaConf
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
 from espnet2.gan_codec.shared.quantizer.residual_vq import ResidualVectorQuantizer
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
-from espnet3.systems.lace.src.compression import BaseCompressionModel
-from espnet3.systems.lace.src.cosine_similarity import CosineSimilarityCompression
-from espnet3.systems.lace.src.density_peak import DensityPeakCompression
-from espnet3.systems.lace.src.dp_segmentation import DPSegmentationCompression
-from espnet3.systems.lace.src.identity import IdentityCompression
-from espnet3.systems.lace.src.quantizer import CompressionResidualVectorQuantizer
+from espnet3.systems.lace.src.compression.base import BaseCompressionModel
+from espnet3.systems.lace.src.compression.cosine_similarity import (
+    CosineSimilarityCompression,
+)
+from espnet3.systems.lace.src.compression.density_peak import DensityPeakCompression
+from espnet3.systems.lace.src.compression.dp_segmentation import (
+    DPSegmentationCompression,
+)
+from espnet3.systems.lace.src.compression.identity import IdentityCompression
+from espnet3.systems.lace.src.models.quantizer import CompressionResidualVectorQuantizer
 
 logger = logging.getLogger(__name__)
 
@@ -500,7 +504,7 @@ class LACE(ESPnetGANCodecModel):
         .. code-block:: yaml
 
             model:
-              _target_: espnet3.systems.lace.src.lace.LACE
+              _target_: espnet3.systems.lace.src.models.lace.LACE
               pretrained_model_tag: espnet/libritts_dac_24k
               freeze_codec_module_name: none
               compression_model:

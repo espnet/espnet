@@ -1,8 +1,10 @@
-"""Unit tests for espnet3.systems.lace.src.cosine_similarity."""
+"""Unit tests for espnet3.systems.lace.src.compression.cosine_similarity."""
 
 import torch
 
-from espnet3.systems.lace.src.cosine_similarity import CosineSimilarityCompression
+from espnet3.systems.lace.src.compression.cosine_similarity import (
+    CosineSimilarityCompression,
+)
 
 
 def _build_two_segment_input():

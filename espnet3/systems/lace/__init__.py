@@ -3,24 +3,24 @@
 Wraps the residual vector quantizer of an espnet2 GAN codec (SoundStream,
 Encodec, DAC, FunCodec) so that every codebook layer quantizes
 segment-averaged frames under its own compression rate. The model code lives
-under ``src/``:
+under ``src/``, grouped by responsibility:
 
-- ``compression``: the shared ``BaseCompressionModel`` and its
-  ``CompressionOutput`` record.
-- ``cosine_similarity``, ``density_peak``, ``dp_segmentation``,
-  ``identity``: the compression models.
-- ``quantizer``: the quantizer wrappers that call a compression model
-  before every codebook layer.
-- ``lace``: the ``LACE`` model itself (an espnet2 GAN codec with the
-  wrapped quantizer), which training configs reach through
-  ``model._target_`` with ``task:`` left unset.
-- ``gan_lightning_module``, ``gan_trainer``: the generator/discriminator
-  training loop the wrapped codec (an ``AbsGANESPnetModel``) needs.
-- ``inference``: ``LACEAudioCoding``, the ``model`` of an inference config:
-  the encode -> decode roundtrip of a fine-tuned codec at a chosen
-  compression rate.
-- ``inference_runner``: ``LACEInferenceRunner``, which hands that model the
-  waveform the inference contract checked and keeps its resynthesis.
+- ``compression``: the compression models. ``base`` holds the shared
+  ``BaseCompressionModel`` and its ``CompressionOutput`` record;
+  ``cosine_similarity``, ``density_peak``, ``dp_segmentation`` and
+  ``identity`` hold one model each.
+- ``models``: ``quantizer``, the quantizer wrappers that call a compression
+  model before every codebook layer, and ``lace``, the ``LACE`` model itself
+  (an espnet2 GAN codec with the wrapped quantizer), which training configs
+  reach through ``model._target_`` with ``task:`` left unset.
+- ``training``: ``gan_lightning_module`` and ``gan_trainer``, the
+  generator/discriminator training loop the wrapped codec (an
+  ``AbsGANESPnetModel``) needs.
+- ``inference``: ``inference`` holds ``LACEAudioCoding``, the ``model`` of an
+  inference config (the encode -> decode roundtrip of a fine-tuned codec at
+  a chosen compression rate), and ``inference_runner`` holds
+  ``LACEInferenceRunner``, which hands that model the waveform the inference
+  contract checked and keeps its resynthesis.
 
 Beside it, ``system`` at the package root holds ``LACESystem``, the staged
 pipeline a recipe under ``egs3/<corpus_name>/lace/`` runs; it builds the GAN

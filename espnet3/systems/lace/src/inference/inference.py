@@ -2,11 +2,11 @@
 
 :class:`LACEAudioCoding` is the ``model`` of a LACE inference config, the
 analog of ``espnet2.bin.gan_codec_inference.AudioCoding`` for models of
-:mod:`espnet3.systems.lace.src.lace`. The contract declared in the template's
+:mod:`espnet3.systems.lace.src.models.lace`. The contract declared in the template's
 ``conf/inference.yaml`` (one ``audio`` field in, one ``resyn_audio`` field
 out, both at the codec's :attr:`~LACEAudioCoding.sample_rate`) is checked
 around every call by the shared runner, and
-:class:`~espnet3.systems.lace.src.inference_runner.LACEInferenceRunner`
+:class:`~espnet3.systems.lace.src.inference.inference_runner.LACEInferenceRunner`
 hands this class the bare waveform and keeps the resynthesis it returns.
 
 Example:
@@ -29,7 +29,7 @@ Example:
     .. code-block:: yaml
 
         model:
-          _target_: espnet3.systems.lace.src.inference.LACEAudioCoding
+          _target_: espnet3.systems.lace.src.inference.inference.LACEAudioCoding
           train_config: ${exp_dir}/lace_model.yaml
           model_file: ${exp_dir}/last.ckpt
           rate: 0.5
@@ -43,14 +43,14 @@ import numpy as np
 import torch
 import yaml
 
-from espnet3.systems.lace.src.lace import LACE, load_model_state_strict
+from espnet3.systems.lace.src.models.lace import LACE, load_model_state_strict
 
 
 class LACEAudioCoding:
     """Encode -> decode roundtrip for a LACE codec.
 
     Analog of ``espnet2.bin.gan_codec_inference.AudioCoding`` for models
-    of ``espnet3.systems.lace.src.lace.LACE``: the wrapped architecture is
+    of ``espnet3.systems.lace.src.models.lace.LACE``: the wrapped architecture is
     rebuilt from ``train_config``, the model spec ``LACESystem.train``
     writes during fine-tuning (``${exp_dir}/lace_model.yaml``), and the
     fine-tuned weights are loaded strictly from ``model_file`` (a Lightning

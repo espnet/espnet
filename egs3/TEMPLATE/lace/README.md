@@ -18,7 +18,7 @@ It is resampled to the codec's rate and averaged to one channel before encoding,
 ## System Features
 
 `LACESystem` provides dataset creation, statistics collection, GAN training, inference, measurement, and model/demo packaging stages.
-The training config has no `task:` key on purpose: the model is a Hydra target (`espnet3.systems.lace.src.lace.LACE`), and `train` writes its spec to `${exp_dir}/lace_model.yaml` for `infer` to rebuild.
+The training config has no `task:` key on purpose: the model is a Hydra target (`espnet3.systems.lace.src.models.lace.LACE`), and `train` writes its spec to `${exp_dir}/lace_model.yaml` for `infer` to rebuild.
 `collect_stats` is not needed with the chunk-based loader, which uses no shape files.
 When `--training_config` is also passed to `infer` or `measure`, `run.py` propagates the experiment path fields from training into inference and metrics.
 

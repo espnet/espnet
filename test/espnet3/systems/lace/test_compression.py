@@ -1,9 +1,9 @@
-"""Unit tests for espnet3.systems.lace.src.compression."""
+"""Unit tests for espnet3.systems.lace.src.compression.base."""
 
 import pytest
 import torch
 
-from espnet3.systems.lace.src.compression import (
+from espnet3.systems.lace.src.compression.base import (
     BaseCompressionModel,
     CompressionOutput,
 )

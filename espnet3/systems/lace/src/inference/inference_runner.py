@@ -11,7 +11,8 @@ from espnet3.systems.base.inference_runner import InferenceRunner
 class LACEInferenceRunner(InferenceRunner):
     """Run ``LACEAudioCoding`` under the inference contract.
 
-    The backend is :class:`~espnet3.systems.lace.src.inference.LACEAudioCoding`.
+    The backend is
+    :class:`~espnet3.systems.lace.src.inference.inference.LACEAudioCoding`.
     The contract hands the runner an :class:`Audio` for ``audio``; the
     backend wants the bare waveform. The backend returns ``codes`` and
     ``resyn_audio``; the contract declares one output, ``resyn_audio``, so

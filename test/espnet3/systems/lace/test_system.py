@@ -17,7 +17,7 @@ import yaml
 from omegaconf import OmegaConf
 
 import espnet3.systems.lace.system as sysmod
-from espnet3.systems.lace.src.lace import LACE
+from espnet3.systems.lace.src.models.lace import LACE
 from espnet3.systems.lace.system import (
     MODEL_CONFIG_NAME,
     LACESystem,
@@ -34,7 +34,7 @@ def _build_training_config(tmp_path, **overrides):
         "exp_dir": str(tmp_path / "exp"),
         "bundle_dir": str(tmp_path / "bundle"),
         "model": {
-            "_target_": "espnet3.systems.lace.src.lace.LACE",
+            "_target_": "espnet3.systems.lace.src.models.lace.LACE",
             "_convert_": "all",
             "pretrained_model_dir": "${bundle_dir}",
             "freeze_codec_module_name": "encoder",
@@ -112,7 +112,7 @@ def test_build_lace_model_config_drops_freeze_param():
     """``freeze_param`` is the Lightning wrapper's key, not a ``LACE`` argument."""
     spec = build_lace_model_config(
         {
-            "_target_": "espnet3.systems.lace.src.lace.LACE",
+            "_target_": "espnet3.systems.lace.src.models.lace.LACE",
             "freeze_param": ["codec.generator.encoder"],
             "pretrained_model_tag": "espnet/libritts_encodec_24k",
         }
@@ -136,7 +136,7 @@ def test_build_lace_model_config_rejects_task_built_model_block():
 def test_write_lace_model_config_creates_parents_and_round_trips(tmp_path, source):
     """A codec named by its id, or built fresh, is written as the built spec."""
     model_config = {
-        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "_target_": "espnet3.systems.lace.src.models.lace.LACE",
         "_convert_": "all",
         "freeze_codec_module_name": "encoder",
         "compression_model": COMPRESSION,
@@ -338,7 +338,7 @@ def test_freeze_param_freezes_the_selected_parameters_of_a_lace_model(tmp_path):
     write_tiny_bundle(tmp_path / "bundle")
     config = build_gan_training_config(tmp_path / "exp")
     config.model = {
-        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "_target_": "espnet3.systems.lace.src.models.lace.LACE",
         "_convert_": "all",
         "pretrained_model_dir": str(tmp_path / "bundle"),
         "freeze_param": ["codec.generator.decoder"],

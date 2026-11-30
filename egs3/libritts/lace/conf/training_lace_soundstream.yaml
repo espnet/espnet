@@ -17,7 +17,7 @@
 #       --training_config conf/training_lace_soundstream.yaml
 #
 # No `task:` key: the model is a Hydra target
-# (espnet3.systems.lace.src.lace.LACE) that strict-loads the pretrained codec
+# (espnet3.systems.lace.src.models.lace.LACE) that strict-loads the pretrained codec
 # itself, and `train` writes its spec to ${exp_dir}/lace_model.yaml for
 # conf/inference.yaml to rebuild from.
 ##########################################################

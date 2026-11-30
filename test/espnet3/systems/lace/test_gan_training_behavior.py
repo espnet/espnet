@@ -25,8 +25,8 @@ import torch.nn.utils as nn_utils
 from omegaconf import OmegaConf
 
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
-from espnet3.systems.lace.src.gan_lightning_module import GANLightningModule
-from espnet3.systems.lace.src.gan_trainer import GANLightningTrainer
+from espnet3.systems.lace.src.training.gan_lightning_module import GANLightningModule
+from espnet3.systems.lace.src.training.gan_trainer import GANLightningTrainer
 
 
 class CoupledGANModel(AbsGANESPnetModel):

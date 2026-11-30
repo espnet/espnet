@@ -1,4 +1,4 @@
-"""Unit tests for espnet3.systems.lace.src.gan_lightning_module."""
+"""Unit tests for espnet3.systems.lace.src.training.gan_lightning_module."""
 
 from test.espnet3.systems.lace._gan_dummies import (
     DummyGANModel,
@@ -14,7 +14,7 @@ import torch.nn as nn
 from omegaconf import OmegaConf
 
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
-from espnet3.systems.lace.src.gan_lightning_module import GANLightningModule
+from espnet3.systems.lace.src.training.gan_lightning_module import GANLightningModule
 
 
 def _build_module(tmp_path, gan=None, model=None, optimizers=None):

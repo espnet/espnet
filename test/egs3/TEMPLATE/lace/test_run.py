@@ -35,7 +35,7 @@ def test_default_training_config_has_no_task_or_init():
 def test_default_training_config_holds_the_lace_defaults():
     """The template supplies what the published models share, but no codec."""
     config = load_default_config("training.yaml", PACKAGE)
-    assert config.model._target_ == "espnet3.systems.lace.src.lace.LACE"
+    assert config.model._target_ == "espnet3.systems.lace.src.models.lace.LACE"
     assert "pretrained_model_tag" not in config.model
     assert "pretrained_model_dir" not in config.model
     compression = config.model.compression_model
@@ -71,7 +71,10 @@ def test_default_training_config_holds_the_lace_defaults():
 def test_inference_defaults_wire_the_codec_to_the_lace_runner():
     """The template owns the backend, the runner, input_key and the contract."""
     config = load_default_config("inference.yaml", PACKAGE)
-    assert config.model._target_ == "espnet3.systems.lace.src.inference.LACEAudioCoding"
+    assert (
+        config.model._target_
+        == "espnet3.systems.lace.src.inference.inference.LACEAudioCoding"
+    )
     assert config.input_key == "audio"
     assert config.batch_size is None
     assert "output_fn" not in config and "output_artifacts" not in config
@@ -142,7 +145,7 @@ def test_libritts_codec_configs_describe_the_published_models(codec, tag):
     )
     assert config.exp_tag == codec
     assert config.get("task") is None
-    assert config.model._target_ == "espnet3.systems.lace.src.lace.LACE"
+    assert config.model._target_ == "espnet3.systems.lace.src.models.lace.LACE"
     assert config.model.pretrained_model_tag == tag
     assert "pretrained_model_dir" not in config.model
     assert config.create_dataset.recipe_dir == "."
@@ -182,7 +185,10 @@ def test_libritts_inference_config_keeps_the_template_runner_and_contract():
     config = load_and_merge_config(
         RECIPE_CONF / "inference.yaml", "inference.yaml", default_package=PACKAGE
     )
-    assert config.model._target_ == "espnet3.systems.lace.src.inference.LACEAudioCoding"
+    assert (
+        config.model._target_
+        == "espnet3.systems.lace.src.inference.inference.LACEAudioCoding"
+    )
     assert config.model.train_config.endswith("/lace_model.yaml")
     assert config.model.rate == 0.5
     assert config.input_key == "audio"

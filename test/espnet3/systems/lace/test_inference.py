@@ -1,4 +1,4 @@
-"""Unit tests for espnet3.systems.lace.src.inference."""
+"""Unit tests for espnet3.systems.lace.src.inference.inference."""
 
 import shutil
 from test.espnet3.systems.lace._codec_dummies import (
@@ -16,8 +16,8 @@ from omegaconf import OmegaConf
 from espnet3.contract.kinds.audio import Audio
 from espnet3.publication import InferenceModel
 from espnet3.publication.schema import PACK_SCHEMA_VERSION
-from espnet3.systems.lace.src.inference import LACEAudioCoding
-from espnet3.systems.lace.src.lace import LACE
+from espnet3.systems.lace.src.inference.inference import LACEAudioCoding
+from espnet3.systems.lace.src.models.lace import LACE
 from espnet3.systems.lace.system import (
     build_lace_model_config,
     write_lace_model_config,
@@ -32,7 +32,7 @@ def finetuned(tmp_path):
     """Fine-tuning run: lace_model.yaml spec + wrapped-layout checkpoint."""
     write_tiny_bundle(tmp_path / "bundle", lightning=True)
     model_config = {
-        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "_target_": "espnet3.systems.lace.src.models.lace.LACE",
         "compression_model": COMPRESSION,
         "pretrained_model_dir": str(tmp_path / "bundle"),
     }
@@ -169,7 +169,7 @@ def test_packed_bundle_loads_after_its_base_codec_directory_is_gone(tmp_path, la
     """
     write_tiny_bundle(tmp_path / "bundle", layout=layout, lightning=True)
     model_config = {
-        "_target_": "espnet3.systems.lace.src.lace.LACE",
+        "_target_": "espnet3.systems.lace.src.models.lace.LACE",
         "compression_model": COMPRESSION,
         "pretrained_model_dir": str(tmp_path / "bundle"),
     }

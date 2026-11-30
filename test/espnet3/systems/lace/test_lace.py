@@ -1,4 +1,4 @@
-"""Unit tests for espnet3.systems.lace.src.lace."""
+"""Unit tests for espnet3.systems.lace.src.models.lace."""
 
 from test.espnet3.systems.lace._codec_dummies import (
     TASK,
@@ -13,9 +13,11 @@ from omegaconf import OmegaConf
 
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
-from espnet3.systems.lace.src.dp_segmentation import DPSegmentationCompression
-from espnet3.systems.lace.src.identity import IdentityCompression
-from espnet3.systems.lace.src.lace import (
+from espnet3.systems.lace.src.compression.dp_segmentation import (
+    DPSegmentationCompression,
+)
+from espnet3.systems.lace.src.compression.identity import IdentityCompression
+from espnet3.systems.lace.src.models.lace import (
     COMPRESSION_MODEL_MAP,
     LACE,
     build_codec_from_bundle,
@@ -28,7 +30,7 @@ from espnet3.systems.lace.src.lace import (
     read_bundle_model_config,
     read_model_state,
 )
-from espnet3.systems.lace.src.quantizer import CompressionResidualVectorQuantizer
+from espnet3.systems.lace.src.models.quantizer import CompressionResidualVectorQuantizer
 
 COMPRESSION = {"name": "cosine_similarity", "params": {}, "eval_rate": 0.5}
 

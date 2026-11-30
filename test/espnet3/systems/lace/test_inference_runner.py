@@ -1,4 +1,4 @@
-"""Unit tests for espnet3.systems.lace.src.inference_runner."""
+"""Unit tests for espnet3.systems.lace.src.inference.inference_runner."""
 
 import numpy as np
 import pytest
@@ -6,7 +6,7 @@ import torch
 
 from espnet3.contract.inference import load_inference_contract
 from espnet3.contract.kinds.audio import Audio
-from espnet3.systems.lace.src.inference_runner import LACEInferenceRunner
+from espnet3.systems.lace.src.inference.inference_runner import LACEInferenceRunner
 
 CONTRACT = load_inference_contract(
     {

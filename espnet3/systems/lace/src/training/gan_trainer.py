@@ -1,6 +1,7 @@
 """GAN trainer helpers for the LACE system.
 
-Pairs with ``espnet3.systems.lace.src.gan_lightning_module.GANLightningModule``.
+Pairs with
+``espnet3.systems.lace.src.training.gan_lightning_module.GANLightningModule``.
 A LACE model is an espnet2 GAN codec (``AbsGANESPnetModel``) with a wrapped
 quantizer, so it trains with the same generator/discriminator loop as the
 unwrapped codec.
@@ -16,7 +17,7 @@ from omegaconf import DictConfig
 
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
 from espnet3.components.trainers.trainer import ESPnet3LightningTrainer
-from espnet3.systems.lace.src.gan_lightning_module import GANLightningModule
+from espnet3.systems.lace.src.training.gan_lightning_module import GANLightningModule
 
 
 class GANLightningTrainer(ESPnet3LightningTrainer):
@@ -103,7 +104,9 @@ def build_gan_trainer(
         .. code-block:: python
 
             >>> from hydra.utils import instantiate
-            >>> from espnet3.systems.lace.src.gan_trainer import build_gan_trainer
+            >>> from espnet3.systems.lace.src.training.gan_trainer import (
+            ...     build_gan_trainer,
+            ... )
 
             >>> model = instantiate(config.model)
             >>> trainer = build_gan_trainer(config, model)

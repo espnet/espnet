@@ -6,7 +6,7 @@ from typing import Optional, Union
 import torch
 import torch.nn.functional as F
 
-from espnet3.systems.lace.src.compression import (
+from espnet3.systems.lace.src.compression.base import (
     BaseCompressionModel,
     CompressionOutput,
 )
