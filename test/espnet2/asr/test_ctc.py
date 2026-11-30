@@ -80,3 +80,8 @@ def test_ctc_forced_align(ctc_args):
 def test_ctc_rejects_removed_gtnctc():
     with pytest.raises(ValueError, match='"gtnctc" was removed'):
         CTC(encoder_output_size=10, odim=5, ctc_type="gtnctc")
+
+
+def test_ctc_rejects_unknown_type():
+    with pytest.raises(ValueError, match="ctc_type must be"):
+        CTC(encoder_output_size=10, odim=5, ctc_type="unknown")
