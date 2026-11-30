@@ -12,7 +12,6 @@ from typing import Dict, Iterable
 import numpy as np
 import torch
 import torch.nn.functional as F
-import torch.optim
 from typeguard import typechecked
 
 from espnet2.torch_utils.device_funcs import to_device
