@@ -75,11 +75,9 @@ VAD_MODEL_TAG=/path/to/offline.zip VAD_ONLINE_MODEL_TAG=/path/to/online.zip \
 ```
 
 `VAD_MODEL_TAG` (offline) and `VAD_ONLINE_MODEL_TAG` (online) take a Hugging
-Face tag or the `.zip` that stage 8 of `diar.sh` packs. `DEVICE` decides
-where the models run and takes precedence over everything else; with it unset
-the choice is CUDA on ZeroGPU (`SPACES_ZERO_GPU`) or when torch reports a
-GPU, and CPU otherwise. The models are a few hundred kilobytes each and run
-on the free CPU tier.
+Face tag or the `.zip` that stage 8 of `diar.sh` packs. The models run on
+the CPU, where they keep up with live audio (each is under 1 MB), so the Space
+needs only the free CPU tier; `DEVICE` names another device.
 
 Each recording, and a live session, is cut at 120 s (`MAX_SECS`), with a
 warning saying so; `espnet detect` has no such limit.

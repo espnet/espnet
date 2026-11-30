@@ -90,7 +90,7 @@ class FrontiaVADModel(TurnDetector):
         min_speech_ms: float = 200.0,
         max_turn_ms: float = 30000.0,
         target_sr: int = 16000,
-        device: str = "cuda",
+        device: str = "cpu",
         look_ahead: Union[int, str] = 0,
     ):
         """Load the model and set the end-of-turn rule.
@@ -104,8 +104,8 @@ class FrontiaVADModel(TurnDetector):
             median (int, optional):
                 Defaults to the median of VAD_RULES of the mode.
             device (str, optional):
-                The device the model runs on. Defaults to "cuda", as the
-                other SDS modules do.
+                The device the model runs on. Defaults to "cpu": the model
+                is under 1 MB and keeps up with a 20 ms chunk on a CPU.
             look_ahead (int or "max", optional):
                 Frames each frame reads ahead. 0 (online, the default) or
                 up to the model's max_look_ahead; "max" takes that (offline).

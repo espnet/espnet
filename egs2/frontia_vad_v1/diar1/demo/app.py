@@ -35,7 +35,6 @@ import os  # noqa: E402
 import gradio as gr  # noqa: E402
 import matplotlib  # noqa: E402
 import numpy as np  # noqa: E402
-import torch  # noqa: E402
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -59,18 +58,9 @@ GPU_SECONDS = 120
 # as a tag.
 MODEL_TAG = os.environ.get("VAD_MODEL_TAG", VAD_MODELS["offline"])
 ONLINE_MODEL_TAG = os.environ.get("VAD_ONLINE_MODEL_TAG", VAD_MODELS["online"])
-# ZeroGPU attaches the GPU only while a @spaces.GPU function runs, so
-# torch.cuda.is_available() is False here and asking it would pin the models to
-# the CPU on the very hardware bought to run them. SPACES_ZERO_GPU is the
-# runtime's own marker; `spaces` being importable is not, since anyone can
-# install it.
-ZERO_GPU = bool(os.environ.get("SPACES_ZERO_GPU"))
-if os.environ.get("DEVICE"):
-    DEVICE = os.environ["DEVICE"]
-elif ZERO_GPU or torch.cuda.is_available():
-    DEVICE = "cuda"
-else:
-    DEVICE = "cpu"
+# The models run on the CPU: each is under 1 MB and keeps up with live audio
+# there. DEVICE names another device.
+DEVICE = os.environ.get("DEVICE", "cpu")
 # How many recordings the batch tab takes at once.
 BATCH_FILES = 20
 EXAMPLE_WAV = (

@@ -470,16 +470,14 @@ def test_defaults_come_from_the_online_vad(monkeypatch):
     FrontiaVADModel()
     threshold, median = VAD_RULES["online"]
     assert calls == [
-        dict(
-            tag=VAD_MODELS["online"], device="cuda", threshold=threshold, median=median
-        )
+        dict(tag=VAD_MODELS["online"], device="cpu", threshold=threshold, median=median)
     ]
 
 
 def test_arguments_override_the_online_vad(monkeypatch):
     calls = _capture_load(monkeypatch)
-    FrontiaVADModel(tag="some/vad", threshold=0.3, median=1, device="cpu")
-    assert calls == [dict(tag="some/vad", device="cpu", threshold=0.3, median=1)]
+    FrontiaVADModel(tag="some/vad", threshold=0.3, median=1, device="cuda")
+    assert calls == [dict(tag="some/vad", device="cuda", threshold=0.3, median=1)]
 
 
 @pytest.mark.parametrize("rate", [8000, 22050, 44100, 48000])
