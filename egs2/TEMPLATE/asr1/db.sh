@@ -85,6 +85,7 @@ FREESOUND=
 MELD=downloads
 SLURP=
 SLURP_S= # Output file path
+SINHALA=
 LIBRITRANS_S= # Output file path
 VOICES=downloads
 MAGICDATA=downloads
