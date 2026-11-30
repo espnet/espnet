@@ -159,7 +159,6 @@ def build_sot_text(
     lowercase: bool = True,
     use_timestamps: bool = True,
     eos: Optional[str] = "<|endoftext|>",
-    prompt: Optional[str] = None,
     text_norm: Optional[Callable[[str], str]] = None,
 ) -> str:
     """Serialize a cut's supervisions into one SOT string.
@@ -172,10 +171,6 @@ def build_sot_text(
         lowercase: Case-fold the transcript text.
         use_timestamps: Wrap each segment in ``<|start|> text<|end|>``.
         eos: End-of-sequence token appended to the line, or None to omit it.
-        prompt: Text prepended verbatim, with no separator, when set. The S2T
-            data format expects the language and task symbols here, as in
-            ``"<|en|><|transcribe|>"``. ``<sos>`` and ``<eos>`` are added
-            during preprocessing, so they do not belong in it.
         text_norm: Passed to :func:`build_speaker_blocks`.
 
     Returns:
@@ -200,10 +195,8 @@ def build_sot_text(
 
     body = f" {separator} ".join(block["text"] for block in blocks)
     if not body:
-        # No usable text. A prompt alone would be a target with no content.
+        # A cut without usable text gives an empty target.
         return "" if eos is None else eos
-    if prompt:
-        body = f"{prompt}{body}"
     if eos is None:
         return body
     return f"{body} {eos}"

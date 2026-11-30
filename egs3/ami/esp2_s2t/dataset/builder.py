@@ -263,7 +263,6 @@ class AmiSotBuilder(DatasetBuilder):
                 separator=_CONFIG["separator"],
                 lowercase=options["lowercase"],
                 text_norm=normalizer,
-                prompt=_CONFIG["prompt"],
                 # _calc_att_loss appends the end token itself.
                 eos=None,
             )

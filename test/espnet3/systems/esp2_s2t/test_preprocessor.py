@@ -58,7 +58,7 @@ def _build(token_list=None, **kwargs):
     return pp.SotS2TPreprocessor(**options)
 
 
-_LINE = "<|en|><|transcribe|><|0.00|> one<|1.00|> ???? <|1.20|> two<|2.00|>"
+_LINE = "<|0.00|> one<|1.00|> ???? <|1.20|> two<|2.00|>"
 
 
 def _run(preprocessor, text=_LINE):
@@ -82,6 +82,26 @@ def test_the_target_begins_with_the_language_and_task_symbols():
     tokens = _token_list()
     out = _run(_build())
     assert [tokens[i] for i in out["text"][:2]] == ["<|en|>", "<|transcribe|>"]
+
+
+@pytest.mark.execution_timeout(120)
+def test_a_text_that_already_has_the_prompt_gets_it_once():
+    """A corpus built before the preprocessor added the prompt still works.
+
+    Its text already starts with <|en|><|transcribe|>, and the target must have
+    these two symbols only once.
+    """
+    preprocessor = _build()
+    old = _run(preprocessor, text="<|en|><|transcribe|>" + _LINE)["text"]
+    new = _run(preprocessor)["text"]
+    assert old.tolist() == new.tolist()
+
+
+@pytest.mark.execution_timeout(120)
+def test_an_empty_text_gets_no_language_and_task_symbols():
+    """An empty text stays empty, so a target never has the prompt alone."""
+    out = _run(_build(), text="")
+    assert out["text"].tolist() == []
 
 
 @pytest.mark.execution_timeout(120)
@@ -139,7 +159,7 @@ def test_a_configured_separator_other_than_the_default_is_honoured():
     tokens = _token_list(extra=["@@"])
     out = _run(
         _build(token_list=tokens, speaker_change_symbol="@@"),
-        "<|en|><|transcribe|><|0.00|> one<|1.00|> @@ <|1.20|> two<|2.00|>",
+        "<|0.00|> one<|1.00|> @@ <|1.20|> two<|2.00|>",
     )
     assert "@@" in [tokens[i] for i in out["text"].tolist()]
 
@@ -253,7 +273,7 @@ def test_a_separator_the_vocabulary_lacks_grows_the_model_by_one_trainable_row()
 
     sample = _run(
         preprocessor,
-        f"<|en|><|transcribe|><|0.00|> one<|1.00|> {separator} <|1.20|> two<|2.00|>",
+        f"<|0.00|> one<|1.00|> {separator} <|1.20|> two<|2.00|>",
     )
     assert sample["text"].tolist().count(51865) == 1
 

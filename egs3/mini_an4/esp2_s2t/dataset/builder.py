@@ -232,7 +232,6 @@ class MiniAn4SotBuilder(DatasetBuilder):
                 separator=_CONFIG["separator"],
                 lowercase=options["lowercase"],
                 text_norm=normalizer,
-                prompt=_CONFIG["prompt"],
                 eos=None,
             )
             cuts.append(cut)

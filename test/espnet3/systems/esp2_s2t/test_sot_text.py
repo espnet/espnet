@@ -111,21 +111,6 @@ def test_no_supervisions_yields_only_the_end_token():
     assert st.build_sot_text([]) == "<|endoftext|>"
 
 
-def test_prompt_is_prepended_verbatim_with_no_separating_space():
-    """The prompt is added unchanged at the start, with no space after it.
-
-    S2T text begins with <language><task>, and the first timestamp follows directly.
-    """
-    sups = [Sup("A", 0.0, 1.0, "hello")]
-    out = st.build_sot_text(sups, prompt="<|en|><|transcribe|>", eos=None)
-    assert out == "<|en|><|transcribe|><|0.00|> hello<|1.00|>"
-
-
-def test_prompt_defaults_to_absent_so_existing_callers_are_unchanged():
-    sups = [Sup("A", 0.0, 1.0, "hello")]
-    assert st.build_sot_text(sups, eos=None) == "<|0.00|> hello<|1.00|>"
-
-
 def test_a_training_line_carries_no_trailing_end_token():
     """With eos=None, the training text does not end with <|endoftext|>.
 
@@ -133,24 +118,7 @@ def test_a_training_line_carries_no_trailing_end_token():
     train on two of them.
     """
     sups = [Sup("A", 0.0, 1.0, "hello")]
-    out = st.build_sot_text(sups, prompt="<|en|><|transcribe|>", eos=None)
-    assert not out.endswith("<|endoftext|>")
-
-
-def test_prompt_survives_a_multi_speaker_line():
-    sups = [Sup("A", 0.0, 1.0, "a"), Sup("B", 1.0, 1.0, "b")]
-    out = st.build_sot_text(
-        sups, prompt="<|en|><|transcribe|>", separator="????", eos=None
-    )
-    assert out == "<|en|><|transcribe|><|0.00|> a<|1.00|> ???? <|1.00|> b<|2.00|>"
-
-
-def test_an_empty_line_is_still_only_the_end_token_even_with_a_prompt():
-    """An empty line gives only the end token, even with a prompt.
-
-    Without content there is no prompt either, so an empty target stays empty.
-    """
-    assert st.build_sot_text([], prompt="<|en|><|transcribe|>") == "<|endoftext|>"
+    assert st.build_sot_text(sups, eos=None) == "<|0.00|> hello<|1.00|>"
 
 
 # ---------------------------------------------------------------------------

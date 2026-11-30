@@ -66,7 +66,9 @@ def test_build_makes_multi_speaker_groups_out_of_single_speaker_audio(
 
     text = cut.custom[bl._SOT_TEXT_FIELD]
     assert bl._CONFIG["separator"] in text
-    assert text.startswith(bl._CONFIG["prompt"])
+    # The preprocessor adds the language and task symbols, so the text starts
+    # with the first timestamp.
+    assert text.startswith("<|0.00|>")
     # The supervisions are placed one after another, so the second block starts
     # after the first one ends.
     starts = sorted(supervision.start for supervision in cut.supervisions)

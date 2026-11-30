@@ -116,7 +116,6 @@ def _single_split_config(tmp_path, monkeypatch, **sot):
     monkeypatch.setitem(bl._CONFIG, "split_dirs", {"test": "data/test"})
     monkeypatch.setitem(bl._CONFIG, "sot", {"test": options})
     monkeypatch.setitem(bl._CONFIG, "separator", "????")
-    monkeypatch.setitem(bl._CONFIG, "prompt", "<|en|><|transcribe|>")
     monkeypatch.setitem(bl._CONFIG, "na_symbol", "<|nospeech|>")
 
 
@@ -156,9 +155,7 @@ def test_build_serializes_with_the_splits_configured_ordering(tmp_path, monkeypa
 
     text = _built_cuts(tmp_path)[0].custom[bl._SOT_TEXT_FIELD]
     # "A" speaks later but has the longer block, so longest_first puts it first.
-    assert text.startswith(
-        "<|en|><|transcribe|><|1.00|> a much longer turn<|1.50|> ????"
-    )
+    assert text.startswith("<|1.00|> a much longer turn<|1.50|> ????")
     assert not text.endswith("<|endoftext|>")
 
 
@@ -274,10 +271,11 @@ def test_no_split_carries_its_own_separator():
 def test_test_split_transcripts_still_match_the_reference_content():
     """The rebuilt test transcripts match the recorded reference transcripts.
 
-    The text now has the S2T format. After the prompt is removed and the separator
-    spelling is changed, the text must equal the prepared reference without its end
-    token, byte for byte. So the transcript and its timestamps must stay the same,
-    and the format around them may change.
+    The recorded reference starts with the language and task symbols, and the
+    built text does not, because the preprocessor adds them. After that prefix is
+    removed and the separator spelling is changed, the text must equal the
+    reference without its end token, byte for byte. So the transcript and its
+    timestamps must stay the same, and the format around them may change.
     """
     from lhotse import CutSet
 
@@ -293,7 +291,7 @@ def test_test_split_transcripts_still_match_the_reference_content():
         c.id: c
         for c in CutSet.from_file(str(ami_sot_paths.CUTSET_DIR / options["cutset"]))
     }
-    prompt = bl._CONFIG["prompt"]
+    prompt = "<|en|><|transcribe|>"
 
     mismatched = []
     for line in ami_sot_paths.REFERENCE_TEXT.read_text().splitlines():
@@ -307,13 +305,12 @@ def test_test_split_transcripts_still_match_the_reference_content():
             separator=bl._CONFIG["separator"],
             lowercase=options["lowercase"],
             text_norm=normalizer,
-            prompt=prompt,
             eos=None,
         )
-        assert built.startswith(prompt), utt_id
+        assert not built.startswith(prompt), utt_id
 
         def normalise(text):
-            # Either side may contain the prompt, and the separator has two
+            # Only the reference has the prompt, and the separator has two
             # spellings in use. This removes both differences before comparing.
             text = text.removeprefix(prompt).removesuffix(" <|endoftext|>")
             return text.replace(" ???? ", " <sc> ")

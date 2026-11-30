@@ -52,8 +52,9 @@ def test_sample_carries_the_four_model_fields_and_its_id():
     assert isinstance(sample["speech"], np.ndarray)
     assert sample["speech"].dtype == np.float32
     assert sample["speech"].ndim == 1
-    prompt = ds_mod._CONFIG["prompt"]
-    assert sample["text"].startswith(prompt)
+    # The text starts with the first timestamp. A corpus built before the
+    # preprocessor added the language and task symbols starts with them instead.
+    assert sample["text"].startswith("<|"), sample["text"][:40]
 
 
 @ami_sot_paths.needs_corpus

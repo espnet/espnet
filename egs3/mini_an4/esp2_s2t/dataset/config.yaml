@@ -29,11 +29,6 @@ builder:
   # inference and the metrics read the same variable.
   separator: ${oc.env:MINI_AN4_SOT_SPEAKER_CHANGE_SYMBOL,????}
 
-  # Added to the start of every line. The S2T data format is
-  # <language><task><starttime> utt<endtime>... The preprocessor adds <sos> and
-  # <eos>.
-  prompt: "<|en|><|transcribe|>"
-
   # Every sample uses this symbol as text_prev and text_ctc, and the model
   # looks it up as sym_na. A Whisper vocabulary has no "<na>", so this must be
   # a real Whisper token.

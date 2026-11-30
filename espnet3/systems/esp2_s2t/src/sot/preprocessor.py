@@ -6,12 +6,13 @@ three things so that it works with Whisper. The changes are needed for any
 Whisper model trained with ``S2TPreprocessor``, so they belong to this system
 and not to a recipe.
 
-First, ``OpenAIWhisperTokenIDConverter.tokens2ids`` always adds the decoder
-prompt in front of the tokens, and ``S2TPreprocessor`` then drops the first
-id. The SOT text already starts with its own language and task symbols, so
-this would remove ``<|en|>`` and leave ``<|notimestamps|>`` in front of the
-timestamps. The subclass adds one placeholder id instead, which is the id that
-``S2TPreprocessor`` drops.
+First, the dataset text has no language and task symbols. The subclass adds
+the language and task symbols of the Whisper prompt in front of the target,
+without ``<|notimestamps|>``, because SOT targets have timestamps.
+``OpenAIWhisperTokenIDConverter.tokens2ids`` would add ``<|notimestamps|>``,
+and ``S2TPreprocessor`` drops the first id, so the subclass converts the
+tokens itself and puts one placeholder id in front for ``S2TPreprocessor`` to
+drop.
 
 Second, the speaker-change symbol must stay one token after tokenization.
 ``????`` is id 25629 in the Whisper BPE vocabulary. BPE sees it after a space,
@@ -42,9 +43,8 @@ from espnet3.systems.esp2_s2t.src.sot.whisper_tokenizer import OpenAIWhisperToke
 def build_tokens2ids(convert, placeholder: int):
     """Return a ``tokens2ids`` that adds ``placeholder`` as the first id.
 
-    ``S2TPreprocessor`` drops the first converted id, where it expects a prompt
-    id. The SOT text already starts with ``<language><task>``, so a placeholder
-    goes into that slot, and no real symbol is lost.
+    ``S2TPreprocessor`` drops the first converted id, which is a space for a BPE
+    vocabulary. A placeholder goes into that slot, so no real symbol is lost.
 
     Args:
         convert: The tokenizer's own tokens-to-ids callable.
@@ -79,12 +79,11 @@ class SotS2TPreprocessor(S2TPreprocessor):
     """S2TPreprocessor for a Whisper vocabulary carrying a speaker-change token.
 
     Args:
-        speaker_change_symbol: The separator. Required, because it belongs to
-            the checkpoint: it must be one token after tokenization, or the
-            model cannot emit it, and the wrong one trains quietly against a
-            vocabulary row that means something else.
-        whisper_language: Language symbol for the tokenizer, without the bars.
-        whisper_task: Task symbol for the tokenizer, without the bars.
+        speaker_change_symbol: The separator. It is required because it
+            depends on the checkpoint. It must be a single token with the same
+            id in the token list.
+        whisper_language: Language of the prompt, without the bars.
+        whisper_task: Task of the prompt, without the bars.
         whisper_model_type: Whisper vocabulary the tokenizer and the converter
             are built from.
 
@@ -125,6 +124,14 @@ class SotS2TPreprocessor(S2TPreprocessor):
         convert = converter.tokenizer.tokenizer.convert_tokens_to_ids
         converter.tokens2ids = build_tokens2ids(convert, placeholder)
         self.token_id_converter = converter
+        # The language and task symbols of the Whisper prompt, for example
+        # "<|en|><|transcribe|>". sot_sequence starts with <|startoftranscript|>
+        # and has no <|notimestamps|>.
+        self.prompt = "".join(
+            converter.tokenizer.tokenizer.convert_ids_to_tokens(
+                list(converter.tokenizer.sot_sequence[1:])
+            )
+        )
 
         # The id that the model must output. The sot=True tokenizer registers
         # the symbol as an added special token, which makes any string one
@@ -159,9 +166,10 @@ class SotS2TPreprocessor(S2TPreprocessor):
 
         Args:
             uid: Utterance id.
-            data: Sample with ``speech`` and the S2T text fields. A
-                ``utt_id`` field is removed, because the model does not take
-                it. Inference and scoring use it.
+            data: Sample with ``speech`` and the S2T text fields. The
+                preprocessor adds the language and task symbols in front of a
+                non-empty ``text``. A ``utt_id`` field is removed, because the
+                model does not take it. Inference and scoring use it.
 
         Returns:
             The processed sample: ``speech`` as a 1-D float32 waveform, and
@@ -170,7 +178,7 @@ class SotS2TPreprocessor(S2TPreprocessor):
         Examples:
             >>> sample = {  # doctest: +SKIP
             ...     "speech": np.zeros(480000, dtype="float32"),
-            ...     "text": "<|en|><|transcribe|><|0.00|> hi<|0.50|>",
+            ...     "text": "<|0.00|> hi<|0.50|>",
             ...     "text_prev": "<|nospeech|>",
             ...     "text_ctc": "<|nospeech|>",
             ... }
@@ -179,6 +187,11 @@ class SotS2TPreprocessor(S2TPreprocessor):
             {'speech': (480000,), 'text': (9,), 'text_ctc': (2,), 'text_prev': (2,)}
         """
         data = {key: value for key, value in data.items() if key != "utt_id"}
+        text = data.get(self.text_name)
+        # A corpus built before this preprocessor added the prompt already has
+        # it, and the prompt must not appear twice.
+        if text and not text.startswith(self.prompt):
+            data[self.text_name] = self.prompt + text
         data = super().__call__(uid, data)
         speech = data.get("speech")
         if speech is not None and speech.ndim == 2 and speech.shape[1] == 1:
