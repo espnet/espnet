@@ -43,7 +43,8 @@
 # not yet reading the audio.
 #
 # Template only: the numbers above are CPU-side and base-policy measurements.
-# This profile has no end-to-end GPU acceptance. The accepted-at-scale shape
+# This one-GPU profile has no end-to-end GPU acceptance; held-out results of
+# a four-GPU run are under "RL results" in the recipe README. The shape used
 # for this task is four cards as execution_mode disagg_sync with two train and
 # two rollout GPUs; the geometry here is the one-GPU think profile's, as the
 # other advanced templates use.

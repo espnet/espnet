@@ -3,7 +3,9 @@
 # tag per speaker; the reward splits the response on those tags and takes the
 # best assignment to the references, so tag order never decides the score.
 # Two transcripts need about twice a single one's tokens, hence max_tokens
-# 2,048 on the think profile's geometry. Template only: no GPU acceptance.
+# 2,048 on the think profile's geometry. This geometry has no GPU acceptance;
+# a 200-update run at 8 prompts x 8 candidates is reported under "RL results"
+# in the recipe README.
 #
 # Prepare mixtures with:
 #   python -m espnet2.rl.tasks multispeaker_cpwer --wav-scp ...

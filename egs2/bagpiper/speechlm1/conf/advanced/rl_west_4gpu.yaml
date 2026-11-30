@@ -1,6 +1,7 @@
 # Advanced four-H100 example; the main public targets use one or two GPUs.
 # Standalone evaluation is documented in espnet2/rl/README.md.
-# WEST-aligned Bagpiper QA; hardware and quality validation are still pending.
+# WEST-aligned Bagpiper QA. A 1000-update run is summarized under "RL results"
+# in the recipe README; its gain is not statistically established.
 # Replace model/data paths and validate this configuration before launch.
 family: bagpiper
 train_config: /path/to/released/train_config.checkpointing.yaml

@@ -4,7 +4,8 @@
 # source["prompt"] before source["question"]). Geometry is the think profile's;
 # a speaker label needs far fewer tokens than a caption, so max_tokens is 256.
 # This is a template with a CPU-validated configuration and reward contract;
-# it has no GPU acceptance.
+# this geometry has no GPU acceptance. A 300-update run in a four-GPU layout
+# is reported under "RL results" in the recipe README.
 family: bagpiper
 train_config: /path/to/released/train_config.yaml
 checkpoint: exp/sft/export/model.pt

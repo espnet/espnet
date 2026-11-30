@@ -617,3 +617,77 @@ whole set. With the shaped reward
 verbatim_tagged`, the same policy and mixtures gave 29 distinct rewards, and 200
 steps took cpWER mean 1.6177 to 0.0626, with 249 of 256 mixtures improved and
 none worsened.
+
+## RL results
+
+Task experiments from a base Bagpiper checkpoint; configs are under `conf/advanced/`.
+"Before" is the unchanged checkpoint with the same prompt on the same held-out items,
+and tests are paired per item. The runs used the batch and GPU layout stated below,
+not the one-GPU geometry of the shipped templates.
+
+**Two-speaker ASR** (`rl_multispeaker_cpwer.yaml`, plain reward, and
+`rl_multispeaker_cpwer_shaped.yaml`, both with `--prompt-template verbatim_tagged`):
+one GPU, learner and engine collocated, 8 prompts × 8 candidates, 200 updates on
+0.3-overlap mixtures. Mean cpWER on 256 held-out mixtures per overlap, greedy:
+
+| Overlap | Before | After, plain reward | After, shaped reward |
+| --- | ---: | ---: | ---: |
+| 0.0 (not trained on) | 1.8618 | 0.0516 | 0.0533 |
+| 0.3 (trained on) | 1.6177 | 0.0629 | 0.0626 |
+| 0.7 (not trained on) | 1.3615 | 0.2947 | 0.2535 |
+
+At 0.3 overlap 249 of 256 mixtures improved and 0 worsened under either reward (sign
+test p=2.8e-15). The base policy answered with captions (tag-format rate 0.2656,
+98.12 words per response credited to no speaker); after RL these are 1.0000 and 3.00.
+The two rewards are indistinguishable, so the instruction, not the shaping, is what
+made the task learnable. This does not show how much of the drop is speaker
+separation. Changing the instruction alone, with no training, lowered cpWER by 1.1191
+(p=5.1e-07) through shorter responses while the tag-format rate did not move (+0.016,
+p=0.75). After RL the format rate is flat across overlaps (0.996 / 1.000 / 0.984)
+while cpWER is not, so format alone does not explain the result, but update-0 output
+was never rescored in the correct format, so the split is not quantified.
+
+**Closed-set speaker identification, 10 choices** (`rl_speaker_id.yaml`): 4 GPUs (2
+learners, 2 rollout engines), 300 updates, LibriSpeech dev-clean with 40 speakers
+split by utterance (2139 train, 535 held-out), greedy, one sample:
+
+| Metric on the 535 held-out utterances | Before | Update 50 | McNemar p |
+| --- | ---: | ---: | ---: |
+| Format rate | 0.0505 | 1.0000 | 2.4e-153 |
+| Answer rate | 0.6150 | 1.0000 | 1.9e-62 |
+| Accuracy over all items | 0.0617 | 0.0991 | 0.0066 |
+| Accuracy over answered items (chance 0.1) | 0.1003 | 0.0991 | |
+
+RL learned the format and to always answer; it learned no speaker recognition. The
+accuracy rise is coverage only, and accuracy stayed between 0.0972 and 0.1215 from
+update 50 to 300 (0.0972 at 300), never significantly above chance. At update 300
+accuracy was 0.1738 on 535 utterances seen in training against 0.0972 on unseen
+utterances of the same speakers (Fisher p=3.29e-04): training items were memorized,
+not voices. A data note: the first preparer keyed each candidate list on the speaker,
+so with this split the list determined the label (2674 records, 40 distinct lists).
+This was caught before these runs; they use per-utterance lists, now the default.
+
+**Speaker verification, same/different** (`rl_speaker_verification.yaml`): 4 GPUs (2
+learners, 2 rollout engines), LibriSpeech pairs, 184 training speakers and 31
+held-out speakers never trained on. Balanced accuracy on two disjoint 558-item
+held-out sets, unparsed answers counted as wrong:
+
+| Held-out set | Decoding | Before | Update 50 | Update 100 | Paired change at update 100 |
+| --- | --- | ---: | ---: | ---: | --- |
+| A | greedy | 0.4982 | 0.8047 | 0.8907 | +39.25 pp, 95% CI [+35.77, +42.73], McNemar p=8.95e-47 |
+| A | T=0.7 | 0.5358 | 0.7634 | 0.8530 | +31.72 pp, 95% CI [+27.20, +36.31], p=9.15e-32 |
+| B | greedy | 0.4785 | 0.8011 | 0.8907 | +41.22 pp, 95% CI [+37.59, +44.79], p=4.58e-46 |
+| B | T=0.7 | 0.4731 | 0.7294 | 0.8369 | +36.38 pp, 95% CI [+31.73, +40.82], p=1.00e-39 |
+
+Both error types improved (TPR / TNR 0.104 / 0.892 to 0.882 / 0.900 on set A,
+greedy), so this is not a shifted threshold, and update 100 exceeds a model-free
+baseline (MFCC cosine similarity with an oracle threshold, 0.8136 on A and 0.8082 on
+B) that update 50 did not. It does not separate voice from recording channel: in
+LibriSpeech one speaker largely means one recording setup. Training ran 150 updates;
+the update-150 checkpoint was not evaluated on held-out data.
+
+**AVQA multiple-choice QA** (WEST-aligned setting of `rl_west_4gpu.yaml`, 1000
+updates): native-protocol accuracy went from 73.9% to 75.0% (+1.1 pp), peaking at
+76.2% at update 900. The paired 95% interval at update 1000 is [-1.26, +3.46] pp and includes zero; only
+update 900's [+0.01, +4.59] pp excludes it, with no correction for the ten
+evaluations. This is consistent with a small gain but does not establish one.
