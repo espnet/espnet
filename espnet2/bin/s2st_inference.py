@@ -212,8 +212,20 @@ class Speech2Speech:
                 #                but it may also be source text
                 if st_subtask_token_type is None:
                     st_subtask_token_type = train_args.tgt_token_type
-                if st_subtask_bpemodel is None:
-                    st_subtask_bpemodel = train_args.tgt_bpemodel
+                if (
+                    st_subtask_token_type == train_args.tgt_token_type == "bpe"
+                    and st_subtask_bpemodel is None
+                    and train_args.tgt_bpemodel is not None
+                ):
+                    if Path(train_args.tgt_bpemodel).is_file():
+                        st_subtask_bpemodel = train_args.tgt_bpemodel
+                    else:
+                        logging.warning(
+                            "Skipping UniTY ST subtask text output because the "
+                            "training BPE model is unavailable at %s. Set "
+                            "--st_subtask_bpemodel to its current path.",
+                            train_args.tgt_bpemodel,
+                        )
 
                 if st_subtask_token_type is None:
                     self.st_subtask_tokenizer = None
@@ -975,7 +987,7 @@ def get_parser():
         type=str_or_none,
         default=None,
         help="The model path of sentencepiece. "
-        "If not given, refers from the training args",
+        "If omitted, uses the target BPE model from the training args if available.",
     )
     group.add_argument(
         "--normalize_length",
