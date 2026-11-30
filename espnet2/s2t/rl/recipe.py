@@ -53,7 +53,7 @@ def main():
     # override any of it.
     defaults = {
         "steps": 100,
-        "device": "cuda:0",
+        "device": "cuda",
         "reference_device": "cpu",
         "train_gpus": "0",
         "rollout_gpus": "0",

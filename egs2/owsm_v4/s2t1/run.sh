@@ -37,7 +37,7 @@ while (($#)); do
         --rl-*|--rl_*)
             key=${1#--rl}; key=${key#[-_]}; key=${key//-/_}
             case ${key} in
-                wav_scp|text|train_config|checkpoint|config|work_dir|steps|device|reference_device|rollout_gpus|rollout_python|sglang_source|miles_source|language|manifest|eval_manifest|data_admission|ray_address|train_node|rollout_node) ;;
+                wav_scp|text|train_config|checkpoint|config|work_dir|steps|device|reference_device|train_gpus|rollout_gpus|rollout_python|sglang_source|miles_source|language|manifest|eval_manifest|data_admission|ray_address|train_node|rollout_node) ;;
                 *) die "Unknown RL option: $1" ;;
             esac
             require_value "$@"
@@ -75,7 +75,7 @@ validate_rl_args() {
         if [[ ${option} == --validate-only ]]; then shift; continue; fi
         key=${option#--}; key=${key//-/_}
         case ${key} in
-            wav_scp|text|train_config|checkpoint|config|work_dir|steps|device|reference_device|rollout_gpus|rollout_python|sglang_source|miles_source|language|manifest|eval_manifest|data_admission|ray_address|train_node|rollout_node) ;;
+            wav_scp|text|train_config|checkpoint|config|work_dir|steps|device|reference_device|train_gpus|rollout_gpus|rollout_python|sglang_source|miles_source|language|manifest|eval_manifest|data_admission|ray_address|train_node|rollout_node) ;;
             *) die "Unknown RL option: ${option}" ;;
         esac
         require_value "$@"
