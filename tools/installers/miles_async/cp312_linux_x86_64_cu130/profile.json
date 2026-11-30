@@ -6,21 +6,19 @@
     "machine": "x86_64",
     "glibc_min": "2.39"
   },
-  "requirements_sha256": "163ed1d462067b77b17805a78fb59f0da456f3b27b6b16357b901b2ab91ee777",
+  "requirements_sha256": "93eb5ba8b722fefbd30ff0542e79acfb00b3bd8d73501969bc4ff87ea3014d5d",
   "test_requirements_sha256": "5199001e5c2387b99ea338c1a58088ed94e2bdce9d4273119800133cc0dbc65d",
   "source_pins": {
     "miles": "a22fd824191c64ba7c5d6c531f125406e4ce9cc6",
-    "sglang": "cbe726c9821df4316a84b537a2cf747af880335d",
-    "sglang_base": "4c3f163fe54634f20ef846e1ec0c507b27ae2430",
-    "sglang_encoder_upstream": "4076a68579b4a7ae3e9d2ce2f94dec9917237bab"
+    "sglang": "c5db4e8ed15a5633bd4a766448bb8a055a2c8057",
+    "sglang_base": "e00930c5489053f26d86b179cee0d087f846acbb"
   },
-  "installed_locked_artifacts": 233,
+  "installed_locked_artifacts": 236,
   "miles_mode": "unchanged source checkout via PYTHONPATH/config.miles_source; Miles distribution and unused backend extras are not installed",
-  "validation": "pipcheck0,233artifact hashes, actual full train_async/TrainRayActor/data/rm_hub/Engine imports, upstream loop CPU instrumentation; no GPU acceptance",
+  "validation": "pipcheck0,236artifact hashes, actual full train_async/TrainRayActor/data/rm_hub/Engine imports, upstream loop CPU instrumentation; no GPU acceptance",
   "rust_extensions": "none",
   "limitations": [
     "This source-native profile does not install all optional Miles distribution backend requirements.",
-    "The limited V41 backport does not enable full V41 serving dispatch.",
     "GPU/weight publication/two-node performance require separate acceptance."
   ]
 }

@@ -62,7 +62,7 @@ export SGLANG_BUILD_RUST_EXTS=none
 venv_dir=$(cd -- "${venv_dir}" && pwd)
 python_cmd=${venv_dir}/bin/python
 "${python_cmd}" -m pip install --no-deps --require-hashes --only-binary=:all: \
-    --no-binary=antlr4-python3-runtime,pylatexenc --index-url https://pypi.org/simple \
+    --no-binary=antlr4-python3-runtime,pylatexenc,cuda-tile --index-url https://pypi.org/simple \
     -r "${profile_dir}/requirements.txt"
 if [[ ${with_tests} == true ]]; then
     "${python_cmd}" -m pip install --no-deps --require-hashes --only-binary=:all: \

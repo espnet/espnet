@@ -6,7 +6,8 @@ and bounded asynchronous native RL. Use the single
 `tools/installers/install_miles_async_env.sh`; the historical script name does
 not restrict the execution mode.
 
-`profile.json` records unchanged Miles and reviewed SGLang source pins, all 233
+`profile.json` records unchanged Miles and reviewed SGLang source pins (the
+[espnet/sglang](https://github.com/espnet/sglang) fork of SGLang v0.5.21), all 236
 artifact bindings and the glibc 2.39 requirement. Miles is imported from source;
 its unused model-backend distribution extras are not installed. The installer
 creates a fresh venv and records imports, source identities and `pip check`.

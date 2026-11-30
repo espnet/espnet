@@ -12,10 +12,10 @@ source/dependency receipts when reproducing a result.
 | --- | --- |
 | Host | Linux x86_64, glibc >=2.39 |
 | Python | CPython 3.12 with `venv` |
-| Torch/Torchaudio | 2.11.0 + CUDA 13.0 |
+| Torch/Torchaudio | 2.13.0 / 2.11.0 + CUDA 13.0 |
 | Transformers | 5.12.1 |
 | Ray | 2.58.0 |
-| Source libraries | Unchanged Miles `a22fd824`; SGLang fork `cbe726c98` |
+| Source libraries | Unchanged Miles `a22fd824`; `espnet/sglang` `c5db4e8ed` (SGLang v0.5.21 base) |
 | GPU target | H100 80 GB; one collocated or two disaggregated |
 
 Use an existing CUDA 13-compatible NVIDIA driver. GPU/kernel operation must be
@@ -45,9 +45,9 @@ git -C "$ESPNET_RL_SOURCE" rev-parse HEAD
 git clone https://github.com/radixark/miles.git "$ESPNET_MILES_SOURCE"
 git -C "$ESPNET_MILES_SOURCE" checkout --detach \
   a22fd824191c64ba7c5d6c531f125406e4ce9cc6
-git clone https://github.com/whr-a/sglang.git "$ESPNET_SGLANG_SOURCE"
+git clone https://github.com/espnet/sglang.git "$ESPNET_SGLANG_SOURCE"
 git -C "$ESPNET_SGLANG_SOURCE" checkout --detach \
-  cbe726c9821df4316a84b537a2cf747af880335d
+  c5db4e8ed15a5633bd4a766448bb8a055a2c8057
 
 bash "$ESPNET_RL_SOURCE/tools/installers/install_miles_async_env.sh" \
   --python python3.12 --venv "$ESPNET_RL_ENV" \
@@ -78,8 +78,8 @@ install or manage a cluster daemon, remote serving deployment or GPU allocation.
 
 Ordinary ESPnet supervised training remains available through its existing
 [installation guide](../../doc/installation.md). Its SpeechLM extra requests
-Transformers 5.14.1 and TileLang >=0.1.12, whereas this RL profile locks 5.12.1
-and 0.1.11. Use separate environments/checkouts and transfer matching native
+Transformers 5.14.1, whereas this RL profile locks 5.12.1 and Torch 2.13.0. Use
+separate environments/checkouts and transfer matching native
 checkpoints/assets; do not install SFT extras over the locked RL environment.
 
 For example, in a separate ordinary ESPnet checkout:
