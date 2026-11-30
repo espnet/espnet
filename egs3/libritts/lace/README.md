@@ -69,17 +69,7 @@ Set `model.rate` in `conf/inference.yaml` to choose the compression rate, and `m
 To sweep rates, copy `conf/inference.yaml` under a new name for each rate and change `model.rate`: the output directory is named after the config file, so the runs do not overwrite each other.
 
 `model.compression_model.name` selects how frames are merged.
-The three configs inherit `dp_segmentation` from the template, and a training config can set another one:
-
-| Name | Boundary rule | Meaning of `rate` |
-|---|---|---|
-| `cosine_similarity` | Start a new segment when the cosine similarity to the previous frame drops below a threshold. | The similarity threshold. |
-| `density_peak` | VARSTok: grow clusters around density-peak seed frames, up to `max_span` frames, while neighbours stay similar enough. | The similarity threshold. |
-| `dp_segmentation` | CodecSlime: dynamic programming for the segmentation with the least L2 distortion. | The segment fraction, `floor(rate * (T - 1)) + 1` segments for `T` frames and at least `ceil(T / max_span)`. |
-| `identity` | No merging; the pretrained codec with the wrapper in place, as a no-compression reference. | Ignored. |
-
-For the first two models a higher rate therefore means more segments and less compression, and `dp_segmentation` follows the same direction by construction.
-During training a rate is sampled per forward pass in `[min_rate, max_rate]`; validation and inference use a fixed rate.
+The three configs inherit `dp_segmentation` from the template, and a training config can set another one; the table in `egs3/TEMPLATE/lace/README.md` describes each compression model and what `rate` means for it.
 
 The bundle `pack_model` writes carries `lace_model.yaml` and the fine-tuned checkpoint; the pretrained codec it names by Hugging Face id is downloaded again when the bundle is loaded.
 For a model fine-tuned from `model.pretrained_model_dir`, `lace_model.yaml` holds the architecture of that codec (`codec`, `codec_conf` and `task`) instead of the directory, so its bundle loads without the directory and downloads nothing.

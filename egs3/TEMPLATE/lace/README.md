@@ -10,7 +10,7 @@ It provides the shared default configs, the model card and the demo app; see `eg
 
 A recipe's `dataset/` package builds the manifests and returns `{"audio": waveform}` items, matching `CommonPreprocessor(speech_name="audio")`.
 The template's `conf/training.yaml` holds the LACE fine-tuning defaults: the dataset wiring, the `dp_segmentation` compression model, the optimizers and schedule, the chunk batches and the trainer settings.
-A recipe's training config names the published codec to fine-tune with `model.pretrained_model_tag` (or `model.pretrained_model_dir` for a local `pack_model` output) and overrides only what it changes, such as `model.compression_model` to pick another segmentation.
+A recipe's training config names the published codec to fine-tune with `model.pretrained_model_tag` (or `model.pretrained_model_dir` for a local `pack_model` output) and overrides only what it changes, such as `model.compression_model` to pick another compression model (see the table under System Features).
 
 Inference takes anything that carries audio: a path, a `(rate, samples)` pair or an array.
 It is resampled to the codec's rate and averaged to one channel before encoding, as declared in `conf/inference.yaml`'s `contract`, and the resynthesis is returned as `resyn_audio`.
@@ -21,6 +21,20 @@ It is resampled to the codec's rate and averaged to one channel before encoding,
 The training config has no `task:` key on purpose: the model is a Hydra target (`espnet3.systems.lace.src.models.lace.LACE`), and `train` writes its spec to `${exp_dir}/lace_model.yaml` for `infer` to rebuild.
 `collect_stats` is not needed with the chunk-based loader, which uses no shape files.
 When `--training_config` is also passed to `infer` or `measure`, `run.py` propagates the experiment path fields from training into inference and metrics.
+
+`model.compression_model.name` selects how frames are merged before every codebook layer, and `model.compression_model.params` holds the arguments of that compression model.
+The template default is `dp_segmentation`.
+
+| Name | How segments are formed | Effect of `rate` | `params` (default) |
+|---|---|---|---|
+| `cosine_similarity` | A new segment starts where the cosine similarity to the previous frame drops below a threshold. | `rate` is the threshold: a higher rate cuts at more frames. | `max_tokens_per_group` (4), the longest segment in frames |
+| `density_peak` | VARSTok: clusters grow from density-peak seed frames while the neighbouring frames stay similar enough. | `rate` is the similarity a frame needs to join a cluster: a higher rate merges fewer frames. | `k` (5), `beta` (0.2), `max_span` (4) |
+| `dp_segmentation` | CodecSlime: dynamic programming finds the segmentation with the least L2 distortion for a given number of segments. | `rate` is the ratio of segments to frames: `floor(rate * (T - 1)) + 1` segments for `T` frames, and at least `ceil(T / max_span)`. | `max_span` (4), the longest segment in frames |
+| `identity` | No merging: every frame is its own segment, which gives the pretrained codec as a no-compression reference. | Ignored. | none |
+
+For every model but `identity`, a higher rate means more segments and less compression.
+`dp_segmentation` sets the number of segments directly, while for the two threshold models the number depends on the audio.
+During training a rate is sampled per forward pass in `[min_rate, max_rate]`; validation uses `eval_rate`, and inference uses `model.rate` of `conf/inference.yaml`.
 
 ## Metrics
 
