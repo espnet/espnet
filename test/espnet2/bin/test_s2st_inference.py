@@ -86,3 +86,45 @@ def test_Speech2Speech(s2st_config_file):
     assert isinstance(results, dict)
     assert "feat_gen" in results.keys()
     assert isinstance(results["feat_gen"], torch.Tensor)
+
+
+@pytest.mark.execution_timeout(30)
+def test_Speech2Speech_unity_builds_st_subtask_search(
+    tmp_path, tgt_token_list, src_token_list, unit_token_list
+):
+    """A unity model gets a beam search for its ST subtask decoder."""
+    S2STTask.main(
+        cmd=[
+            "--dry_run",
+            "true",
+            "--output_dir",
+            str(tmp_path / "unity"),
+            "--tgt_token_list",
+            str(tgt_token_list),
+            "--src_token_list",
+            str(src_token_list),
+            "--unit_token_list",
+            str(unit_token_list),
+            "--tgt_token_type",
+            "char",
+            "--src_token_type",
+            "char",
+            "--input_size",
+            "20",
+            "--s2st_type",
+            "unity",
+            "--st_decoder",
+            "transformer",
+            "--unit_encoder",
+            "transformer",
+        ]
+    )
+    speech2speech = Speech2Speech(
+        train_config=tmp_path / "unity" / "config.yaml",
+        beam_size=1,
+        st_subtask_beam_size=1,
+        st_subtask_token_type="char",
+    )
+    scorers = speech2speech.st_subtask_beam_search.full_scorers
+    assert scorers["decoder"] is speech2speech.model.st_decoder
+    assert not scorers["decoder"].training
