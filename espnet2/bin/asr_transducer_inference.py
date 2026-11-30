@@ -29,6 +29,7 @@ from espnet2.text.token_id_converter import TokenIDConverter
 from espnet2.torch_utils.quantization import quantize_dynamic
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
+from espnet2.utils.nested_dict_action import NestedDictAction
 from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
@@ -610,6 +611,7 @@ def get_parser():
     group.add_argument("--lm_weight", type=float, default=1.0, help="RNNLM weight")
     group.add_argument(
         "--beam_search_config",
+        action=NestedDictAction,
         default={},
         help="The keyword arguments for transducer beam search.",
     )
