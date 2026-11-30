@@ -401,12 +401,20 @@ force-exclude = true
 #   E4, E7, E9: import placement, statements, syntax errors (ruff's default E)
 #   F: pyflakes, including undefined names in __all__ (F822)
 #   PLE: pylint errors, including non-string items in __all__ (PLE0604)
+#   B005, B011, B015, B018, B020, B034: bugbear rules for code that does not
+#     do what it reads as (lstrip with a word, assert False under -O, a
+#     comparison or expression whose result is dropped, a loop variable
+#     that rebinds its iterable, re.sub/re.split count or flags passed by
+#     position); B017: pytest.raises(Exception)
 # E741 (a variable named l, O or I) is a naming style rule and stays off.
 # preview makes F822 check __init__.py too. It also reports a submodule named
 # in a package's __all__, which star-import does load: mark that name with
 # `# noqa: F822`.
 preview = true
-select = ["E4", "E7", "E9", "F", "PLE"]
+select = [
+  "E4", "E7", "E9", "F", "PLE",
+  "B005", "B011", "B015", "B017", "B018", "B020", "B034",
+]
 ignore = ["E741"]
 
 [tool.ruff.lint.per-file-ignores]
