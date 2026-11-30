@@ -92,7 +92,11 @@ def test_Speech2Speech(s2st_config_file):
 def test_Speech2Speech_unity_builds_st_subtask_search(
     tmp_path, tgt_token_list, src_token_list, unit_token_list
 ):
-    """A unity model gets a beam search for its ST subtask decoder."""
+    """A unity model gets a beam search and a tokenizer for its ST subtask.
+
+    Without st_subtask_token_type the tokenizer follows the model's target
+    text (tgt_token_type: char here).
+    """
     S2STTask.main(
         cmd=[
             "--dry_run",
@@ -123,8 +127,9 @@ def test_Speech2Speech_unity_builds_st_subtask_search(
         train_config=tmp_path / "unity" / "config.yaml",
         beam_size=1,
         st_subtask_beam_size=1,
-        st_subtask_token_type="char",
     )
     scorers = speech2speech.st_subtask_beam_search.full_scorers
     assert scorers["decoder"] is speech2speech.model.st_decoder
     assert not scorers["decoder"].training
+    tokenizer = speech2speech.st_subtask_tokenizer
+    assert tokenizer.tokens2text(["a", "b"]) == "ab"
