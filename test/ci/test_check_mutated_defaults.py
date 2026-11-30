@@ -240,7 +240,7 @@ def test_ignores_shadowed_or_copied_on_the_same_line(source):
     assert _errors(source) == []
 
 
-def test_repo_mode_skips_excluded_directories(tmp_path, capsys):
+def test_repo_mode_checks_docs_and_skips_excluded_directories(tmp_path, capsys):
     bad = "def f(params={}):\n    params['a'] = 1\n"
     for rel in [
         "espnet2/bad.py",
@@ -254,9 +254,12 @@ def test_repo_mode_skips_excluded_directories(tmp_path, capsys):
         path.write_text(bad)
     (tmp_path / "egs2/link").symlink_to(tmp_path / "espnet2")
 
-    assert checker.repo_files(str(tmp_path)) == [str(tmp_path / "espnet2/bad.py")]
+    assert checker.repo_files(str(tmp_path)) == [
+        str(tmp_path / "doc/bad.py"),
+        str(tmp_path / "espnet2/bad.py"),
+    ]
     assert checker.main(["--repo", str(tmp_path)]) == 1
-    assert "checked 1 files, 1 errors" in capsys.readouterr().out
+    assert "checked 2 files, 2 errors" in capsys.readouterr().out
 
 
 def test_repo_mode_honors_git_ignore_rules(tmp_path, capsys):

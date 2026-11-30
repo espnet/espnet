@@ -58,10 +58,9 @@ MUTATING_METHODS = {
 
 MUTABLE_CALLS = {"dict", "list", "set"}
 
-# Skip docs, vendored code and directories where CI installs dependencies.
+# Skip vendored code and directories where CI installs dependencies.
 # --repo also skips hidden directories and symbolic links.
 REPO_EXCLUDES = {
-    "doc",
     "egs2/TEMPLATE/asr1/steps",
     "egs2/TEMPLATE/asr1/utils",
     "egs2/TEMPLATE/tts1/sid",
