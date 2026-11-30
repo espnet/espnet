@@ -66,6 +66,18 @@ ${train_config}
 
 </details>
 
+### Citing LACE
+
+```
+@inproceedings{trachu2026lace,
+  title     = {{LACE}: Layer-Wise Compression for Dynamic Frame Rate Codecs},
+  author    = {Trachu, Thanapat and Cornell, Samuele and Chen, William and Watanabe, Shinji},
+  booktitle = {Proc. IEEE Spoken Language Technology Workshop (SLT)},
+  year      = {2026},
+  url       = {https://arxiv.org/abs/2609.17509}
+}
+```
+
 ### Citing ESPnet
 
 ```
