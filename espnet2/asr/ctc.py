@@ -62,6 +62,13 @@ class CTC(torch.nn.Module):
                 brctc_risk_strategy, brctc_group_strategy, brctc_risk_factor
             )
 
+        elif self.ctc_type == "gtnctc":
+            # A config that still names the removed backend gets a message
+            # that says so, instead of the generic one below.
+            raise ValueError(
+                'ctc_type "gtnctc" was removed; use "builtin" (torch.nn.CTCLoss)'
+            )
+
         else:
             raise ValueError(
                 f'ctc_type must be "builtin", "builtin2" or "brctc": {self.ctc_type}'
@@ -162,11 +169,10 @@ class CTC(torch.nn.Module):
             )
             return loss
 
-        else:
-            # ys_hat: (B, L, D) -> (L, B, D)
-            ys_hat = ys_hat.transpose(0, 1)
-            # (B, L) -> (BxL,)
-            ys_true = torch.cat([ys_pad[i, :l] for i, l in enumerate(ys_lens)])
+        # ys_hat: (B, L, D) -> (L, B, D)
+        ys_hat = ys_hat.transpose(0, 1)
+        # (B, L) -> (BxL,)
+        ys_true = torch.cat([ys_pad[i, :l] for i, l in enumerate(ys_lens)])
 
         loss = self.loss_fn(ys_hat, ys_true, hlens, ys_lens).to(
             device=hs_pad.device, dtype=hs_pad.dtype
