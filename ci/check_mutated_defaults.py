@@ -23,13 +23,18 @@ Usage:
     check_mutated_defaults.py FILE [FILE ...]
     check_mutated_defaults.py --repo DIR
 
-The pre-commit hook passes a file list. CI uses --repo to scan the tree.
+The pre-commit hook passes a file list. In a Git checkout, --repo checks
+tracked files and untracked files that Git does not ignore.
 """
 
 import argparse
 import ast
 import os
+import shutil
+import subprocess
+import symtable
 import sys
+from pathlib import Path
 
 # Methods of list, dict and set that modify the object in place.
 MUTATING_METHODS = {
@@ -194,21 +199,66 @@ def modifications(func, names):
 COPY_FUNCTIONS = {"copy", "deepcopy"}
 
 
-def copy_imports(tree):
-    """Return the aliases for the copy module and its two copy functions.
-
-    Count a bare copy or deepcopy call only if the file imports that name
-    from the copy module.
-    """
-    modules, functions = set(), set()
-    for node in ast.walk(tree):
+def copy_imports(scope, symbols):
+    """Identify copy imports whose names have no other binding in this scope."""
+    imports = {}
+    for node, _ in own_scope(scope):
         if isinstance(node, ast.Import):
-            modules |= {a.asname or a.name for a in node.names if a.name == "copy"}
-        elif isinstance(node, ast.ImportFrom) and node.module == "copy":
-            functions |= {
-                a.asname or a.name for a in node.names if a.name in COPY_FUNCTIONS
-            }
-    return modules, functions
+            for alias in node.names:
+                name = alias.asname or alias.name.split(".")[0]
+                imports.setdefault(name, set()).add(
+                    "module" if alias.name == "copy" else None
+                )
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                imports.setdefault(alias.asname or alias.name, set()).add(
+                    "function"
+                    if node.level == 0
+                    and node.module == "copy"
+                    and alias.name in COPY_FUNCTIONS
+                    else None
+                )
+    aliases = {}
+    for name, kinds in imports.items():
+        if name not in symbols.get_identifiers() or len(kinds) != 1 or None in kinds:
+            continue
+        symbol = symbols.lookup(name)
+        if symbol.is_local() and not (symbol.is_assigned() or symbol.is_parameter()):
+            aliases[name] = kinds.pop()
+    return aliases
+
+
+def function_copy_names(tree, functions, symbols):
+    """Resolve copy aliases through the lexical scope of each function."""
+    module_aliases = copy_imports(tree, symbols)
+    visible_aliases = {}
+
+    def visit(table, enclosing_aliases):
+        for child in table.get_children():
+            key = (child.get_name(), child.get_lineno())
+            aliases = enclosing_aliases
+            if child.get_type() == "function" and key in functions:
+                aliases = enclosing_aliases.copy()
+                for symbol in child.get_symbols():
+                    name = symbol.get_name()
+                    if (
+                        symbol.is_local()
+                        or symbol.is_assigned()
+                        or symbol.is_imported()
+                    ):
+                        aliases.pop(name, None)
+                    elif symbol.is_global():
+                        if name in module_aliases:
+                            aliases[name] = module_aliases[name]
+                        else:
+                            aliases.pop(name, None)
+                aliases.update(copy_imports(functions[key], child))
+                visible_aliases[key] = aliases
+            # Class attributes are not enclosing variables of methods.
+            visit(child, aliases)
+
+    visit(symbols, module_aliases)
+    return visible_aliases
 
 
 def is_new_object(value, copy_names):
@@ -216,24 +266,27 @@ def is_new_object(value, copy_names):
 
     Use copy_names to recognize imports from the copy module.
     """
-    modules, functions = copy_names
     if isinstance(
         value,
         (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp),
     ):
         return True
+    if isinstance(value, ast.IfExp):
+        return is_new_object(value.body, copy_names) and is_new_object(
+            value.orelse, copy_names
+        )
     if not isinstance(value, ast.Call):
         return False
     func = value.func
     if isinstance(func, ast.Name):
-        return func.id in MUTABLE_CALLS or func.id in functions
+        return func.id in MUTABLE_CALLS or copy_names.get(func.id) == "function"
     if isinstance(func, ast.Attribute):
         if func.attr == "copy" and not value.args and not value.keywords:
             return True
         return (
             func.attr in COPY_FUNCTIONS
             and isinstance(func.value, ast.Name)
-            and func.value.id in modules
+            and copy_names.get(func.value.id) == "module"
         )
     return False
 
@@ -262,14 +315,24 @@ def check_source(source, filename):
     """Return one error message per modified default argument in source."""
     errors = []
     tree = ast.parse(source, filename)
-    copy_names = copy_imports(tree)
-    for func in ast.walk(tree):
-        if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        names = mutable_defaults(func)
-        if not names:
-            continue
-        rebound = copies(func, names, copy_names)
+    functions = {
+        (func.name, func.lineno): func
+        for func in ast.walk(tree)
+        if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    defaults = {
+        key: names
+        for key, func in functions.items()
+        if (names := mutable_defaults(func))
+    }
+    if not defaults:
+        return errors
+    copy_names = function_copy_names(
+        tree, functions, symtable.symtable(source, filename, "exec")
+    )
+    for key, names in defaults.items():
+        func = functions[key]
+        rebound = copies(func, names, copy_names.get(key, {}))
         found = sorted(
             modifications(func, names), key=lambda m: (m[1].lineno, m[1].col_offset)
         )
@@ -288,6 +351,39 @@ def check_source(source, filename):
 
 def repo_files(root):
     """Return the .py files under root, skipping REPO_EXCLUDES, in sorted order."""
+    if (
+        shutil.which("git")
+        and subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        ).stdout.strip()
+        == b"true"
+    ):
+        entries = subprocess.check_output(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=root,
+        )
+        root_path = Path(root)
+        files = set()
+        for entry in entries.split(b"\0"):
+            rel = Path(os.fsdecode(entry))
+            if rel.suffix != ".py" or any(
+                part.startswith(".") for part in rel.parts[:-1]
+            ):
+                continue
+            if any(
+                parent.as_posix() in REPO_EXCLUDES or (root_path / parent).is_symlink()
+                for parent in rel.parents
+                if parent.parts
+            ):
+                continue
+            path = root_path / rel
+            if not path.is_symlink() and path.is_file():
+                files.add(os.fspath(path))
+        return sorted(files)
+
     files = []
     for dirpath, dirnames, filenames in os.walk(root):
         rel = os.path.relpath(dirpath, root)
@@ -295,7 +391,7 @@ def repo_files(root):
             d
             for d in dirnames
             if not d.startswith(".")
-            and os.path.normpath(os.path.join(rel, d)) not in REPO_EXCLUDES
+            and (Path(rel) / d).as_posix() not in REPO_EXCLUDES
             and not os.path.islink(os.path.join(dirpath, d))
         ]
         files += [
@@ -309,7 +405,9 @@ def repo_files(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("files", nargs="*")
-    parser.add_argument("--repo", help="check every .py file under this directory")
+    parser.add_argument(
+        "--repo", help="check .py files under this directory, honoring Git ignores"
+    )
     args = parser.parse_args(argv)
     if bool(args.files) == bool(args.repo):
         parser.error("give either files or --repo")

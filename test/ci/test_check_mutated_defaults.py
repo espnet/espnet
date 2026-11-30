@@ -1,6 +1,7 @@
 """Test which default argument changes the checker reports or allows."""
 
 import importlib.util
+import subprocess
 import textwrap
 from pathlib import Path
 
@@ -88,6 +89,7 @@ def test_flags_copy_made_after_the_modification():
         "params = {**params}",
         "params = {k: v for k, v in params.items()}",
         "params: dict = dict(params)",
+        "params = {} if params else dict(params)",
     ],
 )
 def test_ignores_default_copied_first(copy_line):
@@ -257,6 +259,22 @@ def test_repo_mode_skips_excluded_directories(tmp_path, capsys):
     assert "checked 1 files, 1 errors" in capsys.readouterr().out
 
 
+def test_repo_mode_honors_git_ignore_rules(tmp_path, capsys):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("/ignored/\n/tracked.py\n")
+    (tmp_path / "ignored").mkdir()
+    bad = "def f(params={}):\n    params['a'] = 1\n"
+    (tmp_path / "ignored" / "bad.py").write_text(bad)
+    (tmp_path / "local.py").write_text("pass\n")
+    (tmp_path / "tracked.py").write_text(bad)
+    subprocess.run(["git", "add", "-f", "tracked.py"], cwd=tmp_path, check=True)
+
+    assert checker.main(["--repo", str(tmp_path)]) == 1
+    output = capsys.readouterr().out
+    assert f"{tmp_path / 'tracked.py'}:2: f() modifies" in output
+    assert "checked 2 files, 1 errors" in output
+
+
 def test_main_needs_files_or_repo():
     with pytest.raises(SystemExit):
         checker.main([])
@@ -273,3 +291,60 @@ def test_flags_copy_function_not_from_the_copy_module():
         params.update(a=1)
     """)
     assert len(errors) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+        from copy import deepcopy
+
+        def f(params={}, deepcopy=lambda obj: obj):
+            params = deepcopy(params)
+            params.update(a=1)
+        """,
+        """
+        import copy as cp
+
+        def f(params={}, cp=None):
+            cp = type('Copy', (), {'copy': lambda obj: obj})
+            params = cp.copy(params)
+            params.update(a=1)
+        """,
+        """
+        def other():
+            from copy import deepcopy
+            return deepcopy
+
+        def deepcopy(obj):
+            return obj
+
+        def f(params={}):
+            params = deepcopy(params)
+            params.update(a=1)
+        """,
+        """
+        from copy import deepcopy
+
+        def outer(deepcopy):
+            def f(params={}):
+                params = deepcopy(params)
+                params.update(a=1)
+            return f
+        """,
+    ],
+)
+def test_flags_copy_name_bound_to_something_else(source):
+    assert len(_errors(source)) == 1
+
+
+def test_accepts_copy_import_from_the_enclosing_function():
+    assert _errors("""
+    def outer():
+        from copy import deepcopy
+
+        def f(params={}):
+            params = deepcopy(params)
+            params.update(a=1)
+        return f
+    """) == []
