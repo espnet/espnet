@@ -56,9 +56,6 @@ SHIM_TO = "import os  # noqa: E402"
 DEVICE_FROM = "# ZeroGPU attaches the GPU only while"
 DEVICE_TO = '    DEVICE = "cpu"'
 OTHERS = [name for name in DEMOS if name != "ctc"]
-# The VAD models are under 1 MB and keep up with live audio on a CPU: that app
-# runs on the CPU and has no GPU rule (test_the_vad_app_runs_on_the_cpu).
-CPU_ONLY = {"vad"}
 # the apps that draw their own page, and so answer for what is on it
 OWN_PAGE = [name for name in DEMOS if name not in IMPORTED]
 
@@ -145,7 +142,7 @@ def test_every_app_keeps_the_same_zerogpu_shim(name):
     assert _block(name, SHARED_FROM, SHIM_TO) == _block("ctc", SHARED_FROM, SHIM_TO)
 
 
-@pytest.mark.parametrize("name", [n for n in OTHERS if n not in CPU_ONLY])
+@pytest.mark.parametrize("name", OTHERS)
 def test_every_app_keeps_the_same_device_rule(name):
     """DEVICE, then SPACES_ZERO_GPU, then torch - in every app, word for word.
 
@@ -215,18 +212,7 @@ def test_the_imported_page_is_the_one_espnet_demo_serves(name):
 def test_spaces_is_imported_before_torch(name):
     """ZeroGPU patches torch as it is imported, so its package has to be first."""
     source = _source(name)
-    if "import torch" not in source:
-        assert name in CPU_ONLY, f"{name} does not import torch"
-        return
     assert source.index("import spaces") < source.index("import torch"), name
-
-
-@pytest.mark.parametrize("name", sorted(CPU_ONLY))
-def test_the_vad_app_runs_on_the_cpu(name):
-    """CPU unless DEVICE names another device; no GPU is looked for."""
-    source = _source(name)
-    assert 'DEVICE = os.environ.get("DEVICE", "cpu")' in source, name
-    assert "torch.cuda" not in source and "SPACES_ZERO_GPU" not in source, name
 
 
 @pytest.mark.parametrize("name", list(DEMOS))

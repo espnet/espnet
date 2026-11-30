@@ -64,8 +64,7 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
                 The VAD that ends the user's turn: "frontia" (the default)
                 for FrontiaVADModel with frontia_vad_v2_3 online,
                 "frontia_offline" for the same model in its offline mode
-                (look-ahead 0.99 s), or "webrtc" for WebrtcVADModel. The
-                VAD runs on the CPU.
+                (look-ahead 0.99 s), or "webrtc" for WebrtcVADModel.
         """
         if not is_gradio_available:
             raise ImportError("Error: Gradio is not properly installed.")
