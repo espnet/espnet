@@ -1318,7 +1318,7 @@ class SSKernelDiag(OptimModule):
             C = C * num * r  # [C H N]
             K = contract("chn,hnl->chl", C, S).float()
         else:
-            assert False, f"{self.disc} not supported"
+            raise AssertionError(f"{self.disc} not supported")
 
         K = K.view(-1, self.channels, self.H, L)  # (1+B C H L)
         if state is not None:

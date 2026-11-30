@@ -192,14 +192,14 @@ Four ways to run a published model — a hosted [Space](https://huggingface.co/e
 | **SE** — enhancement | 🟢 [universal-se](https://huggingface.co/spaces/espnet/universal-se) | 🟢 [`enh_demo`](https://github.com/espnet/notebook/blob/master/Demos/enh_demo.ipynb) | 🟢 `enhance` | 🟢 `espnet enhance` |
 | **PR** — phone recognition | 🟢 [powsm-ctc](https://huggingface.co/spaces/espnet/powsm-ctc) | 🟢 [`s2t_pr_demo`](https://github.com/espnet/notebook/blob/master/Demos/s2t_pr_demo.ipynb) | 🟢 `phonemize` | 🟢 `espnet phonemize` |
 | **ALIGN** — forced alignment | 🟢 [forced-alignment](https://huggingface.co/spaces/espnet/forced-alignment) | 🟢 [`s2t_align_demo`](https://github.com/espnet/notebook/blob/master/Demos/s2t_align_demo.ipynb) | 🟢 `align` | 🟢 `espnet align` |
-| **VAD** — voice activity detection | 🚧 `frontia-vad`, after the release | 🚧 `diar_vad_demo` | 🚧 `detect` | 🚧 `espnet detect` |
-| **SPEECHLM** — audio understanding and generation | ❌ [authors' demo](https://bagpiper-cmu.github.io/) | ❌ | 🚧 `describe`, `render` | 🚧 `espnet describe`, `espnet render` |
+| **VAD** — voice activity detection | 🟢 [frontia-vad](https://huggingface.co/spaces/espnet/frontia-vad) | 🚧 [`diar_vad_demo`](https://github.com/espnet/notebook/pull/65) | 🟢 `detect` | 🟢 `espnet detect` |
+| **SPEECHLM** — audio understanding and generation | ❌ [authors' demo](https://bagpiper-cmu.github.io/) | ❌ | 🟢 `describe`, `render` | 🟢 `espnet describe`, `espnet render` |
 
 Every Space is built from a directory in this repository, and [`doc/front_ends.md`](doc/front_ends.md) is how a seventh task gets all four columns.
 
 `pip install "espnet[demo]"` adds `espnet demo`, the same app on localhost; `espnet transcribe --live` reads the microphone.
 
-Beyond the six: a [Space](https://huggingface.co/spaces/espnet/speaker-verification) and a [notebook](https://github.com/espnet/notebook/blob/master/Demos/spk_demo.ipynb) for speaker verification, notebooks for [neural codecs](https://github.com/espnet/notebook/blob/master/Demos/codec_demo.ipynb) and [spoken dialogue](https://github.com/espnet/notebook/blob/master/Demos/sds_demo.ipynb), and [`egs2/TEMPLATE/sds1`](egs2/TEMPLATE/sds1) for the full spoken dialogue system, which runs locally.
+Beyond the six: a [Space](https://huggingface.co/spaces/espnet/speaker-verification) and a [notebook](https://github.com/espnet/notebook/blob/master/Demos/spk_demo.ipynb) for speaker verification, notebooks for [neural codecs](https://github.com/espnet/notebook/blob/master/Demos/codec_demo.ipynb) and [spoken dialogue](https://github.com/espnet/notebook/blob/master/Demos/sds_demo.ipynb) and [its latency, stage by stage](https://github.com/espnet/notebook/blob/master/Demos/sds_latency_demo.ipynb), and [`egs2/TEMPLATE/sds1`](egs2/TEMPLATE/sds1) for the full spoken dialogue system, which runs locally.
 
 <details>
 <summary>Every notebook, and whether it still runs</summary>
@@ -207,6 +207,7 @@ Beyond the six: a [Space](https://huggingface.co/spaces/espnet/speaker-verificat
 | Demo | | Last run |
 | :-- | :-- | :-- |
 | Spoken dialogue — listen, think, speak | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/espnet/notebook/blob/master/Demos/sds_demo.ipynb) | [![sds_demo](https://github.com/espnet/notebook/actions/workflows/sds_demo.yml/badge.svg)](https://github.com/espnet/notebook/actions/workflows/sds_demo.yml) |
+| Spoken dialogue, timed — each stage from VAD to TTS, then talk to it | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/espnet/notebook/blob/master/Demos/sds_latency_demo.ipynb) | [![sds_latency_demo](https://github.com/espnet/notebook/actions/workflows/sds_latency_demo.yml/badge.svg)](https://github.com/espnet/notebook/actions/workflows/sds_latency_demo.yml) |
 | Speech recognition, in any of 151 languages | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/espnet/notebook/blob/master/Demos/asr_demo.ipynb) | [![asr_demo](https://github.com/espnet/notebook/actions/workflows/asr_demo.yml/badge.svg)](https://github.com/espnet/notebook/actions/workflows/asr_demo.yml) |
 | The words appearing as the audio arrives | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/espnet/notebook/blob/master/Demos/asr_streaming_demo.ipynb) | [![asr_streaming_demo](https://github.com/espnet/notebook/actions/workflows/asr_streaming_demo.yml/badge.svg)](https://github.com/espnet/notebook/actions/workflows/asr_streaming_demo.yml) |
 | Speech translation — the same model, a different task symbol | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/espnet/notebook/blob/master/Demos/st_demo.ipynb) | [![st_demo](https://github.com/espnet/notebook/actions/workflows/st_demo.yml/badge.svg)](https://github.com/espnet/notebook/actions/workflows/st_demo.yml) |
