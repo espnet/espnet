@@ -208,6 +208,9 @@ def test_libritts_metrics_config_reads_the_reference_from_the_data():
     assert dict(metric.inputs) == {"wav": "resyn_audio", "ref": "dataset:wav_path"}
     assert "utmos" in metric.metric.outputs
     assert "sir" not in metric.metric.outputs and "sar" not in metric.metric.outputs
+    (speaker,) = [m for m in metric.metric.score_config if m.name == "speaker"]
+    assert speaker.model_tag == "microsoft/wavlm-base-plus-sv"
+    assert "spk_similarity" in metric.metric.outputs
 
 
 def test_libritts_metrics_config_binds_the_declared_metric_inputs():

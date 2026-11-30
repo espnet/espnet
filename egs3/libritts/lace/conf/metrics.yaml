@@ -34,9 +34,14 @@ metrics:
               fs: 16000
             dnsmos:
               fs: 16000
+        # speaker similarity: cosine similarity between the x-vectors of the
+        # resynthesis and of the original, from the WavLM model the LACE
+        # paper scores with
+        - name: speaker
+          model_tag: microsoft/wavlm-base-plus-sv
       # The scores the configuration above promises and the only ones that
       # reach metrics.json; `measure` fails if versa drops one.
-      outputs: [sdr, si_snr, ci_sdr, utmos, dns_overall, dns_p808]
+      outputs: [sdr, si_snr, ci_sdr, utmos, dns_overall, dns_p808, spk_similarity]
       wav_key: wav
       ref_key: ref
       use_gpu: true
