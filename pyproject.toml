@@ -339,7 +339,6 @@ test = [
   "pytest-pythonpath>=0.7.3",
   "pytest-cov>=2.7.1",
   "hacking>=2.0.0",
-  "mock>=2.0.0",
   "pycodestyle",
   "jsondiff>=2.0.0",
   "flake8>=3.7.8",

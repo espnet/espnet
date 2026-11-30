@@ -91,6 +91,9 @@ def build_audio(is_clean, params, index, audio_samples_length=-1):
         input_audio, fs_input = audioread(source_files[idx])
         if input_audio is None:
             sys.stderr.write("WARNING: Cannot read file: %s\n" % source_files[idx])
+            # An unreadable file uses up a try, as a clipped one does, so the
+            # loop ends when no file in source_files can be read.
+            tries_left -= 1
             continue
         if fs_input != fs_output:
             input_audio = librosa.resample(input_audio, fs_input, fs_output)
