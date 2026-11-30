@@ -91,6 +91,9 @@ def build_audio(is_clean, params, index, audio_samples_length=-1):
         input_audio, fs_input = audioread(source_files[idx])
         if input_audio is None:
             sys.stderr.write("WARNING: Cannot read file: %s\n" % source_files[idx])
+            # An unreadable file uses up a try, as a clipped one does, so the
+            # loop ends when no file in source_files can be read.
+            tries_left -= 1
             continue
         if fs_input != fs_output:
             input_audio = librosa.resample(input_audio, fs_input, fs_output)
@@ -363,14 +366,12 @@ def main_body():
     if cfg["speech_dir"] != "None":
         clean_dir = cfg["speech_dir"]
     if not os.path.exists(clean_dir):
-        assert False, "Clean speech data is required"
+        raise AssertionError("Clean speech data is required")
 
     noise_dir = os.path.join(os.path.dirname(__file__), "datasets/noise")
 
     if cfg["noise_dir"] != "None":
         noise_dir = cfg["noise_dir"]
-    if not os.path.exists:
-        assert False, "Noise data is required"
 
     params["n_jobs"] = int(cfg["nj"])
     params["fs"] = int(cfg["sampling_rate"])
@@ -504,6 +505,10 @@ def main_body():
         shuffle(noisefilenames)
         params["noisefilenames"] = noisefilenames
     else:
+        # No noise files from noise_csv or directly under noise_dir: the
+        # subdirectories of noise_dir are the only remaining source.
+        if not os.path.exists(noise_dir):
+            raise AssertionError("Noise data is required")
         noisedirs = glob.glob(os.path.join(noise_dir, "*"))
         if cfg["noise_types_excluded"] != "None":
             dirstoexclude = cfg["noise_types_excluded"].split(",")

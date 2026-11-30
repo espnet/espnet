@@ -267,10 +267,14 @@ class VITS(AbsGANTTS):
                 # Load predictor for UTMOS22 (https://arxiv.org/abs/2204.02152)
                 # trust_repo=True suppresses PyTorch >= 2.0's interactive
                 # confirmation prompt; tarepan/SpeechMOS is a trusted source.
+                # skip_validation=True skips torch.hub's GitHub API fork check on a
+                # cache miss, which is rate limited without GITHUB_TOKEN. Keep the
+                # pin a tag of the upstream repository.
                 self.predictor = torch.hub.load(
                     "tarepan/SpeechMOS:v1.2.0",
                     "utmos22_strong",
                     trust_repo=True,
+                    skip_validation=True,
                 )
             else:
                 raise NotImplementedError(

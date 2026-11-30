@@ -205,8 +205,7 @@ def read_trans(data_dict, pth, phs, audio_list, aduio_pth):
             elif phs.lower() == "phaseii":
                 idx, start, end, lang, text = line.split("\t")
             else:
-                print("folder error! not PhaseI or PhaseII")
-                raise
+                raise ValueError("folder error! not PhaseI or PhaseII")
             # start: start time in msec
             # end: end time in msec
 
@@ -236,8 +235,7 @@ def read_trans(data_dict, pth, phs, audio_list, aduio_pth):
                 if idx.split("-")[0] in audio_dict:
                     apth = os.path.join(audio_pth, name.split("-")[0] + ".flac")
                 else:
-                    print("FLAC idx error!")
-                    raise
+                    raise ValueError("FLAC idx error!")
 
                 data_dict[name.lower()] = {
                     "text": text,
@@ -251,8 +249,7 @@ def read_trans(data_dict, pth, phs, audio_list, aduio_pth):
                     "phase": phs,
                 }
             else:
-                print("Repeated idx!")
-                raise
+                raise ValueError("Repeated idx!")
 
 
 def fit_format(digit):

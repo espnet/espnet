@@ -8,7 +8,6 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.bin.s2t_inference import Speech2Text as Speech2TextBase
