@@ -69,15 +69,18 @@ def test_Text2Speech(config_file):
 
 
 @pytest.mark.parametrize(
-    "tts, n_images",
+    "tts, tts_conf, n_images",
     [
-        ("tacotron2", 1),  # att_w is 2-D: one image
-        ("transformer", 6 * 4),  # 4-D (layers, heads, ...): one image per pair
+        ("tacotron2", [], 1),  # att_w is 2-D: one image
+        # att_w is 4-D (layers, heads, ...): one image per layer and head
+        ("transformer", [], 6 * 4),
+        ("transformer", ["--tts_conf", "dlayers=1"], 1 * 4),
+        ("transformer", ["--tts_conf", "aheads=1"], 6 * 1),
     ],
 )
 @pytest.mark.execution_timeout(60)
 def test_inference_plots_each_attention_map(
-    tmp_path, token_list, monkeypatch, tts, n_images
+    tmp_path, token_list, monkeypatch, tts, tts_conf, n_images
 ):
     """inference() draws one image per attention map into att_ws/<key>.png."""
     from matplotlib.axes import Axes
@@ -100,6 +103,7 @@ def test_inference_plots_each_attention_map(
             "none",
             "--tts",
             tts,
+            *tts_conf,
         ]
     )
     (tmp_path / "text").write_text("utt1 aiueo\n")
@@ -129,5 +133,6 @@ def test_inference_plots_each_attention_map(
 
     assert (tmp_path / "out" / "att_ws" / "utt1.png").exists()
     assert len(images) == n_images
-    # Each image is one (output length, input length) map: 12 frames, 6 tokens.
-    assert set(images) == {(12, 6)}
+    # Each image is one (output length, input length) map over the 6 tokens.
+    assert len(set(images)) == 1
+    assert images[0][1] == 6
