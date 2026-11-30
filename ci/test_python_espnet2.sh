@@ -23,8 +23,8 @@ echo "::group::=== Run pycodestyle tests ==="
 pycodestyle --exclude "${exclude}" --show-source --show-pep8
 echo "::endgroup::"
 
-# Functions that modify their own mutable default argument. pre-commit.ci
-# runs the same check on changed files, but it is not a required check.
+# Check the full repository in the required CI jobs.
+# The pre-commit hook checks changed files.
 echo "::group::=== Check mutated default arguments ==="
 python3 ci/check_mutated_defaults.py --repo .
 echo "::endgroup::"

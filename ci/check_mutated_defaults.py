@@ -1,39 +1,29 @@
 #!/usr/bin/env python3
-"""Fail on a function that modifies its own list, dict or set default argument.
+"""Report in-place changes to shared list, dict and set defaults.
 
-Python creates a default argument once, when it defines the function, and
-every call that omits the argument gets that same object. A function that
-writes into it (`params.update(...)`, `params["k"] = v`, `del params["k"]`,
-`items.append(x)`) changes the default for every later call. In ESPnet the
-change also reaches the generated configs: `get_default_kwargs()` reads these
-defaults into the `*_conf` sections of config.yaml.
+Python reuses the same default object whenever a caller omits an argument.
+Calls such as `params.update(...)` and `items.append(...)`, item assignments,
+deletions and augmented assignments can change what later calls receive.
+ESPnet also reads these defaults into generated configuration files.
 
-ruff's B006 flags every mutable default, including the several hundred that
-are only read, and its fix (a default of None with the annotation unchanged)
-fails @typechecked signatures and writes null into the generated configs.
-This check flags only the defaults that the function itself modifies. The fix
-is to copy the argument at the top of the function:
+Copy the argument before changing it. Use a deep copy for nested values.
 
     params = copy.deepcopy(params)
 
-An assignment to the parameter name counts as that copy when its value is
-a new object (a copy call such as `copy.deepcopy(x)`, `dict(x)`, `list(x)`,
-`set(x)` or `x.copy()`, or a list, dict or set display or comprehension), it
-is a statement directly in the function body (not inside an if, loop, try or
-with), and it ends before the modification starts. `params = params` and
-`params = params or {}` keep the default object and do not count. Inside a
-comprehension, a loop variable with the parameter's name hides the parameter
-from the point that loop binds it.
+The check accepts a fresh object assigned to the parameter in the function's
+top-level body. Finish that assignment before the first change. A copy inside
+a branch, loop, try block or context manager can be skipped. Assignments
+such as `params = params` and `params = params or {}` can keep the same object.
 
-Not detected: a modification made by a function the argument is passed to,
-through an attribute the argument was stored in (`self.params = params`), or
-inside a nested function or class.
+The check follows direct changes in the function body. Its analysis stops at
+nested function and class boundaries and does not follow aliases or calls.
+It also accepts shallow copies, which still share their nested values.
 
-Usage: check_mutated_defaults.py FILE [FILE ...]
-       check_mutated_defaults.py --repo DIR
+Usage:
+    check_mutated_defaults.py FILE [FILE ...]
+    check_mutated_defaults.py --repo DIR
 
-pre-commit passes the files to check. CI uses --repo, which checks every .py
-file under DIR except the directories in REPO_EXCLUDES.
+The pre-commit hook passes a file list. CI uses --repo to scan the tree.
 """
 
 import argparse
@@ -63,10 +53,8 @@ MUTATING_METHODS = {
 
 MUTABLE_CALLS = {"dict", "list", "set"}
 
-# Directories --repo skips, relative to the repository root: the vendored
-# code and docs that the pre-commit hook also excludes, plus tools/ and
-# test_utils/bats-*, where CI installs third-party code (venv, kaldi, moses,
-# bats). Hidden directories and symbolic links are skipped as well.
+# Skip docs, vendored code and directories where CI installs dependencies.
+# --repo also skips hidden directories and symbolic links.
 REPO_EXCLUDES = {
     "doc",
     "egs2/TEMPLATE/asr1/steps",
@@ -78,7 +66,7 @@ REPO_EXCLUDES = {
     "tools",
 }
 
-# Nodes that open a new scope whose names are not the function's parameters.
+# Analyze each nested scope separately.
 NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -128,12 +116,10 @@ def bound_names(targets):
 
 
 def own_scope(func):
-    """Yield (node, shadowed) for the nodes in the body of func.
+    """Yield body nodes with the comprehension names bound at each node.
 
-    Nested functions and classes are skipped. Inside a comprehension,
-    shadowed holds the names its loop variables have bound so far: each
-    generator's iterable is evaluated before its own target is bound, so it
-    sees only the targets of the generators before it.
+    Skip nested scopes. Visit each iterable in the scope that exists before
+    its loop variable is bound.
     """
     stack = [
         (node, frozenset()) for node in func.body if not isinstance(node, NESTED_SCOPES)
@@ -209,11 +195,10 @@ COPY_FUNCTIONS = {"copy", "deepcopy"}
 
 
 def copy_imports(tree):
-    """Return the names bound to the copy module and to its copy functions.
+    """Return the aliases for the copy module and its two copy functions.
 
-    Returns (modules, functions): the names `import copy [as x]` binds, and
-    the names `from copy import copy, deepcopy [as y]` binds. A bare copy()
-    or deepcopy() counts as a copy only when the file imports it from there.
+    Count a bare copy or deepcopy call only if the file imports that name
+    from the copy module.
     """
     modules, functions = set(), set()
     for node in ast.walk(tree):
@@ -227,11 +212,9 @@ def copy_imports(tree):
 
 
 def is_new_object(value, copy_names):
-    """Return True if the expression always evaluates to a newly built object.
+    """Recognize literals, comprehensions, constructors and copy calls.
 
-    That is a list, dict or set display or comprehension, a call of dict(),
-    list() or set(), a .copy() method call, or a call of the copy module's
-    copy() or deepcopy() through the names in copy_names (see copy_imports).
+    Use copy_names to recognize imports from the copy module.
     """
     modules, functions = copy_names
     if isinstance(
@@ -256,11 +239,9 @@ def is_new_object(value, copy_names):
 
 
 def copies(func, names, copy_names):
-    """Map each name to the end positions of the statements that copy it.
+    """Find where top-level assignments finish rebinding each parameter.
 
-    A copy is an assignment of a new object (see is_new_object) directly in
-    the function body, so a copy made in one branch of an if does not cover
-    a modification on the other path.
+    Skip assignments inside branches because another path can bypass them.
     """
     rebound = {name: [] for name in names}
     for node in func.body:

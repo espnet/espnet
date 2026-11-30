@@ -42,8 +42,7 @@ repos:
     hooks:
     -   id: check-mutated-defaults
         name: check mutated default arguments
-        # Fails on a function that modifies its own list, dict or set default
-        # argument; see the script's docstring for why ruff's B006 is not used.
+        # Reject changes to shared defaults in staged Python files.
         entry: python ci/check_mutated_defaults.py
         language: python
         types: [python]

@@ -1,9 +1,4 @@
-"""ci/check_mutated_defaults.py on small sources.
-
-The check is only useful if it flags every way a function writes into its
-own default and stays quiet on defaults that are copied or only read, so
-both sides are pinned here.
-"""
+"""Test which default argument changes the checker reports or allows."""
 
 import importlib.util
 import textwrap
