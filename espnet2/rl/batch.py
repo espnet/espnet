@@ -166,7 +166,8 @@ def collate_rollouts(sources, generations, group_size):
             payload = prepared["data"]
             if set(payload) - set(PREPARED_FIELDS):
                 raise ValueError(
-                    "Inference preparation attempted to replace source identity or supervision"
+                    "Inference preparation attempted to replace source identity or "
+                    "supervision"
                 )
             digest = prepared_sha256(prepared["source_id"], payload, digests)
             if digest != prepared["sha256"]:

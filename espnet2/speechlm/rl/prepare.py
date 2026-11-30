@@ -225,7 +225,9 @@ def main():
                 "sample_rate": 16000,
                 "encoder_layer": tokenizer.layer,
                 "artifacts_sha256": tokenizer.artifacts,
-                "condition": "original wav; XEUS kmeans + DAC; all nine delayed token streams",
+                "condition": (
+                    "original wav; XEUS kmeans + DAC; all nine delayed token streams"
+                ),
             },
         )
         rows.append(source)

@@ -37,9 +37,8 @@ from torch.nn import functional as F
 from transformers import LlamaConfig, Olmo2Config
 
 from espnet2.speechlm.rl.multistream import active_streams
-from espnet2.speechlm.rl.sglang_model import _backbone_config
+from espnet2.speechlm.rl.sglang_model import _backbone_config, _native_fp32_norms
 from espnet2.speechlm.rl.sglang_model import _CompleteLoad as _TextCompleteLoad
-from espnet2.speechlm.rl.sglang_model import _native_fp32_norms
 
 
 class _CompleteLoad(_TextCompleteLoad):

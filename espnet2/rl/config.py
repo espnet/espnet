@@ -210,7 +210,8 @@ class ESPnetRLConfig:
                 raise ValueError("Disaggregated async training requires SGLang")
             if self.update_weights_interval != 1 or self.max_weight_staleness != 1:
                 raise ValueError(
-                    "The one-step async pipeline requires weight interval and staleness 1"
+                    "The one-step async pipeline requires weight interval and "
+                    "staleness 1"
                 )
         # IcePop corrects the policy-gradient term in both modes.
         if not 0 < self.tis_clip_low <= 1 <= self.tis_clip:

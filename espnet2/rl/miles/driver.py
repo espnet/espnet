@@ -32,7 +32,9 @@ def load_async_loop(config, components):
             "source_modified": False,
             "original_function_modified": False,
             "same_code_object": False,
-            "orchestration": "ESPnet synchronous adapter; pinned Miles library utilities",
+            "orchestration": (
+                "ESPnet synchronous adapter; pinned Miles library utilities"
+            ),
         }
         return driver, evidence
     spec = importlib.util.spec_from_file_location("espnet_pinned_miles_async", path)

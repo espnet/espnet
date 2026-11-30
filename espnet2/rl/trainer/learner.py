@@ -317,7 +317,8 @@ class NativeGRPOTrainer:
             for value in scores
         ):
             raise ValueError(
-                "Native scores must be finite, detached CPU tensors preserving sampled actions"
+                "Native scores must be finite, detached CPU tensors preserving "
+                "sampled actions"
             )
         if current_behavior and not torch.equal(old, behavior):
             raise ValueError(
@@ -327,7 +328,8 @@ class NativeGRPOTrainer:
             old if behavior is None else behavior,
             batch,
             "Rollout/native" if behavior is None else "Behavior native/SGLang",
-            "check checkpoint version, prefix, audio frontend and sampling distribution",
+            "check checkpoint version, prefix, audio frontend and sampling "
+            "distribution",
         )
         _, token_rewards, metrics = outcome_rewards(batch, self.config.reward_function)
         metrics.update(self.support_metrics)

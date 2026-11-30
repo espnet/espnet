@@ -66,7 +66,10 @@ def mmau_match(source, prediction):
     the official test set, so that "a", "b", ... never count as wrong-option
     words.
     """
-    tokenize = lambda value: set(re.findall(r"\b\w+\b", value.lower()))
+
+    def tokenize(value):
+        return set(re.findall(r"\b\w+\b", value.lower()))
+
     answer = tokenize(OPTION_LABEL.sub("", source["reference"]))
     predicted = tokenize(prediction)
     incorrect = set()

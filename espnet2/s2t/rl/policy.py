@@ -43,7 +43,8 @@ def load_audio(
         )
     if rate != sample_rate:
         raise ValueError(
-            f"Audio rate {rate} differs from model rate {sample_rate}; resample the manifest offline"
+            f"Audio rate {rate} differs from model rate {sample_rate}; resample the "
+            "manifest offline"
         )
     if waveform.ndim == 2:
         waveform = waveform.mean(axis=1)
@@ -53,7 +54,8 @@ def load_audio(
         # Match the vLLM processor: long inputs need explicit offline segmentation.
         if len(waveform) > window_samples:
             raise ValueError(
-                f"Audio has {len(waveform)} samples, exceeding the OWSM window of {window_samples}"
+                f"Audio has {len(waveform)} samples, exceeding the OWSM window of "
+                f"{window_samples}"
             )
         waveform = np.pad(waveform, (0, window_samples - len(waveform)))
     return waveform
@@ -84,7 +86,8 @@ class OWSMPolicy(NativeESPnetPolicy):
         self.temperature = temperature
         if getattr(model, "decoder", None) is None:
             raise ValueError(
-                "OWSM-CTC is a distinct policy; this backend requires an autoregressive decoder"
+                "OWSM-CTC is a distinct policy; this backend requires an "
+                "autoregressive decoder"
             )
         preprocessing = getattr(args, "preprocessor_conf", None) or {}
         self.sample_rate = int(preprocessing.get("fs", 16000))

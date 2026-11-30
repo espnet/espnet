@@ -142,7 +142,8 @@ class ESPnetOWSMForCausalLM(nn.Module):
             prefixes = forward_batch.extend_prefix_lens_cpu
             if any(prefixes):
                 raise ValueError(
-                    "OWSM native full-prefix contract requires disabled radix/prefix cache"
+                    "OWSM native full-prefix contract requires disabled radix/prefix "
+                    "cache"
                 )
             chunks = list(input_ids.split(lengths))
         elif forward_batch.forward_mode.is_idle():
@@ -174,7 +175,8 @@ class ESPnetOWSMForCausalLM(nn.Module):
         )
         if audit and any(len(prefix) < 2 for _, prefix in rows):
             raise ValueError(
-                "OWSM prefix probability audit requires at least two native prompt tokens"
+                "OWSM prefix probability audit requires at least two native prompt "
+                "tokens"
             )
         # Every running request goes through the native decoder together,
         # padded exactly as the native scorer pads its candidates. The decoder

@@ -58,8 +58,13 @@ def summarize_wer(sources, generations, group_size):
         "total_reference_words": total_words,
         "empty_reference_completions": sum(not row["reference_words"] for row in rows),
         "normalization": "NFKC, casefold, punctuation removed, whitespace tokens",
-        "mean_definition": "mean over every completion of errors/max(1,reference_words)",
-        "corpus_definition": "sum(errors)/sum(reference_words), repeated for every completion; null when denominator is zero",
+        "mean_definition": (
+            "mean over every completion of errors/max(1,reference_words)"
+        ),
+        "corpus_definition": (
+            "sum(errors)/sum(reference_words), repeated for every completion; null "
+            "when denominator is zero"
+        ),
         "records": rows,
     }
 
@@ -242,7 +247,10 @@ def run(args):
             "generation": (
                 "audited existing responses" if args.responses else "actual SGLang"
             ),
-            "scope": "nine-stream audio conditions to stream-zero text WER; no codec-output TTS evaluation",
+            "scope": (
+                "nine-stream audio conditions to stream-zero text WER; no "
+                "codec-output TTS evaluation"
+            ),
         }
         (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
         (output / "completion.json").write_text(
@@ -266,7 +274,10 @@ def main():
     parser.add_argument(
         "--config",
         required=True,
-        help="Effective frozen_config.json or training YAML, including original training manifest",
+        help=(
+            "Effective frozen_config.json or training YAML, including original "
+            "training manifest"
+        ),
     )
     parser.add_argument(
         "--checkpoint",

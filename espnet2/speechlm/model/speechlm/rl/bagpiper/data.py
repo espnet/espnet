@@ -15,9 +15,16 @@ from pathlib import Path
 # Option letters such as "A. " or "(A) " that some MMAU/AVQA exports prepend.
 # The official MMAU references and choices carry none.
 OPTION_LABEL = re.compile(r"^(?:[A-Z]\.|\([A-Z]\))\s*")
-QA_TEMPLATE = "{question} Please choose the answer from the following options: {choices}. Output the final answer in <answer> </answer>."
+QA_TEMPLATE = (
+    "{question} Please choose the answer from the following options: {choices}. "
+    "Output the final answer in <answer> </answer>."
+)
 TTS_TEMPLATE = "Please read the following text aloud verbatim: {text}"
-QA_THINK_TEMPLATE = "{question} Please choose the answer from the following options: {choices}. Output the thinking process in <think> </think> and final answer in <answer> </answer>."
+QA_THINK_TEMPLATE = (
+    "{question} Please choose the answer from the following options: {choices}. "
+    "Output the thinking process in <think> </think> and final answer in <answer> "
+    "</answer>."
+)
 # MMAU's own groups of an item, kept for per-group held-out accuracy.
 CATEGORIES = ("task", "category", "sub-category", "difficulty")
 
@@ -85,7 +92,8 @@ def validate_native_qa_sources(records):
                 f"Native Bagpiper QA source {record.get('id')!r} requires matching "
                 "task, qa_template=bagpiper, system, question/options and reference; "
                 "regenerate the manifest with --qa-template bagpiper "
-                "(run.sh: --rl-qa-template bagpiper). Existing manifests are not rewritten."
+                "(run.sh: --rl-qa-template bagpiper). Existing manifests are not "
+                "rewritten."
             )
 
 

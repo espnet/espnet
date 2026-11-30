@@ -754,7 +754,8 @@ def _build_current_native_model(recipe, options):
     model_config = recipe["model"]
     if model_config.get("model_choice") != "parallel":
         raise ValueError(
-            "Initial native backend requires a complete parallel model, not a pruned PP stage"
+            "Initial native backend requires a complete parallel model, not a pruned "
+            "PP stage"
         )
     tag = model_config["model_hf_tag"]
     geometry = AutoConfig.from_pretrained(tag)
@@ -827,7 +828,9 @@ def factory(config, device):
         ):
             if geometry[field] != exported[field]:
                 raise ValueError(
-                    f"Native recipe modality order differs from frozen token assets: {field} {geometry[field]} != {exported[field]}; preserve original YAML mapping order"
+                    "Native recipe modality order differs from frozen token assets: "
+                    f"{field} {geometry[field]} != {exported[field]}; preserve "
+                    "original YAML mapping order"
                 )
     west_grpo = getattr(config, "training_objective", "miles_ppo") == "west_grpo"
     model = move_native_model(

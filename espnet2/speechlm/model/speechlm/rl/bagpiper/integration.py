@@ -71,7 +71,8 @@ def _bagpiper_frontend(train_config, processor_path, revision):
     processor_source = processor_path or tag
     if revision is None and not Path(processor_source).is_dir():
         raise ValueError(
-            "Freeze audio_processor_revision or a local processor path before waveform RL"
+            "Freeze audio_processor_revision or a local processor path before "
+            "waveform RL"
         )
     frontend = AutoFeatureExtractor.from_pretrained(processor_source, revision=revision)
     processor_files = {}
@@ -213,13 +214,17 @@ def _bagpiper_audio_source(config, metadata, source):
         "feature_length": len(features),
         "encoder_length": int(encoded_length),
         "chat_template": (
-            "native SpeechLMPreprocessor/dialogue/system,user-audio,user-text/bagpiper-qa-v2"
+            "native "
+            "SpeechLMPreprocessor/dialogue/system,user-audio,user-text/bagpiper-qa-v2"
             if native_qa
             else "native SpeechLMPreprocessor/dialogue/user-audio,user-text/v1"
         ),
         "text_tokenizer_source": recipe["multimodal_io"]["text"]["tokenizer_name"],
         "native_prefix_sha256": hashlib.sha256(prefix.tobytes()).hexdigest(),
-        "conditioning": "native recipe mel; trainable encoder/adaptor; SGLang precomputed feature input",
+        "conditioning": (
+            "native recipe mel; trainable encoder/adaptor; SGLang precomputed feature "
+            "input"
+        ),
         **waveform_contract,
     }
     return source
@@ -350,7 +355,8 @@ def _native_export_geometry(config, metadata):
         or native.get("attention_bias", False)
     ):
         raise ValueError(
-            "The OpusLM SGLang backbone does not support this native activation/attention/RoPE config"
+            "The OpusLM SGLang backbone does not support this native "
+            "activation/attention/RoPE config"
         )
     target = metadata["text_config"] if config.family == "bagpiper" else metadata
     target.update(values)

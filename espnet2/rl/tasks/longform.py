@@ -57,9 +57,10 @@ def prepare_longform_manifest(
     requires it: pass ``train_config`` (the model's own training YAML, whose
     ``preprocessor_conf.speech_length`` is the window in seconds) or
     ``max_audio_seconds`` outright. A default of "unknown" is what let a
-    caller build a set no model could read, so there is no such default. A reference-length floor alone does not make a
-    manifest trainable: a family whose frontend takes a fixed window rejects
-    audio longer than it outright. OWSM is one — its ``load_audio`` raises
+    caller build a set no model could read, so there is no such default. A
+    reference-length floor alone does not make a manifest trainable: a family
+    whose frontend takes a fixed window rejects audio longer than it outright.
+    OWSM is one — its ``load_audio`` raises
     ``"Audio has N samples, exceeding the OWSM window of M"``
     (``espnet2/s2t/rl/policy.py``) rather than truncating, because long inputs
     need explicit offline segmentation. Pass the window and this preparer
