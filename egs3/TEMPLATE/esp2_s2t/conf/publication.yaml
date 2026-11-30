@@ -27,10 +27,9 @@ pack_model:
   allow_overwrite: false
   inference_dir: ${inference_dir}
   include_model_detail: false
-  # The README template fills in ${system} and ${corpus} from the metadata of
-  # the bundle, so every system uses the same file. It is used from its
-  # existing location, so there is only one copy.
-  readme: ${config_path:../../esp2_asr/src/hf_model_readme.md}
+  # The README template of this system. Its Usage example reads the `hyp`
+  # output of the inference contract.
+  readme: ${config_path:../src/hf_model_readme.md}
   include:
     # The system code is installed with espnet, so the bundle only includes the
     # dataset module of the recipe.
