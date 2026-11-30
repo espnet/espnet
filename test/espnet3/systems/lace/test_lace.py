@@ -13,15 +13,16 @@ from omegaconf import OmegaConf
 
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
+from espnet3.systems.lace.src.compression.base import BaseCompressionModel
 from espnet3.systems.lace.src.compression.dp_segmentation import (
     DPSegmentationCompression,
 )
 from espnet3.systems.lace.src.compression.identity import IdentityCompression
 from espnet3.systems.lace.src.models.lace import (
-    COMPRESSION_MODEL_MAP,
     LACE,
     build_codec_from_bundle,
     build_compression_model,
+    compression_choices,
     drop_legacy_dac_discriminator_keys,
     fill_missing_snake_alpha,
     freeze_codec_module,
@@ -40,10 +41,30 @@ def test_build_compression_model():
     model = build_compression_model("dp_segmentation", max_span=3)
     assert isinstance(model, DPSegmentationCompression)
     assert model.max_span == 3
-    assert isinstance(build_compression_model("none"), IdentityCompression)
-    assert set(COMPRESSION_MODEL_MAP) >= {"cosine_similarity", "density_peak"}
-    with pytest.raises(ValueError, match="Unknown compression model"):
-        build_compression_model("unknown")
+    assert isinstance(build_compression_model("identity"), IdentityCompression)
+
+
+def test_compression_choices_register_the_compression_models():
+    """The registry holds the four models and checks their base class."""
+    assert compression_choices.choices() == (
+        "cosine_similarity",
+        "density_peak",
+        "dp_segmentation",
+        "identity",
+    )
+    assert compression_choices.base_type is BaseCompressionModel
+    for name in compression_choices.choices():
+        compression_class = compression_choices.get_class(name)
+        assert issubclass(compression_class, BaseCompressionModel)
+        assert type(build_compression_model(name)) is compression_class
+
+
+@pytest.mark.parametrize("name", ["unknown", "none", "DP_Segmentation", None, 3])
+def test_build_compression_model_rejects_unregistered_names(name):
+    """A name outside the registry raises and lists the registered ones."""
+    with pytest.raises(ValueError, match="Unknown compression model") as error:
+        build_compression_model(name)
+    assert "'dp_segmentation'" in str(error.value)
 
 
 def test_build_from_fresh_codec_conf_with_omegaconf_inputs():

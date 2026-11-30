@@ -25,6 +25,7 @@ from omegaconf import OmegaConf
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
 from espnet2.gan_codec.shared.quantizer.residual_vq import ResidualVectorQuantizer
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
+from espnet2.train.class_choices import ClassChoices
 from espnet3.systems.lace.src.compression.base import BaseCompressionModel
 from espnet3.systems.lace.src.compression.cosine_similarity import (
     CosineSimilarityCompression,
@@ -56,15 +57,24 @@ LEGACY_DAC_DISCRIMINATOR_KEYS = (
     "scale_discriminator_params",
 )
 
-COMPRESSION_MODEL_MAP = {
-    "cosine_similarity": CosineSimilarityCompression,
-    "density_peak": DensityPeakCompression,
-    "dp_segmentation": DPSegmentationCompression,
-    # No-op: every frame becomes its own segment.  Use this as the
-    # "no compression" reference when evaluating codec reconstruction.
-    "none": IdentityCompression,
-    "identity": IdentityCompression,
-}
+#: The compression models ``compression_model.name`` can select. ``type_check``
+#: makes every registered class a ``BaseCompressionModel``.
+compression_choices = ClassChoices(
+    name="compression_model",
+    classes=dict(
+        cosine_similarity=CosineSimilarityCompression,
+        density_peak=DensityPeakCompression,
+        dp_segmentation=DPSegmentationCompression,
+        # No-op: every frame becomes its own segment. Use this as the
+        # "no compression" reference when evaluating codec reconstruction.
+        # (``ClassChoices`` reserves the name ``none``, so it has no alias.)
+        identity=IdentityCompression,
+    ),
+    type_check=BaseCompressionModel,
+    # A default keeps ``None`` out of ``choices()``; a config still has to
+    # name its compression model.
+    default="dp_segmentation",
+)
 
 
 def _convert_to_container(config: Any) -> Any:
@@ -78,9 +88,8 @@ def build_compression_model(name: str, **kwargs) -> BaseCompressionModel:
     """Build a compression model from its registered name.
 
     Args:
-        name: Key of ``COMPRESSION_MODEL_MAP``: ``cosine_similarity``,
-            ``density_peak``, ``dp_segmentation``, or ``identity`` (alias
-            ``none``).
+        name: One of ``compression_choices``: ``cosine_similarity``,
+            ``density_peak``, ``dp_segmentation``, or ``identity``.
         **kwargs: Constructor arguments of the selected class:
 
             - ``cosine_similarity``: ``max_tokens_per_group`` (default 4).
@@ -93,7 +102,7 @@ def build_compression_model(name: str, **kwargs) -> BaseCompressionModel:
         The constructed compression model.
 
     Raises:
-        ValueError: If ``name`` is not a key of ``COMPRESSION_MODEL_MAP``.
+        ValueError: If ``name`` is not one of ``compression_choices``.
 
     Example:
         .. code-block:: python
@@ -102,12 +111,12 @@ def build_compression_model(name: str, **kwargs) -> BaseCompressionModel:
             >>> type(model).__name__
             'DPSegmentationCompression'
     """
-    if name not in COMPRESSION_MODEL_MAP:
+    if name not in compression_choices.choices():
         raise ValueError(
             f"Unknown compression model '{name}'. "
-            f"Available: {list(COMPRESSION_MODEL_MAP.keys())}"
+            f"Available: {list(compression_choices.choices())}"
         )
-    return COMPRESSION_MODEL_MAP[name](**kwargs)
+    return compression_choices.get_class(name)(**kwargs)
 
 
 def read_bundle_artifacts(bundle_dir: Union[str, Path]) -> Dict[str, str]:
@@ -544,8 +553,8 @@ class LACE(ESPnetGANCodecModel):
         """Build the base codec, load its weights, then wrap its quantizer.
 
         Args:
-            compression_model: Dict with ``name`` (key of
-                ``COMPRESSION_MODEL_MAP``), optional ``params`` (constructor
+            compression_model: Dict with ``name`` (one of
+                ``compression_choices``), optional ``params`` (constructor
                 arguments of that compression model), and the quantizer
                 wrapper's rate settings, all optional: ``min_rate`` (default
                 0.2), ``max_rate`` (default 1.0), ``random_rate`` (default
