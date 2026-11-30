@@ -27,7 +27,6 @@ from typing import (
 import lightning as L
 import torch
 import torch.nn as nn
-import torch.utils._device
 import yaml
 from lightning.fabric.loggers import CSVLogger, TensorBoardLogger
 from lightning.fabric.strategies import FSDPStrategy
@@ -176,7 +175,7 @@ class SavingProxyForStorage:
         )
 
     def __reduce_ex__(self, protocol_version):
-        assert False, "this should be handled with out of band"
+        raise AssertionError("this should be handled with out of band")
 
 
 class SavingProxyForTensor:
