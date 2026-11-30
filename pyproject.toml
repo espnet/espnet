@@ -222,11 +222,10 @@ st = [
 ]
 
 # espnet2/s2t and espnet3/systems/esp2_s2t (OWSM and Whisper-style S2T),
-# plus the egs3 recipes built on them.
+# plus the egs3 recipes built on them. Whisper models also need ESPnet's own
+# whisper package, which tools/installers/install_whisper.sh installs.
 s2t = [
   "editdistance",
-  # The Whisper tokenizer and the whisper_en text cleaner.
-  "openai-whisper",
   # egs3 recipes read their splits as Lhotse CutSets.
   "lhotse",
   # espnet3/systems/esp2_s2t/metrics: cpWER over speaker permutations, and DER.

@@ -18,10 +18,12 @@ its audio, so the recipe does not copy the audio into separate files. Set
 `AMI_SOT_DATA_ROOT` to build the corpus in another directory or to reuse a
 corpus that you have already prepared.
 
-Install the packages that the system code (`espnet3/systems/esp2_s2t/`) needs:
+The system code (`espnet3/systems/esp2_s2t/`) needs the packages of the `s2t`
+extra and the whisper package of ESPnet. Install them with:
 
 ```bash
 pip install "espnet[s2t]"
+(cd ../../../tools && ./installers/install_whisper.sh)
 ```
 
 `create_dataset` also normalizes the transcripts with the CHiME-8 English text
