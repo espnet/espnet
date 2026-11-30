@@ -18,7 +18,7 @@ OVERRIDES = ("manifest", "eval_manifest", "output_dir", "checkpoint", "train_con
 RAY_SELECTORS = ("ray_address", "train_node", "rollout_node")
 
 
-def parser():
+def get_parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--config", required=True)
     for name in (*OVERRIDES, "data_admission", *RAY_SELECTORS):
@@ -105,7 +105,7 @@ def validate_inputs(config, args):
 
 
 def main(argv=None, *, worker=None):
-    args = parser().parse_args(argv)
+    args = get_parser().parse_args(argv)
     config = effective_config(args)
     backend = execution_backend(config, args)
     if backend == "local":

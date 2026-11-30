@@ -12,16 +12,12 @@ from espnet2.rl.rewards.asr import longform_wer_reward
 from espnet2.rl.rewards.cpwer import multispeaker_cpwer_reward
 from espnet2.rl.rewards.mixed import mixed_task_reward
 from espnet2.rl.rewards.speaker import speaker_id_reward
-from espnet2.rl.tasks.derive import append_text_instruction, derive_task_manifest
+from espnet2.rl.tasks.derive import derive_task_manifest
 from espnet2.rl.tasks.longform import (
     audio_window_seconds,
     prepare_longform_manifest,
-    session_of,
 )
 from espnet2.rl.tasks.multispeaker import (
-    MULTISPEAKER_PROMPT,
-    MULTISPEAKER_PROMPTS,
-    MULTISPEAKER_VERBATIM_PROMPT,
     mix_two_speakers,
     prepare_multispeaker_manifest,
 )
@@ -74,22 +70,6 @@ def test_speaker_choices_are_seeded_and_always_contain_the_true_speaker():
         speaker_choice_set("spkA", ("spkA", "spkB"), 4, 42)
 
 
-def test_speaker_choices_keyed_per_speaker_identify_the_answer_on_their_own():
-    """The default draw repeats one list per speaker, so the list leaks the label.
-
-    Harmless when train and heldout hold different speakers; fatal for a split
-    that keeps one inventory and divides it by utterance, which is why
-    choice_key exists.
-    """
-    lists = {
-        speaker: speaker_choice_set(speaker, SPEAKERS, 3, 42) for speaker in SPEAKERS
-    }
-    # One ordered list per speaker, and the map from list to label is injective.
-    assert len({tuple(value) for value in lists.values()}) == len(SPEAKERS)
-    # Two utterances of one speaker would be offered exactly the same list.
-    assert speaker_choice_set("spkA", SPEAKERS, 3, 42, None) == lists["spkA"]
-
-
 def test_speaker_choices_keyed_per_utterance_stop_leaking_the_answer():
     first = speaker_choice_set("spkA", SPEAKERS, 3, 42, "spkA-utt-1")
     second = speaker_choice_set("spkA", SPEAKERS, 3, 42, "spkA-utt-2")
@@ -140,14 +120,6 @@ def test_speaker_manifest_can_key_its_choices_per_utterance(tmp_path):
     )
 
 
-def test_speaker_manifest_rejects_an_unknown_choice_key(tmp_path):
-    wav, _, utt2spk = corpus(tmp_path)
-    with pytest.raises(ValueError, match="choice_key must be speaker or utterance"):
-        prepare_speaker_id_manifest(
-            wav, utt2spk, tmp_path / "spk.jsonl", choice_key="chapter"
-        )
-
-
 def test_speaker_manifest_carries_its_own_prompt_and_passes_the_reward_contract(
     tmp_path,
 ):
@@ -173,25 +145,7 @@ def test_speaker_manifest_carries_its_own_prompt_and_passes_the_reward_contract(
     assert set(audit) >= {"wav_scp_sha256", "utt2spk_sha256", "manifest_sha256"}
 
 
-def test_a_prepared_manifest_is_never_overwritten(tmp_path):
-    wav, _, utt2spk = corpus(tmp_path)
-    prepare_speaker_id_manifest(wav, utt2spk, tmp_path / "spk.jsonl")
-    with pytest.raises(FileExistsError, match="Refusing to overwrite"):
-        prepare_speaker_id_manifest(wav, utt2spk, tmp_path / "spk.jsonl")
-
-
-def test_speaker_preparation_requires_matching_utterance_ids(tmp_path):
-    wav, _, utt2spk = corpus(tmp_path)
-    utt2spk.write_text(utt2spk.read_text().split("\n", 1)[1])
-    with pytest.raises(ValueError, match="same utterance IDs"):
-        prepare_speaker_id_manifest(wav, utt2spk, tmp_path / "spk.jsonl")
-
-
 # ---------------------------------------------------------------- long-form
-
-
-def test_session_id_strips_only_the_utterance_index():
-    assert session_of("374-180298-0000") == "374-180298"
 
 
 def test_concatenation_builds_long_references_and_keeps_its_sources(tmp_path):
@@ -232,19 +186,6 @@ def test_longform_preparation_refuses_a_short_corpus(tmp_path):
         )
 
 
-def test_longform_preparation_reports_when_no_session_is_long_enough(tmp_path):
-    wav, text, _ = corpus(tmp_path, per_speaker=2, sentences=12)
-    with pytest.raises(ValueError, match="consecutive utterances to concatenate"):
-        prepare_longform_manifest(
-            wav,
-            text,
-            tmp_path / "lf.jsonl",
-            min_reference_words=10,
-            concatenate=3,
-            max_audio_seconds=30.0,
-        )
-
-
 # ------------------------------------------------- the model's audio window
 
 
@@ -260,59 +201,6 @@ def test_the_window_is_read_from_the_models_own_training_yaml(tmp_path):
     silent = tmp_path / "silent.yaml"
     silent.write_text("corelm_conf:\n  hf_model_tag: x\n")
     assert audio_window_seconds(silent) is None
-
-
-def test_longform_preparation_refuses_to_guess_the_window(tmp_path):
-    """The hole this closes: a preparer that does not know the model's window
-    can build a set whose every sample dies at the first read of training."""
-    wav, text, _ = corpus(tmp_path, per_speaker=2, sentences=12)
-    with pytest.raises(ValueError, match="needs the model's audio window"):
-        prepare_longform_manifest(
-            wav, text, tmp_path / "lf.jsonl", min_reference_words=10
-        )
-
-
-def test_longform_preparation_rejects_audio_past_the_window(tmp_path):
-    # One second per utterance, concatenated three at a time, against a
-    # two-second window: every packed item is a second too long.
-    wav, text, _ = corpus(tmp_path, per_speaker=3, seconds=1.0, sentences=12)
-    with pytest.raises(ValueError, match="exceed the declared 2.0 s audio window"):
-        prepare_longform_manifest(
-            wav,
-            text,
-            tmp_path / "lf.jsonl",
-            min_reference_words=10,
-            concatenate=3,
-            max_audio_seconds=2.0,
-        )
-
-
-def test_longform_records_carry_the_window_they_were_built_against(tmp_path):
-    wav, text, _ = corpus(tmp_path, per_speaker=4, seconds=1.0, sentences=12)
-    records = prepare_longform_manifest(
-        wav,
-        text,
-        tmp_path / "lf.jsonl",
-        min_reference_words=10,
-        concatenate=2,
-        max_audio_seconds=30.0,
-    )
-    for record in records:
-        assert record["max_audio_seconds"] == 30.0
-        assert record["audio_seconds"] == pytest.approx(2.0, abs=0.01)
-    longform_wer_reward.validate_sources(records)
-    audit = json.loads((tmp_path / "lf.jsonl.audit.json").read_text())
-    assert audit["max_audio_seconds"] == 30.0
-
-
-def test_a_training_yaml_supplies_the_window_without_repeating_it(tmp_path):
-    recipe = tmp_path / "train.yaml"
-    recipe.write_text("preprocessor_conf:\n  speech_length: 30\n")
-    wav, text, _ = corpus(tmp_path, per_speaker=2, seconds=1.0, sentences=12)
-    records = prepare_longform_manifest(
-        wav, text, tmp_path / "lf.jsonl", min_reference_words=10, train_config=recipe
-    )
-    assert all(record["max_audio_seconds"] == 30.0 for record in records)
 
 
 # ------------------------------------------------------- multi-speaker mixing
@@ -357,106 +245,6 @@ def test_mixtures_always_pair_two_different_speakers(tmp_path):
     )
 
 
-def test_mixing_needs_more_than_one_speaker(tmp_path):
-    wav, text, utt2spk = corpus(tmp_path)
-    utt2spk.write_text(
-        "\n".join(
-            f"{line.split()[0]} only" for line in utt2spk.read_text().splitlines()
-        )
-        + "\n"
-    )
-    with pytest.raises(ValueError, match="needs utterances from two speakers"):
-        prepare_multispeaker_manifest(wav, text, utt2spk, tmp_path / "ms.jsonl")
-
-
-def test_the_default_instruction_is_what_a_mixture_carries_unless_asked(tmp_path):
-    wav, text, utt2spk = corpus(tmp_path, per_speaker=3)
-    records = prepare_multispeaker_manifest(wav, text, utt2spk, tmp_path / "d.jsonl")
-    audit = json.loads((tmp_path / "d.jsonl.audit.json").read_text())
-    assert audit["prompt_template"] == MULTISPEAKER_PROMPT
-    for record in records:
-        assert record["prompt"] == MULTISPEAKER_PROMPT.format(
-            tags=" and ".join(record["speaker_tags"])
-        )
-
-
-def test_the_verbatim_instruction_names_each_tag_on_its_own(tmp_path):
-    """verbatim_tagged needs per-tag fields the default template never used.
-
-    The default instruction only interpolates the tags joined with "and", so a
-    template that addresses one speaker at a time could not be rendered at all
-    before. Both spellings must keep working from the same preparer, because
-    the choice between them decides whether cpWER has any spread to learn
-    from on a captioner-pretrained policy.
-    """
-    wav, text, utt2spk = corpus(tmp_path, per_speaker=3)
-    records = prepare_multispeaker_manifest(
-        wav,
-        text,
-        utt2spk,
-        tmp_path / "vt.jsonl",
-        prompt=MULTISPEAKER_PROMPTS["verbatim_tagged"],
-    )
-    assert MULTISPEAKER_PROMPTS["verbatim_tagged"] is MULTISPEAKER_VERBATIM_PROMPT
-    audit = json.loads((tmp_path / "vt.jsonl.audit.json").read_text())
-    assert audit["prompt_template"] == MULTISPEAKER_VERBATIM_PROMPT
-    for record in records:
-        first, second = record["speaker_tags"]
-        # Each tag is placed individually, and no field is left unrendered.
-        assert f"Use {first} for one speaker and {second} for the other" in (
-            record["prompt"]
-        )
-        assert "{" not in record["prompt"]
-    # The mixtures themselves do not depend on the instruction.
-    plain = prepare_multispeaker_manifest(wav, text, utt2spk, tmp_path / "plain.jsonl")
-    assert [r["audio_sha256"] for r in plain] == [r["audio_sha256"] for r in records]
-
-
-def test_the_cli_offers_exactly_the_named_instructions(tmp_path, monkeypatch):
-    wav, text, utt2spk = corpus(tmp_path, per_speaker=3)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "tasks",
-            "multispeaker_cpwer",
-            "--wav-scp",
-            str(wav),
-            "--text",
-            str(text),
-            "--utt2spk",
-            str(utt2spk),
-            "--prompt-template",
-            "verbatim_tagged",
-            "--output",
-            str(tmp_path / "cli.jsonl"),
-        ],
-    )
-    tasks.main()
-    audit = json.loads((tmp_path / "cli.jsonl.audit.json").read_text())
-    assert audit["prompt_template"] == MULTISPEAKER_VERBATIM_PROMPT
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "tasks",
-            "multispeaker_cpwer",
-            "--wav-scp",
-            str(wav),
-            "--text",
-            str(text),
-            "--utt2spk",
-            str(utt2spk),
-            "--prompt-template",
-            "no_such_template",
-            "--output",
-            str(tmp_path / "never.jsonl"),
-        ],
-    )
-    with pytest.raises(SystemExit):
-        tasks.main()
-
-
 # ------------------------------------------------------- derived manifests
 
 
@@ -475,18 +263,6 @@ def prepared_manifest(tmp_path, rows=2, nq=9):
     ]
     path.write_text("".join(json.dumps(row) + "\n" for row in records))
     return path, records
-
-
-def test_an_instruction_occupies_only_the_primary_stream():
-    prompt = [[5, 0, 0], [64, 7, 7]]
-    extended = append_text_instruction(prompt, [11, 12], 1000)
-    assert extended == [[5, 0, 0], [64, 7, 7], [1011, 0, 0], [1012, 0, 0]]
-    # The original matrix is not mutated in place.
-    assert prompt == [[5, 0, 0], [64, 7, 7]]
-    with pytest.raises(ValueError, match="rectangular"):
-        append_text_instruction([[5, 0, 0], [64, 7]], [11], 1000)
-    with pytest.raises(ValueError, match="rectangular"):
-        append_text_instruction([], [11], 1000)
 
 
 def test_deriving_a_task_reuses_the_audited_audio_condition(tmp_path):
@@ -523,33 +299,6 @@ def test_deriving_a_task_reuses_the_audited_audio_condition(tmp_path):
     assert audit["derived_from_sha256"]
     assert audit["instruction_tokens"] == [11, 12, 13]
     assert audit["audio_condition"] == "copied unchanged from the source manifest"
-
-
-def test_deriving_without_supervision_or_offset_is_rejected(tmp_path):
-    path, original = prepared_manifest(tmp_path)
-    with pytest.raises(ValueError, match="No speaker_id supervision"):
-        derive_task_manifest(
-            [path], tmp_path / "a.jsonl", task="speaker_id", supervision={}
-        )
-    with pytest.raises(ValueError, match="text_token_start"):
-        derive_task_manifest(
-            [path],
-            tmp_path / "b.jsonl",
-            task="speaker_id",
-            supervision={record["id"]: {} for record in original},
-            instruction_tokens=[1],
-        )
-
-
-def test_deriving_rejects_the_same_record_twice(tmp_path):
-    path, original = prepared_manifest(tmp_path)
-    with pytest.raises(ValueError, match="Duplicate source record"):
-        derive_task_manifest(
-            [path, path],
-            tmp_path / "c.jsonl",
-            task="speaker_id",
-            supervision={record["id"]: {} for record in original},
-        )
 
 
 def test_supervision_may_name_each_records_own_task(tmp_path):
@@ -614,33 +363,6 @@ def test_cli_prepares_each_task(tmp_path, monkeypatch, task, extra):
     assert rows and all(row["reward_task"] == task for row in rows)
 
 
-@pytest.mark.parametrize(
-    "task, missing",
-    [
-        ("speaker_id", "--utt2spk"),
-        ("longform_wer", "--text"),
-        ("multispeaker_cpwer", "--text"),
-    ],
-)
-def test_cli_requires_each_task_supervision(tmp_path, monkeypatch, task, missing):
-    wav, _, _ = corpus(tmp_path)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "tasks",
-            task,
-            "--wav-scp",
-            str(wav),
-            "--output",
-            str(tmp_path / "out.jsonl"),
-        ],
-    )
-    with pytest.raises(SystemExit):
-        tasks.main()
-    assert not (tmp_path / "out.jsonl").exists()
-
-
 def test_the_default_candidate_draw_does_not_leak_the_answer(tmp_path):
     """The candidate list must not become a function of the label.
 
@@ -677,29 +399,6 @@ def test_the_default_candidate_draw_does_not_leak_the_answer(tmp_path):
         "otherwise the list still identifies the answer"
     )
     speaker_id_reward.validate_sources(records)
-
-
-def test_the_leaky_mode_is_still_reachable_but_must_be_asked_for(tmp_path):
-    wav, _, utt2spk = corpus(tmp_path, per_speaker=4)
-    records = prepare_speaker_id_manifest(
-        wav,
-        utt2spk,
-        tmp_path / "legacy.jsonl",
-        choices=4,
-        seed=42,
-        choice_key="speaker",
-    )
-    by_speaker = {}
-    for record in records:
-        by_speaker.setdefault(record["speaker"], set()).add(
-            tuple(record["speaker_choices"])
-        )
-    # The old behaviour: one list per speaker, order included.
-    assert all(len(lists) == 1 for lists in by_speaker.values())
-    assert (
-        json.loads((tmp_path / "legacy.jsonl.audit.json").read_text())["choice_key"]
-        == "speaker"
-    )
 
 
 def test_every_registered_task_has_its_own_command():

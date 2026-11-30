@@ -453,7 +453,7 @@ def shared_step_reward(source, generation):
 
 @pytest.mark.parametrize("objective", ["miles_ppo", "west_grpo"])
 def test_shared_step_matches_explicit_scoring_reward_and_optimizer(tmp_path, objective):
-    """Transport consolidation preserves real parameters, moments and fixed reference."""
+    """Transport consolidation keeps parameters, moments and the fixed reference."""
     pytest.importorskip("miles")
     from espnet2.rl.trainer.scoring import score_native_batch
 

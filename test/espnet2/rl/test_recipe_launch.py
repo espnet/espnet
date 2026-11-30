@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from espnet2.bin.rl_train import launch_command, parser
+from espnet2.bin.rl_train import get_parser, launch_command
 from espnet2.rl.config import ESPnetRLConfig
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -51,7 +51,7 @@ def test_shipped_one_and_two_gpu_owsm_recipes_declare_their_devices(
     assert single.train_ranks == 1 and single.rollout_replicas == 1
     assert single.collocated is True
     assert (single.prompts_per_step, single.group_size) == (32, 8)
-    args = parser().parse_args(["--config", str(conf / "rl_miles_wer_1gpu.yaml")])
+    args = get_parser().parse_args(["--config", str(conf / "rl_miles_wer_1gpu.yaml")])
     command, environment = launch_command(args, python="pinned-python")
     assert command[:3] == ["pinned-python", "-m", "espnet2.bin.rl_train"]
     assert "torch.distributed.run" not in command
@@ -77,7 +77,7 @@ def test_shipped_one_and_two_gpu_owsm_recipes_declare_their_devices(
         "--rollout-node",
         "rollout-node",
     ]
-    args = parser().parse_args(selectors + ["--data-admission", "audit.json"])
+    args = get_parser().parse_args(selectors + ["--data-admission", "audit.json"])
     assert launch_command(args, python="pinned-python")[0][:3] == [
         "pinned-python",
         "-m",
@@ -85,15 +85,15 @@ def test_shipped_one_and_two_gpu_owsm_recipes_declare_their_devices(
     ]
     # An admission receipt is optional for both launchers; the Ray selectors
     # are not.
-    assert launch_command(parser().parse_args(selectors), python="pinned-python")[0][
-        :3
-    ] == ["pinned-python", "-m", "espnet2.bin.rl_train"]
+    assert launch_command(get_parser().parse_args(selectors), python="pinned-python")[
+        0
+    ][:3] == ["pinned-python", "-m", "espnet2.bin.rl_train"]
     for dropped in ("--ray-address", "--train-node", "--rollout-node"):
         trimmed = list(selectors)
         index = trimmed.index(dropped)
         del trimmed[index : index + 2]
         with pytest.raises(ValueError, match=dropped.lstrip("-")):
-            launch_command(parser().parse_args(trimmed), python="pinned-python")
+            launch_command(get_parser().parse_args(trimmed), python="pinned-python")
 
 
 @pytest.mark.parametrize(
@@ -135,7 +135,7 @@ def test_shipped_opuslm_recipes_resolve_their_geometry_and_engine(
         if mode == "disagg_async"
         else []
     )
-    args = parser().parse_args(["--config", str(path), *selectors])
+    args = get_parser().parse_args(["--config", str(path), *selectors])
     command = launch_command(args, python="pinned-python")[0]
     assert command[2] == "espnet2.bin.rl_train"
     assert command[command.index("--worker") + 1] == ("ray" if selectors else "local")
@@ -147,8 +147,10 @@ def mock_python(tmp_path):
         "#!" + sys.executable + "\n"
         "import json,os,sys\n"
         "from pathlib import Path\n"
-        "with Path(os.environ['ROUTE_LOG']).open('a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')\n"
-        "if 'espnet2.s2t.rl.recipe' in sys.argv: print(os.environ['GENERATED_CONFIG'])\n"
+        "with Path(os.environ['ROUTE_LOG']).open('a') as f: "
+        "f.write(json.dumps(sys.argv[1:])+'\\n')\n"
+        "if 'espnet2.s2t.rl.recipe' in sys.argv: "
+        "print(os.environ['GENERATED_CONFIG'])\n"
     )
     path.chmod(0o755)
     return path

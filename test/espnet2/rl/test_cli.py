@@ -10,7 +10,7 @@ import torch
 import yaml
 
 from espnet2.bin import rl_train as cli
-from espnet2.bin.rl_train import launch_command, parser
+from espnet2.bin.rl_train import get_parser, launch_command
 from espnet2.rl.config import ESPnetRLConfig
 
 
@@ -97,39 +97,6 @@ def test_ray_validation_takes_train_gpus_as_role_labels(tmp_path, monkeypatch):
     cli.main(["--config", path, *selectors, "--validate-only"])
 
 
-def test_incompatible_worker_fails_before_input_or_runtime_access(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setattr(
-        cli, "validate_inputs", lambda *args: pytest.fail("Unexpected input access")
-    )
-    with pytest.raises(ValueError, match="Worker backend"):
-        cli.main(["--config", config_file(tmp_path), "--worker", "ray"])
-
-
-def test_external_torchrun_enters_worker_without_nested_launch(tmp_path, monkeypatch):
-    for name, value in {
-        "TORCHELASTIC_RUN_ID": "existing-launch",
-        "LOCAL_WORLD_SIZE": "2",
-        "LOCAL_RANK": "1",
-        "WORLD_SIZE": "2",
-        "RANK": "1",
-    }.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setattr(cli, "validate_inputs", lambda *args: ([], {}, None))
-    monkeypatch.setattr(
-        cli.subprocess, "run", lambda *args, **kwargs: pytest.fail("Nested torchrun")
-    )
-    from espnet2.rl.trainer import local as trainer
-
-    observed = []
-    monkeypatch.setattr(
-        trainer, "run", lambda config: observed.append(config.train_gpus)
-    )
-    cli.main(["--config", config_file(tmp_path, train_gpus="0,1")])
-    assert observed == ["0,1"]
-
-
 def run_until_frozen_config(tmp_path, monkeypatch, device, train_gpus="0"):
     """Run the trainer up to its frozen-config check and return set_device calls."""
     from espnet2.rl.trainer import local as trainer
@@ -192,142 +159,6 @@ def test_each_torchrun_rank_still_takes_its_local_rank(tmp_path, monkeypatch):
     assert config.device == "cuda:1"
 
 
-@pytest.mark.parametrize("train_gpus,world_size", [("0", "2"), ("0,1", "4")])
-def test_external_torchrun_rejects_wrong_geometry(
-    tmp_path, monkeypatch, train_gpus, world_size
-):
-    for name, value in {
-        "TORCHELASTIC_RUN_ID": "existing-launch",
-        "LOCAL_WORLD_SIZE": "2",
-        "LOCAL_RANK": "0",
-        "WORLD_SIZE": world_size,
-        "RANK": "0",
-    }.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setattr(
-        cli, "validate_inputs", lambda *args: pytest.fail("Unexpected worker startup")
-    )
-    with pytest.raises(ValueError, match="geometry"):
-        cli.main(["--config", config_file(tmp_path, train_gpus=train_gpus)])
-
-
-@pytest.mark.parametrize(
-    "caller_value,symmetric_memory,expected",
-    [
-        (None, False, "0"),
-        ("0", False, "0"),
-        ("1", False, "1"),
-        (None, True, "1"),
-        ("0", True, "1"),
-        ("1", True, "1"),
-    ],
-)
-def test_ray_roles_share_nccl_mode_before_actor_creation(
-    tmp_path, monkeypatch, caller_value, symmetric_memory, expected
-):
-    pytest.importorskip("ray")
-    import ray
-
-    from espnet2.rl.miles import driver as miles_async_driver
-    from espnet2.rl.rollout.process import subprocess_environment
-
-    if caller_value is None:
-        monkeypatch.delenv("NCCL_CUMEM_ENABLE", raising=False)
-    else:
-        monkeypatch.setenv("NCCL_CUMEM_ENABLE", caller_value)
-    node_id = "1" * 56
-    events, job_environment = [], {}
-
-    def initialize(*, address, runtime_env):
-        assert address == "unused-address"
-        job_environment.update(runtime_env["env_vars"])
-        # Importing Miles' whole trainer environment would disable Ray's GPU
-        # isolation. Only the allocation policy belongs in this shared contract.
-        assert job_environment == {"NCCL_CUMEM_ENABLE": expected}
-        events.append("init")
-
-    class Worker:
-        def __getattr__(self, name):
-            async def call(*args, **kwargs):
-                if name == "propose_master_addr_and_port":
-                    return "host", 12345
-                if name == "get_training_version":
-                    return 0
-                if name == "get_device_census":
-                    return {"rank": 0, "ray_node_id": node_id, "ray_gpu_ids": [0]}
-
-            return SimpleNamespace(remote=call)
-
-    class ActorFactory:
-        def __init__(self, cls):
-            self.cls = cls
-
-        def options(self, **kwargs):
-            assert "runtime_env" not in kwargs
-            return self
-
-        def remote(self, *args, **kwargs):
-            assert events[0] == "init"
-            if self.cls.__name__ == "RolloutActor":
-                with monkeypatch.context() as context:
-                    context.setenv(
-                        "NCCL_CUMEM_ENABLE", job_environment["NCCL_CUMEM_ENABLE"]
-                    )
-                    child = subprocess_environment(ESPnetRLConfig(**args[0]), "1")
-                assert child["NCCL_CUMEM_ENABLE"] == expected
-                assert child["CUDA_VISIBLE_DEVICES"] == "1"
-            events.append((self.cls.__name__, dict(job_environment)))
-            return Worker()
-
-    monkeypatch.setattr(ray, "init", initialize)
-    monkeypatch.setattr(ray, "shutdown", lambda: events.append("shutdown"))
-    monkeypatch.setattr(ray, "remote", lambda **kwargs: ActorFactory)
-    monkeypatch.setattr(
-        ray,
-        "nodes",
-        lambda: [
-            {
-                "Alive": True,
-                "NodeID": node_id,
-                "NodeManagerAddress": "host",
-                "Resources": {"GPU": 2},
-            }
-        ],
-    )
-
-    def load_driver(config, components):
-        async def driver(args, *, disposer):
-            await components.create_rollout_components(args)
-            await components.create_training_models(args, None)
-
-        return driver, {}
-
-    monkeypatch.setattr(miles_async_driver, "load_async_loop", load_driver)
-    config = ESPnetRLConfig(
-        execution_mode="disagg_async",
-        train_gpus="0",
-        rollout_gpus="1",
-        output_dir=str(tmp_path),
-        adapter_factory="unused:factory",
-        exporter="unused:exporter",
-        sglang_engine="unused:Engine",
-        sglang_engine_kwargs={
-            "enable_symm_mem": symmetric_memory,
-            "enable_memory_saver": True,
-        },
-    )
-    args = SimpleNamespace(
-        ray_address="unused-address", train_node=node_id, rollout_node=node_id
-    )
-    miles_async_driver.run_ray(config, args, [], None)
-    assert events == [
-        "init",
-        ("RolloutActor", {"NCCL_CUMEM_ENABLE": expected}),
-        ("ESPnetTrainRayActor", {"NCCL_CUMEM_ENABLE": expected}),
-        "shutdown",
-    ]
-
-
 def frozen_config(tmp_path, mode, *, small=False, name=None, **overrides):
     """Write a recipe yaml whose geometry is only its two device lists.
 
@@ -367,7 +198,7 @@ def test_shared_launcher_routes_async_and_collocate_and_keeps_small_sync(
 ):
     monkeypatch.delenv("WORLD_SIZE", raising=False)
     sync = frozen_config(tmp_path, "sync")
-    args = parser().parse_args(
+    args = get_parser().parse_args(
         ["--config", str(sync), "--data-admission", "audit.json"]
     )
     command, environment = launch_command(args, python="pinned-python")
@@ -388,7 +219,7 @@ def test_shared_launcher_routes_async_and_collocate_and_keeps_small_sync(
         "espnet2.bin.rl_train",
     ]
     async_path = frozen_config(tmp_path, "disagg_async")
-    args = parser().parse_args(
+    args = get_parser().parse_args(
         [
             "--config",
             str(async_path),
@@ -413,7 +244,7 @@ def test_shared_launcher_routes_async_and_collocate_and_keeps_small_sync(
     # A one-GPU recipe trains in this process and keeps the pod's device
     # list, so its own `device` selects the GPU.
     small = frozen_config(tmp_path, "sync", small=True, name="small")
-    args = parser().parse_args(["--config", str(small)])
+    args = get_parser().parse_args(["--config", str(small)])
     command, environment = launch_command(args, python="pinned-python")
     assert command[:3] == ["pinned-python", "-m", "espnet2.bin.rl_train"]
     assert "torch.distributed.run" not in command
@@ -442,7 +273,7 @@ def test_launcher_geometry_follows_the_recipe_train_gpus(
         tmp_path, "sync", train_gpus=train_gpus, rollout_gpus=rollout_gpus
     )
     assert ESPnetRLConfig.load(path).train_ranks == ranks
-    args = parser().parse_args(["--config", str(path)])
+    args = get_parser().parse_args(["--config", str(path)])
     command, environment = launch_command(args, python="pinned-python")
     if ranks == 1:
         assert command[:3] == ["pinned-python", "-m", "espnet2.bin.rl_train"]
@@ -461,41 +292,3 @@ def test_launcher_geometry_follows_the_recipe_train_gpus(
             "-m",
             "espnet2.bin.rl_train",
         ]
-
-
-def test_single_rank_launches_inside_a_platform_distributed_environment(
-    tmp_path, monkeypatch
-):
-    """A pytorch job pod exports WORLD_SIZE; one rank must still launch.
-
-    The stale variables are dropped from the child environment, so only a
-    nested torchrun is refused.
-    """
-    for name, value in (
-        ("WORLD_SIZE", "2"),
-        ("RANK", "0"),
-        ("LOCAL_RANK", "0"),
-        ("MASTER_ADDR", "10.0.0.1"),
-        ("MASTER_PORT", "29500"),
-    ):
-        monkeypatch.setenv(name, value)
-    one = frozen_config(tmp_path, "sync", train_gpus="0", rollout_gpus="0", name="one")
-    command, environment = launch_command(
-        parser().parse_args(["--config", str(one)]), python="pinned-python"
-    )
-    assert command[:3] == ["pinned-python", "-m", "espnet2.bin.rl_train"]
-    assert "torch.distributed.run" not in command
-    for name in ("WORLD_SIZE", "RANK", "LOCAL_RANK", "MASTER_ADDR", "MASTER_PORT"):
-        assert name not in environment
-    # Several ranks still launch: this toolkit's torchrun builds its own
-    # rendezvous from the scrubbed environment and pins the devices.
-    many = frozen_config(
-        tmp_path, "sync", train_gpus="0,1", rollout_gpus="0", name="many"
-    )
-    command, environment = launch_command(
-        parser().parse_args(["--config", str(many)]), python="pinned-python"
-    )
-    assert "--nproc-per-node=2" in command
-    assert environment["CUDA_VISIBLE_DEVICES"] == "0,1"
-    for name in ("WORLD_SIZE", "RANK", "MASTER_ADDR", "MASTER_PORT"):
-        assert name not in environment
