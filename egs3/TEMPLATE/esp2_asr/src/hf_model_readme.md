@@ -29,7 +29,11 @@ ${model_detail_section}
 ## Usage
 
 ```python
-${usage_python}
+from espnet3.publication import InferenceModel
+
+model = InferenceModel.from_pretrained(${usage_model_args})
+result = model({"speech": "speech.wav"})
+print(result["text"])
 ```
 
 ## Packaging

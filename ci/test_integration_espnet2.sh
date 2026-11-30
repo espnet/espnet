@@ -359,6 +359,27 @@ if [ "${task}" == "enh" ] || [ "${task}" == "all" ]; then
             ./run.sh --ngpu 0 --stage 2 --stop-stage 10 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" --enh-args "--num_workers 0"
             ./run.sh --ngpu 0 --stage 6 --stop-stage 10 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" \
                 --enh_config conf/train_with_chunk_iterator_debug.yaml --enh-args "--num_workers 0"
+
+            echo "==== feats_type=${t} diffusion model: inference split by line count ==="
+            # A diffusion model draws its noise sequentially within a job, so enh.sh
+            # splits its inference by line count also with --split_by_length true.
+            # On train_nodev (4 keys) with 3 jobs the line and the length split differ.
+            ./run.sh --ngpu 0 --stage 6 --stop-stage 7 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" \
+                --enh_config conf/train_diffusion_debug.yaml --enh_tag diffusion_debug --enh-args "--num_workers 0" \
+                --test_sets train_nodev --inference_nj 3
+            _dset=dump/${t}/train_nodev
+            _logdir=exp/enh_diffusion_debug/enhanced_train_nodev/logdir
+            utils/split_scp.pl "${_dset}/wav.scp" "${_logdir}"/by_line.{1,2,3}.scp
+            scripts/utils/split_by_length.sh "${_dset}/wav.scp" "${_dset}/utt2num_samples" "${_logdir}"/by_length.{1,2,3}.scp
+            _splits_differ=false
+            for n in 1 2 3; do
+                diff "${_logdir}/keys.${n}.scp" "${_logdir}/by_line.${n}.scp"
+                cmp -s "${_logdir}/by_line.${n}.scp" "${_logdir}/by_length.${n}.scp" || _splits_differ=true
+            done
+            if ! "${_splits_differ}"; then
+                echo "The line and the length split of ${_dset} coincide; the check above proves nothing" >&2
+                exit 1
+            fi
         done
         # Remove generated files in order to reduce the disk usage
         rm -rf exp dump data
@@ -489,6 +510,70 @@ if [ "${task}" == "lid" ] || [ "${task}" == "all" ]; then
     echo "==== [ESPnet2] LID ==="
     ./run.sh --stage 1 --stop_stage 4 --python "${python}"
     ./run.sh --stage 5 --stop_stage 8 --python "${python}"
+    # Remove generated files in order to reduce the disk usage
+    rm -rf exp dump data
+    cd "${cwd}"
+fi
+
+if [ "${task}" == "diar" ] || [ "${task}" == "all" ]; then
+    # [ESPnet2] test diar1 recipe: two-speaker mixtures simulated from mini_an4
+    cd ./egs2/mini_an4/diar1
+    gen_dummy_coverage
+    echo "==== [ESPnet2] DIAR ==="
+    # EEND: data, training, inference, scoring and packing
+    ./run.sh --ngpu 0 --stage 1 --stop-stage 8 --skip_packing false --python "${python}" \
+        --diar-args "--num_workers 0"
+    # EEND-EDA: the number of speakers is estimated by the attractors
+    ./run.sh --ngpu 0 --stage 5 --stop-stage 7 --python "${python}" \
+        --diar_config conf/train_diar_eda_debug.yaml --inference_config conf/decode_diar_eda.yaml \
+        --diar-args "--num_workers 0"
+    # Batched inference gives every recording what it gets alone (11 recordings
+    # of different lengths, batches of 4)
+    local/check_batch_inference.sh --python "${python}" \
+        exp/diar_train_diar_debug_raw_num_workers0 conf/decode_diar.yaml dump/raw/train
+    local/check_batch_inference.sh --python "${python}" \
+        exp/diar_train_diar_eda_debug_raw_num_workers0 conf/decode_diar_eda.yaml dump/raw/train
+    # Causal VAD (num_spk 1, causal TCN, STFT without centring) on the same
+    # mixtures labelled with the union of the speech. It recomputes the feature
+    # statistics in exp/diar_stats_16k, so it runs after the EEND models.
+    ./run.sh --ngpu 0 --stage 2 --stop-stage 7 --python "${python}" --num_spk 1 \
+        --train_set train_vad --valid_set test_vad --test_sets test_vad \
+        --diar_config conf/train_vad_tcn_causal_debug.yaml --inference_config conf/decode_vad.yaml \
+        --diar-args "--num_workers 0"
+    local/check_batch_inference.sh --python "${python}" \
+        exp/diar_train_vad_tcn_causal_debug_raw_num_workers0 conf/decode_vad.yaml dump/raw/train_vad
+    # The prediction of a frame does not change when later samples are removed
+    ${python} local/check_causal_inference.py \
+        exp/diar_train_vad_tcn_causal_debug_raw_num_workers0 dump/raw/train_vad/wav.scp
+    # frontia_vad_v1's scoring on this VAD: --collar reaches the report, and a
+    # smaller threshold grid leaves no result of the larger one
+    vad_exp=$(pwd)/exp/diar_train_vad_tcn_causal_debug_raw_num_workers0
+    vad_dump=$(pwd)/dump/raw
+    (
+        cd ../../frontia_vad_v1/diar1
+        # path.sh puts utils/ (run.pl) on PATH, then activates the venv, whose
+        # activate restores the PATH it saved at the first activation and drops
+        # utils/ again; tools/extra_path.sh (md-eval.pl) comes after and stays
+        . ./path.sh
+        export PATH="${PWD}/utils:${PATH}"
+        local/score.sh --nj 2 --collar 0.25 --thresholds "0.4 0.6" --medians 1 \
+            --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
+        grep -q "collar 0.25" "${vad_exp}/RESULTS_vad.md"
+        local/score.sh --nj 1 --collar 0.25 --thresholds 0.6 --medians 1 \
+            --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
+        results=("${vad_exp}"/diarized_test_vad/scoring/result_th*_med*_collar0.25)
+        [ "${#results[@]}" -eq 1 ] && [ "${results[0]##*/}" = result_th0.6_med1_collar0.25 ]
+    )
+    # Dual-mode VAD (one set of weights, look-ahead 0 and 6 frames): online it reads
+    # no future sample; offline it reads exactly 6 frames ahead
+    ./run.sh --ngpu 0 --stage 5 --stop-stage 7 --python "${python}" --num_spk 1 \
+        --train_set train_vad --valid_set test_vad --test_sets test_vad \
+        --diar_config conf/train_vad_tcn_dualmode_debug.yaml --inference_config conf/decode_vad.yaml \
+        --diar-args "--num_workers 0"
+    for look_ahead in 0 6; do
+        ${python} local/check_causal_inference.py --look_ahead "${look_ahead}" \
+            exp/diar_train_vad_tcn_dualmode_debug_raw_num_workers0 dump/raw/train_vad/wav.scp
+    done
     # Remove generated files in order to reduce the disk usage
     rm -rf exp dump data
     cd "${cwd}"
