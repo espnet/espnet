@@ -338,7 +338,6 @@ test = [
   "pytest-timeouts>=1.2.1",
   "pytest-pythonpath>=0.7.3",
   "pytest-cov>=2.7.1",
-  "mock>=2.0.0",
   "jsondiff>=2.0.0",
   "black",
   "isort",
