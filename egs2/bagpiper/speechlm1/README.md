@@ -605,6 +605,43 @@ one-H100 profile has five-update GPU-loop evidence with the reviewed assets;
 its CPU checkpoint audit and bounded greedy evaluation also passed. The
 corresponding two-H100 profile passed the same engineering checks.
 
+### Held-out QA evaluation on MMAU test-mini
+
+AVQA is the QA training set; QA quality is scored on MMAU test-mini, 1,000
+multiple-choice items over sound, music and speech
+([`gamma-lab-umd/MMAU-test-mini`](https://huggingface.co/datasets/gamma-lab-umd/MMAU-test-mini),
+CC BY-NC 4.0). `local/prepare_mmau_test_mini.sh` downloads its parquet at a
+pinned revision, checks the hash and writes the held-out manifest:
+
+```bash
+local/prepare_mmau_test_mini.sh --output-dir "$QA_WORK/mmau"
+```
+
+This creates `mmau/test_mini.jsonl`, its audit file and `mmau/audio/`. Pass
+`--data-input /path/to/test_mini.parquet` to reuse a local copy of the same file.
+Option letters are stripped from the choices and the answer, as the official MMAU
+matcher expects, and each item keeps MMAU's task, category, sub-category and
+difficulty so `summary.json` also reports accuracy `by_category`.
+
+The default `--qa-template bagpiper` writes the native prompt of the WEST-aligned
+profile, scored with `--qa-protocol bagpiper_native`. For the main templates
+prepare with `--qa-template default` and score with `--qa-protocol west`; the
+evaluator rejects a manifest whose template does not match the protocol. Set the
+manifest as `eval_manifest` of the run, or pass it to the evaluator:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m espnet2.speechlm.model.speechlm.rl.bagpiper.evaluate \
+  --config /path/to/run/frozen_config.json \
+  --checkpoint /path/to/run/step-001000.native.pth --policy-step 1000 \
+  --manifest "$QA_WORK/mmau/test_mini.jsonl" --output "$QA_WORK/mmau_step1000" \
+  --qa-protocol bagpiper_native --temperature 0 --samples 1 \
+  --max-new-tokens 2048 --audio-seconds 30 --device cuda:0
+```
+
+Decoding is greedy with up to 2,048 new tokens and every clip cut to its first
+30 s. Check `count == 1000` in `summary.json`; truncated and unresolved answers
+stay in the denominator.
+
 ### Two-speaker ASR from a captioner policy
 
 `multispeaker_cpwer` is flat wherever the response is worse than silence, which
@@ -686,8 +723,16 @@ B) that update 50 did not. It does not separate voice from recording channel: in
 LibriSpeech one speaker largely means one recording setup. Training ran 150 updates;
 the update-150 checkpoint was not evaluated on held-out data.
 
-**AVQA multiple-choice QA** (WEST-aligned setting of `rl_west_4gpu.yaml`, 1000
-updates): native-protocol accuracy went from 73.9% to 75.0% (+1.1 pp), peaking at
-76.2% at update 900. The paired 95% interval at update 1000 is [-1.26, +3.46] pp and includes zero; only
-update 900's [+0.01, +4.59] pp excludes it, with no correction for the ten
-evaluations. This is consistent with a small gain but does not establish one.
+**Multiple-choice audio QA, trained on AVQA and scored on MMAU test-mini**
+(WEST-aligned setting of `rl_west_4gpu.yaml`, 1000 updates). Accuracy on the 1,000
+MMAU test-mini items, native prompt and answer protocol, greedy, prepared as in
+[Held-out QA evaluation on MMAU test-mini](#held-out-qa-evaluation-on-mmau-test-mini):
+
+| Update | 0 | 100 | 900 | 1000 |
+| --- | ---: | ---: | ---: | ---: |
+| MMAU test-mini accuracy | 73.9% | 72.4% | 76.2% | 75.0% |
+
+The paired 95% interval of the change at update 1000 (+1.1 pp) is [-1.26, +3.46] pp
+and includes zero; only update 900's (+2.3 pp, [+0.01, +4.59] pp) excludes it, with
+no correction for the ten evaluations. This is consistent with a small gain but
+does not establish one.
