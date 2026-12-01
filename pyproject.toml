@@ -333,7 +333,6 @@ dev = [
   "pre-commit",
   "pytest>=7.0.0,<8.4.0",
   "pytest-cov>=2.7.1",
-  "isort",
 ]
 
 test = [
@@ -346,7 +345,6 @@ test = [
   "pytest-cov>=2.7.1",
   "jsondiff>=2.0.0",
   "black",
-  "isort",
   "h5py>=2.10.0",
   "gradio",
   "playwright",
@@ -402,6 +400,7 @@ line-length = 88
 # Rules are added a group at a time, after the tree passes them.
 #   E, W: pycodestyle. E203 and E231 conflict with black's formatting.
 #   F: pyflakes, including undefined names in __all__ (F822)
+#   I: isort import sorting, replacing the standalone isort hook.
 #   PLE: pylint errors, including non-string items in __all__ (PLE0604)
 #   B002-B005, B011-B022, B025-B026, B029-B035, B039: bugbear rules for code
 #     that does not do what it reads as (lstrip with a word, assert False
@@ -428,7 +427,7 @@ line-length = 88
 # `# noqa: F822`.
 preview = true
 select = [
-  "E", "W", "F", "PLE",
+  "E", "W", "F", "I", "PLE",
   "B002", "B003", "B004", "B005", "B011", "B012", "B013", "B014", "B015",
   "B016", "B017", "B018", "B019", "B020", "B021", "B022", "B025", "B026",
   "B029", "B030", "B031", "B032", "B033", "B034", "B035", "B039",

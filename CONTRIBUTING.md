@@ -153,8 +153,9 @@ Models published on Zenodo are legacy. To port one to the Hub, run
       your machine
 - [ ] code style is clean: `pre-commit run --all-files`
 
-`black` and `isort` are applied automatically by `pre-commit.ci`, so formatting alone will
-not block your PR. Running `pre-commit` yourself just avoids the extra commit.
+`black` is applied automatically by `pre-commit.ci`, and `ruff` checks import
+sorting as well as lint rules. Running `pre-commit` yourself avoids the extra
+commit.
 
 ESPnet3 recipes (`egs3`) have no `db.sh`, `cmd.sh` or shared shell stages; the equivalent
 settings live in the recipe's `conf/*.yaml`. The rest of the checklist still applies.
@@ -293,7 +294,7 @@ ${python} run.py \
 
 ### 5.1 Configuration files
 
-- [setup.cfg](setup.cfg) configures pytest and isort.
+- [setup.cfg](setup.cfg) configures pytest.
 - [pyproject.toml](pyproject.toml) configures ruff under `[tool.ruff]`.
 - [.github/workflows](.github/workflows/) configures GitHub Actions (unit tests,
   integration tests).
