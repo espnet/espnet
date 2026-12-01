@@ -38,7 +38,11 @@ if [ ! -d "${leaderboard_dir}/.git" ]; then
     git clone -q https://github.com/huggingface/open_asr_leaderboard.git "${leaderboard_dir}"
 fi
 git -C "${leaderboard_dir}" checkout -q "${leaderboard_commit}"
-export PYTHONPATH=${PWD}/${leaderboard_dir}${PYTHONPATH:+:${PYTHONPATH}}
+# Only its normalizer package goes on PYTHONPATH: the repository root also holds a
+# directory per model library (transformers/, espnet/, ...) that would shadow them.
+mkdir -p "${leaderboard_dir}_path"
+ln -sfn "${PWD}/${leaderboard_dir}/normalizer" "${leaderboard_dir}_path/normalizer"
+export PYTHONPATH=${PWD}/${leaderboard_dir}_path${PYTHONPATH:+:${PYTHONPATH}}
 
 pids=()
 for entry in ${datasets}; do
