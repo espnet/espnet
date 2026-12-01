@@ -151,6 +151,10 @@ train = [
   "datasets",
   "dask[distributed]",
   "dask_jobqueue",
+  # SQL index over omniio dumps (espnet3/components/data/omniio_dataset.py).
+  # 1.1 is the floor: earlier versions ignore file_search_path, which resolves
+  # the queries' relative paths against the dump root.
+  "duckdb>=1.1",
 ]
 # Two of the packages below are ESPnet-maintained forks of projects whose
 # upstream releases do not work here, published to PyPI under their own names:
@@ -416,36 +420,3 @@ select = [
   "B005", "B011", "B015", "B017", "B018", "B020", "B034",
 ]
 ignore = ["E741"]
-
-[tool.ruff.lint.per-file-ignores]
-# Recipe local/ scripts not yet cleaned up for the rules added after the
-# bug-class set, each with the rules it still breaks. Remove a code or a line
-# as it is fixed; do not add new ones. E9, F63, F7, F82 and PLE are on for
-# these scripts too.
-"egs2/ameboshi/*/local/**" = ["F401", "F841"]
-"egs2/clotho_v2/*/local/**" = ["F401", "F841"]
-"egs2/cmu_kids/*/local/**" = ["F841"]
-"egs2/easycom/*/local/**" = ["F401", "F403", "F405", "F541", "F811", "F841"]
-"egs2/edacc/*/local/**" = ["F401", "F841"]
-"egs2/itako/*/local/**" = ["F401", "F841"]
-"egs2/kiritan/*/local/**" = ["F401", "F841"]
-"egs2/lrs2/*/local/**" = ["F401", "F403", "F405", "F841"]
-"egs2/lrs3/*/local/**" = ["F401", "F403", "F405", "F541", "F811", "F841"]
-"egs2/m4singer/*/local/**" = ["F401", "F841"]
-"egs2/microsoft_speech/*/local/**" = ["F401", "F841"]
-"egs2/misp2021/*/local/**" = ["F401", "F841"]
-"egs2/natsume/*/local/**" = ["F841"]
-"egs2/nit_song070/*/local/**" = ["F401", "F841"]
-"egs2/opencpop/*/local/**" = ["F401", "F841"]
-"egs2/pjs/*/local/**" = ["F401", "F841"]
-"egs2/powsm/*/local/**" = ["F401", "F402", "F541", "F811", "F841"]
-"egs2/rats/*/local/**" = ["F401", "F841"]
-"egs2/sdsv21/*/local/**" = ["F401", "F841"]
-"egs2/seame/*/local/**" = ["F841"]
-"egs2/slue-voxceleb/*/local/**" = ["F401", "F841"]
-"egs2/slue-voxpopuli/*/local/**" = ["F401", "F841"]
-"egs2/swbd/*/local/**" = ["F401", "F841"]
-"egs2/tedx_spanish_openslr67/*/local/**" = ["F841"]
-"egs2/totonac/*/local/**" = ["F401", "F841"]
-"egs2/uslu14/*/local/**" = ["F401", "F841"]
-"egs2/voxceleb/*/local/**" = ["F401", "F841"]
