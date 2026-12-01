@@ -74,7 +74,7 @@ def test_embedding_extraction_returns_one_vector_per_utterance(scorer):
 def test_missing_checkpoint_is_reported(tmp_path: Path):
     save_espnet_config(TASK, OmegaConf.create({"model": MODEL_CONF}), str(tmp_path))
 
-    with pytest.raises(Exception):
+    with pytest.raises(FileNotFoundError, match="missing.pth"):
         ESPnet2Speech2Score(
             train_config=str(tmp_path / "config.yaml"),
             model_file=str(tmp_path / "missing.pth"),
@@ -210,5 +210,5 @@ def test_runner_rejects_non_finite_audio():
     bad = wav.copy()
     bad[10] = np.nan
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="finite"):
         _run([{"speech": wav, "speech2": bad}], _trial_scorer())
