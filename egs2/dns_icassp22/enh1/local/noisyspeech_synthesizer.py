@@ -34,6 +34,8 @@ from scipy import signal
 import utils
 
 MAXTRIES = 50
+MAX_INCOMPLETE_AUDIO_BUILDS = 50
+DEFAULT_MAX_LOW_ACTIVITY_ATTEMPTS = 500
 MAXFILELEN = 100
 
 
@@ -91,6 +93,9 @@ def build_audio(is_clean, params, index, audio_samples_length=-1):
         input_audio, fs_input = audioread(source_files[idx])
         if input_audio is None:
             sys.stderr.write("WARNING: Cannot read file: %s\n" % source_files[idx])
+            # An unreadable file uses up a try, as a clipped one does, so the
+            # loop ends when no file in source_files can be read.
+            tries_left -= 1
             continue
         if fs_input != fs_output:
             input_audio = librosa.resample(input_audio, fs_input, fs_output)
@@ -132,18 +137,24 @@ def build_audio(is_clean, params, index, audio_samples_length=-1):
 
 
 def gen_audio(is_clean, params, index, audio_samples_length=-1):
-    """Calls build_audio() to get an audio signal, and verify that it meets the
-    activity threshold"""
+    """Build an audio signal that satisfies the length and activity targets."""
 
     clipped_files = []
     low_activity_files = []
     if audio_samples_length == -1:
         audio_samples_length = int(params["audio_length"] * params["fs"])
     if is_clean:
+        source_type = "clean speech"
         activity_threshold = params["clean_activity_threshold"]
     else:
+        source_type = "noise"
         activity_threshold = params["noise_activity_threshold"]
+    max_low_activity_attempts = params.get(
+        "max_low_activity_attempts", DEFAULT_MAX_LOW_ACTIVITY_ATTEMPTS
+    )
 
+    incomplete_builds = 0
+    low_activity_attempts = 0
     while True:
         audio, source_files, new_clipped_files, index = build_audio(
             is_clean, params, index, audio_samples_length
@@ -151,18 +162,30 @@ def gen_audio(is_clean, params, index, audio_samples_length=-1):
 
         clipped_files += new_clipped_files
         if len(audio) < audio_samples_length:
+            incomplete_builds += 1
+            if incomplete_builds >= MAX_INCOMPLETE_AUDIO_BUILDS:
+                raise RuntimeError(
+                    f"Could not build {audio_samples_length} samples of "
+                    f"{source_type} after {incomplete_builds} incomplete builds. "
+                    "Check that the source audio is readable and unclipped."
+                )
             continue
 
-        if activity_threshold == 0.0:
-            break
+        if (
+            activity_threshold == 0.0
+            or activitydetector(audio=audio) > activity_threshold
+        ):
+            return audio, source_files, clipped_files, low_activity_files, index
 
-        percactive = activitydetector(audio=audio)
-        if percactive > activity_threshold:
-            break
-        else:
-            low_activity_files += source_files
-
-    return audio, source_files, clipped_files, low_activity_files, index
+        low_activity_files += source_files
+        low_activity_attempts += 1
+        if low_activity_attempts >= max_low_activity_attempts:
+            raise RuntimeError(
+                f"{source_type.capitalize()} did not exceed activity threshold "
+                f"{activity_threshold} after {low_activity_attempts} attempts. "
+                "Check the source audio, activity threshold, or "
+                "max_low_activity_attempts in the recipe configuration."
+            )
 
 
 def main_gen_single_process(params, proc_idx, st_idx, ed_idx, total_procs):
@@ -363,14 +386,12 @@ def main_body():
     if cfg["speech_dir"] != "None":
         clean_dir = cfg["speech_dir"]
     if not os.path.exists(clean_dir):
-        assert False, "Clean speech data is required"
+        raise AssertionError("Clean speech data is required")
 
     noise_dir = os.path.join(os.path.dirname(__file__), "datasets/noise")
 
     if cfg["noise_dir"] != "None":
         noise_dir = cfg["noise_dir"]
-    if not os.path.exists:
-        assert False, "Noise data is required"
 
     params["n_jobs"] = int(cfg["nj"])
     params["fs"] = int(cfg["sampling_rate"])
@@ -415,6 +436,11 @@ def main_body():
     params["is_test_set"] = utils.str2bool(cfg["is_test_set"])
     params["clean_activity_threshold"] = float(cfg["clean_activity_threshold"])
     params["noise_activity_threshold"] = float(cfg["noise_activity_threshold"])
+    params["max_low_activity_attempts"] = int(
+        cfg.get("max_low_activity_attempts", DEFAULT_MAX_LOW_ACTIVITY_ATTEMPTS)
+    )
+    if params["max_low_activity_attempts"] < 1:
+        raise ValueError("max_low_activity_attempts must be a positive integer")
     params["snr_lower"] = int(cfg["snr_lower"])
     params["snr_upper"] = int(cfg["snr_upper"])
 
@@ -504,6 +530,10 @@ def main_body():
         shuffle(noisefilenames)
         params["noisefilenames"] = noisefilenames
     else:
+        # No noise files from noise_csv or directly under noise_dir: the
+        # subdirectories of noise_dir are the only remaining source.
+        if not os.path.exists(noise_dir):
+            raise AssertionError("Noise data is required")
         noisedirs = glob.glob(os.path.join(noise_dir, "*"))
         if cfg["noise_types_excluded"] != "None":
             dirstoexclude = cfg["noise_types_excluded"].split(",")

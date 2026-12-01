@@ -1,7 +1,8 @@
 import time
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
+import torch
 from typeguard import typechecked
 
 from espnet2.sds.asr.espnet_asr import ESPnetASRModel
@@ -392,5 +393,5 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
             change,
         )
 
-    def collect_feats():
-        return None
+    def collect_feats(self, **batch) -> Dict[str, torch.Tensor]:
+        return {}
