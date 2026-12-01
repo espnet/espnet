@@ -37,3 +37,13 @@ repos:
     hooks:
     -   id: ruff-check
         # Rules and excluded paths are in [tool.ruff] in pyproject.toml.
+
+-   repo: local
+    hooks:
+    -   id: check-mutated-defaults
+        name: check mutated default arguments
+        # Reject changes to shared defaults in staged Python files.
+        entry: python ci/check_mutated_defaults.py
+        language: python
+        types: [python]
+        exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)

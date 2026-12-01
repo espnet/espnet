@@ -15,6 +15,12 @@ echo "::group::=== Run ruff ==="
 "$(dirname $0)"/test_ruff.sh
 echo "::endgroup::"
 
+# Check the full repository in the required CI jobs.
+# The pre-commit hook checks changed files.
+echo "::group::=== Check mutated default arguments ==="
+python3 ci/check_mutated_defaults.py --repo .
+echo "::endgroup::"
+
 # test/espnet2/layers/test_create_adapter*.py build an S3prlFrontend at import
 # time, so the hubert_base checkpoint is fetched during pytest collection. When
 # huggingface.co rate limits the download, s3prl writes the HTML error page to
