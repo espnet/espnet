@@ -46,7 +46,7 @@ and offers its model choices:
 
 ## How a turn runs
 
-The microphone streams to the VAD in chunks of 0.1 s. The VAD is a
+The microphone streams to the VAD in chunks of 0.25 s. The VAD is a
 `TurnDetector` per session and runs on the CPU: ZeroGPU attaches a GPU only
 while a `@spaces.GPU` function runs, and the chunks arrive between those
 calls. When the VAD finds the end of a turn, one GPU call (`respond`) runs ASR,

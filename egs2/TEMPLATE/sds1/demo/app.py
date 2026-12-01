@@ -565,10 +565,11 @@ with gr.Blocks(title=TITLE) as demo:
         listen,
         [session_state, mic, vad_choice, gen_state],
         [session_state, turn_audio, latency, status, pending_turn],
-        # a chunk every 0.1 s: the VAD's decision waits at most this long;
-        # one live session at a time, capped so an idle tab cannot hold the slot;
-        # hide per-chunk progress so outputs do not flicker at 10 Hz
-        stream_every=0.1,
+        # a chunk every 0.25 s (4 POSTs/s) keeps HF Space proxy traffic low
+        # while adding little latency; one live session at a time, capped so
+        # an idle tab cannot hold the slot; hide per-chunk progress to avoid
+        # output flicker
+        stream_every=0.25,
         concurrency_limit=1,
         time_limit=300,
         show_progress="hidden",
