@@ -371,7 +371,7 @@ def test_partial_dump_is_not_complete(tmp_path):
         files[-1].write_text(f"text {i}")
     files[2] = tmp_path / "missing.txt"
     ids = [f"t{i}" for i in range(4)]
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="One or more workers failed"):
         dump_blob(
             path,
             "text",
