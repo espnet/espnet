@@ -121,6 +121,8 @@ TTS_CHOICES = {
 TITLE = "Spoken dialogue"
 STATUS_IDLE = "**Status:** ⚪ Press Record to start"
 STATUS_LISTENING = "**Status:** 🟢 Listening — speak now"
+STATUS_THINKING = "**Status:** ⏳ Thinking..."
+STATUS_THINKING_FIRST = "**Status:** ⏳ Thinking... (warming up the GPU)"
 STATUS_PLAYING = "**Status:** 🔊 Playing reply (mic muted)..."
 DESCRIPTION = f"""# Spoken dialogue
 
@@ -228,6 +230,46 @@ for _kind, _choices in (
     ("vad", VAD_CHOICES),
 ):
     model(_kind, next(iter(_choices)))
+# Warm CPU-side lazy caches (g2p_en / NLTK tagger) at startup rather than on
+# the first user turn.
+try:
+    model("tts", next(iter(TTS_CHOICES))).text2speech.preprocess_fn(
+        "<warmup>", {"text": "Hello."}
+    )
+except Exception:
+    pass
+
+_warmed = False
+_warmup_lock = threading.Lock()
+
+
+@spaces.GPU(duration=20)
+def _warmup_on_gpu(asr_choice, llm_choice, tts_choice):
+    """Run one tiny pass through the GPU models so CUDA is warm before turn 1."""
+    model("asr", asr_choice).forward(np.zeros(TARGET_SR, dtype=np.float32))
+    for _ in model("llm", llm_choice).stream(
+        [
+            {"role": "system", "content": "Reply with one word."},
+            {"role": "user", "content": "Hi"},
+        ]
+    ):
+        pass
+    model("tts", tts_choice).forward("Hi.")
+
+
+def warmup(asr_choice, llm_choice, tts_choice):
+    """Warm up the GPU once when recording starts, while the user speaks."""
+    global _warmed
+    if _warmed or DEVICE == "cpu":
+        return
+    with _warmup_lock:
+        if _warmed:
+            return
+        _warmed = True
+    try:
+        _warmup_on_gpu(asr_choice, llm_choice, tts_choice)
+    except Exception:
+        _warmed = False
 
 
 # ------------------------------------------------------------------- one turn
@@ -290,6 +332,8 @@ class Session:
         self.mute_until = 0.0  # time.time() until which the reply plays
         self.logged_input = False
         self.status = None
+        self.busy = False
+        self.turns_done = 0
 
 
 def _status(session, target):
@@ -314,21 +358,21 @@ def _int16(samples):
     return (samples.astype(np.int64) >> max(shift, 0)).astype(np.int16)
 
 
-def _timings(seconds, vad, turn, heard):
+def _timings(seconds, endpoint_delay_s, turn, heard):
     """The turn, then its stages and their milliseconds, VAD's wait first."""
     rows = [
         ["turn (s of audio)", round(len(turn) / TARGET_SR, 2)],
         ["ASR heard", heard or "(no words: not answered)"],
-        ["VAD (end of turn)", round(vad.endpoint_delay_s * 1000)],
+        ["VAD (end of turn)", round(endpoint_delay_s * 1000)],
     ]
     rows += [[stage, round(s * 1000)] for stage, s in seconds.items()]
     return rows
 
 
-def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=None):
-    """Feed one microphone chunk to the VAD; answer the turn when it ends."""
+def listen(session, chunk, vad_choice, gen=None):
+    """Feed one microphone chunk to the VAD; hand off a finished turn to answer."""
     if chunk is None:
-        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
     if session is None or session.vad_choice != vad_choice:
         prev = session
         session = Session(vad_choice)
@@ -337,6 +381,8 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
             session.mute_until = prev.mute_until
             session.logged_input = prev.logged_input
             session.status = prev.status
+            session.busy = prev.busy
+            session.turns_done = prev.turns_done
     rate, samples = chunk
     if not session.logged_input:
         # the Space's log shows what the browser sends, once per session
@@ -346,22 +392,23 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
             f"{np.asarray(samples).dtype}, shape {np.asarray(samples).shape}",
             flush=True,
         )
+    if session.busy:
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
     if time.time() < session.mute_until:
         # the reply is playing: what the microphone hears now is the reply
         return (
             session,
             gr.skip(),
             gr.skip(),
-            gr.skip(),
-            gr.skip(),
             _status(session, STATUS_PLAYING),
+            gr.skip(),
         )
     status_out = _status(session, STATUS_LISTENING)
     if session.vad.sample_rate not in (None, int(rate)):
         session.vad.reset()
     turn = session.vad.forward(_int16(samples), int(rate))
     if turn is None:
-        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip(), status_out
+        return session, gr.skip(), gr.skip(), status_out, gr.skip()
     sent = (TARGET_SR, _int16(turn))
     peak = float(np.abs(turn).max()) if len(turn) else 0.0
     if peak < QUIET_PEAK:
@@ -375,46 +422,68 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
             ["turn (s of audio)", round(len(turn) / TARGET_SR, 2)],
             ["ASR heard", f"(too quiet: peak {peak:.3f} < {QUIET_PEAK}, not sent)"],
         ]
-        return session, gr.skip(), gr.skip(), sent, rows, status_out
+        return session, sent, rows, status_out, gr.skip()
     forced = bool((session.vad.last_turn or {}).get("forced"))
     if forced or len(turn) / TARGET_SR >= MAX_SECS:
         gr.Warning(
             f"A turn is cut at {MAX_SECS} s; wait for the reply before continuing."
         )
-    turn_gen = gen[0] if gen is not None else None
-    heard, reply, audio, seconds = respond(
-        turn, session.history, asr_choice, llm_choice, tts_choice
-    )
-    if gen is not None and gen[0] != turn_gen:
-        # New conversation was clicked while respond() was running
-        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
-    rows = _timings(seconds, session.vad, turn, heard)
-    # one line per turn in the Space's log: what was cut, heard and replied
-    print(
-        f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak {peak:.3f}, "
-        f"{asr_choice} / {llm_choice}: heard {heard!r} -> reply {reply!r}; "
-        + ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in seconds.items()),
-        flush=True,
-    )
-    if not heard or audio is None:
-        # nothing recognised, or nothing replied: no turn to add
-        return session, gr.skip(), gr.skip(), sent, rows, status_out
-    session.history += [
-        {"role": "user", "content": heard},
-        {"role": "assistant", "content": reply},
-    ]
-    # ignore the microphone while the reply plays, and start the next turn
-    # afresh after it
-    session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
-    session.vad.reset()
-    return (
-        session,
-        session.history,
-        audio,
-        sent,
-        rows,
-        _status(session, STATUS_PLAYING),
-    )
+    session.busy = True
+    thinking = STATUS_THINKING_FIRST if session.turns_done == 0 else STATUS_THINKING
+    turn_gen = gen[0] if gen is not None else 0
+    payload = (turn_gen, turn, peak, session.vad.endpoint_delay_s)
+    return session, sent, gr.skip(), _status(session, thinking), payload
+
+
+def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
+    """Run ASR, LLM and TTS for a turn handed off by listen()."""
+    if payload is None or session is None:
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+    turn_gen, turn, peak, endpoint_delay_s = payload
+    try:
+        if gen is not None and gen[0] != turn_gen:
+            return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        heard, reply, audio, seconds = respond(
+            turn, session.history, asr_choice, llm_choice, tts_choice
+        )
+        if gen is not None and gen[0] != turn_gen:
+            # New conversation was clicked while respond() was running
+            return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        session.turns_done += 1
+        rows = _timings(seconds, endpoint_delay_s, turn, heard)
+        # one line per turn in the Space's log: what was cut, heard and replied
+        print(
+            f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak {peak:.3f}, "
+            f"{asr_choice} / {llm_choice}: heard {heard!r} -> reply {reply!r}; "
+            + ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in seconds.items()),
+            flush=True,
+        )
+        if not heard or audio is None:
+            # nothing recognised, or nothing replied: no turn to add
+            return (
+                session,
+                gr.skip(),
+                gr.skip(),
+                rows,
+                _status(session, STATUS_LISTENING),
+            )
+        session.history += [
+            {"role": "user", "content": heard},
+            {"role": "assistant", "content": reply},
+        ]
+        # ignore the microphone while the reply plays, and start the next turn
+        # afresh after it
+        session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
+        session.vad.reset()
+        return (
+            session,
+            session.history,
+            audio,
+            rows,
+            _status(session, STATUS_PLAYING),
+        )
+    finally:
+        session.busy = False
 
 
 def finish(session):
@@ -429,7 +498,7 @@ def clear(gen=None):
     """A new conversation."""
     if gen is not None:
         gen[0] += 1
-    return None, [], None, None, [], STATUS_IDLE
+    return None, [], None, None, [], STATUS_IDLE, None
 
 
 def preload(kind):
@@ -468,6 +537,7 @@ with gr.Blocks(title=TITLE) as demo:
         )
     session_state = gr.State()
     gen_state = gr.State(lambda: [0])
+    pending_turn = gr.State()
     status = gr.Markdown(STATUS_IDLE)
     with gr.Row():
         with gr.Column():
@@ -485,10 +555,16 @@ with gr.Blocks(title=TITLE) as demo:
             )
     gr.Markdown(ARTICLE)
 
+    mic.start_recording(
+        warmup,
+        [asr_choice, llm_choice, tts_choice],
+        None,
+        show_progress="hidden",
+    )
     mic.stream(
         listen,
-        [session_state, mic, vad_choice, asr_choice, llm_choice, tts_choice, gen_state],
-        [session_state, chat, reply_audio, turn_audio, latency, status],
+        [session_state, mic, vad_choice, gen_state],
+        [session_state, turn_audio, latency, status, pending_turn],
         # a chunk every 0.1 s: the VAD's decision waits at most this long;
         # one live session at a time, capped so an idle tab cannot hold the slot;
         # hide per-chunk progress so outputs do not flicker at 10 Hz
@@ -497,11 +573,17 @@ with gr.Blocks(title=TITLE) as demo:
         time_limit=300,
         show_progress="hidden",
     )
+    pending_turn.change(
+        answer,
+        [pending_turn, session_state, asr_choice, llm_choice, tts_choice, gen_state],
+        [session_state, chat, reply_audio, latency, status],
+        show_progress="minimal",
+    )
     mic.stop_recording(finish, session_state, [session_state, status])
     new_conversation.click(
         clear,
         gen_state,
-        [session_state, chat, reply_audio, turn_audio, latency, status],
+        [session_state, chat, reply_audio, turn_audio, latency, status, pending_turn],
     )
     for kind, dropdown in (
         ("vad", vad_choice),
