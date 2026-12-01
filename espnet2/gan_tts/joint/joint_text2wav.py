@@ -3,6 +3,7 @@
 
 """Joint text-to-wav module for end-to-end training."""
 
+import copy
 from typing import Any, Dict
 
 import torch
@@ -276,6 +277,8 @@ class JointText2Wav(AbsGANTTS):
             cache_generator_outputs (bool): Whether to cache generator outputs.
 
         """
+        text2mel_params = copy.deepcopy(text2mel_params)
+        vocoder_params = copy.deepcopy(vocoder_params)
         super().__init__()
         self.segment_size = segment_size
         self.use_pqmf = use_pqmf

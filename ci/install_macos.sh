@@ -46,9 +46,6 @@ python3 -m pip install -c constraints.txt onnxruntime onnx2torch
 #   See: https://github.com/psf/black/issues/1707
 python3 -m pip uninstall -y typing
 
-# NOTE(kamo): Workaround for pip resolve issue (I think this is a bug of pip)
-python3 -m pip install "hacking>=2.0.0" "flake8>=3.7.8"
-
 # install espnet
 # -c constraints.txt for the same reason as ci/install.sh: unconstrained, this
 # resolve can replace the torch install_torch.sh just put in place.

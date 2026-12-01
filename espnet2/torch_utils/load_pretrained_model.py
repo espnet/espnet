@@ -3,7 +3,6 @@ from typing import Any, Dict, Union
 
 import torch
 import torch.nn
-import torch.optim
 
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
 

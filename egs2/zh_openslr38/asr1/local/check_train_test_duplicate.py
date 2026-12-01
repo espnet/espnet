@@ -1,61 +1,50 @@
-from collections import Counter
+from pathlib import Path
 
-train_file = "data/train/text"
 
-train_lines = []
-with open(train_file) as f:
-    for line in f:
-        if not line:
-            continue
-        train_lines.append(line.split()[1])
-train_lines = set(train_lines)
+def read_transcripts(path):
+    with path.open() as f:
+        for line_number, line in enumerate(f, start=1):
+            fields = line.split()
+            if fields:
+                uttid, *words = fields
+                if not words:
+                    raise ValueError(f"Missing transcript in {path}:{line_number}")
+                yield uttid, " ".join(words)
 
-for test_name in ("test", "dev"):
-    test_file = f"data/{test_name}/text"
 
-    test_lines = []
-    test_uttids = []
-    with open(test_file) as f:
+def remove_duplicates(directory, train_transcripts):
+    duplicate_uttids = {
+        uttid
+        for uttid, transcript in read_transcripts(directory / "text")
+        if transcript in train_transcripts
+    }
+    print(len(duplicate_uttids), "duplicates in", directory.name)
+
+    spk2utt = directory / "spk2utt"
+    out_lines = []
+    with spk2utt.open() as f:
         for line in f:
-            if not line:
-                continue
-            test_uttids.append(line.split()[0])
-            test_lines.append(line.split()[1])
-
-    count = 0
-    duplicate_uttids = []  # duplicate ids in the test file
-    for t, uttid in zip(test_lines, test_uttids):
-        if t in train_lines:
-            duplicate_uttids.append(uttid)
-            count += 1
-    duplicate_uttids = set(duplicate_uttids)
-    print(count, "duplicates in", test_name)
-
-    # if input("continue? [y/n]") == 'y':
-    # remove all instances of duplicate uttids in: spk2utt, text, utt2spk, wav.scp
-    with open(f"data/{test_name}/spk2utt", "r") as f:
-        # replace all uttid with empty string
-        text = f.read()
-        for uttid in duplicate_uttids:
-            text = text.replace(" " + uttid, "")
-        for line in text.split("\n"):
-            if not line:
-                continue
-            if len(line.strip().split(" ")) < 2:
-                print(f"removing {line} from spk2utt")
-                text = text.replace(line + "\n", "")
-    with open(f"data/{test_name}/spk2utt", "w") as f:
-        f.write(text)
+            fields = line.split()
+            if fields:
+                speaker, *uttids = fields
+                remaining = [uttid for uttid in uttids if uttid not in duplicate_uttids]
+                if remaining:
+                    out_lines.append(" ".join([speaker, *remaining]) + "\n")
+    spk2utt.write_text("".join(out_lines))
 
     for name in ("text", "utt2spk", "wav.scp"):
-        with open(f"data/{test_name}/{name}", "r") as f:
-            # remove all lines that contain ids that correspond to duplicate sentences
-            out_lines = []
-            for line in f:
-                if not line.split()[0] in duplicate_uttids:
-                    out_lines.append(line.strip())
-        with open(f"data/{test_name}/{name}", "w") as f:
-            f.write("\n".join(out_lines))
-            f.write("\n")
-    # else:
-    #     print("ok.")
+        path = directory / name
+        with path.open() as f:
+            out_lines = [
+                line.strip() + "\n"
+                for line in f
+                if line.strip() and line.split(maxsplit=1)[0] not in duplicate_uttids
+            ]
+        path.write_text("".join(out_lines))
+
+
+if __name__ == "__main__":
+    data_dir = Path("data")
+    train_transcripts = {text for _, text in read_transcripts(data_dir / "train/text")}
+    for split in ("test", "dev"):
+        remove_duplicates(data_dir / split, train_transcripts)
