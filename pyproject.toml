@@ -334,6 +334,8 @@ dev = [
 
 test = [
   "espnet[train]",
+  # Keep this version in sync with the Ruff hook in .pre-commit-config.yaml.
+  "ruff==0.17.6",
   "pytest>=7.0.0,<8.4.0",
   "pytest-timeouts>=1.2.1",
   "pytest-pythonpath>=0.7.3",
@@ -382,8 +384,8 @@ all = [
 
 
 [tool.ruff]
-# Vendored code (Kaldi utils/steps, the tts1 sid scripts) and docs are not
-# linted. force-exclude applies this to files that pre-commit names one by one.
+# Exclude vendored code (Kaldi utils/steps and the tts1 sid scripts).
+# force-exclude also applies to files that pre-commit names one by one.
 extend-exclude = [
   "egs2/TEMPLATE/asr1/utils",
   "egs2/TEMPLATE/asr1/steps",

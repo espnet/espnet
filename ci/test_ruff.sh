@@ -11,15 +11,18 @@ if [ -z "${version}" ]; then
     echo "Error: no ruff-pre-commit rev in .pre-commit-config.yaml" >&2
     exit 1
 fi
-if [ "$(ruff --version 2>/dev/null || true)" != "ruff ${version}" ]; then
-    python3 -m pip install "ruff==${version}"
+installed=$(python3 -m ruff --version 2>/dev/null || true)
+if [ "${installed}" != "ruff ${version}" ]; then
+    echo "Error: expected ruff ${version} in the active Python environment; found ${installed:-no Ruff}." >&2
+    echo "Install the test dependencies or run: python3 -m pip install ruff==${version}" >&2
+    exit 1
 fi
-ruff --version
+printf '%s\n' "${installed}"
 # CI installs third-party code in-tree: kaldi, moses, fairseq, ... under
 # tools/ and bats under test_utils/. ruff does not reliably skip them through
 # .gitignore there (a debian12 job reported 25,338 errors in them), so they
 # are excluded by path, as pycodestyle excluded them. The tracked files under
 # tools/ are still checked by the pre-commit hook.
-ruff check --output-format full \
+python3 -m ruff check --output-format full \
     --extend-exclude tools,test_utils/bats-core,test_utils/bats-support,test_utils/bats-assert \
     .
