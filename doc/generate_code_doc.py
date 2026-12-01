@@ -266,18 +266,19 @@ _RUFF_DOCSTRING_SLUGS = {
 
 def parse_ruff_input(input_stream):
     """Parse ruff (or flake8) output for missing docstring errors (D100-D107)."""
-    # Concise / flake8 format:
+    slug_alternation = "|".join(_RUFF_DOCSTRING_SLUGS)
+    # Concise / flake8 format (numeric code or preview rule name):
     #   ./sample_module.py:27:5: D102 Missing docstring in public method
+    #   espnet3/example.py:1:5: undocumented-public-function: Missing docstring
     concise_pattern = re.compile(
-        r"^(?P<file_path>[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+): (?P<error>D10[0-7])\b"
+        r"^(?P<file_path>[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+): "
+        rf"(?:(?P<error>D10[0-7])\b|(?P<slug>{slug_alternation})\s*:)"
     )
     # Full format header (standard code or preview rule name):
     #   D102 Missing docstring in public method
     #   undocumented-public-method: Missing docstring in public method
     full_code_pattern = re.compile(r"^(?P<error>D10[0-7])\b")
-    full_slug_pattern = re.compile(
-        r"^(?P<slug>" + "|".join(_RUFF_DOCSTRING_SLUGS) + r")\s*:"
-    )
+    full_slug_pattern = re.compile(rf"^(?P<slug>{slug_alternation})\s*:")
     full_loc_pattern = re.compile(
         r"^\s*-->\s*(?P<file_path>[^:]+):(?P<line>\d+):(?P<col>\d+)"
     )
@@ -287,9 +288,13 @@ def parse_ruff_input(input_stream):
         match = concise_pattern.match(line)
         if match:
             pending_error = None
-            data = match.groupdict()
-            data["line"] = int(data["line"])
-            yield data
+            error = match.group("error") or _RUFF_DOCSTRING_SLUGS[match.group("slug")]
+            yield {
+                "file_path": match.group("file_path"),
+                "line": int(match.group("line")),
+                "col": match.group("col"),
+                "error": error,
+            }
             continue
 
         code_match = full_code_pattern.match(line)

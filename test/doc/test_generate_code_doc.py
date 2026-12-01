@@ -12,12 +12,17 @@ def test_parse_ruff_input_concise_and_alias():
     lines = [
         "./sample_module.py:1:1: D100 Missing docstring in public module\n",
         "pkg/mod.py:27:5: D102 Missing docstring in public method\n",
+        (
+            "espnet3/example.py:1:5: undocumented-public-function: "
+            "Missing docstring in public function\n"
+        ),
         "pkg/mod.py:40:1: F401 unused import\n",
     ]
     parsed = list(generate_code_doc.parse_ruff_input(lines))
     assert parsed == [
         {"file_path": "./sample_module.py", "line": 1, "col": "1", "error": "D100"},
         {"file_path": "pkg/mod.py", "line": 27, "col": "5", "error": "D102"},
+        {"file_path": "espnet3/example.py", "line": 1, "col": "5", "error": "D103"},
     ]
     assert list(generate_code_doc.parse_flake8_input(lines)) == parsed
 
