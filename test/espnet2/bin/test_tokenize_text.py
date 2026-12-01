@@ -245,3 +245,24 @@ def test_write_vocabulary_size_equal_to_added_symbols(tmp_path):
 def test_write_vocabulary_duplicate_added_symbol(tmp_path, args):
     with pytest.raises(RuntimeError, match="more than once.*<unk>"):
         _write_vocabulary(tmp_path, "abc", ["--token_type", "char"] + args)
+
+
+def test_write_vocabulary_empty_field(tmp_path, caplog):
+    # The selected column is empty on every row: no tokens, no OOV rate
+    with caplog.at_level(logging.INFO):
+        tokens = _write_vocabulary(
+            tmp_path,
+            "utt1,,abc",
+            [
+                "--delimiter",
+                ",",
+                "--field",
+                "2",
+                "--token_type",
+                "char",
+                "--add_symbol",
+                "<unk>:0",
+            ],
+        )
+    assert tokens == ["<unk>"]
+    assert "OOV rate is not computed" in caplog.text

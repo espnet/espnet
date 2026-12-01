@@ -19,6 +19,8 @@ def field2slice(field: Optional[str]) -> slice:
     """Convert field string to slice.
 
     Note that field string accepts 1-based integer.
+    A single integer selects only that column, like `cut -f`.
+    "2" used to select columns 2 and 3; use "2-3" for that.
     Examples:
         >>> field2slice("1-")
         slice(0, None, None)
@@ -190,7 +192,13 @@ def tokenize(
     total_count = sum(counter.values())
     vocab = {w for w, _ in words_and_counts}
     invocab_count = sum(c for w, c in counter.items() if w in vocab)
-    logging.info(f"OOV rate = {(total_count - invocab_count) / total_count * 100} %")
+    if total_count == 0:
+        logging.warning(
+            "No tokens found in the input text, so OOV rate is not computed"
+        )
+    else:
+        oov_rate = (total_count - invocab_count) / total_count * 100
+        logging.info(f"OOV rate = {oov_rate} %")
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -215,7 +223,10 @@ def get_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--field",
         "-f",
-        help="The target columns of the input text as 1-based integer. e.g 2-",
+        help="The target columns of the input text as 1-based integer, "
+        "like `cut -f`. e.g. 2-, 2-5, -5, or 2 for the 2nd column only. "
+        "Note: --field 2 used to select columns 2 and 3; "
+        "use --field 2-3 for that behavior",
     )
     parser.add_argument(
         "--token_type",
