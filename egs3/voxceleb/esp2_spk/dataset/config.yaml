@@ -27,12 +27,8 @@ builder:
   sample_rate: 16000
   channels: 1
 
-  # Dask cluster used to decode in parallel. ffmpeg is the bottleneck, so one
-  # worker per core is the right shape. Override from a training config with
-  # `create_dataset.n_workers`, or point `env` at a job scheduler for a cluster.
-  parallel:
-    env: local
-    n_workers: 8
+  # The ffmpeg decoding runs on the training config's `parallel` section
+  # (`env: local`, `slurm` or `pbs`, and `n_workers`), like other stages.
 
   # Every split's audio is also packed into an OmniIO blob archive under
   # `<data_path>/<split>/<dir_name>`, which is what the dataset reads. See
@@ -46,8 +42,9 @@ builder:
     # small next to augmentation. `wav` copies the source bytes unchanged.
     format: flac
     # Packing is bound by reading the small source files (and, for FLAC, by
-    # encoding), which parallelises well.
-    n_workers: 8
+    # encoding), which parallelises well: raise this, or set
+    # `create_dataset.n_workers` in the training config, to use more cores.
+    n_workers: 1
 
   # Audio directories inside the VoxCeleb root, relative to it.
   sources:

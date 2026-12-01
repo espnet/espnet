@@ -14,10 +14,11 @@ from typing import Iterable
 import pyarrow.parquet as pq
 from omegaconf import OmegaConf
 from omniio.blob.blob import Blob
-from tqdm import tqdm
 
 from espnet3.components.data.dataset_builder import DatasetBuilder
-from espnet3.parallel.parallel import get_client
+from espnet3.parallel.base_runner import BaseRunner
+from espnet3.parallel.env_provider import EnvironmentProvider
+from espnet3.parallel.parallel import get_parallel_config
 from espnet3.utils.config_utils import load_config_with_defaults
 from espnet3.utils.download_utils import download_url
 
@@ -100,8 +101,9 @@ def audio_suffixes() -> tuple[str, ...]:
 def convert_audio(job: tuple[str, str], sample_rate: int, channels: int) -> str:
     """Decode one source file into a WAV of the recipe's sample rate.
 
-    This runs on a Dask worker, so it takes and returns plain strings and shells
-    out to ffmpeg instead of importing an audio backend. The output is written
+    :class:`ConversionRunner` calls this on whichever worker the shared
+    ``parallel`` config provides, so it takes and returns plain strings and
+    shells out to ffmpeg instead of importing an audio backend. The output is written
     to a temporary file and renamed into place, so an interrupted run never
     leaves a truncated WAV that a later run would mistake for a finished one.
 
@@ -244,12 +246,99 @@ def plan_conversions(
     return resolved, jobs
 
 
-def run_conversions(jobs: list[tuple[str, str]], n_workers: int | None = None) -> None:
+def _read_jobs(jobs_path: str) -> list[tuple[str, str]]:
+    """Read the ``source<TAB>target`` job list written by :func:`run_conversions`."""
+    with open(jobs_path, encoding="utf-8") as f:
+        return [tuple(line.rstrip("\n").split("\t")) for line in f if line.strip()]
+
+
+class ConversionProvider(EnvironmentProvider):
+    """Give every conversion worker the job list and the output format.
+
+    The job list is read from one TSV file rather than shipped inside the
+    provider, so a VoxCeleb2-sized list (~1 M pairs) is not pickled into the
+    setup of every worker, and the shard plan only holds indices into it.
+
+    Args:
+        jobs_path: TSV of ``source<TAB>target`` pairs, one per line.
+        sample_rate: Output sample rate in Hz.
+        channels: Number of output channels.
+
+    Examples:
+        >>> provider = ConversionProvider("data/converted/.jobs/jobs.tsv", 16000, 1)
+        >>> sorted(provider.build_env_local())
+        ['channels', 'dataset', 'sample_rate']
+    """
+
+    def __init__(self, jobs_path: str | Path, sample_rate: int, channels: int):
+        """Store the job file and the output format."""
+        super().__init__(
+            OmegaConf.create(
+                {
+                    "jobs_path": str(jobs_path),
+                    "sample_rate": int(sample_rate),
+                    "channels": int(channels),
+                }
+            )
+        )
+
+    def build_env_local(self) -> dict:
+        """Return the jobs and output format for :meth:`ConversionRunner.forward`."""
+        return ConversionProvider._build_env(OmegaConf.to_container(self.config))
+
+    def build_worker_setup_fn(self):
+        """Read the same job list once on each worker."""
+        config = OmegaConf.to_container(self.config)
+
+        def setup() -> dict:
+            return ConversionProvider._build_env(config)
+
+        return setup
+
+    @staticmethod
+    def _build_env(config: dict) -> dict:
+        """Load the jobs named by ``config`` into a runner environment."""
+        return {
+            "dataset": _read_jobs(config["jobs_path"]),
+            "sample_rate": int(config["sample_rate"]),
+            "channels": int(config["channels"]),
+        }
+
+
+class ConversionRunner(BaseRunner):
+    """Decode the planned source files to WAV, one job per index.
+
+    Whether this runs on the driver or on a local, Slurm or PBS Dask cluster
+    is decided by the training config's ``parallel`` section, which
+    ``create_dataset`` installs before calling the builder; the recipe code
+    does not choose a backend.
+
+    Examples:
+        >>> ConversionRunner(provider, output_dir="data/converted/.jobs")(range(n))
+    """
+
+    @staticmethod
+    def forward(idx, dataset, sample_rate, channels, **env):
+        """Convert ``dataset[idx]``; see :func:`convert_audio`."""
+        convert_audio(dataset[idx], sample_rate=sample_rate, channels=channels)
+
+    @staticmethod
+    def write_record(writers, result, state, **env) -> None:
+        """Keep nothing per file: the WAV written to disk is the result."""
+
+
+def run_conversions(jobs: list[tuple[str, str]], work_dir: Path) -> None:
     """Decode every planned file to WAV through ``espnet3.parallel``.
+
+    The work is split into one shard per ``n_workers`` of the active parallel
+    config (the training config's ``parallel`` section when called from
+    ``create_dataset``); without one, it runs in this process. The job list
+    and the shard markers are written under ``work_dir`` and removed once
+    every file has been converted.
 
     Args:
         jobs: ``(source, target)`` pairs as returned by :func:`plan_conversions`.
-        n_workers: Overrides ``builder.parallel.n_workers`` from the config.
+        work_dir: Scratch directory for the job list and shard markers.
 
     Raises:
         RuntimeError: If ffmpeg is not on ``PATH``, or fails on any file.
@@ -264,37 +353,35 @@ def run_conversions(jobs: list[tuple[str, str]], n_workers: int | None = None) -
             f"yourself and point {_CFG['source_env_var']} at the result."
         )
 
-    config = OmegaConf.create(OmegaConf.to_container(_CFG["parallel"], resolve=True))
-    if n_workers is not None:
-        config.n_workers = int(n_workers)
-
     sample_rate = int(_CFG["sample_rate"])
     channels = int(_CFG["channels"])
+    parallel = get_parallel_config()
     logger.info(
-        "Converting %d file(s) to %d Hz %d-channel WAV with %d worker(s)",
+        "Converting %d file(s) to %d Hz %d-channel WAV (%s)",
         len(jobs),
         sample_rate,
         channels,
-        config.n_workers,
+        (
+            "in this process"
+            if parallel is None
+            else f"parallel env {parallel.env!r}, {parallel.n_workers} worker(s)"
+        ),
     )
 
-    with get_client(config) as client:
-        # Imported here, and after `get_client`, so that the module still
-        # imports without Dask and a missing Dask still raises the install
-        # hint from `espnet3.parallel` rather than a bare ImportError.
-        from dask.distributed import as_completed
-
-        futures = client.map(
-            convert_audio, jobs, sample_rate=sample_rate, channels=channels
-        )
-        try:
-            for future in tqdm(
-                as_completed(futures), total=len(futures), desc="ffmpeg"
-            ):
-                future.result()
-        except Exception:
-            client.cancel(futures)
-            raise
+    work_dir.mkdir(parents=True, exist_ok=True)
+    jobs_path = work_dir / "jobs.tsv"
+    jobs_path.write_text(
+        "".join(f"{source}\t{target}\n" for source, target in jobs),
+        encoding="utf-8",
+    )
+    # A rerun plans only the files still missing, so the shard plan always
+    # changes; finished files are what makes a rerun resume, not shards.
+    ConversionRunner(
+        ConversionProvider(jobs_path, sample_rate, channels),
+        output_dir=work_dir,
+        resume=False,
+    )(range(len(jobs)))
+    shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def write_spk2utt(split_dir: Path, entries: list[tuple[str, str, Path]]) -> int:
@@ -518,15 +605,17 @@ class VoxCelebBuilder(DatasetBuilder):
 
         VoxCeleb2 ships as AAC, which soundfile cannot read, so any source file
         that is not already WAV is decoded with ffmpeg before the manifests are
-        written. The decoding runs through ``espnet3.parallel``, and the
-        manifests are written only once every file they name exists.
+        written. The decoding runs through ``espnet3.parallel`` with the
+        training config's ``parallel`` section, and the manifests are written
+        only once every file they name exists.
 
         Args:
             recipe_dir: Recipe root directory.
             source_dir: Optional override pointing at the VoxCeleb root.
-            n_workers: Overrides ``builder.parallel.n_workers`` for the
-                conversion and ``builder.blob.n_workers`` for the packing.
-                Set it from a training config under ``create_dataset``.
+            n_workers: Overrides ``builder.blob.n_workers`` for the packing.
+                Set it from a training config under ``create_dataset``. The
+                conversion follows the training config's ``parallel``
+                section instead.
             **_kwargs: Unused extra options for API compatibility.
 
         Raises:
@@ -589,7 +678,7 @@ class VoxCelebBuilder(DatasetBuilder):
             entries_by_split[split] = entries
             conversion_jobs.extend(jobs)
 
-        run_conversions(conversion_jobs, n_workers=n_workers)
+        run_conversions(conversion_jobs, work_dir=convert_root / ".jobs")
 
         for split, entries in entries_by_split.items():
             write_manifests(data_root / split, entries)

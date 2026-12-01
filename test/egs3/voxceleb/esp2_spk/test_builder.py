@@ -79,16 +79,56 @@ def test_plan_conversions_skips_files_that_were_already_converted(tmp_path):
     assert jobs == []
 
 
-def test_run_conversions_does_nothing_when_there_is_nothing_to_convert():
+def test_run_conversions_does_nothing_when_there_is_nothing_to_convert(tmp_path):
     # Must not reach Dask, so that an all-WAV corpus needs no parallel backend.
-    builder.run_conversions([])
+    builder.run_conversions([], work_dir=tmp_path / "jobs")
+    assert not (tmp_path / "jobs").exists()
 
 
-def test_run_conversions_explains_a_missing_ffmpeg(monkeypatch):
+def test_run_conversions_explains_a_missing_ffmpeg(tmp_path, monkeypatch):
     monkeypatch.setattr(builder.shutil, "which", lambda _name: None)
 
     with pytest.raises(RuntimeError, match="ffmpeg is not on"):
-        builder.run_conversions([("in.m4a", "out.wav")])
+        builder.run_conversions([("in.m4a", "out.wav")], work_dir=tmp_path)
+
+
+@pytest.mark.parametrize("n_workers", [None, 2])
+def test_run_conversions_converts_every_job_through_the_runner(
+    tmp_path, monkeypatch, n_workers
+):
+    from omegaconf import OmegaConf
+
+    from espnet3.parallel import parallel
+
+    converted = []
+
+    def fake_convert(job, sample_rate, channels):
+        assert (sample_rate, channels) == (16000, 1)
+        converted.append(tuple(job))
+
+    monkeypatch.setattr(builder.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(builder, "convert_audio", fake_convert)
+    # No parallel config runs on the driver; with one, the runner plans one
+    # shard per worker. Both stay in this process, so the fake is seen.
+    config = None
+    if n_workers is not None:
+        config = OmegaConf.create({"env": "local", "n_workers": n_workers})
+    monkeypatch.setattr(parallel, "parallel_config", config)
+    monkeypatch.setattr(builder.BaseRunner, "_run_parallel_dask", _run_shards_here)
+
+    jobs = [(f"in{i}.m4a", f"out{i}.wav") for i in range(5)]
+    builder.run_conversions(jobs, work_dir=tmp_path / "jobs")
+
+    assert sorted(converted) == jobs
+    # The job list and shard markers are scratch, removed once done.
+    assert not (tmp_path / "jobs").exists()
+
+
+def _run_shards_here(self, shards):
+    """Run the shards the Dask path would get, in this process."""
+    planned = len(shards)
+    assert planned == int(builder.get_parallel_config().n_workers)
+    return self._run_local(shards)
 
 
 def test_convert_audio_renames_the_finished_file_into_place(tmp_path, monkeypatch):

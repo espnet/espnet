@@ -1,4 +1,4 @@
-# VoxCeleb speaker verification recipe
+# VoxCeleb esp2_spk recipe
 
 Trains a speaker embedding extractor on the VoxCeleb 1 and 2 development sets
 and evaluates it on the cleaned Vox1-O protocol (`veri_test2.txt`).
@@ -19,17 +19,21 @@ VoxCeleb1 is already 16 kHz mono WAV. VoxCeleb2 ships as AAC, which soundfile
 cannot read, so `create_dataset` decodes it with ffmpeg into
 `data/converted/voxceleb2_dev/` and points the manifests there; the corpus
 itself is never written to. That needs `ffmpeg` on `PATH`, and it is the slow
-part of the stage, so it runs through `espnet3.parallel`:
+part of the stage, so it runs through `espnet3.parallel` on the training
+config's `parallel` section, one worker by default:
 
 ```yaml
-# In the training config, to widen or narrow the local cluster:
+# In the training config: decode on 32 local workers, and pack with 32.
+parallel:
+  env: local
+  n_workers: 32
 create_dataset:
   n_workers: 32
 ```
 
 Files that are already converted are skipped, so an interrupted run resumes.
-Set `builder.parallel.env` in `dataset/config.yaml` to a job-scheduler backend
-(`slurm`, `sge`, ...) to decode on a cluster instead of one machine.
+Set `parallel.env` to a job-scheduler backend (`slurm`, `pbs`, ...) to decode
+on a cluster instead of one machine.
 
 Noise and reverberation augmentation additionally needs MUSAN and RIRS_NOISES:
 
@@ -60,7 +64,7 @@ files, with every utterance's byte range in `metadata.parquet`, so a read is
 one seek into a large file, and copying the corpus to node-local disk is a
 bulk copy of a few hundred files. Packing is resumable: utterances already in
 the archive are skipped. `builder.blob` in `dataset/config.yaml` sets the bin
-size and the number of packing workers.
+size and the default number of packing workers.
 
 ### Training on several corpora
 
@@ -140,7 +144,7 @@ hf download espnet/xeus model/xeus_checkpoint.pth --local-dir download
 Adjust `xeus_checkpoint` in the config if you keep it elsewhere. The encoder is
 frozen for the first 5,000 updates and fine-tuned jointly afterwards.
 
-## Notes
+### Notes
 
 - `spk_num` in the training config must equal the number of speakers in the
   label space, that is `wc -l < data/voxceleb12_dev/spk2utt` times the number
