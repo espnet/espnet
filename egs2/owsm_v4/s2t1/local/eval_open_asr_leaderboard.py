@@ -11,17 +11,26 @@ the WER and the RTFx all come from the leaderboard repository
   `decode_long`;
 - a CTC-only checkpoint decodes every utterance with `decode_long` (best path).
 
+The audio is read with soundfile and resampled to 16 kHz with librosa instead of by
+`datasets` (`prepare_data` casts the column to a decoded 16 kHz `Audio`), which needs
+a torchcodec build that matches the installed torch. Everything else of `prepare_data`
+is kept: the transcripts are normalized and the empty ones dropped.
+
 Writes ./results/MODEL_*_DATASET_*.jsonl under --output_dir and prints the WER and the
 RTFx, as the leaderboard's scripts do.
 """
 
 import argparse
+import io
 import os
 import time
 
 import evaluate
+import librosa
 import numpy as np
+import soundfile
 import torch
+from datasets import Audio, IterableDataset
 from normalizer import data_utils
 
 from espnet2.bin.s2t_inference import Speech2Text
@@ -95,12 +104,19 @@ def main(args: argparse.Namespace) -> None:
     if device.startswith("cuda"):
         torch.cuda.synchronize()
 
+    def read_audio(audio: dict) -> np.ndarray:
+        """The undecoded `Audio` entry as a 16 kHz mono float32 array."""
+        src = io.BytesIO(audio["bytes"]) if audio.get("bytes") else audio["path"]
+        wav, sr = soundfile.read(src, dtype="float32", always_2d=True)
+        wav = wav.mean(axis=1)
+        if sr != 16000:
+            wav = librosa.resample(wav, orig_sr=sr, target_sr=16000)
+        return wav.astype(np.float32)
+
     def benchmark(batch):
-        audios = [np.asarray(a["array"], dtype=np.float32) for a in batch["audio"]]
+        audios = [read_audio(a) for a in batch["audio"]]
         n = len(audios)
-        batch["audio_length_s"] = [
-            len(a) / batch["audio"][0]["sampling_rate"] for a in audios
-        ]
+        batch["audio_length_s"] = [len(a) / 16000 for a in audios]
         batch["audio_filepath"] = data_utils.extract_audio_filepaths_from_batch(
             batch, n
         )
@@ -116,7 +132,15 @@ def main(args: argparse.Namespace) -> None:
         return batch
 
     dataset = data_utils.load_data(args)
-    dataset = data_utils.prepare_data(dataset)
+    # data_utils.prepare_data, with the audio left undecoded (read_audio decodes it)
+    dataset = dataset.cast_column("audio", Audio(decode=False))
+    map_kwargs = (
+        {} if isinstance(dataset, IterableDataset) else {"load_from_cache_file": False}
+    )
+    dataset = dataset.map(data_utils.normalize, **map_kwargs)
+    dataset = dataset.filter(
+        data_utils.is_target_text_in_range, input_columns=["norm_text"]
+    )
     if args.max_eval_samples:
         if args.streaming:
             dataset = dataset.take(args.max_eval_samples)
