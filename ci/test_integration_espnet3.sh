@@ -138,6 +138,22 @@ ${python} run.py \
 
 cd "${cwd}" || exit
 
+python3 -m pip install -e '.[spk]'
+
+cd ./egs3/mini_an4/esp2_spk || exit
+gen_dummy_coverage
+echo "==== [ESPnet3] SPK ===="
+source path.sh
+# No collect_stats: ESP2SPKSystem trains on raw waveform crops.
+${python} run.py \
+    --stages create_dataset train infer measure \
+    --training_config conf/training.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+rm -rf exp data downloads
+
+cd "${cwd}" || exit
+
 python3 -m pip install -e '.[enh]'
 
 cd ./egs3/mini_an4/esp2_enh || exit

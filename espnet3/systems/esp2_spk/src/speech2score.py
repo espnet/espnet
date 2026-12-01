@@ -6,6 +6,19 @@ waveforms, cuts each into evenly spaced fixed-length crops exactly as
 validation does during training, and returns the score. The model itself,
 and the crops, are :class:`ESPnet2Speech2Score`'s.
 
+This is the scoring protocol of ESPnet2's ``egs2/TEMPLATE/spk1/spk.sh``:
+``spk_embed_extract`` embeds the ``num_eval`` crops that
+``SpkPreprocessor(train=False)`` takes, and
+``pyscripts/utils/spk_calculate_scores_from_embeddings.py`` averages the
+score over every enrollment/test crop pair. That in turn follows
+``voxceleb_trainer`` (Chung et al., "In defence of metric learning for
+speaker recognition", Interspeech 2020), which evaluates 10 crops per
+utterance. ESPnet2 averages the negative Euclidean distance of the unit-norm
+embeddings and this averages their cosine, a monotone function of it for
+each crop pair, so the two averages rank trials almost identically. Scored
+this way, ESPnet2's released ``espnet/voxcelebs12_rawnet3`` gives 0.750%
+EER on Vox1-O against the 0.739% it reports.
+
 Examples:
     In the ``infer`` stage, ``inference.yaml`` names :class:`TrialScorer`
     with the scorer's own arguments, and
