@@ -4,7 +4,7 @@ import torch
 from espnet3.systems.snoar.src.model import SNOARModel
 from espnet3.systems.snoar.src.net import load_net, save_net
 
-from .conftest import tiny_net
+from ..conftest import tiny_net
 
 B, T = 2, 2000
 
@@ -179,3 +179,35 @@ def test_valid_utmos_reports_without_references(monkeypatch):
     assert not any("_utmos" in k for k in m.state_dict())
     with pytest.raises(ValueError, match="utmos_repo"):
         SNOARModel("dnf", net=tiny_net(2), valid_utmos=True)
+
+
+def test_remixit_from_exported_seed(tmp_path):
+    seed = SNOARModel("supervised", net=tiny_net(1))
+    save_net(seed.get_inference_net(), tmp_path / "seed", {"readout": "raw"})
+    m = SNOARModel("remixit", init=str(tmp_path / "seed"), bank_size=8)
+    assert m.readout == "raw" and not m.teacher.training
+    before = [p.clone() for p in m.teacher.parameters()]
+    loss, stats, weight = m(speech_mix=_batch()["speech_mix"])
+    loss.backward()
+    assert torch.isfinite(loss) and int(weight) == B and int(m.bank_count) == B
+    assert any(p.grad is not None for p in m.net.parameters())
+    assert all(p.grad is None for p in m.teacher.parameters())
+    m.update_teacher()
+    assert any(not torch.equal(a, b) for a, b in zip(before, m.teacher.parameters()))
+    m.eval()
+    loss, stats, _ = m(
+        speech_mix=_batch()["speech_mix"], speech_ref=_batch()["speech_ref"]
+    )
+    assert torch.isfinite(loss) and "si_sdr" in stats and not m.teacher.training
+
+
+@pytest.mark.parametrize("mode", ["snoar", "remixit"])
+def test_self_training_needs_two_examples_per_batch(tmp_path, mode):
+    seed = SNOARModel("supervised", net=tiny_net(1))
+    save_net(seed.get_inference_net(), tmp_path / "seed", {"readout": "raw"})
+    m = SNOARModel(mode, init=str(tmp_path / "seed"), bank_size=8)
+    with pytest.raises(ValueError, match="at least 2"):
+        m(speech_mix=torch.randn(1, T))
+    m.eval()  # validation with a single recording is fine
+    loss, _, weight = m(speech_mix=torch.randn(1, T))
+    assert torch.isfinite(loss) and int(weight) == 1

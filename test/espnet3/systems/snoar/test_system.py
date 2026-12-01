@@ -114,3 +114,42 @@ def test_stage_errors(tmp_path):
         system.export()
     with pytest.raises(TypeError, match="does not accept arguments"):
         system.export("x")
+
+
+def _pack_system(tmp_path, allowed):
+    return SNOARSystem(
+        training_config=OmegaConf.create(
+            {"exp_dir": str(tmp_path), "exp_tag": "seed_noncommercial"}
+        ),
+        publication_config=OmegaConf.create(
+            {"pack_model": {"allowed_exp_tags": allowed}}
+        ),
+    )
+
+
+def test_pack_model_refuses_runs_the_card_is_not_for(tmp_path, monkeypatch):
+    import espnet3.systems.base.system as base_system
+
+    def must_not_pack(**kwargs):
+        raise AssertionError("pack_model wrote a bundle for a refused run")
+
+    monkeypatch.setattr(base_system, "_pack_model", must_not_pack)
+    system = _pack_system(tmp_path, ["seed_commercial"])
+    with pytest.raises(RuntimeError, match="'seed_noncommercial' is not in"):
+        system.pack_model()
+
+
+def test_pack_model_packs_allowed_runs(tmp_path, monkeypatch):
+    import espnet3.systems.base.system as base_system
+
+    calls = []
+    monkeypatch.setattr(
+        base_system, "_pack_model", lambda **kw: calls.append(kw) or "packed"
+    )
+    assert _pack_system(tmp_path, ["seed_noncommercial"]).pack_model() == "packed"
+    system = SNOARSystem(
+        training_config=OmegaConf.create({"exp_dir": str(tmp_path), "exp_tag": "x"}),
+        publication_config=OmegaConf.create({"pack_model": {}}),
+    )
+    assert system.pack_model() == "packed"  # no allow-list: every run
+    assert len(calls) == 2
