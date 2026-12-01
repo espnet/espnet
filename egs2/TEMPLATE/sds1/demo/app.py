@@ -439,17 +439,20 @@ with gr.Blocks(title=TITLE) as demo:
         )
     session_state = gr.State()
     gen_state = gr.State(lambda: [0])
-    mic = gr.Audio(sources=["microphone"], streaming=True, label="Microphone")
-    reply_audio = gr.Audio(label="Reply", autoplay=True, interactive=False)
-    turn_audio = gr.Audio(
-        label="Your last turn, as the VAD sent it to ASR", interactive=False
-    )
-    chat = gr.Chatbot(label="Conversation")
-    latency = gr.Dataframe(
-        headers=["", "value"],
-        label="The last turn: what was heard and how long each stage took (ms)",
-    )
-    new_conversation = gr.Button("New conversation")
+    with gr.Row():
+        with gr.Column():
+            chat = gr.Chatbot(label="Conversation")
+            new_conversation = gr.Button("New conversation")
+        with gr.Column():
+            mic = gr.Audio(sources=["microphone"], streaming=True, label="Microphone")
+            reply_audio = gr.Audio(label="Reply", autoplay=True, interactive=False)
+            turn_audio = gr.Audio(
+                label="Your last turn, as the VAD sent it to ASR", interactive=False
+            )
+            latency = gr.Dataframe(
+                headers=["", "value"],
+                label="The last turn: what was heard and how long each stage took (ms)",
+            )
     gr.Markdown(ARTICLE)
 
     mic.stream(
