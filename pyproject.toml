@@ -430,10 +430,8 @@ select = [
 ignore = ["E203", "E231", "E741"]
 
 [tool.ruff.lint.per-file-ignores]
-# The docstring rules cover the directories flake8 checked:
-# espnet2, espnet3, splet, test and utils. Recipes, tools and CI scripts
-# were never held to them.
-"!{espnet2,espnet3,splet,test,utils}/**" = ["D"]
+# Apply docstring rules to documentation scripts, packages, tests and utils.
+"!{doc,espnet2,espnet3,splet,test,utils}/**" = ["D"]
 # Outside espnet3 and splet, only D205, D209, D210 and D212 apply.
 "!{espnet3,splet}/**" = [
   "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
