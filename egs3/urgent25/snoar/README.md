@@ -57,14 +57,6 @@ set and, with `commercial_only: true`, the license files:
 | `commercial_allow.txt` | `<subset>/<id>` of the usable URGENT noise files |
 | `musan_noise_commercial.txt` | the usable MUSAN files |
 
-The audit can also be run alone:
-
-```bash
-python -m egs3.urgent25.snoar.dataset.licenses $URGENT_OUTPUT \
-  --urgent_root $URGENT25_ROOT --fsd50k_meta $FSD50K_META --fma_meta $FMA_META \
-  --fsdkaggle_meta $FSDKAGGLE2018_META --musan_noise $MUSAN_NOISE
-```
-
 The commercial-use pool:
 
 | Data | License | Used |
@@ -109,7 +101,7 @@ python run.py --stages pack_model upload_model --training_config $C \
 ```
 
 The exported model is the seed of SNOAR runs (`model.init`) and what
-`espnet snoar enhance --model` and `espnet snoar adapt --seed` take.
+`espnet3 snoar enhance --model` and `espnet3 snoar adapt --seed` take.
 
 ## Results
 

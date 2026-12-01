@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from espnet3.systems.snoar.src.data.fisher import FisherRemixDataset, read_noise_list
+from egs3.wham.snoar.dataset.fisher import FisherRemixDataset, read_noise_list
 from espnet3.systems.snoar.src.data.manifest import (
     blob_path,
     crossfade_concat,
@@ -167,7 +167,7 @@ def test_build_fisher_cache_adds_dry(tmp_path, monkeypatch):
     import sys
     import types
 
-    from espnet3.systems.snoar.src.data import fisher
+    from egs3.wham.snoar.dataset import fisher
 
     class Sup:
         def __init__(self, a, b):

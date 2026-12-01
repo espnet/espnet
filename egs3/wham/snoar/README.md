@@ -24,13 +24,13 @@ without any noise-only signal; DNF/MixIT need `n2`, which comes either from an
 external noise corpus or from the speech-free gaps of the recordings
 (`harvest_noise`, from VAD labels or an energy VAD).
 
-The same system backs the `espnet snoar` command line, which adapts a model to
+The same system backs the `espnet3 snoar` command line, which adapts a model to
 any folder of noisy recordings:
 
 ```bash
-espnet snoar adapt my_recordings/ -o my_enhancer/          # from the URGENT 2025 seed
-espnet snoar adapt my_recordings/ -o my_enhancer/ --seed dnf --vad labels.rttm
-espnet snoar enhance noisy.wav -o clean.wav --model my_enhancer/
+espnet3 snoar adapt my_recordings/ -o my_enhancer/          # from the URGENT 2025 seed
+espnet3 snoar adapt my_recordings/ -o my_enhancer/ --seed dnf --vad labels.rttm
+espnet3 snoar enhance noisy.wav -o clean.wav --model my_enhancer/
 ```
 
 ## Data Preparation
@@ -63,7 +63,7 @@ meetings (LDC data, keep it private); set `FISHER_CACHE` to it. Build it once
 from the FastMSS Shar shards:
 
 ```bash
-python -m espnet3.systems.snoar.src.data.fisher <fastmss_shar_dir> $FISHER_CACHE \
+python -m egs3.wham.snoar.dataset.fisher <fastmss_shar_dir> $FISHER_CACHE \
   --kinds speech dry noise --jobs 11
 ```
 
@@ -115,7 +115,7 @@ python run.py --stages infer measure \
 `export` writes `exp/<tag>/export/` (`config.yaml` + `model.pth`, an ordinary
 ESPnet2 enhancement model, and `snoar.yaml` with the readout). It is the seed
 of the next run, the model `infer` loads, and what
-`espnet snoar enhance --model` takes.
+`espnet3 snoar enhance --model` takes.
 
 Validation reports `valid/si_sdr` against the `cv` references for
 monitoring. It does not select checkpoints: `export` reads `last.ckpt`, as

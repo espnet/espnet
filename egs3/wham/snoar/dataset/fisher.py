@@ -52,6 +52,9 @@ CACHE_KINDS = {"speech": "spk_reverb", "dry": "spk_dry", "noise": "noise"}
 #: Speech condition -> (cache array, index power key).
 CONDITIONS = {"reverb": ("speech", "ps"), "dry": ("dry", "ps_dry")}
 _POWER_KEY = {"speech": "ps", "dry": "ps_dry", "noise": "pn"}
+# What FisherRemixDataset reads with its defaults (noise_list: null) and the
+# anechoic condition.
+DEFAULT_CACHE_KINDS = ("speech", "dry", "noise")
 
 
 # ---------------------------------------------------------------------- #
@@ -93,6 +96,49 @@ def _active_power(x: np.ndarray, mask: np.ndarray) -> float:
     return float(np.mean(sel.astype(np.float64) ** 2))
 
 
+def _is_kind_cached(out: Path, k: int, kind: str, rows: Mapping[str, Any]) -> bool:
+    """Return whether shard ``k`` has the array of ``kind`` and its index powers.
+
+    The index is written last, so an array whose rows lack the power key was
+    left by an interrupted run and is rewritten.
+    """
+    return (
+        (out / f"{kind}.{k:06d}.npy").is_file()
+        and bool(rows)
+        and all(_POWER_KEY[kind] in row for row in rows.values())
+    )
+
+
+def is_cache_complete(
+    cache_dir: str | Path, shards: Sequence[int], kinds: Sequence[str]
+) -> bool:
+    """Return whether every shard of ``shards`` holds every array of ``kinds``.
+
+    Args:
+        cache_dir: Directory of the float16 cache.
+        shards: Shard indices that have to be there.
+        kinds: Arrays that have to be there, from :data:`CACHE_KINDS`.
+
+    Returns:
+        ``True`` when each shard has its index, with the power of each kind
+        in every row, and the array of each kind.
+
+    Examples:
+        >>> is_cache_complete("/no/such/cache", [0], ["speech"])
+        False
+    """
+    out = Path(cache_dir)
+    for k in shards:
+        index = out / f"index.{int(k):06d}.jsonl"
+        if not index.is_file():
+            return False
+        with open(index, encoding="utf-8") as f:
+            rows = {r["id"]: r for r in map(json.loads, f)}
+        if not all(_is_kind_cached(out, int(k), n, rows) for n in kinds):
+            return False
+    return True
+
+
 def _cache_shard(job) -> str:
     """Write the missing arrays of one shard and (re)write its index."""
     import lhotse
@@ -104,8 +150,8 @@ def _cache_shard(job) -> str:
     if index.is_file():
         with open(index, encoding="utf-8") as f:
             old = {r["id"]: r for r in map(json.loads, f)}
-    todo = [n for n in kinds if not (out / f"{n}.{k:06d}.npy").is_file()]
-    if old and not todo:
+    todo = [n for n in kinds if not _is_kind_cached(out, k, n, old)]
+    if not todo:
         return f"shard {k}: complete"
     missing = [n for n in todo if CACHE_KINDS[n] not in fields]
     if missing:
@@ -156,7 +202,7 @@ def _cache_shard(job) -> str:
 def build_fisher_cache(
     shar_dir: str,
     cache_dir: str,
-    kinds: Sequence[str] = ("speech", "dry"),
+    kinds: Sequence[str] = DEFAULT_CACHE_KINDS,
     fs: int = 16000,
     jobs: int = 8,
 ) -> List[str]:
@@ -401,29 +447,83 @@ class FisherRemixDataset(BaseDataset):
 
 
 class FisherCacheBuilder(_BaseBuilder):
-    """Build the float16 FastMSS cache when ``shar_dir`` is given."""
+    """Build the float16 FastMSS cache from ``shar_dir`` when it is incomplete.
 
-    def is_source_prepared(self, cache_dir: Optional[str] = None, **kwargs) -> bool:
-        """Return whether the cache directory holds an index."""
-        return cache_dir is not None and any(Path(cache_dir).glob("index.*.jsonl"))
+    Configure under ``create_dataset`` of the training config:
+
+    .. code-block:: yaml
+
+        create_dataset:
+          cache_dir: ${oc.env:FISHER_CACHE}
+          shar_dir: /path/to/fastmss/shar   # needed only to (re)build
+          shards: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+          cache_kinds: [speech, dry, noise]
+          jobs: 8
+
+    ``cache_kinds`` defaults to ``speech``, ``dry`` and ``noise``, which is
+    what :class:`FisherRemixDataset` reads with its default ``noise_list``.
+    """
+
+    @staticmethod
+    def _get_kinds(kwargs) -> List[str]:
+        return list(kwargs.get("cache_kinds") or DEFAULT_CACHE_KINDS)
+
+    def is_source_prepared(
+        self,
+        cache_dir: Optional[str] = None,
+        shards: Optional[Sequence[int]] = None,
+        **kwargs,
+    ) -> bool:
+        """Return whether every requested shard holds every requested array.
+
+        Args:
+            cache_dir: Directory of the float16 cache.
+            shards: Shard indices to check; ``None`` checks every shard of
+                ``shar_dir`` when it is given, else the shards with an index.
+            **kwargs: ``shar_dir`` and ``cache_kinds``.
+
+        Returns:
+            Whether the cache can be read as configured.
+        """
+        if cache_dir is None:
+            return False
+        if shards is None:
+            shar_dir = kwargs.get("shar_dir")
+            if shar_dir:
+                shards = range(len(list_shar_shards(shar_dir)))
+            else:
+                shards = [
+                    int(p.name.split(".")[1])
+                    for p in Path(cache_dir).glob("index.*.jsonl")
+                ]
+                if not shards:
+                    return False
+        return is_cache_complete(cache_dir, shards, self._get_kinds(kwargs))
 
     def prepare_source(
         self, cache_dir: Optional[str] = None, shar_dir: Optional[str] = None, **kwargs
     ) -> None:
-        """Build the cache from ``shar_dir``.
+        """Build the missing shards and arrays of the cache from ``shar_dir``.
+
+        Args:
+            cache_dir: Directory of the float16 cache.
+            shar_dir: FastMSS Shar directory.
+            **kwargs: ``cache_kinds``, ``fs`` and ``jobs``.
 
         Raises:
-            FileNotFoundError: If ``shar_dir`` is not given.
+            FileNotFoundError: If ``cache_dir`` or ``shar_dir`` is not given.
         """
-        if not shar_dir:
+        if not cache_dir or not shar_dir:
             raise FileNotFoundError(
-                f"FastMSS cache not found at {cache_dir}: set shar_dir to the "
-                "FastMSS Shar directory to build it"
+                f"FastMSS cache at {cache_dir} is missing or incomplete: set "
+                "create_dataset.cache_dir and create_dataset.shar_dir (the FastMSS "
+                "Shar directory) to build it"
             )
         build_fisher_cache(
             shar_dir,
             cache_dir,
-            kinds=kwargs.get("cache_kinds", ("speech", "dry")),
+            kinds=self._get_kinds(kwargs),
+            fs=int(kwargs.get("fs", 16000)),
             jobs=int(kwargs.get("jobs", 8)),
         )
 
@@ -432,7 +532,7 @@ class FisherCacheBuilder(_BaseBuilder):
         return True
 
     def build(self, **kwargs) -> None:
-        """Do nothing."""
+        """Do nothing: :meth:`prepare_source` writes the cache."""
 
 
 Dataset = FisherRemixDataset
@@ -442,7 +542,7 @@ DatasetBuilder = FisherCacheBuilder
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Build the cache from the command line.
 
-    ``python -m espnet3.systems.snoar.src.data.fisher <shar_dir> <cache_dir>
+    ``python -m egs3.wham.snoar.dataset.fisher <shar_dir> <cache_dir>
     [--kinds speech dry] [--jobs 8]``
     """
     import argparse
@@ -450,7 +550,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap = argparse.ArgumentParser(description=main.__doc__)
     ap.add_argument("shar_dir")
     ap.add_argument("cache_dir")
-    ap.add_argument("--kinds", nargs="+", default=["speech", "dry"])
+    ap.add_argument("--kinds", nargs="+", default=list(DEFAULT_CACHE_KINDS))
     ap.add_argument("--fs", type=int, default=16000)
     ap.add_argument("--jobs", type=int, default=8)
     a = ap.parse_args(argv)

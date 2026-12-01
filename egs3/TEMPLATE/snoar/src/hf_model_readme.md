@@ -25,7 +25,7 @@ ${model_detail_section}
 ## Usage
 
 ```bash
-espnet snoar enhance noisy.wav -o enhanced.wav --model ${hf_repo}
+espnet3 snoar enhance noisy.wav -o enhanced.wav --model ${hf_repo}
 ```
 
 ```python

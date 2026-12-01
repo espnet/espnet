@@ -1,17 +1,17 @@
 ##########################################################
-#        SNOAR SYSTEM: `espnet snoar` CLI DEFAULTS       #
+#        SNOAR SYSTEM: `espnet3 snoar` CLI DEFAULTS       #
 ##########################################################
-# `espnet snoar adapt|seed` write a training config from these values into
+# `espnet3 snoar adapt|seed` write a training config from these values into
 # the output directory (`<out>/work/`) and run the SNOAR system on it, so a
 # CLI run can be repeated or edited as an ordinary recipe config.
 
 fs: 16000
 
-# The seed `espnet snoar adapt` starts from when --seed is not given:
+# The seed `espnet3 snoar adapt` starts from when --seed is not given:
 # the URGENT 2025 challenge baseline (supervised, 8-48 kHz, 1 output slot).
 seed: kohei0209/tfgridnet_urgent25
 
-# Network trained by `espnet snoar seed dnf|mixit` (the SNOAR paper's
+# Network trained by `espnet3 snoar seed dnf|mixit` (the SNOAR paper's
 # TF-GridNet). `n_srcs` is set per mode: 2 for DNF, 3 for MixIT.
 net:
   separator: tfgridnetv2

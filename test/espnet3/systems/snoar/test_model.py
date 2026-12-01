@@ -28,7 +28,7 @@ def test_seed_modes_train(mode, slots):
 
 def test_snoar_from_exported_seed(tmp_path):
     seed = SNOARModel("dnf", net=tiny_net(2))
-    save_net(seed.inference_net(), tmp_path / "seed", {"readout": seed.readout})
+    save_net(seed.get_inference_net(), tmp_path / "seed", {"readout": seed.readout})
     m = SNOARModel(
         "snoar",
         init=str(tmp_path / "seed"),
@@ -55,7 +55,7 @@ def test_snoar_from_exported_seed(tmp_path):
 
 def test_state_dict_round_trip_keeps_banks(tmp_path):
     seed = SNOARModel("supervised", net=tiny_net(1))
-    save_net(seed.inference_net(), tmp_path / "seed", {"readout": "raw"})
+    save_net(seed.get_inference_net(), tmp_path / "seed", {"readout": "raw"})
     m = SNOARModel("snoar", init=str(tmp_path / "seed"), bank_size=8)
     m(speech_mix=torch.randn(B, T))
     m2 = SNOARModel("snoar", init=str(tmp_path / "seed"), bank_size=8)
@@ -169,9 +169,13 @@ def test_valid_utmos_reports_without_references(monkeypatch):
             assert sr == 16000 and wave.dtype == torch.float32
             return wave.abs().mean(-1)
 
-    monkeypatch.setattr(model_mod, "_load_utmos", FakeMOS)
-    m = SNOARModel("dnf", net=tiny_net(2), valid_utmos=True).eval()
+    monkeypatch.setattr(model_mod, "_load_utmos", lambda repo: FakeMOS())
+    m = SNOARModel(
+        "dnf", net=tiny_net(2), valid_utmos=True, utmos_repo="owner/repo:v1"
+    ).eval()
     x = torch.randn(2, 3200)
     _, stats, _ = m(speech_mix=x, noise2=torch.randn(2, 3200))
     assert {"utmos", "utmos_delta"} <= set(stats)
     assert not any("_utmos" in k for k in m.state_dict())
+    with pytest.raises(ValueError, match="utmos_repo"):
+        SNOARModel("dnf", net=tiny_net(2), valid_utmos=True)

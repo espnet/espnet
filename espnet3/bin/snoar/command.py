@@ -1,7 +1,7 @@
-"""``espnet snoar``: adapt a speech enhancer to your own noisy recordings.
+"""``espnet3 snoar``: adapt a speech enhancer to your own noisy recordings.
 
-    espnet snoar adapt recordings/ -o my_enhancer/
-    espnet snoar enhance noisy.wav -o clean.wav --model my_enhancer/
+    espnet3 snoar adapt recordings/ -o my_enhancer/
+    espnet3 snoar enhance noisy.wav -o clean.wav --model my_enhancer/
 
 ``adapt`` needs nothing but the noisy audio. It starts from a seed
 (``--seed``: an ESPnet2 enhancement tag, by default the URGENT 2025
@@ -25,7 +25,7 @@ import logging
 import sys
 from importlib import resources
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, Optional
 
 from omegaconf import OmegaConf
 
@@ -34,13 +34,21 @@ logger = logging.getLogger(__name__)
 NOISY = "espnet3.systems.snoar.src.data.noisy"
 
 
-class SNOARCLIError(RuntimeError):
-    """A problem the user can fix, reported without a traceback."""
+class SNOARCommandError(ValueError):
+    """A problem the user can fix, reported by ``espnet3`` without a traceback."""
 
 
 def load_cli_defaults():
-    """Return the CLI defaults (``egs3/TEMPLATE/snoar/conf/cli.yaml``)."""
-    res = resources.files("egs3.TEMPLATE.snoar").joinpath("conf/cli.yaml")
+    """Return the CLI defaults shipped next to this module (``cli.yaml``).
+
+    Returns:
+        The defaults as an OmegaConf ``DictConfig``.
+
+    Examples:
+        >>> int(load_cli_defaults().fs)
+        16000
+    """
+    res = resources.files("espnet3.bin.snoar").joinpath("cli.yaml")
     with resources.as_file(res) as path:
         return OmegaConf.load(path)
 
@@ -53,8 +61,30 @@ def write_recording_manifests(
 ) -> Dict[str, Path]:
     """List ``audio``, check its rate, and write train/valid manifests.
 
+    The validation recordings are picked by a hash of their path, so a rerun
+    on the same audio gives the same split. Recordings that share a file name
+    get ``_1``, ``_2`` ... appended to their id.
+
+    Args:
+        audio: A directory (searched recursively), a list file or one file.
+        work: Working directory; the manifests go to ``<work>/manifest/``.
+        fs: Required sampling rate of every recording.
+        valid_fraction: Fraction of the recordings held out for validation.
+        valid_max: Most recordings held out for validation.
+
+    Returns:
+        ``{"train": path, "valid": path}``. With a single recording, both
+        manifests hold it (validation only monitors training).
+
     Raises:
-        SNOARCLIError: If there is no audio, or a file has another rate.
+        SNOARCommandError: If there is no audio, or a file has another rate.
+
+    Examples:
+        >>> paths = write_recording_manifests(
+        ...     "recordings/", Path("out/work"), 16000, 0.05, 200
+        ... )  # doctest: +SKIP
+        >>> sorted(paths)  # doctest: +SKIP
+        ['train', 'valid']
     """
     from espnet3.systems.snoar.src.data.manifest import (
         describe_recordings,
@@ -65,14 +95,13 @@ def write_recording_manifests(
     try:
         rows = describe_recordings(list_audio(audio))
     except FileNotFoundError as e:
-        raise SNOARCLIError(str(e)) from e
+        raise SNOARCommandError(str(e)) from e
     bad = [r["audio"] for r in rows if r["sample_rate"] != fs]
     if bad:
-        raise SNOARCLIError(
+        raise SNOARCommandError(
             f"{len(bad)} file(s) are not {fs} Hz (e.g. {bad[0]}); resample them "
             "or pass --fs"
         )
-    _make_ids_unique(rows)
     n_valid = min(valid_max, max(1, int(len(rows) * valid_fraction)))
     if len(rows) < 2:
         n_valid = 0
@@ -87,31 +116,45 @@ def write_recording_manifests(
     return paths
 
 
-def _make_ids_unique(rows: List[dict]) -> None:
-    seen: Dict[str, int] = {}
-    for r in rows:
-        n = seen.get(r["id"], 0)
-        seen[r["id"]] = n + 1
-        if n:
-            r["id"] = f"{r['id']}_{n}"
-
-
 def write_noise_pool(
     noise: Optional[str],
     vad: Optional[str],
     train_manifest: Path,
     work: Path,
     fs: int,
-    harvest_cfg,
+    harvest_config,
 ) -> tuple[Path, str]:
-    """Write the noise pool for a DNF/MixIT seed; return (path, noise_level).
+    """Write the noise pool for a DNF/MixIT seed.
 
-    ``--noise`` (a directory or list of noise-only files) wins over ``--vad``;
-    a ``.jsonl`` given to ``--noise`` is used as a ready pool. Without either,
+    ``noise`` (a directory or list of noise-only files) wins over ``vad``;
+    a ``.jsonl`` given as ``noise`` is used as a ready pool. Without either,
     the energy VAD harvests the recordings' own gaps.
 
+    Args:
+        noise: Noise-only audio (directory, list file or pool ``.jsonl``),
+            or ``None``.
+        vad: Speech labels (``.rttm`` or Kaldi ``segments``) whose gaps are
+            the pool, or ``None`` for the energy VAD.
+        train_manifest: Manifest of the training recordings.
+        work: Working directory; the pool goes to
+            ``<work>/manifest/noise.jsonl``.
+        fs: Sampling rate of the recordings.
+        harvest_config: ``margin`` and ``min_gap`` (seconds) of the harvest.
+
+    Returns:
+        ``(pool_path, noise_level)``: ``snr`` for an external corpus, which
+        the dataset rescales, and ``native`` for gaps of the recordings.
+
     Raises:
-        SNOARCLIError: If no noise-only audio is found.
+        SNOARCommandError: If no noise-only audio is found.
+
+    Examples:
+        >>> pool, level = write_noise_pool(
+        ...     None, None, Path("work/manifest/train.jsonl"), Path("work"),
+        ...     16000, load_cli_defaults().harvest,
+        ... )  # doctest: +SKIP
+        >>> level  # doctest: +SKIP
+        'native'
     """
     from espnet3.systems.snoar.src.data.manifest import (
         list_audio,
@@ -127,7 +170,7 @@ def write_noise_pool(
         try:
             files = list_audio(noise)
         except FileNotFoundError as e:
-            raise SNOARCLIError(str(e)) from e
+            raise SNOARCommandError(str(e)) from e
         rows = [
             {"audio": str(Path(f).resolve()), "start": 0, "end": None} for f in files
         ]
@@ -137,13 +180,13 @@ def write_noise_pool(
         read_manifest(train_manifest),
         vad=vad or "energy",
         fs=fs,
-        margin=float(harvest_cfg.margin),
-        min_gap=float(harvest_cfg.min_gap),
+        margin=float(harvest_config.margin),
+        min_gap=float(harvest_config.min_gap),
     )
     if not rows:
-        raise SNOARCLIError(
+        raise SNOARCommandError(
             "the VAD found no speech-free gap of at least "
-            f"{harvest_cfg.min_gap} s; pass --noise <noise-only audio>"
+            f"{harvest_config.min_gap} s; pass --noise <noise-only audio>"
         )
     write_manifest(rows, out)
     hours = sum(r["end"] - r["start"] for r in rows) / fs / 3600
@@ -157,12 +200,12 @@ def write_noise_pool(
 # --------------------------------------------------------------------------- #
 # Training runs
 # --------------------------------------------------------------------------- #
-def _trainer_overrides(device: str, steps: int) -> dict:
+def _build_trainer_overrides(device: str, steps: int) -> dict:
     import torch
 
     gpu = device != "cpu" and torch.cuda.is_available()
     if device.startswith("cuda") and not gpu:
-        raise SNOARCLIError("--device cuda was given but no GPU is available")
+        raise SNOARCommandError("--device cuda was given but no GPU is available")
     return {
         "max_steps": int(steps),
         "accelerator": "gpu" if gpu else "cpu",
@@ -171,7 +214,7 @@ def _trainer_overrides(device: str, steps: int) -> dict:
     }
 
 
-def _data_entry(manifest: Path, defaults, train: bool, pool=None, level=None):
+def _build_data_entry(manifest: Path, defaults, train: bool, pool=None, level=None):
     args = {
         "manifest": str(manifest),
         "segment_seconds": float(defaults.segment_seconds),
@@ -204,14 +247,36 @@ def run_training(
 ) -> Path:
     """Write ``<work>/<name>.yaml`` and run the ``train`` and ``export`` stages.
 
+    The config is a complete SNOAR training config, so the run can be
+    repeated or edited as a recipe config.
+
+    Args:
+        name: Experiment name; the run goes to ``<work>/exp/<name>``.
+        work: Working directory.
+        out_dir: Directory the ``export`` stage writes the model to.
+        model: The ``model`` section (``SNOARModel`` arguments).
+        data: ``{"train": entry, "valid": entry}`` dataset entries.
+        defaults: The CLI defaults (:func:`load_cli_defaults`).
+        device: ``auto``, ``cpu`` or ``cuda``.
+        steps: Optimizer steps (``trainer.max_steps``).
+        workers: Data loader workers; ``None`` uses the defaults.
+
     Returns:
-        The export directory.
+        ``out_dir``.
+
+    Raises:
+        SNOARCommandError: If ``device`` is ``cuda`` but no GPU is available.
+
+    Examples:
+        >>> run_training("adapt", Path("out/work"), Path("out"), model, data,
+        ...              load_cli_defaults(), "auto", 20000, None)  # doctest: +SKIP
+        PosixPath('out')
     """
     from espnet3.systems.launch import launch
     from espnet3.systems.snoar.system import SNOARSystem
 
-    nw = int(defaults.num_workers if workers is None else workers)
-    cfg = {
+    num_workers = int(defaults.num_workers if workers is None else workers)
+    config = {
         "exp_tag": name,
         "recipe_dir": str(work),
         "data_dir": str(work),
@@ -219,12 +284,15 @@ def run_training(
         "fs": int(defaults.fs),
         "dataset": {"train": [data["train"]], "valid": [data["valid"]]},
         "model": model,
-        "trainer": _trainer_overrides(device, steps),
+        "trainer": _build_trainer_overrides(device, steps),
         "dataloader": {
-            "train": {"batch_size": int(defaults.batch_size), "num_workers": nw},
+            "train": {
+                "batch_size": int(defaults.batch_size),
+                "num_workers": num_workers,
+            },
             "valid": {
                 "batch_size": int(defaults.batch_size),
-                "num_workers": min(nw, 4),
+                "num_workers": min(num_workers, 4),
             },
         },
         "export": {
@@ -233,7 +301,7 @@ def run_training(
         },
     }
     path = work / f"{name}.yaml"
-    OmegaConf.save(OmegaConf.create(cfg), path)
+    OmegaConf.save(OmegaConf.create(config), path)
     print(f"[snoar] {name}: {steps} steps, config {path}", file=sys.stderr)
     launch(
         SNOARSystem,
@@ -243,7 +311,28 @@ def run_training(
 
 
 def train_seed(mode: str, manifests, args, defaults, out_dir: Path) -> Path:
-    """Train a label-free DNF or MixIT seed and export it to ``out_dir``."""
+    """Train a label-free DNF or MixIT seed and export it to ``out_dir``.
+
+    Args:
+        mode: ``dnf`` or ``mixit``.
+        manifests: ``{"train": path, "valid": path}`` from
+            :func:`write_recording_manifests`.
+        args: Parsed command-line arguments (``output``, ``noise``, ``vad``,
+            ``seed_steps``, ``device``, ``workers``).
+        defaults: The CLI defaults (:func:`load_cli_defaults`).
+        out_dir: Directory the seed is exported to.
+
+    Returns:
+        ``out_dir``.
+
+    Raises:
+        SNOARCommandError: If no noise-only audio is found.
+
+    Examples:
+        >>> train_seed("dnf", manifests, args, load_cli_defaults(),
+        ...            Path("out/work/seed_dnf"))  # doctest: +SKIP
+        PosixPath('out/work/seed_dnf')
+    """
     work = Path(args.output) / "work"
     pool, level = write_noise_pool(
         args.noise,
@@ -261,8 +350,8 @@ def train_seed(mode: str, manifests, args, defaults, out_dir: Path) -> Path:
         "mix_consistency": "energy" if mode == "mixit" else None,
     }
     data = {
-        "train": _data_entry(manifests["train"], defaults, True, pool, level),
-        "valid": _data_entry(manifests["valid"], defaults, False, pool, level),
+        "train": _build_data_entry(manifests["train"], defaults, True, pool, level),
+        "valid": _build_data_entry(manifests["valid"], defaults, False, pool, level),
     }
     steps = args.seed_steps or int(defaults.seed_steps)
     return run_training(
@@ -281,7 +370,7 @@ def train_seed(mode: str, manifests, args, defaults, out_dir: Path) -> Path:
 # --------------------------------------------------------------------------- #
 # Verbs
 # --------------------------------------------------------------------------- #
-def _prepare(args):
+def _prepare_run(args):
     defaults = load_cli_defaults()
     if args.fs:
         defaults.fs = int(args.fs)
@@ -298,9 +387,9 @@ def _prepare(args):
     return defaults, out, work, manifests
 
 
-def cmd_adapt(args) -> int:
+def _run_adapt(args) -> int:
     """Self-train a seed on the recordings with SNOAR and export the result."""
-    defaults, out, work, manifests = _prepare(args)
+    defaults, out, work, manifests = _prepare_run(args)
     seed = args.seed or str(defaults.seed)
     if seed in ("dnf", "mixit"):
         seed = str(train_seed(seed, manifests, args, defaults, work / f"seed_{seed}"))
@@ -310,41 +399,41 @@ def cmd_adapt(args) -> int:
             file=sys.stderr,
         )
     steps = args.steps or int(defaults.adapt_steps)
-    n_gen = int(defaults.n_generations)
+    num_generations = int(defaults.n_generations)
     model = {
         "mode": "snoar",
         "init": seed,
-        "n_generations": n_gen,
-        "steps_per_generation": max(1, steps // n_gen),
+        "n_generations": num_generations,
+        "steps_per_generation": max(1, steps // num_generations),
     }
     data = {
-        "train": _data_entry(manifests["train"], defaults, True),
-        "valid": _data_entry(manifests["valid"], defaults, False),
+        "train": _build_data_entry(manifests["train"], defaults, True),
+        "valid": _build_data_entry(manifests["valid"], defaults, False),
     }
     run_training(
         "adapt", work, out, model, data, defaults, args.device, steps, args.workers
     )
     print(
-        f"adapted model: {out}\n  espnet snoar enhance <noisy.wav> -o <out.wav> "
+        f"adapted model: {out}\n  espnet3 snoar enhance <noisy.wav> -o <out.wav> "
         f"--model {out}",
         file=sys.stderr,
     )
     return 0
 
 
-def cmd_seed(args) -> int:
+def _run_seed(args) -> int:
     """Train a label-free DNF or MixIT seed and export it."""
-    defaults, out, work, manifests = _prepare(args)
+    defaults, out, work, manifests = _prepare_run(args)
     train_seed(args.mode, manifests, args, defaults, out)
     print(
-        f"seed model: {out}\n  espnet snoar adapt <recordings> -o <dir> "
+        f"seed model: {out}\n  espnet3 snoar adapt <recordings> -o <dir> "
         f"--seed {out}",
         file=sys.stderr,
     )
     return 0
 
 
-def cmd_enhance(args) -> int:
+def _run_enhance(args) -> int:
     """Enhance one file, or every audio file of a directory."""
     import soundfile as sf
 
@@ -364,13 +453,13 @@ def cmd_enhance(args) -> int:
     try:
         files = list_audio(src)
     except FileNotFoundError as e:
-        raise SNOARCLIError(str(e)) from e
+        raise SNOARCommandError(str(e)) from e
     dst = Path(args.output)
     single = src.is_file() and dst.suffix.lower() in (".wav", ".flac")
     for f in files:
         x, rate = sf.read(str(f), dtype="float32", always_2d=True)
         if rate != fs:
-            raise SNOARCLIError(f"{f} is {rate} Hz; the model expects {fs} Hz")
+            raise SNOARCommandError(f"{f} is {rate} Hz; the model expects {fs} Hz")
         y = enhancer(x[:, 0])
         target = (
             dst
@@ -383,7 +472,7 @@ def cmd_enhance(args) -> int:
     return 0
 
 
-def cmd_harvest(args) -> int:
+def _run_harvest(args) -> int:
     """Write a noise pool from the speech-free gaps of the recordings."""
     from espnet3.systems.snoar.src.data.manifest import (
         describe_recordings,
@@ -396,7 +485,7 @@ def cmd_harvest(args) -> int:
     try:
         rows = describe_recordings(list_audio(args.audio))
     except FileNotFoundError as e:
-        raise SNOARCLIError(str(e)) from e
+        raise SNOARCommandError(str(e)) from e
     pool = harvest_noise(
         rows,
         vad=args.vad,
@@ -409,7 +498,7 @@ def cmd_harvest(args) -> int:
     return 0
 
 
-def cmd_manifest(args) -> int:
+def _run_manifest(args) -> int:
     """List recordings as a JSONL manifest."""
     from espnet3.systems.snoar.src.data.manifest import (
         describe_recordings,
@@ -420,7 +509,7 @@ def cmd_manifest(args) -> int:
     try:
         rows = describe_recordings(list_audio(args.audio))
     except FileNotFoundError as e:
-        raise SNOARCLIError(str(e)) from e
+        raise SNOARCommandError(str(e)) from e
     n = write_manifest(rows, args.output)
     print(f"wrote {n} recordings to {args.output}", file=sys.stderr)
     return 0
@@ -447,11 +536,20 @@ def _add_training_args(p) -> None:
     p.add_argument("--fs", type=int, help="sampling rate (default 16000)")
 
 
-def add_snoar_parser(sub) -> argparse.ArgumentParser:
-    """Add the ``snoar`` command group to an ``argparse`` subparsers object.
+def add_arguments(sub) -> argparse.ArgumentParser:
+    """Add the ``snoar`` command group to the ``espnet3`` subparsers.
+
+    Args:
+        sub: The ``espnet3`` command's ``argparse`` subparsers object.
 
     Returns:
         The ``snoar`` parser.
+
+    Examples:
+        >>> parser = argparse.ArgumentParser(prog="espnet3")
+        >>> _ = add_arguments(parser.add_subparsers(dest="command"))
+        >>> parser.parse_args(["snoar", "manifest", "wav/", "-o", "m.jsonl"]).audio
+        'wav/'
     """
     p = sub.add_parser(
         "snoar",
@@ -470,12 +568,12 @@ def add_snoar_parser(sub) -> argparse.ArgumentParser:
         "URGENT 2025 TF-GridNet)",
     )
     a.add_argument("--steps", type=int, help="SNOAR optimizer steps")
-    a.set_defaults(func=cmd_adapt)
+    a.set_defaults(func=_run_adapt)
 
     s = verbs.add_parser("seed", help="train a label-free DNF or MixIT seed")
     s.add_argument("mode", choices=("dnf", "mixit"))
     _add_training_args(s)
-    s.set_defaults(func=cmd_seed)
+    s.set_defaults(func=_run_seed)
 
     e = verbs.add_parser("enhance", help="enhance audio with an adapted model")
     e.add_argument("input", help="a noisy file or a directory of them")
@@ -488,7 +586,7 @@ def add_snoar_parser(sub) -> argparse.ArgumentParser:
         default=20.0,
         help="longest piece processed at once (overlap-added)",
     )
-    e.set_defaults(func=cmd_enhance)
+    e.set_defaults(func=_run_enhance)
 
     h = verbs.add_parser("harvest", help="write a noise pool from VAD gaps")
     h.add_argument("audio")
@@ -497,26 +595,10 @@ def add_snoar_parser(sub) -> argparse.ArgumentParser:
     h.add_argument("--margin", type=float, default=0.1)
     h.add_argument("--min-gap", type=float, default=0.3)
     h.add_argument("--fs", type=int)
-    h.set_defaults(func=cmd_harvest)
+    h.set_defaults(func=_run_harvest)
 
     m = verbs.add_parser("manifest", help="list recordings as a JSONL manifest")
     m.add_argument("audio")
     m.add_argument("-o", "--output", required=True)
-    m.set_defaults(func=cmd_manifest)
+    m.set_defaults(func=_run_manifest)
     return p
-
-
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Run ``snoar <verb>`` (stand-alone entry point; ``espnet snoar`` is the same)."""
-    parser = argparse.ArgumentParser(prog="espnet")
-    add_snoar_parser(parser.add_subparsers(dest="command", required=True))
-    args = parser.parse_args(argv)
-    try:
-        return args.func(args)
-    except SNOARCLIError as e:
-        print(f"espnet snoar: error: {e}", file=sys.stderr)
-        return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())

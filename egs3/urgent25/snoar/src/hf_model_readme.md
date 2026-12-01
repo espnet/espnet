@@ -21,7 +21,7 @@ reverberant, and their target is the reverberant speech.
 
 It was trained as the supervised seed of SNOAR self-adaptation (ESPnet3
 `snoar` system), and can be adapted to a folder of unlabeled noisy
-recordings with `espnet snoar adapt`.
+recordings with `espnet3 snoar adapt`.
 
 - Repository: `${hf_repo}`
 - Recipe: `${recipe}` (config `conf/training.yaml` in this repository)
@@ -34,9 +34,9 @@ ${model_summary_section}
 
 ```bash
 pip install espnet
-espnet snoar enhance noisy.wav -o enhanced.wav --model ${hf_repo}
+espnet3 snoar enhance noisy.wav -o enhanced.wav --model ${hf_repo}
 # adapt to your own unlabeled recordings, starting from this model
-espnet snoar adapt my_recordings/ -o my_enhancer/ --seed ${hf_repo}
+espnet3 snoar adapt my_recordings/ -o my_enhancer/ --seed ${hf_repo}
 ```
 
 ```python
@@ -102,7 +102,7 @@ restriction costs (0.3 dB SI-SDR).
 
 ## SNOAR self-adaptation
 
-This model is meant as a seed: `espnet snoar adapt` fine-tunes it on a folder
+This model is meant as a seed: `espnet3 snoar adapt` fine-tunes it on a folder
 of your own noisy recordings, with no clean references. It was adapted this
 way in the ESPnet3 WHAM! recipe (`egs3/wham/snoar`,
 `conf/training_snoar_urgent_commercial_bsrnn.yaml`) on the unlabeled WHAM!

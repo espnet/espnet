@@ -118,20 +118,71 @@ def list_audio(source: str | Path) -> List[Path]:
 def describe_recordings(
     files: Iterable[Path], ids: Optional[Iterable[str]] = None
 ) -> List[Dict[str, Any]]:
-    """Return recording manifest rows (id, path, length, rate) for ``files``."""
+    """Return recording manifest rows (id, path, length, rate) for ``files``.
+
+    Default ids are the file stems. :func:`list_audio` searches directories
+    recursively, so two files can share a stem (``a/utt.wav``, ``b/utt.wav``);
+    the later ones get ``_1``, ``_2`` ... appended, so every id names one
+    recording and one output file.
+
+    Args:
+        files: Audio files.
+        ids: Ids to use instead of the file stems, one per file.
+
+    Returns:
+        One row per file: ``id``, ``audio`` (absolute path), ``num_samples``
+        and ``sample_rate``.
+
+    Raises:
+        ValueError: If ``ids`` has another length than ``files`` or repeats
+            an id.
+
+    Examples:
+        >>> rows = describe_recordings([Path("a/utt.wav"), Path("b/utt.wav")])
+        ... # doctest: +SKIP
+        >>> [r["id"] for r in rows]  # doctest: +SKIP
+        ['utt', 'utt_1']
+    """
+    files = list(files)
+    if ids is not None:
+        ids = [str(i) for i in ids]
+        if len(ids) != len(files):
+            raise ValueError(f"got {len(ids)} ids for {len(files)} files")
+        if len(set(ids)) != len(ids):
+            raise ValueError("recording ids must be unique")
+    else:
+        ids = _make_unique_ids([Path(p).stem for p in files])
     rows = []
-    ids = list(ids) if ids is not None else None
-    for i, p in enumerate(files):
+    for rec_id, p in zip(ids, files):
         info = sf.info(str(p))
         rows.append(
             {
-                "id": ids[i] if ids else Path(p).stem,
+                "id": rec_id,
                 "audio": str(Path(p).resolve()),
                 "num_samples": int(info.frames),
                 "sample_rate": int(info.samplerate),
             }
         )
     return rows
+
+
+def _make_unique_ids(names: List[str]) -> List[str]:
+    """Append ``_<n>`` to repeated names, keeping the first one as is."""
+    taken = set(names)
+    counts: Dict[str, int] = {}
+    unique = []
+    for name in names:
+        n = counts.get(name, 0)
+        counts[name] = n + 1
+        candidate = name
+        while n and candidate in taken:
+            candidate = f"{name}_{n}"
+            n += 1
+        if candidate != name:
+            counts[name] = n
+            taken.add(candidate)
+        unique.append(candidate)
+    return unique
 
 
 def read_audio(

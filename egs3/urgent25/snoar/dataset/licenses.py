@@ -23,17 +23,12 @@ Licenses come from the dataset metadata, not from the audio store:
 - MUSAN: ``noise/free-sound`` is public domain, ``noise/sound-bible/LICENSE``
   lists each clip.
 
-DNS5 AudioSet clips (YouTube) and every unknown license are excluded.
-
-    python -m egs3.urgent25.snoar.dataset.licenses OUT_DIR \
-        --urgent_root .../urgent2025 --fsd50k_meta FSD50K.metadata \
-        --fsdkaggle_meta FSDKaggle2018.meta --fma_meta fma_metadata \
-        --musan_noise .../musan/noise
+DNS5 AudioSet clips (YouTube) and every unknown license are excluded. The
+audit runs in the recipe's ``create_dataset`` stage (``dataset/builder.py``).
 """
 
 from __future__ import annotations
 
-import argparse
 import csv
 import glob
 import json
@@ -269,23 +264,3 @@ def write_license_record(rows: List[Tuple], out_dir: Path) -> Dict[str, int]:
     (out_dir / "commercial_allow.txt").write_text("\n".join(allow) + "\n")
     (out_dir / "musan_noise_commercial.txt").write_text("\n".join(musan) + "\n")
     return dict(files=len(rows), allowed=len(allow), musan=len(musan))
-
-
-def main(argv=None):
-    """Run the audit from the command line."""
-    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("out_dir", type=Path)
-    p.add_argument("--urgent_root", type=Path, required=True)
-    p.add_argument("--fsd50k_meta", type=Path, required=True)
-    p.add_argument("--fma_meta", type=Path, required=True)
-    p.add_argument("--fsdkaggle_meta", type=Path)
-    p.add_argument("--musan_noise", type=Path)
-    a = p.parse_args(argv)
-    rows = audit_noise_licenses(
-        a.urgent_root, a.fsd50k_meta, a.fma_meta, a.fsdkaggle_meta, a.musan_noise
-    )
-    print(write_license_record(rows, a.out_dir))
-
-
-if __name__ == "__main__":
-    main()

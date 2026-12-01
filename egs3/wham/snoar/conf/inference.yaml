@@ -10,7 +10,7 @@ data_dir: ${oc.env:WHAM_OUTPUT,./data}
 dataset:
   test:
     - name: test
-      data_src: espnet3.systems.snoar.src.data.utterances
+      data_src: egs3.wham.snoar.dataset.UtteranceDataset
       data_src_args:
         manifest: ${data_dir}/manifest/test.jsonl
 

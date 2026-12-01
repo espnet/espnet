@@ -10,15 +10,13 @@ overlapping chunks. ``SNOARInferenceRunner`` adapts
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Optional
 
 import numpy as np
 import torch
-import yaml
 
 from espnet3.systems.base.inference_runner import InferenceRunner
-from espnet3.systems.snoar.src.net import load_net, resolve_model_dir
+from espnet3.systems.snoar.src.net import load_net, read_sidecar, resolve_model_dir
 from espnet3.systems.snoar.src.readout import read_speech
 
 logger = logging.getLogger(__name__)
@@ -29,7 +27,7 @@ class SNOAREnhancer:
 
     Args:
         model_dir: Directory written by the ``export`` stage or by
-            ``espnet snoar adapt``, or an ESPnet2 enhancement model tag.
+            ``espnet3 snoar adapt``, or an ESPnet2 enhancement model tag.
         readout: Override the stored readout (``dnf``, ``mixit``, ``raw``).
             ESPnet2 models without ``snoar.yaml`` default to ``raw``.
         device: Torch device, or ``auto`` (CUDA when available).
@@ -57,11 +55,7 @@ class SNOAREnhancer:
     ) -> None:
         """Load the model."""
         model_dir = resolve_model_dir(model_dir)
-        meta = {}
-        sidecar = Path(model_dir) / "snoar.yaml"
-        if sidecar.is_file():
-            with open(sidecar, encoding="utf-8") as f:
-                meta = yaml.safe_load(f) or {}
+        meta = read_sidecar(model_dir)
         self.readout = readout or meta.get("readout", "raw")
         self.fs = int(meta.get("fs", fs))
         if device == "auto":
@@ -114,14 +108,6 @@ class SNOAREnhancer:
             )
             norm[st : st + self.chunk] += w
         return out / np.maximum(norm, 1e-8)
-
-
-def _read_sidecar(model_dir: str) -> dict:
-    sidecar = Path(model_dir) / "snoar.yaml"
-    if not sidecar.is_file():
-        return {}
-    with open(sidecar, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
 
 
 class SNOARInferenceRunner(InferenceRunner):

@@ -194,7 +194,7 @@ class UtteranceDataset(BaseDataset):
 class ManifestBuilder(_BaseBuilder):
     """Builder for prebuilt manifests: checks they exist, builds nothing.
 
-    The CLI and recipes write the manifests themselves (``espnet snoar
+    The CLI and recipes write the manifests themselves (``espnet3 snoar
     adapt`` from an audio directory, a recipe's own ``dataset/builder.py``
     from its corpus), so this builder only reports a missing manifest.
     """
@@ -209,7 +209,7 @@ class ManifestBuilder(_BaseBuilder):
         """Raise: a missing manifest has to be written by the caller."""
         raise FileNotFoundError(
             f"manifest {manifest} is missing; write it with "
-            "`espnet snoar manifest <audio_dir> -o <manifest.jsonl>`"
+            "`espnet3 snoar manifest <audio_dir> -o <manifest.jsonl>`"
         )
 
     def is_built(self, **kwargs) -> bool:

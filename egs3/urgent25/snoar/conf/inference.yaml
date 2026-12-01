@@ -11,7 +11,7 @@ data_dir: ${oc.env:URGENT_OUTPUT,${recipe_dir}/data}
 dataset:
   test:
     - name: dev
-      data_src: espnet3.systems.snoar.src.data.utterances
+      data_src: egs3.urgent25.snoar.dataset.UtteranceDataset
       data_src_args:
         manifest: ${data_dir}/manifest/dev.jsonl
 

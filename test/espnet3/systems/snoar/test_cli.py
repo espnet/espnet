@@ -1,8 +1,7 @@
 import numpy as np
 import soundfile as sf
 
-from espnet2.bin.cli import main as espnet_main
-from espnet3.systems.snoar.src.cli import main
+from espnet3.bin.main import main
 from espnet3.systems.snoar.src.data.manifest import read_manifest
 from espnet3.systems.snoar.src.model import SNOARModel
 from espnet3.systems.snoar.src.net import save_net
@@ -12,7 +11,7 @@ from .conftest import tiny_net
 
 def test_enhance_harvest_manifest(wav_dir, tmp_path):
     model = SNOARModel("dnf", net=tiny_net(2))
-    save_net(model.inference_net(), tmp_path / "m", {"readout": "dnf", "fs": 16000})
+    save_net(model.get_inference_net(), tmp_path / "m", {"readout": "dnf", "fs": 16000})
     assert (
         main(
             [
@@ -64,14 +63,12 @@ def test_enhance_harvest_manifest(wav_dir, tmp_path):
 
 def test_errors_are_reported_without_traceback(tmp_path, capsys):
     assert (
-        main(["snoar", "adapt", str(tmp_path / "none"), "-o", str(tmp_path / "o")]) == 2
+        main(["snoar", "adapt", str(tmp_path / "none"), "-o", str(tmp_path / "o")]) == 1
     )
     assert "no such file or directory" in capsys.readouterr().err
     sf.write(tmp_path / "x8k.wav", np.zeros(8000, np.float32), 8000)
     assert (
-        espnet_main(
-            ["snoar", "adapt", str(tmp_path / "x8k.wav"), "-o", str(tmp_path / "o")]
-        )
+        main(["snoar", "adapt", str(tmp_path / "x8k.wav"), "-o", str(tmp_path / "o")])
         == 1
     )
     assert "not 16000 Hz" in capsys.readouterr().err
@@ -84,7 +81,7 @@ def test_enhancer_auto_device(tmp_path, monkeypatch):
     from espnet3.systems.snoar.inference import SNOAREnhancer
 
     model = SNOARModel("dnf", net=tiny_net(2))
-    save_net(model.inference_net(), tmp_path / "m", {"readout": "dnf", "fs": 16000})
+    save_net(model.get_inference_net(), tmp_path / "m", {"readout": "dnf", "fs": 16000})
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     enhancer = SNOAREnhancer(str(tmp_path / "m"), device="auto")
     assert enhancer.device == "cpu" and enhancer.readout == "dnf"

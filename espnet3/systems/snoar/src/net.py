@@ -228,7 +228,7 @@ def _resolve_pretrained(source: str) -> tuple[Path, Path]:
         if not config.is_file() or not model.is_file():
             raise FileNotFoundError(
                 f"{path} is not an exported model: expected {CONFIG_NAME} and "
-                f"{MODEL_NAME} (run the `export` stage or `espnet snoar adapt`)"
+                f"{MODEL_NAME} (run the `export` stage or `espnet3 snoar adapt`)"
             )
         return config, model
     try:
@@ -237,6 +237,28 @@ def _resolve_pretrained(source: str) -> tuple[Path, Path]:
         raise RuntimeError("espnet_model_zoo is needed to download models") from e
     files = ModelDownloader().download_and_unpack(source)
     return Path(files["train_config"]), Path(files["model_file"])
+
+
+def read_sidecar(model_dir: str | Path) -> Dict[str, Any]:
+    """Return the ``snoar.yaml`` of an exported model directory.
+
+    Args:
+        model_dir: Directory written by :func:`save_net`, or any directory.
+
+    Returns:
+        The stored metadata (``readout``, ``mix_consistency``, ``fs`` ...),
+        or ``{}`` when the directory has no ``snoar.yaml`` (e.g. an ESPnet2
+        enhancement model).
+
+    Examples:
+        >>> read_sidecar("/no/such/dir")
+        {}
+    """
+    sidecar = Path(model_dir) / "snoar.yaml"
+    if not sidecar.is_file():
+        return {}
+    with open(sidecar, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
 
 
 def load_net(
@@ -256,6 +278,15 @@ def load_net(
 
     Returns:
         The wrapped network, in train mode on CPU.
+
+    Raises:
+        FileNotFoundError: If a local directory lacks ``config.yaml`` or
+            ``model.pth``.
+
+    Examples:
+        >>> net = load_net("exp/dnf/export")  # doctest: +SKIP
+        >>> net.num_outputs  # doctest: +SKIP
+        2
     """
     from espnet2.tasks.enh import EnhancementTask
 
@@ -263,11 +294,7 @@ def load_net(
     enh, _ = EnhancementTask.build_model_from_file(config, model_file, "cpu")
     with open(config, encoding="utf-8") as f:
         enh_config = yaml.safe_load(f)
-    sidecar = Path(config).parent / "snoar.yaml"
-    stored = {}
-    if sidecar.is_file():
-        with open(sidecar, encoding="utf-8") as f:
-            stored = yaml.safe_load(f) or {}
+    stored = read_sidecar(Path(config).parent)
     mode = mix_consistency or stored.get("mix_consistency", "none")
     net = EnhNet(enh, enh_config, mix_consistency=mode, fs=fs)
     net.train()
@@ -303,3 +330,40 @@ def save_net(net: EnhNet, out_dir: str | Path, extra: Dict[str, Any]) -> Path:
     with open(out / "snoar.yaml", "w", encoding="utf-8") as f:
         yaml.safe_dump(meta, f, sort_keys=False)
     return out
+
+
+def wrap_enh_model(
+    enh_model: nn.Module,
+    enh_config: Dict[str, Any],
+    mix_consistency: Optional[str] = None,
+    fs: Optional[int] = None,
+) -> EnhNet:
+    """Wrap an already-built ESPnet2 enhancement model as an :class:`EnhNet`.
+
+    Args:
+        enh_model: An ``ESPnetEnhancementModel`` (e.g. the ``enh_model`` of an
+            ``espnet2.bin.enh_inference.SeparateSpeech``).
+        enh_config: The ESPnet2 training config that builds ``enh_model``;
+            :func:`save_net` writes it next to the weights.
+        mix_consistency: See :class:`EnhNet`; ``None`` means ``none``.
+        fs: See :class:`EnhNet`.
+
+    Returns:
+        The wrapped network, in train mode on CPU.
+
+    Examples:
+        >>> net = build_net({"separator": "tfgridnetv2",
+        ...                  "separator_conf": {"n_srcs": 2, "n_fft": 64,
+        ...                  "stride": 32, "n_layers": 1, "emb_dim": 4,
+        ...                  "lstm_hidden_units": 8, "attn_n_head": 1}})
+        >>> wrap_enh_model(net.enh, net.enh_config).num_outputs
+        2
+    """
+    net = EnhNet(
+        copy.deepcopy(enh_model).cpu(),
+        dict(enh_config),
+        mix_consistency=mix_consistency or "none",
+        fs=fs,
+    )
+    net.train()
+    return net

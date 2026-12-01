@@ -49,9 +49,13 @@ model:
   fs: ${fs}
   # A new network (supervised / dnf / mixit) ...
   net:
-  # ... or a seed: an `export` directory or an ESPnet2 enhancement tag.
+  # ... or a seed: a training checkpoint (exp/<run>/last.ckpt, with
+  # init_config: the training config of that run), a `pack_model` bundle or
+  # ESPnet3 model tag, an `export` directory, or an ESPnet2 enhancement tag.
   init:
-  readout:          # dnf | mixit | raw; default: the seed's snoar.yaml
+  init_config:
+  trust_user_code: false   # let a bundle seed import the recipe code it ships
+  readout:          # dnf | mixit | raw; default: the mode's, or the seed's for snoar/remixit
   mix_consistency:  # none | uniform | global | energy; default: the seed's
   tau_rel: 1.0e-3
   # SNOAR: observation adding, cosine-annealed per generation
@@ -67,6 +71,9 @@ model:
   snr_jitter: 1.5
   bank_size: 4000
   scale_w: 0.0
+  # Reference-free validation diagnostic (UTMOS22 strong via Torch Hub)
+  valid_utmos: false
+  utmos_repo: tarepan/SpeechMOS:v1.2.0
 
 optimizer:
   _target_: torch.optim.Adam

@@ -33,12 +33,7 @@ from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
 
-from espnet3.systems.snoar.src.net import (
-    EnhNet,
-    build_net,
-    load_net,
-    resolve_model_dir,
-)
+from espnet3.systems.snoar.src.net import EnhNet, build_net
 from espnet3.systems.snoar.src.ops import (
     add_observation,
     anneal_gamma,
@@ -55,6 +50,7 @@ from espnet3.systems.snoar.src.readout import (
     read_student,
     read_teacher,
 )
+from espnet3.systems.snoar.src.seed import load_seed
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +67,20 @@ class SNOARModel(nn.Module):
             or ``mixit`` (noisy ``speech_mix`` plus noise-only ``noise2``), or
             ``snoar``/``remixit`` (noisy ``speech_mix`` only, plus a seed).
         net: ESPnet2 enhancement config of a freshly initialized network.
-        init: Directory written by the ``export`` stage or an ESPnet2 model
-            tag to start from. Required for ``snoar`` and ``remixit``.
-        readout: How the seed's outputs are read (``dnf``, ``mixit``,
-            ``raw``). Defaults to the seed's ``snoar.yaml``, else to the
-            mode's own readout, else ``raw``.
+        init: The trained network to start from (see
+            :func:`~espnet3.systems.snoar.src.seed.load_seed`): a training
+            checkpoint (with ``init_config``), a ``pack_model`` bundle or
+            ESPnet3 model tag, a directory written by the ``export`` stage,
+            or an ESPnet2 enhancement model tag. Required for ``snoar`` and
+            ``remixit``.
+        init_config: The training config of a checkpoint ``init``.
+        trust_user_code: Allow a bundle ``init`` to import the recipe code
+            it ships.
+        readout: How the network's outputs are read (``dnf``, ``mixit``,
+            ``raw``). ``supervised``, ``dnf`` and ``mixit`` default to their
+            own readout (``raw``, ``dnf``, ``mixit``), also when they start
+            from a seed trained otherwise; ``snoar`` and ``remixit`` default
+            to the seed's stored readout, else ``raw``.
         mix_consistency: Overrides the network's mixture-consistency mode.
         fs: Sampling rate of the audio, passed to the network's encoder.
             STFT encoders with ``default_fs`` (e.g. the URGENT 2025
@@ -97,6 +102,9 @@ class SNOARModel(nn.Module):
         valid_utmos: Also report the UTMOS (UTMOS22 strong, SpeechMOS) of
             the exported estimate and of the input at validation: a
             reference-free diagnostic for corpora without clean speech.
+        utmos_repo: Torch Hub repository of the UTMOS predictor
+            (``owner/repo:tag``); required with ``valid_utmos``. The TEMPLATE
+            training config sets it.
 
     Raises:
         ValueError: For an unknown mode, a missing seed, or a readout that
@@ -108,6 +116,8 @@ class SNOARModel(nn.Module):
         mode: str,
         net: Optional[Dict[str, Any]] = None,
         init: Optional[str] = None,
+        init_config: Optional[str] = None,
+        trust_user_code: bool = False,
         readout: Optional[str] = None,
         mix_consistency: Optional[str] = None,
         fs: Optional[int] = 16000,
@@ -125,6 +135,7 @@ class SNOARModel(nn.Module):
         bank_size: int = 4000,
         scale_w: float = 0.0,
         valid_utmos: bool = False,
+        utmos_repo: Optional[str] = None,
     ) -> None:
         """Build the network (and the teacher for self-training modes)."""
         super().__init__()
@@ -141,15 +152,30 @@ class SNOARModel(nn.Module):
                 f"mode {mode!r} needs a seed: set `init` to an exported model "
                 "directory (DNF, MixIT or supervised) or an ESPnet2 model tag"
             )
+        if valid_utmos and not utmos_repo:
+            raise ValueError(
+                "valid_utmos needs utmos_repo (e.g. tarepan/SpeechMOS:v1.2.0, the "
+                "TEMPLATE default)"
+            )
         self.mode = mode
         if init is not None:
-            init = resolve_model_dir(str(init))
-            self.net = load_net(init, mix_consistency=mix_consistency, fs=fs)
-            stored = _read_sidecar(init).get("readout")
+            self.net, seed_meta = load_seed(
+                init,
+                config=init_config,
+                trust_user_code=trust_user_code,
+                mix_consistency=mix_consistency,
+                fs=fs,
+            )
+            stored = seed_meta.get("readout")
         else:
             self.net = build_net(net, mix_consistency=mix_consistency or "none", fs=fs)
             stored = None
-        self.readout = readout or stored or _MODE_READOUT.get(mode, "raw")
+        if mode in _SELF_TRAINING:
+            self.readout = readout or stored or "raw"
+        else:
+            # A seed trained otherwise (e.g. DNF from a supervised export)
+            # is trained and exported with the new objective's readout.
+            self.readout = readout or _MODE_READOUT[mode]
         check_readout(self.readout, self.net.num_outputs)
         _check_mode_slots(mode, self.net)
 
@@ -165,6 +191,7 @@ class SNOARModel(nn.Module):
         self.scale_w = scale_w
         self.fs = int(fs or 16000)
         self.valid_utmos = valid_utmos
+        self.utmos_repo = utmos_repo
         self._utmos = None  # loaded on first use, see _diagnose_utmos
         self.register_buffer("num_updates", torch.zeros((), dtype=torch.long))
 
@@ -217,8 +244,17 @@ class SNOARModel(nn.Module):
         for bt, bs in zip(self.teacher.buffers(), self.net.buffers()):
             bt.copy_(bs)
 
-    def inference_net(self) -> EnhNet:
-        """Return the network to export: the EMA teacher when there is one."""
+    def get_inference_net(self) -> EnhNet:
+        """Return the network to export: the EMA teacher when there is one.
+
+        Returns:
+            The teacher for ``snoar``/``remixit``, else the trained network.
+
+        Examples:
+            >>> model = SNOARModel("dnf", net=net_config)  # doctest: +SKIP
+            >>> model.get_inference_net() is model.net  # doctest: +SKIP
+            True
+        """
         return self.teacher if self.teacher is not None else self.net
 
     # ------------------------------------------------------------------ #
@@ -244,44 +280,48 @@ class SNOARModel(nn.Module):
             raise ValueError("batch has no `speech_mix`")
         x = speech_mix.float()
         if self.mode == "supervised":
-            loss, stats = self._supervised(x, speech_ref, noise_ref)
+            loss, stats = self._compute_supervised_loss(x, speech_ref, noise_ref)
         elif self.mode == "dnf":
-            loss, stats = self._dnf(x, _require(noise2, "noise2", "dnf"))
+            loss, stats = self._compute_dnf_loss(
+                x, _require_input(noise2, "noise2", "dnf")
+            )
         elif self.mode == "mixit":
-            loss, stats = self._mixit(x, _require(noise2, "noise2", "mixit"))
+            loss, stats = self._compute_mixit_loss(
+                x, _require_input(noise2, "noise2", "mixit")
+            )
         else:
-            loss, stats = self._self_train(x)
+            loss, stats = self._compute_self_training_loss(x)
         if not self.training and speech_ref is not None:
-            stats.update(self._diagnose(x, speech_ref.float()))
+            stats.update(self._diagnose_si_sdr(x, speech_ref.float()))
         if not self.training and self.valid_utmos:
             stats.update(self._diagnose_utmos(x))
         stats["loss"] = loss.detach()
         weight = torch.tensor(x.shape[0], device=x.device)
         return loss, stats, weight
 
-    def _call(self, net: EnhNet, x: torch.Tensor) -> torch.Tensor:
+    def _run_net(self, net: EnhNet, x: torch.Tensor) -> torch.Tensor:
         return net(x).float()
 
-    def _supervised(self, x, speech_ref, noise_ref):
-        s = _require(speech_ref, "speech_ref", "supervised").float()
-        out = self._call(self.net, x)
+    def _compute_supervised_loss(self, x, speech_ref, noise_ref):
+        s = _require_input(speech_ref, "speech_ref", "supervised").float()
+        out = self._run_net(self.net, x)
         loss = compute_sisdr_loss(out[:, 0], s, self.scale_w)
         if out.shape[1] == 2:
-            n = _require(noise_ref, "noise_ref", "supervised (2 slots)").float()
+            n = _require_input(noise_ref, "noise_ref", "supervised (2 slots)").float()
             loss = loss + compute_sisdr_loss(out[:, 1], n, self.scale_w)
         return loss, {}
 
-    def _dnf(self, x1, n2):
+    def _compute_dnf_loss(self, x1, n2):
         n2 = n2.float()
-        out = self._call(self.net, x1 + n2)
+        out = self._run_net(self.net, x1 + n2)
         loss = compute_sisdr_loss(out[:, 0], x1, self.scale_w) + compute_sisdr_loss(
             out[:, 1], n2, self.scale_w
         )
         return loss, {}
 
-    def _mixit(self, m1, m2):
+    def _compute_mixit_loss(self, m1, m2):
         m2 = m2.float()
-        out = self._call(self.net, m1 + m2)
+        out = self._run_net(self.net, m1 + m2)
         return compute_mixit_loss(out[:, 0], out[:, 1], out[:, 2], m1, m2), {}
 
     # ------------------------------------------------------------------ #
@@ -298,24 +338,30 @@ class SNOARModel(nn.Module):
         self.nrg_bank[idx] = nrg.to(self.nrg_bank.dtype)
         self.bank_count += len(snr)
 
-    def _bank(self, bank: torch.Tensor) -> torch.Tensor:
+    def _get_bank(self, bank: torch.Tensor) -> torch.Tensor:
         return bank[: int(min(int(self.bank_count), bank.numel()))]
 
-    def _level(self, tgt, donor):
+    def _scale_donor_noise(self, tgt, donor):
         """Level the permuted donor noise (``BDNF_REMIXLVL``)."""
         if self.remix_level == "raw":
             return donor
         if self.remix_level == "snr":
-            bank = self._bank(self.snr_bank)
+            bank = self._get_bank(self.snr_bank)
             draw = bank[torch.randint(0, len(bank), (tgt.shape[0],), device=tgt.device)]
             draw = draw + self.snr_jitter * torch.randn_like(draw)
             return scale_to_snr(tgt, donor, draw)
-        return normalize_gain(donor, self._bank(self.nrg_bank).median())
+        return normalize_gain(donor, self._get_bank(self.nrg_bank).median())
 
-    def _self_train(self, x):
+    def _compute_self_training_loss(self, x):
+        if self.training and x.shape[0] < 2:
+            raise ValueError(
+                f"mode {self.mode!r} remixes noise across the examples of a batch "
+                "and needs at least 2 per device; got 1 (raise batch_size or set "
+                "dataloader.train.drop_last: true)"
+            )
         with torch.no_grad():
             sp, nd = read_teacher(
-                self._call(self.teacher, x),
+                self._run_net(self.teacher, x),
                 x,
                 self.readout,
                 self.tau_rel,
@@ -327,7 +373,7 @@ class SNOARModel(nn.Module):
         if self.mode == "remixit":
             perm = pair_by_roll(B, dev, max(1, B // 2))
             tgt_n = (x - sp)[perm]
-            sh, nh = read_student(self._call(self.net, sp + tgt_n), sp + tgt_n)
+            sh, nh = read_student(self._run_net(self.net, sp + tgt_n), sp + tgt_n)
             loss = compute_sisdr_loss(sh, sp, self.scale_w) + compute_sisdr_loss(
                 nh, tgt_n, self.scale_w
             )
@@ -337,14 +383,14 @@ class SNOARModel(nn.Module):
         with torch.no_grad():
             if not self.training and int(self.bank_count) == 0:
                 self._update_banks(x, sp, nd)  # validation before any training step
-            n1 = self._level(tgt, nd[pair_by_roll(B, dev, max(1, B // 2))])
-            n2 = self._level(tgt, nd[pair_by_roll(B, dev, max(1, B // 3))])
-        sh1, nh1 = read_student(self._call(self.net, tgt + n1), tgt + n1)
+            n1 = self._scale_donor_noise(tgt, nd[pair_by_roll(B, dev, max(1, B // 2))])
+            n2 = self._scale_donor_noise(tgt, nd[pair_by_roll(B, dev, max(1, B // 3))])
+        sh1, nh1 = read_student(self._run_net(self.net, tgt + n1), tgt + n1)
         loss = compute_sisdr_loss(sh1, tgt, self.scale_w) + compute_sisdr_loss(
             nh1, n1, self.scale_w
         )
         if self.views == 2:
-            sh2, nh2 = read_student(self._call(self.net, tgt + n2), tgt + n2)
+            sh2, nh2 = read_student(self._run_net(self.net, tgt + n2), tgt + n2)
             loss = (
                 loss
                 + compute_sisdr_loss(sh2, tgt, self.scale_w)
@@ -355,18 +401,18 @@ class SNOARModel(nn.Module):
         stats = {
             "gamma": torch.tensor(gamma),
             "generation": torch.tensor(float(self.generation)),
-            "teacher_snr": self._bank(self.snr_bank).mean().detach(),
+            "teacher_snr": self._get_bank(self.snr_bank).mean().detach(),
         }
         return loss, stats
 
     @torch.no_grad()
     def _diagnose_utmos(self, x):
         """UTMOS of the exported estimate and of the input (validation only)."""
-        net = self.inference_net()
-        est = read_speech(self._call(net, x), x, self.readout, self.tau_rel)
+        net = self.get_inference_net()
+        est = read_speech(self._run_net(net, x), x, self.readout, self.tau_rel)
         if self._utmos is None:
             # kept out of the module tree: not trained, not in checkpoints
-            self.__dict__["_utmos"] = _load_utmos()
+            self.__dict__["_utmos"] = _load_utmos(self.utmos_repo)
         mos = self._utmos.to(x.device).eval()
         with torch.autocast(x.device.type, enabled=False):
             # UTMOS expects roughly unit-peak audio
@@ -378,23 +424,23 @@ class SNOARModel(nn.Module):
         return {"utmos": m_est.mean(), "utmos_delta": (m_est - m_in).mean()}
 
     @torch.no_grad()
-    def _diagnose(self, x, s):
+    def _diagnose_si_sdr(self, x, s):
         """Oracle SI-SDR of what would be exported (validation only)."""
-        net = self.inference_net()
-        est = read_speech(self._call(net, x), x, self.readout, self.tau_rel)
+        net = self.get_inference_net()
+        est = read_speech(self._run_net(net, x), x, self.readout, self.tau_rel)
         si = compute_si_sdr(est, s)
         return {"si_sdr": si.mean(), "si_sdri": (si - compute_si_sdr(x, s)).mean()}
 
 
-def _load_utmos() -> nn.Module:
-    """Load UTMOS22 strong (tarepan/SpeechMOS) from the torch hub cache."""
-    hub = Path(torch.hub.get_dir()) / "tarepan_SpeechMOS_v1.2.0"
+def _load_utmos(repo: str) -> nn.Module:
+    """Load UTMOS22 strong from ``repo``, preferring the torch hub cache."""
+    hub = Path(torch.hub.get_dir()) / repo.replace("/", "_").replace(":", "_")
     if hub.is_dir():  # compute nodes may be offline: use the cached repo
         return torch.hub.load(str(hub), "utmos22_strong", source="local")
-    return torch.hub.load("tarepan/SpeechMOS:v1.2.0", "utmos22_strong", trust_repo=True)
+    return torch.hub.load(repo, "utmos22_strong", trust_repo=True)
 
 
-def _require(value, name: str, mode: str):
+def _require_input(value, name: str, mode: str):
     if value is None:
         raise ValueError(f"mode {mode!r} needs `{name}` in every batch")
     return value
@@ -409,13 +455,74 @@ def _check_mode_slots(mode: str, net: EnhNet) -> None:
         )
 
 
-def _read_sidecar(init: str) -> Dict[str, Any]:
-    from pathlib import Path
+def build_model(config) -> SNOARModel:
+    """Build the ``SNOARModel`` of a training config.
 
-    import yaml
+    Keys that belong to ESPnet3's Lightning wrapper (``freeze_param``) are
+    left out of the constructor call, as the ``train`` stage does.
 
-    path = Path(init) / "snoar.yaml"
-    if not path.is_file():
-        return {}
-    with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+    Args:
+        config: A training config (``DictConfig`` or mapping) whose ``model``
+            section names ``SNOARModel``.
+
+    Returns:
+        The model, with the seed or a fresh network as configured.
+
+    Raises:
+        ValueError: If the config has no ``model`` section.
+
+    Examples:
+        >>> model = build_model(OmegaConf.load("conf/training_dnf.yaml"))
+        ... # doctest: +SKIP
+    """
+    from hydra.utils import instantiate
+    from omegaconf import OmegaConf
+
+    model_config = OmegaConf.create(OmegaConf.select(OmegaConf.create(config), "model"))
+    if not model_config:
+        raise ValueError("training config has no `model` section")
+    model_config.pop("freeze_param", None)
+    model_config.setdefault("_target_", f"{SNOARModel.__module__}.SNOARModel")
+    return instantiate(model_config)
+
+
+def load_trained_model(config, checkpoint: str | Path) -> SNOARModel:
+    """Rebuild the model of a training config and load a checkpoint into it.
+
+    Args:
+        config: The training config: a path (merged with the SNOAR TEMPLATE
+            defaults, as ``run.py`` does) or a loaded ``DictConfig``.
+        checkpoint: A Lightning checkpoint (``last.ckpt``) or a state dict
+            (``*.pth``) written by that training run.
+
+    Returns:
+        The model with the checkpoint's weights, teacher and SNR banks.
+
+    Raises:
+        FileNotFoundError: If ``checkpoint`` does not exist.
+
+    Examples:
+        >>> model = load_trained_model("conf/training_dnf.yaml",
+        ...                            "exp/dnf/last.ckpt")  # doctest: +SKIP
+        >>> net = model.get_inference_net()  # doctest: +SKIP
+    """
+    from espnet3.utils.config_utils import load_and_merge_config
+
+    checkpoint = Path(checkpoint)
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"checkpoint not found: {checkpoint}")
+    if isinstance(config, (str, Path)):
+        config = load_and_merge_config(
+            Path(config),
+            config_name="training.yaml",
+            default_package="egs3.TEMPLATE.snoar",
+            resolve=True,
+        )
+    model = build_model(config)
+    state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    state = state.get("state_dict", state)
+    state = {
+        k[len("model.") :] if k.startswith("model.") else k: v for k, v in state.items()
+    }
+    model.load_state_dict(state)
+    return model
