@@ -6,11 +6,14 @@ from pathlib import Path
 from typing import Dict
 
 from espnet3.contract import Field
-from espnet3.systems.esp2_spk.metrics.trials import TrialMetric
-from espnet3.systems.esp2_spk.src.scoring import compute_eer, score_statistics
+from espnet3.systems.esp2_spk.metrics.trials import (
+    TrialBase,
+    compute_eer,
+    score_statistics,
+)
 
 
-class EER(TrialMetric):
+class EER(TrialBase):
     """Compute the equal error rate over scored verification trials.
 
     Also writes the target and nontarget score distributions next to the

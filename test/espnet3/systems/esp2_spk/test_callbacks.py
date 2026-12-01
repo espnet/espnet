@@ -4,15 +4,15 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from espnet3.systems.esp2_spk.metrics.eer import EER
 from espnet3.systems.esp2_spk.src.callbacks import SpeakerVerificationScoring
-from espnet3.systems.esp2_spk.src.scoring import TrialScores
 
 
 class _FakeModel:
     """Stand-in for the trial interface of the speaker verification model."""
 
     def __init__(self):
-        self.trial_metric = TrialScores()
+        self.trial_metric = EER()
 
 
 class _FakeModule:
@@ -23,9 +23,6 @@ class _FakeModule:
         self.logged = {}
         self.device = torch.device("cpu")
 
-    def all_gather(self, tensor):
-        return tensor
-
     def log_dict(self, values, **_kwargs):
         self.logged.update({key: float(value) for key, value in values.items()})
 
@@ -33,7 +30,7 @@ class _FakeModule:
 def _feed(callback, module, trainer, batches):
     callback.on_validation_epoch_start(trainer, module)
     for batch_idx, (scores, labels) in enumerate(batches):
-        module.model.trial_metric.update(scores, labels)
+        module.model.trial_metric.update(score=scores, label=labels)
         callback.on_validation_batch_end(trainer, module, None, None, batch_idx)
 
 
@@ -43,11 +40,11 @@ def test_metrics_are_logged_only_after_the_last_batch():
     trainer = SimpleNamespace(num_val_batches=[2])
 
     callback.on_validation_epoch_start(trainer, module)
-    module.model.trial_metric.update(torch.tensor([0.9, 0.2]), torch.tensor([1, 0]))
+    module.model.trial_metric.update(score=[0.9, 0.2], label=[1, 0])
     callback.on_validation_batch_end(trainer, module, None, None, 0)
     assert module.logged == {}
 
-    module.model.trial_metric.update(torch.tensor([0.8, 0.1]), torch.tensor([1, 0]))
+    module.model.trial_metric.update(score=[0.8, 0.1], label=[1, 0])
     callback.on_validation_batch_end(trainer, module, None, None, 1)
 
     assert module.logged == {"valid/eer": 0.0, "valid/mindcf": 0.0}
@@ -59,7 +56,7 @@ def test_epoch_start_drops_stale_trials():
     module = _FakeModule()
     trainer = SimpleNamespace(num_val_batches=[1])
 
-    module.model.trial_metric.update(torch.tensor([0.5]), torch.tensor([1]))
+    module.model.trial_metric.update(score=[0.5], label=[1])
     callback.on_validation_epoch_start(trainer, module)
 
     assert module.model.trial_metric.scores == []
@@ -70,7 +67,7 @@ def test_single_class_batches_are_not_scored():
     module = _FakeModule()
     trainer = SimpleNamespace(num_val_batches=[1])
 
-    _feed(callback, module, trainer, [(torch.tensor([0.5, 0.6]), torch.tensor([1, 1]))])
+    _feed(callback, module, trainer, [([0.5, 0.6], [1, 1])])
 
     assert module.logged == {}
 
@@ -80,7 +77,7 @@ def test_unsized_dataloaders_are_skipped():
     module = _FakeModule()
     trainer = SimpleNamespace(num_val_batches=float("inf"))
 
-    _feed(callback, module, trainer, [(torch.tensor([0.9, 0.1]), torch.tensor([1, 0]))])
+    _feed(callback, module, trainer, [([0.9, 0.1], [1, 0])])
 
     assert module.logged == {}
 
@@ -88,7 +85,7 @@ def test_unsized_dataloaders_are_skipped():
 def test_min_dcf_operating_point_is_configurable():
     module = _FakeModule()
     trainer = SimpleNamespace(num_val_batches=[1])
-    batches = [(torch.tensor([0.5, 0.4, 0.6, 0.3]), torch.tensor([1, 1, 0, 0]))]
+    batches = [([0.5, 0.4, 0.6, 0.3], [1, 1, 0, 0])]
 
     _feed(SpeakerVerificationScoring(p_target=0.5), module, trainer, batches)
     lenient = module.logged["valid/mindcf"]
@@ -115,7 +112,7 @@ def _run_rank(rank, world_size, init_file, trials, results):
         trainer = SimpleNamespace(num_val_batches=[1])
         callback.on_validation_epoch_start(trainer, module)
         for scores, labels in trials[rank]:
-            module.model.trial_metric.update(scores, labels)
+            module.model.trial_metric.update(score=scores, label=labels)
         callback.on_validation_batch_end(trainer, module, None, None, 0)
         results[rank] = dict(module.logged)
     finally:
@@ -143,8 +140,8 @@ def test_ranks_with_unequal_trial_counts_are_gathered(tmp_path):
     logged = _score_across_ranks(
         tmp_path,
         [
-            [(torch.tensor([0.9, 0.8, 0.2]), torch.tensor([1, 1, 0]))],
-            [(torch.tensor([0.1]), torch.tensor([0]))],
+            [([0.9, 0.8, 0.2], [1, 1, 0])],
+            [([0.1], [0])],
         ],
     )
 
@@ -158,7 +155,7 @@ def test_a_rank_without_trials_still_joins_the_collective(tmp_path):
     # out waiting for it; instead both ranks score rank 0's trials.
     logged = _score_across_ranks(
         tmp_path,
-        [[(torch.tensor([0.9, 0.1]), torch.tensor([1, 0]))], []],
+        [[([0.9, 0.1], [1, 0])], []],
     )
 
     assert logged == [{"valid/eer": 0.0, "valid/mindcf": 0.0}] * 2

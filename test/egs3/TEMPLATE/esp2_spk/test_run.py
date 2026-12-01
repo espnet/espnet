@@ -153,4 +153,4 @@ def test_scoring_callback_is_instantiable() -> None:
     callback = instantiate(cfg.trainer.callbacks[0])
 
     assert isinstance(callback, SpeakerVerificationScoring)
-    assert callback.p_target == 0.05
+    assert callback.min_dcf.p_target == 0.05

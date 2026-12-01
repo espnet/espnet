@@ -2,15 +2,25 @@
 
 import logging
 import math
-import warnings
 from pathlib import Path
 
 import torch
+import torch.distributed as dist
 from lightning.pytorch.callbacks import Callback
 
-from espnet3.systems.esp2_spk.src.scoring import compute_eer, compute_min_dcf
+from espnet3.systems.esp2_spk.metrics.eer import EER
+from espnet3.systems.esp2_spk.metrics.min_dcf import MinDCF
 
 logger = logging.getLogger(__name__)
+
+
+def _gather_states(state):
+    """Return every rank's metric state, or just ``[state]`` without DDP."""
+    if not (dist.is_available() and dist.is_initialized()):
+        return [state]
+    states = [None] * dist.get_world_size()
+    dist.all_gather_object(states, state)
+    return states
 
 
 class SpeakerVerificationScoring(Callback):
@@ -18,11 +28,14 @@ class SpeakerVerificationScoring(Callback):
 
     :class:`espnet3.systems.esp2_spk.src.espnet_model.ESPnetSpeakerVerificationModel`
     adds a similarity score and a target/nontarget label for every trial it
-    sees during validation to its ``trial_metric``. This callback computes that
-    metric, which gathers the trials across ranks, and logs ``valid/eer`` and
-    ``valid/mindcf``, so that ``best_model_criterion`` can select checkpoints
-    on open-set verification performance instead of closed-set classification
-    loss.
+    sees during validation to its ``trial_metric``, a
+    :class:`espnet3.systems.esp2_spk.metrics.trials.TrialBase`. This callback
+    gathers that state from every rank, scores it with the same
+    :class:`~espnet3.systems.esp2_spk.metrics.eer.EER` and
+    :class:`~espnet3.systems.esp2_spk.metrics.min_dcf.MinDCF` classes the
+    ``measure`` stage uses, and logs ``valid/eer`` and ``valid/mindcf``, so
+    that ``best_model_criterion`` can select checkpoints on open-set
+    verification performance instead of closed-set classification loss.
 
     Args:
         p_target: Prior probability of a target trial used by minDCF.
@@ -52,9 +65,8 @@ class SpeakerVerificationScoring(Callback):
         c_fa: float = 1.0,
     ) -> None:
         """Initialize the callback with the minDCF operating point."""
-        self.p_target = float(p_target)
-        self.c_miss = float(c_miss)
-        self.c_fa = float(c_fa)
+        self.eer = EER()
+        self.min_dcf = MinDCF(p_target=p_target, c_miss=c_miss, c_fa=c_fa)
 
     def on_validation_epoch_start(self, trainer, pl_module) -> None:
         """Drop trial scores left over from a previous validation run."""
@@ -87,42 +99,34 @@ class SpeakerVerificationScoring(Callback):
     def score_epoch(self, pl_module) -> None:
         """Gather the trials of every rank and log the metrics.
 
-        ``compute`` is a collective, so every rank calls it, including a rank
-        that saw no trial batch; ``TrialScores`` handles the uneven and empty
-        cases. The metric is reset afterwards so the next epoch starts clean.
+        The gather is a collective, so every rank calls it, including a rank
+        that saw no trial batch and contributes empty lists. The model's
+        metric is reset afterwards so the next epoch starts clean.
 
         Args:
             pl_module: LightningModule wrapping the speaker model.
         """
-        metric = pl_module.model.trial_metric
-        with warnings.catch_warnings():
-            # A rank without trial batches never called ``update``; it still
-            # has to join the gather, so the warning about that is expected.
-            warnings.filterwarnings("ignore", message=".*before the ``update``")
-            scores, labels = metric.compute()
-        metric.reset()
-        scores = scores.cpu().numpy()
-        labels = labels.cpu().numpy()
+        trial_metric = pl_module.model.trial_metric
+        merged = self.eer.merge_states(_gather_states(trial_metric.state()))
+        trial_metric.reset()
 
         # The sanity-check run only sees a couple of batches, which may not
         # contain both target and nontarget trials.
-        if len(set(labels.tolist())) < 2:
+        if len(set(merged["labels"])) < 2:
             logger.info(
                 "Skipping verification scoring: %d trial(s) of a single class.",
-                len(labels),
+                len(merged["labels"]),
             )
             return
 
+        self.eer.load_state(merged)
+        self.min_dcf.load_state(merged)
         metrics = {
-            "valid/eer": compute_eer(scores, labels),
-            "valid/mindcf": compute_min_dcf(
-                scores,
-                labels,
-                p_target=self.p_target,
-                c_miss=self.c_miss,
-                c_fa=self.c_fa,
-            ),
+            "valid/eer": self.eer.compute()["EER"],
+            "valid/mindcf": self.min_dcf.compute()["minDCF"],
         }
+        self.eer.reset()
+        self.min_dcf.reset()
         pl_module.log_dict(
             {k: torch.tensor(v) for k, v in metrics.items()},
             prog_bar=True,

@@ -62,3 +62,22 @@ def test_metrics_reject_unaligned_trial_ids(tmp_path: Path):
 
     with pytest.raises(AssertionError):
         EER()(data, "vox1_o", tmp_path)
+
+
+def test_merged_states_score_like_one_list():
+    # The validation callback merges per-rank states before computing.
+    trials = ([1, 1, 0, 0], [0.9, 0.4, 0.6, 0.1])
+    whole_eer, whole_dcf = EER(), MinDCF()
+    whole_eer.update(label=trials[0], score=trials[1])
+    whole_dcf.update(label=trials[0], score=trials[1])
+    rank0, rank1 = EER(), EER()
+    rank0.update(label=trials[0][:3], score=trials[1][:3])
+    rank1.update(label=trials[0][3:], score=trials[1][3:])
+
+    eer, min_dcf = EER(), MinDCF()
+    merged = eer.merge_states([rank0.state(), rank1.state()])
+    eer.load_state(merged)
+    min_dcf.load_state(merged)
+
+    assert eer.compute() == whole_eer.compute()
+    assert min_dcf.compute() == whole_dcf.compute()

@@ -7,7 +7,7 @@ import torch.nn.functional as F
 
 from espnet2.spk.espnet_model import ESPnetSpeakerModel
 from espnet2.torch_utils.device_funcs import force_gatherable
-from espnet3.systems.esp2_spk.src.scoring import TrialScores
+from espnet3.systems.esp2_spk.metrics.eer import EER
 
 
 class ESPnetSpeakerVerificationModel(ESPnetSpeakerModel):
@@ -22,22 +22,23 @@ class ESPnetSpeakerVerificationModel(ESPnetSpeakerModel):
 
     A closed-set validation loss says little about verification performance, so
     trial batches skip the classification head. Their cosine similarities and
-    labels accumulate in ``trial_metric``, a
-    :class:`espnet3.systems.esp2_spk.src.scoring.TrialScores`, until
-    :class:`espnet3.systems.esp2_spk.src.callbacks.SpeakerVerificationScoring` reduces
-    one epoch worth of them into EER and minDCF.
+    labels accumulate in ``trial_metric``, the same
+    :class:`espnet3.systems.esp2_spk.metrics.eer.EER` the ``measure`` stage
+    uses, until
+    :class:`espnet3.systems.esp2_spk.src.callbacks.SpeakerVerificationScoring`
+    gathers one epoch worth of them from every rank into EER and minDCF.
 
     Examples:
         >>> loss, stats, weight = model(speech=wavs, spk_labels=labels)
         >>> _ = model(speech=enroll, speech2=test, spk_labels=is_target)
-        >>> model.trial_metric.update_count
-        1
+        >>> len(model.trial_metric.scores) == len(is_target)
+        True
     """
 
     def __init__(self, *args, **kwargs):
         """Initialize the model and the per-epoch trial metric."""
         super().__init__(*args, **kwargs)
-        self.trial_metric = TrialScores()
+        self.trial_metric = EER()
 
     def forward(
         self,
@@ -95,8 +96,8 @@ class ESPnetSpeakerVerificationModel(ESPnetSpeakerModel):
             ...     speech2=torch.randn(4, 10, 48000),
             ...     spk_labels=torch.tensor([[1], [0], [1], [0]]),
             ... )
-            >>> float(loss), stats, model.trial_metric.update_count
-            (0.0, {}, 1)
+            >>> float(loss), stats, model.trial_metric.labels
+            (0.0, {}, [1, 0, 1, 0])
         """
         if speech2 is None:
             return self._classification_step(
@@ -110,7 +111,10 @@ class ESPnetSpeakerVerificationModel(ESPnetSpeakerModel):
             )
 
         scores = self.score_trials(speech, speech2)
-        self.trial_metric.update(scores, spk_labels)
+        self.trial_metric.update(
+            label=spk_labels.flatten().tolist(),
+            score=scores.detach().float().flatten().tolist(),
+        )
 
         stats: Dict[str, torch.Tensor] = {}
         loss = scores.new_zeros(())

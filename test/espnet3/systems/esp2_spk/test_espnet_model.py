@@ -47,7 +47,7 @@ def test_training_batch_returns_a_classification_loss(model):
     assert torch.isfinite(loss).all()
     assert set(stats) == {"loss", "accuracy"}
     assert int(weight) == 4
-    assert model.trial_metric.update_count == 0
+    assert model.trial_metric.scores == []
 
 
 def test_classification_loss_runs_in_fp32_under_bf16_autocast(model):
@@ -88,9 +88,9 @@ def test_trial_batch_scores_pairs_instead_of_classifying(model):
     assert stats == {}
     assert int(weight) == 3
 
-    scores, buffered_labels = model.trial_metric.compute()
-    assert scores.shape == (3,)
-    assert buffered_labels.tolist() == [1, 0, 1]
+    assert len(model.trial_metric.scores) == 3
+    assert all(isinstance(score, float) for score in model.trial_metric.scores)
+    assert model.trial_metric.labels == [1, 0, 1]
     model.trial_metric.reset()
 
 
@@ -119,13 +119,14 @@ def test_trial_metric_is_not_saved_with_the_model(model):
     assert not any(key.startswith("trial_metric") for key in model.state_dict())
 
 
-def test_trial_metric_on_an_empty_buffer(model):
+def test_trial_metric_state_is_plain_python(model):
+    # The validation callback gathers this state across ranks as an object.
     model.trial_metric.reset()
+    model.trial_metric.update(label=[1], score=[0.5])
 
-    with pytest.warns(UserWarning, match="before the ``update``"):
-        scores, labels = model.trial_metric.compute()
-
-    assert scores.numel() == 0 and labels.numel() == 0
+    assert model.trial_metric.state() == {"labels": [1], "scores": [0.5]}
+    model.trial_metric.reset()
+    assert model.trial_metric.state() == {"labels": [], "scores": []}
 
 
 def test_trial_batch_without_labels_is_rejected(model):

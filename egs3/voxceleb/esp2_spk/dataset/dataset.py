@@ -6,9 +6,9 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
+import librosa
 import numpy as np
 import pyarrow.parquet as pq
-import soxr
 from omniio.interface import audio_read
 
 from espnet3.components.data.base_dataset import BaseDataset
@@ -55,7 +55,8 @@ def speed_perturb(audio: np.ndarray, factor: float) -> np.ndarray:
     resamples them back with its high-quality ``rate`` effect, so a factor above
     one gives a shorter, higher-pitched signal. ESPnet2's
     ``perturb_enh_data_dir_speed.sh`` runs exactly that, and libsoxr at
-    ``"HQ"`` is the same resampler: it matches sox output to ~0.03%.
+    ``"HQ"`` (librosa's ``res_type="soxr_hq"``) is the same resampler: it
+    matches sox output to ~0.03%.
 
     The resampling filter matters. A factor below one leaves the band above
     ``f * 8`` kHz empty, and a factor above one has to remove the content
@@ -69,16 +70,17 @@ def speed_perturb(audio: np.ndarray, factor: float) -> np.ndarray:
         factor: Speed factor.
 
     Returns:
-        The perturbed waveform, ``len(audio) / factor`` samples long, as float32.
+        The perturbed waveform, ``ceil(len(audio) / factor)`` samples long,
+        as float32.
     """
     if factor == 1.0:
         return audio
     # Only the ratio of the two rates matters.
-    out = soxr.resample(
+    out = librosa.resample(
         np.asarray(audio, dtype=np.float32),
-        factor * _SAMPLE_RATE,
-        _SAMPLE_RATE,
-        quality="HQ",
+        orig_sr=factor * _SAMPLE_RATE,
+        target_sr=_SAMPLE_RATE,
+        res_type="soxr_hq",
     )
     return out.astype(np.float32, copy=False)
 
