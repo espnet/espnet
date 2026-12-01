@@ -213,8 +213,8 @@ You can run the test suite with [pytest](https://docs.pytest.org/en/latest/) and
 [coverage](https://pytest-cov.readthedocs.io/en/latest/reporting.html) by
 
 ``` console
-$ ./ci/test_python_espnet2.sh   # pycodestyle, pytest test/espnet2, coverage
-$ ./ci/test_python_espnet3.sh   # flake8, pycodestyle, pytest test/espnet3, coverage
+$ ./ci/test_python_espnet2.sh   # ruff, pytest test/espnet2, coverage
+$ ./ci/test_python_espnet3.sh   # ruff, pytest test/espnet3, coverage
 ```
 
 Each script also runs the style checks, so a green run locally means the same checks pass in
@@ -293,7 +293,8 @@ ${python} run.py \
 
 ### 5.1 Configuration files
 
-- [setup.cfg](setup.cfg) configures pytest, flake8, and isort.
+- [setup.cfg](setup.cfg) configures pytest and isort.
+- [pyproject.toml](pyproject.toml) configures ruff under `[tool.ruff]`.
 - [.github/workflows](.github/workflows/) configures GitHub Actions (unit tests,
   integration tests).
 - [codecov.yml](codecov.yml) configures CodeCov (code coverage).
