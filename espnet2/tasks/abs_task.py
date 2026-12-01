@@ -1970,6 +1970,16 @@ class AbsTask(ABC):
         else:
             iterator_type = args.iterator_type
 
+        if (
+            iter_options.train
+            and iterator_type != "chunk"
+            and getattr(args, "chunk_upsampling_factor", None) is not None
+        ):
+            raise ValueError(
+                "--chunk_upsampling_factor needs --iterator_type chunk and "
+                "--chunk_random_access true"
+            )
+
         if iterator_type == "sequence":
             return cls.build_sequence_iter_factory(
                 args=args,
@@ -2430,6 +2440,13 @@ class AbsTask(ABC):
     ) -> AbsIterFactory:
         if getattr(args, "chunk_random_access", False):
             return cls.build_random_access_chunk_iter_factory(args, iter_options, mode)
+        if (
+            iter_options.train
+            and getattr(args, "chunk_upsampling_factor", None) is not None
+        ):
+            raise ValueError(
+                "--chunk_upsampling_factor needs --chunk_random_access true"
+            )
 
         dataset = ESPnetDataset(
             iter_options.data_path_and_name_and_type,

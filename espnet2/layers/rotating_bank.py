@@ -75,7 +75,12 @@ class Pool:
             raise ValueError(f"{path}: no column {missing}")
         self.rows: List[PoolRow] = []
         for r in rows:
-            flagged = str(r["flagged"]).strip().lower() in ("1", "true", "yes")
+            raw_flagged = str(r["flagged"]).strip().lower()
+            if raw_flagged not in ("0", "false", "no", "1", "true", "yes"):
+                raise ValueError(
+                    f"{path}: {r['id']} has flagged={r['flagged']!r}: use 0 or 1"
+                )
+            flagged = raw_flagged in ("1", "true", "yes")
             if flagged and r["kind"] not in SPEECH_KINDS:
                 raise ValueError(
                     f"{path}: {r['id']} ({r['kind']}) is flagged as speech, singing "
@@ -83,6 +88,12 @@ class Pool:
                 )
             if r["kind"] not in self.caps:
                 raise ValueError(f"{path}: no cap for kind {r['kind']} ({r['id']})")
+            duration = float(r["duration_s"])
+            if not (math.isfinite(duration) and duration > 0):
+                raise ValueError(
+                    f"{path}: {r['id']} has duration_s={r['duration_s']!r}: "
+                    "give a positive, finite number of seconds"
+                )
             self.rows.append(
                 PoolRow(
                     r["id"],
@@ -90,7 +101,7 @@ class Pool:
                     r["kind"],
                     r["source"],
                     r["licence"],
-                    float(r["duration_s"]),
+                    duration,
                 )
             )
         if not self.rows:

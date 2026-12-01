@@ -540,3 +540,60 @@ def test_random_access_chunks_of_one_sequence():
     assert random_access_chunks("r", 3, 4, 4, False) == []
     assert random_access_chunks("r", 3, 4, 4, True) == [("r", 0, 3)]
     assert random_access_chunks("r", 0, 4, 4, True) == []
+
+
+def test_upsampling_factor_rejected_without_random_access_chunks(data):
+    """--chunk_upsampling_factor raises unless training uses random-access chunks."""
+    from espnet2.train.distributed_utils import DistributedOption
+
+    d, _ = data
+    # chunk iterator with --chunk_random_access false
+    args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "chunk",
+            "--chunk_random_access",
+            "false",
+            "--chunk_length",
+            "1000",
+            "--num_spk",
+            "2",
+            "--chunk_upsampling_factor",
+            "0.5",
+        ]
+    )
+    with pytest.raises(ValueError, match="chunk_random_access"):
+        DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")
+    # validation is unaffected
+    DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, False), "valid")
+
+    # non-chunk iterator (sequence)
+    seq_args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "sequence",
+            "--num_spk",
+            "2",
+            "--chunk_upsampling_factor",
+            "0.5",
+            "--train_data_path_and_name_and_type",
+            f"{d / 'wav.scp'},speech,omniio",
+            "--train_data_path_and_name_and_type",
+            f"{d / 'espnet_rttm'},spk_labels,rttm",
+            "--train_shape_file",
+            str(d / "speech_shape"),
+            "--valid_data_path_and_name_and_type",
+            f"{d / 'wav.scp'},speech,omniio",
+            "--valid_data_path_and_name_and_type",
+            f"{d / 'espnet_rttm'},spk_labels,rttm",
+            "--valid_shape_file",
+            str(d / "speech_shape"),
+            "--batch_type",
+            "unsorted",
+            "--batch_size",
+            "2",
+        ]
+    )
+    with pytest.raises(ValueError, match="chunk_upsampling_factor"):
+        DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "train")
+    DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "valid")

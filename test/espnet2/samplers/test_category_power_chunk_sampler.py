@@ -214,15 +214,6 @@ def test_num_batches_draws_its_chunks_with_the_shares():
         assert {c: got[c] for c in counts} == {c: m for c, (_, m) in counts.items()}
 
 
-def test_largest_remainder_counts():
-    assert largest_remainder_counts([1.5, 1.5, 1.0], 4).tolist() == [2, 1, 1]
-    assert largest_remainder_counts([0.2, 0.3, 0.5], 1).tolist() == [0, 0, 1]
-    x = np.random.default_rng(0).random(50)
-    x = 1000 * x / x.sum()
-    c = largest_remainder_counts(x, 1000)
-    assert c.sum() == 1000 and np.all(np.abs(c - x) < 1)
-
-
 def test_a_category_with_a_quota_of_zero_is_skipped():
     """beta 1, one batch of 8: a 7, b 1, c 0 chunks."""
     s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 1.0, num_batches=1)

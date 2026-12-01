@@ -342,10 +342,29 @@ class BatchWavAugment(torch.nn.Module):
         # rotating banks: {kind: (pool path, caps)}; the pools are read at the
         # first training step (an eval-mode model reads nothing)
         self.pool_specs = {}
-        if noise_pool:
-            self.pool_specs["noise"] = (noise_pool, noise_pool_hours)
-        if music_pool:
-            self.pool_specs["music"] = (music_pool, music_pool_hours)
+        if noise_pool or music_pool:
+            import math
+
+            from espnet2.layers.rotating_bank import parse_caps
+
+            for kind, pool_path, pool_hours in (
+                ("noise", noise_pool, noise_pool_hours),
+                ("music", music_pool, music_pool_hours),
+            ):
+                if pool_path:
+                    if not pool_hours:
+                        raise ValueError(
+                            f"{kind}_pool needs {kind}_pool_hours, e.g. '{kind}=150'"
+                        )
+                    caps = parse_caps(pool_hours)
+                    if not caps or not all(
+                        math.isfinite(v) and v > 0 for v in caps.values()
+                    ):
+                        raise ValueError(
+                            f"{kind}_pool_hours must give positive, finite hours per "
+                            f"kind: {pool_hours}"
+                        )
+                    self.pool_specs[kind] = (pool_path, pool_hours)
         self.rotate_every_steps = int(rotate_every_steps)
         self.rotate_seed = int(rotate_seed)
         self.rotate_log = rotate_log

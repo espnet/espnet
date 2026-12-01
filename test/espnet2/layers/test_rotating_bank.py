@@ -351,3 +351,41 @@ def test_many_small_sources_exhaust_fast_and_carry_turn(tmp_path):
         assert len({r.id for r in sub}) == 1000
         assert sum(r.source != "z_big" for r in sub) == 400
         assert sum(r.source == "z_big" for r in sub) == 600
+
+
+@pytest.mark.parametrize("bad_flagged", ["", "y", "t", "1.0", "2"])
+def test_unrecognised_flagged_value_is_refused(tmp_path, bad_flagged):
+    rows = [("n1", "x", "noise", "s", "CC0-1.0", 30, bad_flagged)]
+    with pytest.raises(ValueError, match="flagged"):
+        Pool(write_pool(tmp_path, rows), {"noise": 1})
+
+
+def test_truncated_row_with_missing_flagged_is_refused(tmp_path):
+    p = tmp_path / "truncated.tsv"
+    p.write_text(HEAD + "n1\tx\tnoise\ts\tCC0-1.0\t30\n")
+    with pytest.raises(ValueError, match="flagged"):
+        Pool(str(p), {"noise": 1})
+
+
+@pytest.mark.parametrize("bad_dur", [0, -5, "nan", "inf"])
+def test_non_positive_or_non_finite_duration_is_refused(tmp_path, bad_dur):
+    rows = [("n1", "x", "noise", "s", "CC0-1.0", bad_dur, 0)]
+    with pytest.raises(ValueError, match="duration_s"):
+        Pool(write_pool(tmp_path, rows), {"noise": 1})
+
+
+def test_pool_hours_are_checked_at_init():
+    with pytest.raises(ValueError, match="noise_pool_hours"):
+        BatchWavAugment(noise_pool="p.tsv", rotate_every_steps=10)
+    with pytest.raises(ValueError, match="music_pool_hours"):
+        BatchWavAugment(music_pool="p.tsv", rotate_every_steps=10)
+    with pytest.raises(ValueError):
+        BatchWavAugment(
+            noise_pool="p.tsv",
+            noise_pool_hours="noise=150,babble",
+            rotate_every_steps=10,
+        )
+    with pytest.raises(ValueError, match="positive, finite"):
+        BatchWavAugment(
+            noise_pool="p.tsv", noise_pool_hours="noise=0", rotate_every_steps=10
+        )
