@@ -28,12 +28,25 @@ AUDIO_SUFFIXES = (".wav", ".flac", ".ogg", ".mp3", ".opus")
 _BLOB_RANGE = re.compile(r"^(?P<blob>.+)@(?P<start>\d+):(?P<end>\d+)$")
 
 
-def blob_path(blob: str | Path, start_byte: int, end_byte: int) -> str:
-    """Return the ``audio`` value of a file stored at a byte range of a blob."""
+def format_blob_path(blob: str | Path, start_byte: int, end_byte: int) -> str:
+    """Return the ``audio`` value of a file stored at a byte range of a blob.
+
+    Args:
+        blob: Path of the blob file.
+        start_byte: First byte of the encoded file.
+        end_byte: Byte after the last byte of the encoded file.
+
+    Returns:
+        ``<blob>@<start_byte>:<end_byte>``, readable by :func:`read_audio`.
+
+    Examples:
+        >>> format_blob_path("store/blob.bin", 0, 1024)
+        'store/blob.bin@0:1024'
+    """
     return f"{blob}@{int(start_byte)}:{int(end_byte)}"
 
 
-def _audio_source(path: str):
+def _resolve_audio_source(path: str):
     """Return what ``soundfile`` should open for an ``audio`` value."""
     m = _BLOB_RANGE.match(str(path))
     if m is None or Path(path).exists():
@@ -47,9 +60,20 @@ def _audio_source(path: str):
 def read_manifest(path: str | Path) -> List[Dict[str, Any]]:
     """Read a JSONL manifest.
 
+    Args:
+        path: Manifest file, one JSON object per line.
+
+    Returns:
+        The rows, in file order (blank lines are skipped).
+
     Raises:
         FileNotFoundError: If ``path`` does not exist.
         ValueError: If the manifest is empty or a row lacks ``audio``.
+
+    Examples:
+        >>> rows = read_manifest("data/manifest/train.jsonl")  # doctest: +SKIP
+        >>> rows[0]["audio"]  # doctest: +SKIP
+        '/path/to/utt.wav'
     """
     path = Path(path)
     if not path.is_file():
@@ -70,7 +94,21 @@ def read_manifest(path: str | Path) -> List[Dict[str, Any]]:
 
 
 def write_manifest(rows: Iterable[Dict[str, Any]], path: str | Path) -> int:
-    """Write ``rows`` as JSONL atomically and return how many were written."""
+    """Write ``rows`` as JSONL atomically and return how many were written.
+
+    The rows go to ``<path>.tmp`` first, which then replaces ``path``.
+
+    Args:
+        rows: JSON-serializable mappings.
+        path: Output file; its parent directory is created if missing.
+
+    Returns:
+        The number of rows written.
+
+    Examples:
+        >>> write_manifest([{"audio": "a.wav"}], "out/m.jsonl")  # doctest: +SKIP
+        1
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -89,8 +127,18 @@ def list_audio(source: str | Path) -> List[Path]:
     A list file is a text file with one path per line (``wav.scp`` style
     ``<id> <path>`` lines are accepted too).
 
+    Args:
+        source: Directory, list file or single audio file.
+
+    Returns:
+        The audio paths (sorted for a directory, in file order for a list).
+
     Raises:
         FileNotFoundError: If ``source`` does not exist or holds no audio.
+
+    Examples:
+        >>> list_audio("noisy_recordings/")  # doctest: +SKIP
+        [PosixPath('noisy_recordings/a.wav'), PosixPath('noisy_recordings/b.wav')]
     """
     source = Path(source)
     if source.is_dir():
@@ -190,11 +238,29 @@ def read_audio(
 ) -> np.ndarray:
     """Read samples ``[start, stop)`` of channel 0 as float32.
 
+    Args:
+        path: Audio file, or ``<blob>@<start_byte>:<end_byte>`` (see
+            :func:`format_blob_path`).
+        start: First sample.
+        stop: Sample after the last one; ``None`` reads to the end.
+        fs: Expected sampling rate; ``None`` accepts any.
+
+    Returns:
+        Samples of channel 0, shape ``(stop - start,)``.
+
     Raises:
         ValueError: If the file's rate differs from ``fs``.
+
+    Examples:
+        >>> read_audio("utt.wav", 0, 16000, fs=16000).shape  # doctest: +SKIP
+        (16000,)
     """
     x, rate = sf.read(
-        _audio_source(path), start=start, stop=stop, dtype="float32", always_2d=True
+        _resolve_audio_source(path),
+        start=start,
+        stop=stop,
+        dtype="float32",
+        always_2d=True,
     )
     if fs is not None and rate != fs:
         raise ValueError(
@@ -204,15 +270,49 @@ def read_audio(
     return x[:, 0]
 
 
-def fit_length(x: np.ndarray, length: int) -> np.ndarray:
-    """Zero-pad or truncate ``x`` to ``length`` samples."""
+def pad_or_trim(x: np.ndarray, length: int) -> np.ndarray:
+    """Zero-pad or truncate ``x`` to ``length`` samples.
+
+    Args:
+        x: Samples, shape ``(T,)``.
+        length: Output length.
+
+    Returns:
+        Samples, shape ``(length,)``.
+
+    Examples:
+        >>> pad_or_trim(np.ones(2), 4)
+        array([1., 1., 0., 0.])
+        >>> pad_or_trim(np.arange(5), 3)
+        array([0, 1, 2])
+    """
     if len(x) >= length:
         return x[:length]
     return np.pad(x, (0, length - len(x)))
 
 
-def crossfade_concat(pieces: List[np.ndarray], length: int, fade: int) -> np.ndarray:
-    """Concatenate ``pieces`` with raised-cosine crossfades up to ``length``."""
+def concatenate_with_crossfade(
+    pieces: List[np.ndarray], length: int, fade: int
+) -> np.ndarray:
+    """Concatenate ``pieces`` with raised-cosine crossfades up to ``length``.
+
+    Each piece overlaps the previous one by up to ``fade`` samples (at most
+    half of either piece). The output is zero-padded when the pieces are too
+    short and truncated when they are too long.
+
+    Args:
+        pieces: Signals to join, each shape ``(T_i,)``.
+        length: Output length in samples.
+        fade: Longest crossfade in samples.
+
+    Returns:
+        float32 samples, shape ``(length,)``.
+
+    Examples:
+        >>> out = concatenate_with_crossfade([np.ones(300)] * 3, 800, fade=40)
+        >>> out.shape, bool(np.allclose(out, 1.0))
+        ((800,), True)
+    """
     out = np.zeros(length, dtype=np.float32)
     pos = 0
     for p in pieces:

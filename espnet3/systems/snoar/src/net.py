@@ -96,7 +96,17 @@ class EnhNet(nn.Module):
         return int(self.enh.num_spk)
 
     def forward(self, wav: torch.Tensor) -> torch.Tensor:
-        """Separate ``wav`` (B, T) into ``(B, J, T)``."""
+        """Separate ``wav`` (B, T) into ``(B, J, T)``.
+
+        Args:
+            wav: Input waveforms, shape ``(B, T)``.
+
+        Returns:
+            Output slots, shape ``(B, J, T)``.
+
+        Raises:
+            ValueError: If ``wav`` is not two-dimensional.
+        """
         if wav.dim() != 2:
             raise ValueError(f"EnhNet expects (batch, samples), got {tuple(wav.shape)}")
         lengths = torch.full(
@@ -108,6 +118,10 @@ class EnhNet(nn.Module):
                 outs, *_ = self.enh.forward_enhance(wav.float(), lengths, **kwargs)
         else:
             outs, *_ = self.enh.forward_enhance(wav, lengths, **kwargs)
+        if outs and isinstance(outs[0], (list, tuple)):
+            # Multi-stage separators (e.g. SVoice) return the estimates of
+            # every stage in training mode; the last stage is the output.
+            outs = outs[-1]
         out = torch.stack([o[..., : wav.shape[1]] for o in outs], dim=1)
         if self.mix_consistency != "none":
             out = apply_mixture_consistency(out, wav, mode=self.mix_consistency)
@@ -120,14 +134,14 @@ def _complete_enh_config(enh_config: Dict[str, Any]) -> Dict[str, Any]:
 
     if OmegaConf.is_config(enh_config):
         enh_config = OmegaConf.to_container(enh_config, resolve=True)
-    conf = copy.deepcopy(dict(enh_config))
-    conf.setdefault("encoder", "same")
-    conf.setdefault("decoder", "same")
-    if conf["encoder"] == "same":
-        conf.setdefault("encoder_conf", {})
-    if conf["decoder"] == "same":
-        conf.setdefault("decoder_conf", {})
-    return conf
+    config = copy.deepcopy(dict(enh_config))
+    config.setdefault("encoder", "same")
+    config.setdefault("decoder", "same")
+    if config["encoder"] == "same":
+        config.setdefault("encoder_conf", {})
+    if config["decoder"] == "same":
+        config.setdefault("decoder_conf", {})
+    return config
 
 
 def build_net(
@@ -149,6 +163,14 @@ def build_net(
 
     Raises:
         ValueError: If ``enh_config`` names no separator.
+
+    Examples:
+        >>> net = build_net({"separator": "tfgridnetv2",
+        ...                  "separator_conf": {"n_srcs": 2, "n_fft": 64,
+        ...                  "stride": 32, "n_layers": 1, "emb_dim": 4,
+        ...                  "lstm_hidden_units": 8, "attn_n_head": 1}})
+        >>> net.num_outputs
+        2
     """
     import sys
     from argparse import Namespace
@@ -318,6 +340,10 @@ def save_net(net: EnhNet, out_dir: str | Path, extra: Dict[str, Any]) -> Path:
 
     Raises:
         ValueError: If ``extra`` has no ``readout``.
+
+    Examples:
+        >>> save_net(net, "exp/dnf/export", {"readout": "dnf"})  # doctest: +SKIP
+        PosixPath('exp/dnf/export')
     """
     if "readout" not in extra:
         raise ValueError("snoar.yaml needs a `readout` (dnf, mixit or raw)")

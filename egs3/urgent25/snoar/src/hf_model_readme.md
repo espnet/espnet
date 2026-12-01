@@ -42,7 +42,7 @@ espnet3 snoar adapt my_recordings/ -o my_enhancer/ --seed ${hf_repo}
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("${hf_repo}")
+model = InferenceModel.from_pretrained(${usage_model_args})
 enhanced = model({"speech": (16000, waveform)})["enhanced"].array
 ```
 

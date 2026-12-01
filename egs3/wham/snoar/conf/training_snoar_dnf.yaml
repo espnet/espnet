@@ -22,7 +22,10 @@ model:
   mode: snoar
   init: ${recipe_dir}/exp/dnf/export
   n_generations: 16
-  steps_per_generation: 9343   # reference: 16 x 9343 steps
+  # A fixed schedule, not derived from the data size: the reference
+  # (bDNF 2b1e186, BDNF_G=16 BDNF_K=9343) gives every SNOAR arm the same
+  # budget of 16 x 9343 = 149,488 steps (about 40 epochs of its data).
+  steps_per_generation: 9343
 
 trainer:
   max_steps: 149488

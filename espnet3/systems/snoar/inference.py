@@ -67,6 +67,7 @@ class SNOAREnhancer:
 
     @torch.no_grad()
     def _enhance_piece(self, x: np.ndarray) -> np.ndarray:
+        """Enhance one chunk ``x`` (T,) in a single network call."""
         t = torch.from_numpy(np.ascontiguousarray(x, dtype=np.float32))[None]
         t = t.to(self.device)
         out = self.net(t).float()
@@ -117,6 +118,12 @@ class SNOARInferenceRunner(InferenceRunner):
     def prepare_model_inputs(inputs):
         """Replace the ``Audio`` of ``speech`` by its mono samples.
 
+        Args:
+            inputs: Checked inputs of one item; ``speech`` is an ``Audio``.
+
+        Returns:
+            ``inputs`` with ``speech`` replaced by a ``(T,)`` sample array.
+
         Raises:
             ValueError: If ``speech`` is a batch (a list of recordings).
         """
@@ -131,6 +138,13 @@ class SNOARInferenceRunner(InferenceRunner):
     @staticmethod
     def format_output(result, *, batched):
         """Return ``{"enhanced": samples}``.
+
+        Args:
+            result: Enhanced samples returned by :class:`SNOAREnhancer`.
+            batched: Whether the call was a batch.
+
+        Returns:
+            ``{"enhanced": float32 samples}``.
 
         Raises:
             ValueError: If the call was a batch.

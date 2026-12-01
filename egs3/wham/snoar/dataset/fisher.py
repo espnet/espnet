@@ -43,7 +43,7 @@ import soundfile as sf
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.components.data.dataset_builder import DatasetBuilder as _BaseBuilder
 from espnet3.contract import Field
-from espnet3.systems.snoar.src.data.noisy import _rng_for
+from espnet3.systems.snoar.src.data.noisy import make_item_rng
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ DEFAULT_CACHE_KINDS = ("speech", "dry", "noise")
 # ---------------------------------------------------------------------- #
 # Cache
 # ---------------------------------------------------------------------- #
-def list_shar_shards(shar_dir: str) -> List[Dict[str, List[str]]]:
+def _list_shar_shards(shar_dir: str) -> List[Dict[str, List[str]]]:
     """Return the Lhotse Shar field files of every shard in ``shar_dir``.
 
     Raises:
@@ -81,7 +81,7 @@ def list_shar_shards(shar_dir: str) -> List[Dict[str, List[str]]]:
     return shards
 
 
-def compute_active_mask(sup: Sequence[Sequence[float]], length: int, fs: int):
+def _compute_active_mask(sup: Sequence[Sequence[float]], length: int, fs: int):
     """Return a boolean ``(length,)`` mask of the samples inside ``sup``."""
     mask = np.zeros(length, dtype=bool)
     for start, end in sup:
@@ -91,7 +91,8 @@ def compute_active_mask(sup: Sequence[Sequence[float]], length: int, fs: int):
     return mask
 
 
-def _active_power(x: np.ndarray, mask: np.ndarray) -> float:
+def _compute_active_power(x: np.ndarray, mask: np.ndarray) -> float:
+    """Return the mean square of ``x`` inside ``mask`` (all of ``x`` if empty)."""
     sel = x[mask] if mask.any() else x
     return float(np.mean(sel.astype(np.float64) ** 2))
 
@@ -109,7 +110,7 @@ def _is_kind_cached(out: Path, k: int, kind: str, rows: Mapping[str, Any]) -> bo
     )
 
 
-def is_cache_complete(
+def _is_cache_complete(
     cache_dir: str | Path, shards: Sequence[int], kinds: Sequence[str]
 ) -> bool:
     """Return whether every shard of ``shards`` holds every array of ``kinds``.
@@ -124,7 +125,7 @@ def is_cache_complete(
         in every row, and the array of each kind.
 
     Examples:
-        >>> is_cache_complete("/no/such/cache", [0], ["speech"])
+        >>> _is_cache_complete("/no/such/cache", [0], ["speech"])
         False
     """
     out = Path(cache_dir)
@@ -175,7 +176,7 @@ def _cache_shard(job) -> str:
                 f"{row['length']}; rebuild the cache from scratch"
             )
         sup = [[round(s.start, 4), round(s.end, 4)] for s in cut.supervisions]
-        mask = compute_active_mask(sup, length, fs)
+        mask = _compute_active_mask(sup, length, fs)
         row.update(id=cut.id, offset=off, length=length, sup=sup)
         for n in todo:
             x = sig[n][:length]
@@ -183,7 +184,7 @@ def _cache_shard(job) -> str:
             row[_POWER_KEY[n]] = (
                 float(np.mean(x.astype(np.float64) ** 2))
                 if n == "noise"
-                else _active_power(x, mask)
+                else _compute_active_power(x, mask)
             )
         rows.append(row)
         off += length
@@ -224,12 +225,17 @@ def build_fisher_cache(
 
     Raises:
         ValueError: For an unknown kind.
+
+    Examples:
+        >>> build_fisher_cache("fastmss/shar", "fisher_cache",
+        ...                    kinds=("speech", "dry"), jobs=8)  # doctest: +SKIP
+        ['shard 0: 512 meetings, 85.3 h, wrote [...]', ...]
     """
     bad = [n for n in kinds if n not in CACHE_KINDS]
     if bad:
         raise ValueError(f"unknown cache kinds {bad}; expected {list(CACHE_KINDS)}")
     os.makedirs(cache_dir, exist_ok=True)
-    shards = list_shar_shards(shar_dir)
+    shards = _list_shar_shards(shar_dir)
     work = [(k, f, cache_dir, tuple(kinds), fs) for k, f in enumerate(shards)]
     with ProcessPoolExecutor(max(1, int(jobs))) as ex:
         status = list(ex.map(_cache_shard, work))
@@ -241,7 +247,7 @@ def build_fisher_cache(
 # ---------------------------------------------------------------------- #
 # Noise files
 # ---------------------------------------------------------------------- #
-def is_valid_noise(path: str, valid_fraction: float) -> bool:
+def _is_valid_noise(path: str, valid_fraction: float) -> bool:
     """Return whether ``path`` falls in the held-out part (stable hash)."""
     h = int(hashlib.sha1(os.path.basename(path).encode()).hexdigest()[:8], 16)
     return h / 0xFFFFFFFF < valid_fraction
@@ -257,8 +263,15 @@ def read_noise_list(
         split: ``train``, ``valid`` or ``None`` (all files).
         valid_fraction: Share of files held out for ``valid``.
 
+    Returns:
+        The audio paths of ``split``, in file order.
+
     Raises:
         ValueError: For an unknown split or an empty result.
+
+    Examples:
+        >>> read_noise_list("noise.txt", split="valid")  # doctest: +SKIP
+        ['/path/to/noise_017.wav', ...]
     """
     if split not in (None, "train", "valid"):
         raise ValueError(f"noise split {split!r}: expected train, valid or null")
@@ -266,7 +279,7 @@ def read_noise_list(
         files = [line.strip() for line in f if line.strip()]
     if split is not None:
         files = [
-            p for p in files if is_valid_noise(p, valid_fraction) == (split == "valid")
+            p for p in files if _is_valid_noise(p, valid_fraction) == (split == "valid")
         ]
     if not files:
         raise ValueError(f"no noise file left in {path} for split {split!r}")
@@ -379,31 +392,35 @@ class FisherRemixDataset(BaseDataset):
         self._arrays: Dict[tuple, np.ndarray] = {}
         self._masks: Dict[str, np.ndarray] = {}
 
-    def _array(self, name: str, k: int) -> np.ndarray:
+    def _load_array(self, name: str, k: int) -> np.ndarray:
+        """Return the memory-mapped array ``name`` of shard ``k`` (cached)."""
         if (name, k) not in self._arrays:
             self._arrays[name, k] = np.load(
                 self.cache / f"{name}.{k:06d}.npy", mmap_mode="r"
             )
         return self._arrays[name, k]
 
-    def _mask(self, m: Dict[str, Any]) -> np.ndarray:
+    def _get_active_mask(self, m: Dict[str, Any]) -> np.ndarray:
+        """Return the speech-activity mask of meeting ``m`` (cached)."""
         if m["id"] not in self._masks:
-            self._masks[m["id"]] = compute_active_mask(
+            self._masks[m["id"]] = _compute_active_mask(
                 m.get("sup", [[0.0, m["length"] / self.fs]]), m["length"], self.fs
             )
         return self._masks[m["id"]]
 
     def _draw_crop(self, rng):
+        """Return a meeting and a crop start with enough active speech."""
         for _ in range(20):
             m = self.meetings[int(rng.integers(len(self.meetings)))]
             st = int(rng.integers(0, m["length"] - self.seg + 1))
-            if self._mask(m)[st : st + self.seg].mean() >= self.min_active:
+            if self._get_active_mask(m)[st : st + self.seg].mean() >= self.min_active:
                 break
         return m, st
 
-    def _noise(self, m, st, rng) -> np.ndarray:
+    def _draw_noise(self, m, st, rng) -> np.ndarray:
+        """Return the cached noise of the crop, or a random noise-file crop."""
         if self.noise_files is None:
-            arr = self._array("noise", m["shard"])
+            arr = self._load_array("noise", m["shard"])
             o = m["offset"] + st
             return np.asarray(arr[o : o + self.seg], dtype=np.float32)
         n = None
@@ -429,15 +446,15 @@ class FisherRemixDataset(BaseDataset):
 
     def __getitem__(self, idx: int) -> Dict[str, Any]:
         """Return one re-mixed crop with its references."""
-        rng = _rng_for(idx, self.deterministic)
+        rng = make_item_rng(idx, self.deterministic)
         cond = self.conditions[int(rng.choice(len(self.conditions), p=self.cond_p))]
         name, power_key = CONDITIONS[cond]
         m, st = self._draw_crop(rng)
         o = m["offset"] + st
         s = np.asarray(
-            self._array(name, m["shard"])[o : o + self.seg], dtype=np.float32
+            self._load_array(name, m["shard"])[o : o + self.seg], dtype=np.float32
         )
-        n = self._noise(m, st, rng)
+        n = self._draw_noise(m, st, rng)
         pn = max(float(np.mean(n.astype(np.float64) ** 2)), 1e-12)
         snr = rng.uniform(*self.snr_range)
         n = n * np.float32(np.sqrt(m[power_key] / (pn * 10 ** (snr / 10))))
@@ -490,7 +507,7 @@ class FisherCacheBuilder(_BaseBuilder):
         if shards is None:
             shar_dir = kwargs.get("shar_dir")
             if shar_dir:
-                shards = range(len(list_shar_shards(shar_dir)))
+                shards = range(len(_list_shar_shards(shar_dir)))
             else:
                 shards = [
                     int(p.name.split(".")[1])
@@ -498,7 +515,7 @@ class FisherCacheBuilder(_BaseBuilder):
                 ]
                 if not shards:
                     return False
-        return is_cache_complete(cache_dir, shards, self._get_kinds(kwargs))
+        return _is_cache_complete(cache_dir, shards, self._get_kinds(kwargs))
 
     def prepare_source(
         self, cache_dir: Optional[str] = None, shar_dir: Optional[str] = None, **kwargs

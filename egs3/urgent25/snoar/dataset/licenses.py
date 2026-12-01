@@ -32,12 +32,24 @@ from __future__ import annotations
 import csv
 import glob
 import json
+import os
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 COMMERCIAL = ("zero", "by", "publicdomain", "mark")
 COLUMNS = ("subset", "id", "license", "source", "author", "title", "url")
+# A whole Creative Commons license URL: the host, licenses/<code>/<version>/
+# or publicdomain/<zero|mark>/<version>/, and an optional jurisdiction. A
+# partial match (e.g. ".../licenses/by123/") is unknown, not "by".
+_CC_URL = re.compile(
+    r"^https?://(?:www\.)?creativecommons\.org/(?:"
+    r"licenses/(publicdomain)/?"
+    r"|licenses/(by(?:-nc)?(?:-nd|-sa)?|sampling\+?|nc-sampling\+)"
+    r"/\d+(?:\.\d+)?(?:/[a-z-]+)?/?(?:deed\.[a-zA-Z-]+|legalcode)?"
+    r"|publicdomain/(zero|mark)/\d+(?:\.\d+)?/?(?:deed\.[a-zA-Z-]+|legalcode)?"
+    r")$"
+)
 
 
 def parse_cc_license(url) -> str:
@@ -52,13 +64,19 @@ def parse_cc_license(url) -> str:
     Examples:
         >>> parse_cc_license("http://creativecommons.org/licenses/by-nc/3.0/")
         'by-nc'
+        >>> parse_cc_license("http://creativecommons.org/publicdomain/zero/1.0/")
+        'zero'
+        >>> parse_cc_license("http://creativecommons.org/licenses/by123/3.0/")
+        'unknown'
         >>> parse_cc_license(float("nan"))
         'unknown'
     """
     if not isinstance(url, str):
         return "unknown"
-    m = re.search(r"creativecommons\.org/(?:licenses|publicdomain)/([a-z+-]+)", url)
-    return m.group(1) if m else "unknown"
+    m = _CC_URL.match(url.strip())
+    if m is None:
+        return "unknown"
+    return next(code for code in m.groups() if code)
 
 
 def _read_freesound_licenses(
@@ -241,26 +259,40 @@ def write_license_record(rows: List[Tuple], out_dir: Path) -> Dict[str, int]:
     Raises:
         ValueError: If no file is allowed (wrong metadata for this store).
     """
-    out_dir.mkdir(parents=True, exist_ok=True)
-    clean = lambda v: str(v).replace("\t", " ").replace("\n", " ")  # noqa
-    with open(out_dir / "noise_licenses.tsv", "w", encoding="utf-8") as f:
-        f.write("\t".join(COLUMNS) + "\n")
-        for r in rows:
-            f.write("\t".join(clean(v) for v in r) + "\n")
     ok = [r for r in rows if r[2] in COMMERCIAL]
     if not ok:
+        # Checked before anything is written, so a failed rerun leaves the
+        # previous record and lists as they were.
         raise ValueError(
             "no noise file has a commercial-use license: check that the "
             "metadata directories match the URGENT 2025 store"
         )
     allow = [f"{r[0]}/{r[1]}" for r in ok if r[0] != "musan_noise"]
     musan = [r[1] for r in ok if r[0] == "musan_noise"]
-    with open(out_dir / "noise_attribution.tsv", "w", encoding="utf-8") as f:
-        f.write("\t".join(COLUMNS) + "\n")
-        for r in ok:
-            # MUSAN rows name a local path; keep only the part under noise/
-            name = "/".join(Path(r[1]).parts[-3:]) if r[0] == "musan_noise" else r[1]
-            f.write("\t".join(clean(v) for v in (r[0], name) + r[2:]) + "\n")
-    (out_dir / "commercial_allow.txt").write_text("\n".join(allow) + "\n")
-    (out_dir / "musan_noise_commercial.txt").write_text("\n".join(musan) + "\n")
+
+    def clean(value) -> str:
+        return str(value).replace("\t", " ").replace("\n", " ")
+
+    def render(table) -> str:
+        return "".join(
+            "\t".join(clean(v) for v in row) + "\n" for row in [COLUMNS, *table]
+        )
+
+    attribution = []
+    for r in ok:
+        # MUSAN rows name a local path; keep only the part under noise/
+        name = "/".join(Path(r[1]).parts[-3:]) if r[0] == "musan_noise" else r[1]
+        attribution.append((r[0], name) + tuple(r[2:]))
+    contents = {
+        "noise_licenses.tsv": render(rows),
+        "noise_attribution.tsv": render(attribution),
+        "commercial_allow.txt": "\n".join(allow) + "\n",
+        "musan_noise_commercial.txt": "\n".join(musan) + "\n",
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, text in contents.items():
+        tmp = out_dir / f"{name}.tmp"
+        tmp.write_text(text, encoding="utf-8")
+    for name in contents:  # all four written: swap them in together
+        os.replace(out_dir / f"{name}.tmp", out_dir / name)
     return dict(files=len(rows), allowed=len(allow), musan=len(musan))

@@ -202,3 +202,28 @@ class SNOARSystem(BaseSystem):
                 int(max_steps),
             )
         return out
+
+    def pack_model(self, *args, **kwargs):
+        """Pack the exported model, if the publication config allows this run.
+
+        A recipe whose model card describes one training setup (e.g. the
+        URGENT 2025 commercial-use seed) lists the experiments it may be
+        published for under ``publication_config.pack_model.allowed_exp_tags``;
+        packing any other run, such as the same recipe trained on
+        non-commercial data, is refused before anything is written.
+
+        Raises:
+            RuntimeError: If ``allowed_exp_tags`` is set and does not hold the
+                training config's ``exp_tag``.
+        """
+        self._reject_stage_args("pack_model", args, kwargs)
+        pack_config = (self.publication_config or {}).get("pack_model") or {}
+        allowed = pack_config.get("allowed_exp_tags")
+        exp_tag = self.training_config.get("exp_tag")
+        if allowed is not None and exp_tag not in list(allowed):
+            raise RuntimeError(
+                f"pack_model: exp_tag {exp_tag!r} is not in "
+                f"publication.pack_model.allowed_exp_tags {list(allowed)}; this "
+                "publication config (and its model card) is for those runs only"
+            )
+        return super().pack_model()

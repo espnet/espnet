@@ -37,7 +37,7 @@ from scipy.signal import fftconvolve, resample_poly
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.components.data.dataset_builder import DatasetBuilder as _BaseBuilder
 from espnet3.contract import Field
-from espnet3.systems.snoar.src.data.noisy import _rng_for
+from espnet3.systems.snoar.src.data.noisy import make_item_rng
 
 SPEECH_SUBSETS = (
     "speech_commonvoice",
@@ -58,13 +58,13 @@ RIR_SUBSETS = ("rir_dns5",)
 _COLUMNS = ["id", "sample_rate", "samples", "start_byte", "end_byte", "path"]
 
 
-def is_valid_id(key: str, valid_fraction: float) -> bool:
+def _is_valid_id(key: str, valid_fraction: float) -> bool:
     """Return whether ``key`` falls in the held-out part (stable hash)."""
     h = int(hashlib.sha1(key.encode()).hexdigest()[:8], 16)
     return h / 0xFFFFFFFF < valid_fraction
 
 
-def read_allow_list(path: Optional[str]) -> Optional[set]:
+def _read_allow_list(path: Optional[str]) -> Optional[set]:
     """Read ``<subset>/<id>`` lines (e.g. a license allow-list), or ``None``."""
     if not path:
         return None
@@ -72,7 +72,7 @@ def read_allow_list(path: Optional[str]) -> Optional[set]:
         return {line.strip() for line in f if line.strip()}
 
 
-def read_file_list(path: Optional[str]) -> List[str]:
+def _read_file_list(path: Optional[str]) -> List[str]:
     """Read one audio path per line (empty for ``None``)."""
     if not path:
         return []
@@ -105,7 +105,7 @@ class _Pool:
         cols = {k: [] for k in ("sr", "n", "s0", "s1", "bin")}
 
         def add(key, sr, n, s0, s1, path):
-            if split is not None and is_valid_id(key, valid_fraction) != (
+            if split is not None and _is_valid_id(key, valid_fraction) != (
                 split == "valid"
             ):
                 return
@@ -174,7 +174,8 @@ class _Pool:
         return x if length is None else x[:length]
 
 
-def _power(x: np.ndarray) -> float:
+def _compute_power(x: np.ndarray) -> float:
+    """Return the mean square of ``x``."""
     return float(np.mean(np.square(x, dtype=np.float64)))
 
 
@@ -245,9 +246,9 @@ class UrgentMixDataset(BaseDataset):
             noise_subsets,
             split,
             valid_fraction,
-            allow=read_allow_list(noise_allow_list),
+            allow=_read_allow_list(noise_allow_list),
             allow_subsets=noise_allow_subsets,
-            files=read_file_list(extra_noise_list),
+            files=_read_file_list(extra_noise_list),
         )
         self.rir = (
             _Pool(root, rir_subsets, split, valid_fraction) if reverb_prob > 0 else None
@@ -262,29 +263,32 @@ class UrgentMixDataset(BaseDataset):
         """Return the number of items per epoch."""
         return self.num_items
 
-    def _speech(self, rng) -> np.ndarray:
+    def _draw_speech(self, rng) -> np.ndarray:
+        """Return a random speech crop, zero-padded at a random offset."""
         for _ in range(10):
             s = self.speech.read(
                 int(rng.integers(len(self.speech))), self.fs, self.seg, rng
             )
-            if _power(s) > 1e-8:
+            if _compute_power(s) > 1e-8:
                 break
         out = np.zeros(self.seg, dtype=np.float32)
         off = int(rng.integers(0, self.seg - len(s) + 1)) if len(s) < self.seg else 0
         out[off : off + len(s)] = s
         return out
 
-    def _reverb(self, s: np.ndarray, rng) -> np.ndarray:
+    def _apply_reverb(self, s: np.ndarray, rng) -> np.ndarray:
+        """Convolve ``s`` with a random unit-energy RIR."""
         h = self.rir.read(int(rng.integers(len(self.rir))), self.fs, None, None)
         h = h / max(float(np.sqrt(np.sum(h.astype(np.float64) ** 2))), 1e-8)
         return fftconvolve(s, h)[: self.seg].astype(np.float32)
 
-    def _noise(self, rng) -> np.ndarray:
+    def _draw_noise(self, rng) -> np.ndarray:
+        """Return a random noise crop, tiled when the file is short."""
         for _ in range(10):
             n = self.noise.read(
                 int(rng.integers(len(self.noise))), self.fs, self.seg, rng
             )
-            if _power(n) > 1e-10:
+            if _compute_power(n) > 1e-10:
                 break
         if len(n) < self.seg:
             n = np.tile(n, int(np.ceil(self.seg / max(len(n), 1))))[: self.seg]
@@ -292,14 +296,16 @@ class UrgentMixDataset(BaseDataset):
 
     def __getitem__(self, idx: int) -> Dict[str, Any]:
         """Return one mixed crop with its speech and noise references."""
-        rng = _rng_for(idx, self.deterministic)
-        s = self._speech(rng)
+        rng = make_item_rng(idx, self.deterministic)
+        s = self._draw_speech(rng)
         if self.rir is not None and rng.random() < self.reverb_prob:
-            s = self._reverb(s, rng)
-        n = self._noise(rng)
+            s = self._apply_reverb(s, rng)
+        n = self._draw_noise(rng)
         snr = rng.uniform(*self.snr_range)
         n = n * np.float32(
-            np.sqrt(_power(s) / (max(_power(n), 1e-12) * 10 ** (snr / 10)))
+            np.sqrt(
+                _compute_power(s) / (max(_compute_power(n), 1e-12) * 10 ** (snr / 10))
+            )
         )
         gain = 10 ** (rng.uniform(*self.gain_range) / 20)
         peak = float(np.max(np.abs(s + n))) * gain

@@ -33,6 +33,21 @@ espnet3 snoar adapt my_recordings/ -o my_enhancer/ --seed dnf --vad labels.rttm
 espnet3 snoar enhance noisy.wav -o clean.wav --model my_enhancer/
 ```
 
+## Differences from the reference implementation
+
+The training step is the reference's `bdnf_cyc` arm: same losses, OA blend,
+two-view consistency, self-SNR-matched donors, teacher readouts, projection
+guard, EMA decay, Adam with cosine LR decay to 5 %, and gradient clipping at 5.
+The known differences are:
+
+- The self-estimated SNR bank is filled from the first training batch onwards;
+  the reference warms it with 64 teacher passes before step 0.
+- Inference output is gain-aligned to the input (`align_scale`), and long
+  recordings are processed in 20 s chunks with 50 % Hann overlap-add. Neither
+  changes SI-SDR, STOI or PESQ, which are scale-invariant or level-normalized.
+- The CLI rescales an external noise corpus to 0-10 dB below the recording;
+  the recipe, like the reference, uses WHAM! noise at its native level.
+
 ## Data Preparation
 
 WHAM! needs the LDC WSJ0 corpus and cannot be downloaded by the recipe.
@@ -124,7 +139,9 @@ the reference does, so no label of the adaptation data is used.
 ## Results
 
 WHAM! `tt` (3000 utterances, 16 kHz, `min`), scored by `measure` with
-`conf/inference.yaml` and `conf/metrics.yaml` (`exp_tag` set to the run).
+`conf/inference.yaml` and `conf/metrics.yaml` (`exp_tag` set to the run):
+SI-SDR, wide-band PESQ and STOI from VERSA, which uses the `pesq` and
+`pystoi` packages.
 Every model is read from `export/` (`last.ckpt`, no checkpoint selection on
 labels). The supervised seeds are out of domain: they never see WHAM! audio
 or WHAM! noise. These numbers come from this port, not from the reference
@@ -166,18 +183,3 @@ checks so far; no full-length result is reported for them. No pretrained
 model of this recipe is published: the Fisher seeds are trained on LDC data
 and FSD50K clips of mixed licenses. A commercially usable seed trained on
 URGENT 2025 data is in `egs3/urgent25/snoar`.
-
-### Differences from the reference implementation
-
-The training step is the reference's `bdnf_cyc` arm: same losses, OA blend,
-two-view consistency, self-SNR-matched donors, teacher readouts, projection
-guard, EMA decay, Adam with cosine LR decay to 5 %, and gradient clipping at 5.
-The known differences are:
-
-- The self-estimated SNR bank is filled from the first training batch onwards;
-  the reference warms it with 64 teacher passes before step 0.
-- Inference output is gain-aligned to the input (`align_scale`), and long
-  recordings are processed in 20 s chunks with 50 % Hann overlap-add. Neither
-  changes SI-SDR, STOI or PESQ, which are scale-invariant or level-normalized.
-- The CLI rescales an external noise corpus to 0-10 dB below the recording;
-  the recipe, like the reference, uses WHAM! noise at its native level.

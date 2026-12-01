@@ -27,6 +27,11 @@ create_dataset:
   urgent_root: ${urgent_root}
   dev_root: ${oc.env:URGENT26_ROOT,null}
   out_dir: ${data_dir}
+  # Prepared file lists (`<id> [<fs>] <path>`) from which create_dataset
+  # writes the OMNIIO stores when they are missing (see README); leave them
+  # unset to use existing stores.
+  source_lists:
+  dev_source_lists:
   commercial_only: true
   fsd50k_meta: ${oc.env:FSD50K_META,null}
   fma_meta: ${oc.env:FMA_META,null}

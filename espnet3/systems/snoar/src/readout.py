@@ -30,6 +30,10 @@ _SLOTS = {"dnf": (2,), "mixit": (3,), "raw": (1, 2)}
 def check_readout(readout: str, num_outputs: int) -> None:
     """Raise if ``readout`` cannot read a network with ``num_outputs`` slots.
 
+    Args:
+        readout: One of :data:`READOUTS`.
+        num_outputs: Number of output slots of the network.
+
     Raises:
         ValueError: If the readout is unknown or the slot count does not fit.
 
@@ -74,6 +78,17 @@ def read_teacher(
 
     Returns:
         ``(speech, noise)``, each ``(B, T)``.
+
+    Raises:
+        ValueError: If ``readout`` cannot read ``out`` (see
+            :func:`check_readout`).
+
+    Examples:
+        >>> x = torch.randn(2, 100)
+        >>> out = torch.stack([x, torch.zeros_like(x)], dim=1)
+        >>> speech, noise = read_teacher(out, x, "raw")
+        >>> bool(torch.allclose(speech, x, atol=1e-5))
+        True
     """
     check_readout(readout, out.shape[1])
     if readout == "raw":
@@ -91,6 +106,22 @@ def read_student(
 
     One slot: noise is the residual ``x - speech``. Two slots: slot 1. Three
     slots: ``slot 1 + slot 2``, MixIT's own noise convention.
+
+    Args:
+        out: Student outputs ``(B, J, T)`` with ``J`` in 1-3.
+        x: Student input ``(B, T)``.
+
+    Returns:
+        ``(speech, noise)``, each ``(B, T)``.
+
+    Raises:
+        ValueError: If ``out`` has more than three slots.
+
+    Examples:
+        >>> x = torch.ones(1, 4)
+        >>> speech, noise = read_student(0.25 * x[:, None], x)
+        >>> noise
+        tensor([[0.7500, 0.7500, 0.7500, 0.7500]])
     """
     j = out.shape[1]
     if j == 1:
@@ -110,6 +141,25 @@ def read_speech(
     ``dnf`` projects; ``mixit`` and ``raw`` read slot 0. The result is
     scaled with ``align_scale`` so that its level follows the input, which
     also keeps chunked long-form inference free of gain jumps.
+
+    Args:
+        out: Network outputs ``(B, J, T)``.
+        x: Network input ``(B, T)``.
+        readout: One of :data:`READOUTS`.
+        tau_rel: Guard of the projection (``dnf``).
+
+    Returns:
+        Enhanced speech ``(B, T)``.
+
+    Raises:
+        ValueError: If ``readout`` cannot read ``out`` (see
+            :func:`check_readout`).
+
+    Examples:
+        >>> x = torch.randn(1, 100)
+        >>> speech = read_speech(2.0 * x[:, None], x, "raw")
+        >>> bool(torch.allclose(speech, x, atol=1e-5))
+        True
     """
     check_readout(readout, out.shape[1])
     if readout == "dnf":

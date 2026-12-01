@@ -27,10 +27,33 @@ Training reads the URGENT 2025 training data from an OMNIIO store: one
 directory per subset (`speech_commonvoice`, `noise_fsd50k`, `rir_dns5`, ...)
 with a `metadata.parquet` (`id`, `sample_rate`, `samples`, `path`,
 `start_byte`, `end_byte`) whose rows point at byte ranges of blob files.
-Prepare the data with the challenge scripts
-(<https://github.com/urgent-challenge>) and pack each subset that way.
 Evaluation uses the URGENT 2026 track-1 dev set (`dev_noisy`, `dev_clean`)
 from a store of the same layout.
+
+Prepare the data with the challenge scripts
+(<https://github.com/urgent-challenge>), then list the files of each subset
+under `create_dataset.source_lists` (and the dev set under
+`dev_source_lists`), one `<id> <path>` line per file (`<id> <fs> <path>`, as
+in the challenge's resampled lists, works too):
+
+```yaml
+create_dataset:
+  source_lists:
+    speech_dns5: /data/urgent2025/data/tmp/dns5_clean_read_speech_resampled_train.scp
+    noise_fsd50k: /data/urgent2025/data/tmp/fsd50k_noise_resampled_train.scp
+    rir_dns5: /data/urgent2025/data/tmp/dns5_rirs.scp
+    # ... one entry per subset the training config reads
+  dev_source_lists:
+    dev_noisy: /data/urgent2026/dev/noisy.scp
+    dev_clean: /data/urgent2026/dev/clean.scp
+```
+
+`create_dataset` converts each listed subset into the store at
+`URGENT25_ROOT` / `URGENT26_ROOT` (FLAC, `NWORK` encoding workers); a rerun
+resumes an interrupted conversion. Without the lists it uses stores that are
+already there. The license audit matches files by the challenge ids
+(`fsd50k_<freesound id>`, `fma_<track id>`, the DNS5 file names), so keep the
+ids of the challenge lists.
 
 The default pool needs only the two stores. The commercial-use pool also
 needs the per-file license of every noise clip, which is read from the

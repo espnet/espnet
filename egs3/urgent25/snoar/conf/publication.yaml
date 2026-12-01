@@ -11,6 +11,10 @@ inference_dir: ${exp_dir}/inference
 data_dir: ${oc.env:URGENT_OUTPUT,${recipe_dir}/data}
 
 pack_model:
+  # The model card describes the commercial-use model: packing another run
+  # (e.g. training_supervised_bsrnn.yaml) with it is refused.
+  allowed_exp_tags:
+    - supervised_commercial_bsrnn
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: true
   inference_dir: ${inference_dir}

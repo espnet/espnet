@@ -24,7 +24,21 @@ Intervals = List[Tuple[float, float]]
 
 
 def read_rttm(path: str | Path) -> Dict[str, Intervals]:
-    """Read speech intervals (seconds) per recording from an RTTM file."""
+    """Read speech intervals (seconds) per recording from an RTTM file.
+
+    Args:
+        path: RTTM file; only ``SPEAKER`` lines are read.
+
+    Returns:
+        ``{recording_id: [(start, end), ...]}`` in seconds.
+
+    Raises:
+        ValueError: If the file has no ``SPEAKER`` line.
+
+    Examples:
+        >>> read_rttm("labels.rttm")  # doctest: +SKIP
+        {'rec1': [(0.5, 2.0), (3.1, 4.0)]}
+    """
     speech: Dict[str, Intervals] = defaultdict(list)
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -37,7 +51,7 @@ def read_rttm(path: str | Path) -> Dict[str, Intervals]:
     return dict(speech)
 
 
-def read_segments(path: str | Path) -> Dict[str, Intervals]:
+def _read_segments(path: str | Path) -> Dict[str, Intervals]:
     """Read speech intervals from a Kaldi ``segments`` file."""
     speech: Dict[str, Intervals] = defaultdict(list)
     with open(path, encoding="utf-8") as f:
@@ -67,6 +81,26 @@ def detect_energy_speech(
     every speech decision only shrinks the noise pool, so false alarms cost
     pool size, while misses put speech in the pool, which the margin and the
     minimum gap length guard against.
+
+    Args:
+        x: Samples, shape ``(T,)``.
+        fs: Sampling rate.
+        frame: Frame length in seconds.
+        hop: Frame hop in seconds.
+        margin_db: How far above the noise floor a speech frame must be.
+        floor_percentile: Percentile of the frame energies taken as the
+            noise floor.
+        min_speech: Shortest speech run kept, in seconds.
+
+    Returns:
+        Speech intervals ``[(start, end), ...]`` in seconds; empty for a
+        recording shorter than one frame.
+
+    Examples:
+        >>> x = np.zeros(16000, dtype=np.float32)
+        >>> x[4000:12000] = np.sin(np.arange(8000) * 0.3)
+        >>> [(round(a, 2), round(b, 2)) for a, b in detect_energy_speech(x, 16000)]
+        [(0.23, 0.78)]
     """
     flen, fhop = int(frame * fs), int(hop * fs)
     if len(x) < flen:
@@ -94,6 +128,15 @@ def find_gaps(
 
     Each speech interval is widened by ``margin`` on both sides, and gaps
     shorter than ``min_gap`` are dropped.
+
+    Args:
+        speech: Speech intervals in seconds.
+        duration: Length of the recording in seconds.
+        margin: Seconds added to both sides of each speech interval.
+        min_gap: Shortest gap kept, in seconds.
+
+    Returns:
+        Gaps ``[(start, end), ...]`` in seconds, rounded to 0.1 ms.
 
     Examples:
         >>> find_gaps([(1.0, 2.0)], 4.0, margin=0.1, min_gap=0.3)
@@ -135,12 +178,18 @@ def harvest_noise(
 
     Raises:
         ValueError: If the labels match no recording of the manifest.
+
+    Examples:
+        >>> rows = read_manifest("data/manifest/train.jsonl")  # doctest: +SKIP
+        >>> pool = harvest_noise(rows, vad="energy")  # doctest: +SKIP
+        >>> sorted(pool[0])  # doctest: +SKIP
+        ['audio', 'end', 'group', 'start']
     """
     recordings = list(recordings)
     labels: Optional[Dict[str, Intervals]] = None
     if vad != "energy":
         path = Path(vad)
-        labels = read_rttm(path) if path.suffix == ".rttm" else read_segments(path)
+        labels = read_rttm(path) if path.suffix == ".rttm" else _read_segments(path)
         ids = {r["id"] for r in recordings}
         if not ids & set(labels):
             raise ValueError(

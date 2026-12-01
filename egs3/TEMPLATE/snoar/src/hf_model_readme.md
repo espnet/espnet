@@ -31,7 +31,7 @@ espnet3 snoar enhance noisy.wav -o enhanced.wav --model ${hf_repo}
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("${hf_repo}")
+model = InferenceModel.from_pretrained(${usage_model_args})
 enhanced = model({"speech": (16000, waveform)})["enhanced"].array
 ```
 
@@ -44,3 +44,18 @@ ${results_note}
 ## Training config
 
 See `conf/training.yaml`.
+
+## Citation
+
+```bibtex
+@inproceedings{watanabe2018espnet,
+  author={Shinji Watanabe and Takaaki Hori and Shigeki Karita and Tomoki Hayashi and
+    Jiro Nishitoba and Yuya Unno and Nelson Yalta and Jahn Heymann and Matthew Wiesner
+    and Nanxin Chen and Adithya Renduchintala and Tsubasa Ochiai},
+  title={{ESPnet}: End-to-End Speech Processing Toolkit},
+  year={2018},
+  booktitle={Proceedings of Interspeech},
+  pages={2207--2211},
+  doi={10.21437/Interspeech.2018-1456}
+}
+```

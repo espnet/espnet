@@ -6,9 +6,9 @@ import soundfile as sf
 
 from egs3.wham.snoar.dataset.fisher import FisherRemixDataset, read_noise_list
 from espnet3.systems.snoar.src.data.manifest import (
-    blob_path,
-    crossfade_concat,
+    concatenate_with_crossfade,
     describe_recordings,
+    format_blob_path,
     list_audio,
     read_audio,
     read_manifest,
@@ -81,7 +81,9 @@ def test_gaps_and_labels(tmp_path):
 
 
 def test_crossfade_fills_length():
-    out = crossfade_concat([np.ones(300), np.ones(300), np.ones(300)], 800, fade=40)
+    out = concatenate_with_crossfade(
+        [np.ones(300), np.ones(300), np.ones(300)], 800, fade=40
+    )
     assert (
         out.shape == (800,) and np.allclose(out[:300], 1) and np.all(out > 0.99 - 1e-6)
     )
@@ -157,7 +159,7 @@ def test_fisher_crops_land_on_speech(tmp_path):
     ds = FisherRemixDataset(
         str(tmp_path), [0], segment_seconds=1.0, min_active=0.5, num_items=8
     )
-    mask = ds._mask(ds.meetings[0])
+    mask = ds._get_active_mask(ds.meetings[0])
     for i in range(8):
         _, st = ds._draw_crop(np.random.default_rng(i))
         assert mask[st : st + FS].mean() >= 0.5
@@ -217,7 +219,7 @@ def test_read_audio_from_blob_byte_range(tmp_path):
             ranges.append((f.tell(), f.tell() + len(data)))
             f.write(data)
     for c, (s0, s1) in zip(clips, ranges):
-        x = read_audio(blob_path(blob, s0, s1), 100, 900, fs=FS)
+        x = read_audio(format_blob_path(blob, s0, s1), 100, 900, fs=FS)
         np.testing.assert_allclose(x, c[100:900], atol=1 / 2**14)
 
 

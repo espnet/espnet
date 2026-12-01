@@ -18,27 +18,35 @@ logger = logging.getLogger(__name__)
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")
 with resources.as_file(_CONFIG_RESOURCE) as _CONFIG_PATH:
     _CONFIG = load_config_with_defaults(str(_CONFIG_PATH), resolve=False)
-_CFG = _CONFIG["builder"]
+_BUILDER_CONFIG = _CONFIG["builder"]
 MANIFESTS = ("train", "valid", "test", "noise_wham")
 
 
-def resolve_source_root() -> Optional[Path]:
+def _resolve_source_root() -> Optional[Path]:
     """Return the WHAM! 16 kHz ``min`` directory named by ``WHAM_ROOT``."""
-    root = os.environ.get(_CFG["source_env_var"])
+    root = os.environ.get(_BUILDER_CONFIG["source_env_var"])
     return Path(root) if root else None
 
 
-def resolve_output_root(recipe_dir: Optional[str | Path] = None) -> Path:
+def _resolve_output_root(recipe_dir: Optional[str | Path] = None) -> Path:
     """Return where the manifests are written."""
-    out = os.environ.get(_CFG["output_env_var"])
+    out = os.environ.get(_BUILDER_CONFIG["output_env_var"])
     if out:
         return Path(out)
     base = Path(recipe_dir) if recipe_dir else Path(__file__).resolve().parents[1]
-    return base / _CFG["output_path"]
+    return base / _BUILDER_CONFIG["output_path"]
 
 
 def is_x1_utterance(utt: str, fraction: float, salt: str) -> bool:
     """Return whether ``utt`` belongs to the x1 half (stable across runs).
+
+    Args:
+        utt: Utterance id.
+        fraction: Share of the utterances that go to the x1 half.
+        salt: Salt of the hash, so other splits can be drawn independently.
+
+    Returns:
+        Whether the salted SHA-1 of ``utt`` falls below ``fraction``.
 
     Examples:
         >>> is_x1_utterance("u1", 1.0, "s")
@@ -58,8 +66,8 @@ class WHAMBuilder(DatasetBuilder):
 
     def is_source_prepared(self, **kwargs) -> bool:
         """Return whether ``WHAM_ROOT`` holds the noisy ``tr`` directory."""
-        root = resolve_source_root()
-        return bool(root) and (root / "tr" / _CFG["noisy_subdir"]).is_dir()
+        root = _resolve_source_root()
+        return bool(root) and (root / "tr" / _BUILDER_CONFIG["noisy_subdir"]).is_dir()
 
     def prepare_source(self, **kwargs) -> None:
         """Explain how to obtain WHAM! (it needs the LDC WSJ0 corpus)."""
@@ -71,20 +79,20 @@ class WHAMBuilder(DatasetBuilder):
 
     def is_built(self, recipe_dir=None, **kwargs) -> bool:
         """Return whether every manifest exists."""
-        out = resolve_output_root(recipe_dir) / "manifest"
+        out = _resolve_output_root(recipe_dir) / "manifest"
         return all((out / f"{name}.jsonl").is_file() for name in MANIFESTS)
 
     def build(self, recipe_dir=None, **kwargs) -> None:
         """Write the manifests."""
-        root = resolve_source_root()
-        out = resolve_output_root(recipe_dir) / "manifest"
+        root = _resolve_source_root()
+        out = _resolve_output_root(recipe_dir) / "manifest"
         noisy, speech, noise = (
-            _CFG["noisy_subdir"],
-            _CFG["speech_subdir"],
-            _CFG["noise_subdir"],
+            _BUILDER_CONFIG["noisy_subdir"],
+            _BUILDER_CONFIG["speech_subdir"],
+            _BUILDER_CONFIG["noise_subdir"],
         )
-        frac, salt = float(_CFG["x1_fraction"]), str(_CFG["salt"])
-        for name, split in _CFG["splits"].items():
+        frac, salt = float(_BUILDER_CONFIG["x1_fraction"]), str(_BUILDER_CONFIG["salt"])
+        for name, split in _BUILDER_CONFIG["splits"].items():
             files = sorted((root / split / noisy).glob("*.wav"))
             if not files:
                 raise FileNotFoundError(f"no wav files in {root / split / noisy}")

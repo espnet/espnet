@@ -40,8 +40,8 @@ from espnet3.systems.snoar.src.ops import (
     compute_mixit_loss,
     compute_si_sdr,
     compute_sisdr_loss,
+    make_roll_permutation,
     normalize_gain,
-    pair_by_roll,
     scale_to_snr,
 )
 from espnet3.systems.snoar.src.readout import (
@@ -371,7 +371,7 @@ class SNOARModel(nn.Module):
                 self._update_banks(x, sp, nd)
         B, dev = x.shape[0], x.device
         if self.mode == "remixit":
-            perm = pair_by_roll(B, dev, max(1, B // 2))
+            perm = make_roll_permutation(B, dev, max(1, B // 2))
             tgt_n = (x - sp)[perm]
             sh, nh = read_student(self._run_net(self.net, sp + tgt_n), sp + tgt_n)
             loss = compute_sisdr_loss(sh, sp, self.scale_w) + compute_sisdr_loss(
@@ -383,8 +383,12 @@ class SNOARModel(nn.Module):
         with torch.no_grad():
             if not self.training and int(self.bank_count) == 0:
                 self._update_banks(x, sp, nd)  # validation before any training step
-            n1 = self._scale_donor_noise(tgt, nd[pair_by_roll(B, dev, max(1, B // 2))])
-            n2 = self._scale_donor_noise(tgt, nd[pair_by_roll(B, dev, max(1, B // 3))])
+            n1 = self._scale_donor_noise(
+                tgt, nd[make_roll_permutation(B, dev, max(1, B // 2))]
+            )
+            n2 = self._scale_donor_noise(
+                tgt, nd[make_roll_permutation(B, dev, max(1, B // 3))]
+            )
         sh1, nh1 = read_student(self._run_net(self.net, tgt + n1), tgt + n1)
         loss = compute_sisdr_loss(sh1, tgt, self.scale_w) + compute_sisdr_loss(
             nh1, n1, self.scale_w

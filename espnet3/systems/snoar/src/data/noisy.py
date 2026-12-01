@@ -24,20 +24,46 @@ from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.components.data.dataset_builder import DatasetBuilder as _BaseBuilder
 from espnet3.contract import Field
 from espnet3.systems.snoar.src.data.manifest import (
-    crossfade_concat,
-    fit_length,
+    concatenate_with_crossfade,
+    pad_or_trim,
     read_audio,
     read_manifest,
 )
 
 
-def _rng_for(idx: int, deterministic: bool) -> np.random.Generator:
-    """Seed per item: fixed for validation crops, per worker for training."""
+def make_item_rng(idx: int, deterministic: bool) -> np.random.Generator:
+    """Return the random generator that draws the crop of item ``idx``.
+
+    With ``deterministic`` the generator is seeded by ``idx`` alone, so a
+    validation item is the same crop in every epoch and process. Otherwise
+    it is seeded by ``idx`` and a draw from torch's global generator, which
+    PyTorch seeds per DataLoader worker and which advances with every item.
+    Training crops therefore change from epoch to epoch also with
+    ``num_workers: 0`` or ``persistent_workers``, differ between workers,
+    and stay reproducible under a fixed training seed.
+
+    Args:
+        idx: Item index.
+        deterministic: Seed by ``idx`` only.
+
+    Returns:
+        A NumPy generator for this item.
+
+    Examples:
+        >>> a = make_item_rng(3, deterministic=True).integers(1000)
+        >>> b = make_item_rng(3, deterministic=True).integers(1000)
+        >>> bool(a == b)
+        True
+        >>> _ = torch.manual_seed(0)
+        >>> c = make_item_rng(3, deterministic=False).integers(1 << 30)
+        >>> d = make_item_rng(3, deterministic=False).integers(1 << 30)
+        >>> bool(c != d)  # a new draw for the same item in the next epoch
+        True
+    """
     if deterministic:
         return np.random.default_rng(int(idx))
-    info = torch.utils.data.get_worker_info()
-    base = info.seed if info is not None else torch.initial_seed()
-    return np.random.default_rng([int(base) % (2**32), int(idx)])
+    draw = int(torch.randint(0, 2**62, ()).item())
+    return np.random.default_rng([draw, int(idx)])
 
 
 class NoisyCropDataset(BaseDataset):
@@ -106,25 +132,26 @@ class NoisyCropDataset(BaseDataset):
 
     def __getitem__(self, idx: int) -> Dict[str, Any]:
         """Return one crop."""
-        rng = _rng_for(idx, self.deterministic)
+        rng = make_item_rng(idx, self.deterministic)
         row = self.rows[int(idx) % len(self.rows)]
         n = int(row.get("num_samples") or 0)
         start = int(rng.integers(0, n - self.seg + 1)) if n > self.seg else 0
         item = {
-            "speech_mix": fit_length(
+            "speech_mix": pad_or_trim(
                 read_audio(row["audio"], start, start + self.seg, self.fs), self.seg
             )
         }
         if self.with_refs:
-            item["speech_ref"] = fit_length(
+            item["speech_ref"] = pad_or_trim(
                 read_audio(row["speech_ref"], start, start + self.seg, self.fs),
                 self.seg,
             )
         if self.pool is not None:
-            item["noise2"] = self._noise(rng, item["speech_mix"])
+            item["noise2"] = self._draw_noise(rng, item["speech_mix"])
         return item
 
-    def _noise(self, rng: np.random.Generator, x1: np.ndarray) -> np.ndarray:
+    def _draw_noise(self, rng: np.random.Generator, x1: np.ndarray) -> np.ndarray:
+        """Return a noise-only crop joined from random pool regions."""
         pieces, total = [], 0
         for _ in range(64):  # bounded: a pool of tiny regions cannot loop forever
             r = self.pool[int(rng.integers(len(self.pool)))]
@@ -145,7 +172,7 @@ class NoisyCropDataset(BaseDataset):
             total += len(piece)
             if total >= self.seg:
                 break
-        n2 = crossfade_concat(pieces, self.seg, fade=self.fs // 100)
+        n2 = concatenate_with_crossfade(pieces, self.seg, fade=self.fs // 100)
         if self.noise_level == "snr":
             snr = rng.uniform(*self.noise_snr)
             e1 = float(np.sum(x1.astype(np.float64) ** 2)) + 1e-8
