@@ -69,7 +69,9 @@ of speech (`endpoint_delay_s`: hangover, median filter and, offline, the
 look-ahead), ASR, the LLM's first text and whole reply, and TTS.
 
 The LLM sees the system prompt and the last six turns. A turn is cut at 30 s
-(`MAX_SECS`): the VAD splits a longer one, and the rest is the next turn.
+(`MAX_SECS`, including VAD padding): speech after the cut is ignored while the
+reply plays, and the next turn starts after it. The Space serves one live
+microphone session at a time (`concurrency_limit=1`, `time_limit=300`).
 
 ## Running and publishing
 

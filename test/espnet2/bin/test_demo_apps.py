@@ -280,7 +280,7 @@ UNRELEASED = {
 # The extra each front-end needs, by the import that gives it away. RawNet3's
 # asteroid_frontend imports asteroid_filterbanks, which only espnet[spk] has;
 # leaving it out is the same failure, one package lower down.
-EXTRA_FOR_TASK = {"spk": "spk", "enh": "enh", "tts": "tts"}
+EXTRA_FOR_TASK = {"spk": "spk", "enh": "enh", "tts": "tts", "sds": "tts"}
 
 
 def _names_used(source):
