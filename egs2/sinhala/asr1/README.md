@@ -12,6 +12,7 @@
 ## Dataset
 - Dataset Link: https://drive.google.com/file/d/17_e0JhMW4_FPxfh93foplnxb4OQp8zh3/view?usp=sharing
 - Licence Link: http://rtuthaya.lk/wp-content/uploads/2019/11/LICENSE.txt
+- Set `SINHALA` in `db.sh` to the extracted `Sinhala_Datset` directory, which holds `Sinhala_Data.csv`, `Sinhala_Sentences.csv`, `LICENSE` and `audio_files/`.
 
 ## Using Transformer based encoder-decoder predicting transcript along with intent
 - ASR config: [conf/tuning/train_asr.yaml](conf/tuning/train_asr.yaml)

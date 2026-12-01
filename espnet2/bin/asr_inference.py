@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.asr.decoder.hugging_face_transformers_decoder import (
@@ -135,6 +134,7 @@ class Speech2Text:
         max_seq_len: int = 5,
         max_mask_parallel: int = -1,
     ):
+        hugging_face_decoder_conf = dict(hugging_face_decoder_conf)
         if enh_s2t_task:
             try:
                 from espnet2.tasks.enh_s2t import EnhS2TTask
