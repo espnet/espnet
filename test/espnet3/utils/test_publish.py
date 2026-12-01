@@ -1467,55 +1467,6 @@ def _scalars(node, where=""):
         yield where, node
 
 
-def test_rewrite_drops_an_absolute_path_left_outside_the_bundle(tmp_path, caplog):
-    """A path that only resolves on the packer's machine must not be written.
-
-    `pack_model.readme` is the usual case: `${config_path:...}` resolves it to
-    the template's place in the packer's checkout, and the bundle is published.
-    """
-    outside = tmp_path / "checkout" / "hf_model_readme.md"
-    outside.parent.mkdir(parents=True)
-    outside.write_text("template", encoding="utf-8")
-    out_dir = tmp_path / "model_pack"
-
-    with caplog.at_level("WARNING"):
-        rewritten = _rewrite_paths_for_bundle(
-            {"pack_model": {"readme": str(outside)}},
-            recipe_root=tmp_path,
-            copied_sources={},
-            out_dir=out_dir,
-        )
-
-    assert rewritten == {"pack_model": {"readme": None}}
-    assert "pack_model.readme" in caplog.text
-    assert str(outside) not in OmegaConf.to_yaml(OmegaConf.create(rewritten))
-
-
-def test_rewrite_keeps_a_vocabulary_entry_that_looks_like_a_path(tmp_path):
-    """Only path settings are swept, so a `/` token survives.
-
-    `ASRTask` accepts an inline `token_list`, and `/` is a valid entry. It is
-    absolute and it exists, so a sweep that judged values alone would drop it
-    and corrupt the vocabulary the bundle describes.
-    """
-    outside = tmp_path / "checkout" / "hf_model_readme.md"
-    outside.parent.mkdir(parents=True)
-    outside.write_text("template", encoding="utf-8")
-
-    rewritten = _rewrite_paths_for_bundle(
-        {
-            "model": {"token_list": ["<blank>", "/", "<unk>"]},
-            "pack_model": {"readme": str(outside)},
-        },
-        recipe_root=tmp_path,
-        copied_sources={},
-        out_dir=tmp_path / "model_pack",
-    )
-
-    assert rewritten["model"]["token_list"] == ["<blank>", "/", "<unk>"]
-    assert rewritten["pack_model"]["readme"] is None
-
-
 def test_rewrite_keeps_a_path_copied_into_the_bundle(tmp_path):
     """The existing rewrite still wins: a copied source becomes relative."""
     src = tmp_path / "recipe" / "src"
@@ -1545,16 +1496,43 @@ def test_rewrite_leaves_a_relative_path_alone(tmp_path):
     assert rewritten == {"data_dir": "./data"}
 
 
-def test_rewrite_leaves_a_non_path_string_starting_with_a_slash(tmp_path):
-    """Only real local references are dropped, not anything slash-initial."""
-    rewritten = _rewrite_paths_for_bundle(
-        {"token": "/blank/"},
-        recipe_root=tmp_path,
-        copied_sources={},
-        out_dir=tmp_path / "model_pack",
+def test_readme_template_is_copied_into_the_bundle(tmp_path, monkeypatch):
+    """`pack_model.readme` must resolve inside the bundle, not in a checkout.
+
+    `${config_path:...}` resolves the template to its place in the packer's
+    checkout. Copying it in lets the ordinary rewrite turn the setting into a
+    `${recipe_dir}/...` reference, so a published bundle carries no path of
+    the machine that packed it.
+    """
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    template = tmp_path / "checkout" / "hf_model_readme.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("# ${system}\n", encoding="utf-8")
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {"pack_model": {"out_dir": str(out_dir), "readme": str(template)}}
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+    monkeypatch.chdir(tmp_path)
+
+    publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
     )
 
-    assert rewritten == {"token": "/blank/"}
+    assert (out_dir / template.name).is_file()
+    # unresolved, because `recipe_dir` is "." in a packed config and reading
+    # the value through OmegaConf would substitute it
+    packed = OmegaConf.to_container(
+        OmegaConf.load(out_dir / "conf" / "publication.yaml"), resolve=False
+    )
+    assert packed["pack_model"]["readme"] == "${recipe_dir}/" + template.name
+    assert packed["pack_model"]["out_dir"] == "${recipe_dir}"
+    assert (out_dir / "README.md").is_file()
 
 
 def test_packed_config_carries_no_absolute_path(tmp_path, monkeypatch):
@@ -1566,12 +1544,16 @@ def test_packed_config_carries_no_absolute_path(tmp_path, monkeypatch):
     extra = recipe_dir / "src"
     extra.mkdir()
     (extra / "tokenizer.py").write_text("# hook", encoding="utf-8")
+    template = tmp_path / "checkout" / "hf_model_readme.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("# ${system}\n", encoding="utf-8")
     out_dir = tmp_path / "model_pack"
     publication_config = OmegaConf.create(
         {
             "pack_model": {
                 "out_dir": str(out_dir),
-                "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
+                # absolute, as `${config_path:...}` resolves it in a real run
+                "readme": str(template),
                 # a nested list, so the walk below has one to descend into
                 "include": [str(extra)],
             }

@@ -146,36 +146,11 @@ def _resolve_readme_template_path(readme_template_path: str) -> Path:
     raise FileNotFoundError(f"README template not found: {readme_template_path}")
 
 
-# Keys whose value is a path; see `_rewrite_paths_for_bundle` for why a value
-# is not judged on its own.
-_PATH_SETTING_RE = re.compile(r"(?:^|_)(?:dir|path|file|scp|readme|bpemodel)$")
-
-
-def _names_a_path(key_path: tuple[str, ...]) -> bool:
-    """Return whether the setting at ``key_path`` holds a path.
-
-    List indices are skipped, so an entry of ``pack_model.include`` is judged
-    by ``include`` rather than by its position.
-
-    Examples:
-        >>> _names_a_path(("pack_model", "readme"))
-        True
-        >>> _names_a_path(("model", "token_list", "3"))
-        False
-    """
-    for key in reversed(key_path):
-        if key.isdigit():
-            continue
-        return bool(_PATH_SETTING_RE.search(key))
-    return False
-
-
 def _rewrite_paths_for_bundle(
     value: Any,
     recipe_root: Path,
     copied_sources: dict[Path, Path],
     out_dir: Path,
-    key_path: tuple[str, ...] = (),
 ) -> Any:
     """Recursively rewrite source paths in a config to bundle-relative paths.
 
@@ -184,32 +159,28 @@ def _rewrite_paths_for_bundle(
     path already copied into the bundle with a ``${recipe_dir}/...`` reference,
     so the packed config works portably without absolute paths.
 
-    A path setting left pointing outside the bundle is dropped instead: a
-    published bundle should not carry a path that resolves only on the
-    machine that packed it. Only keys matching ``_PATH_SETTING_RE`` are
-    swept, since a value cannot be judged on its own -- an inline
-    ``token_list`` can carry ``"/"`` as a vocabulary entry.
+    Every path a bundle names is copied into it, the bundle root included, so
+    a rewritten config holds no path from the machine that packed it.
     """
     if isinstance(value, (DictConfig, ListConfig)):
         value = OmegaConf.to_container(value, resolve=False)
     if isinstance(value, dict):
         return {
-            k: _rewrite_paths_for_bundle(
-                v, recipe_root, copied_sources, out_dir, key_path + (str(k),)
-            )
+            k: _rewrite_paths_for_bundle(v, recipe_root, copied_sources, out_dir)
             for k, v in value.items()
         }
     if isinstance(value, list):
         return [
-            _rewrite_paths_for_bundle(
-                v, recipe_root, copied_sources, out_dir, key_path + (str(i),)
-            )
-            for i, v in enumerate(value)
+            _rewrite_paths_for_bundle(v, recipe_root, copied_sources, out_dir)
+            for v in value
         ]
     if not isinstance(value, str) or not value or "${" in value:
         return value
-    raw = Path(value)
-    candidate = raw.absolute() if raw.is_absolute() else (recipe_root / raw).absolute()
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = (recipe_root / candidate).absolute()
+    else:
+        candidate = candidate.absolute()
     for src_root, dst_root in copied_sources.items():
         if candidate == src_root:
             rel = dst_root.absolute().relative_to(out_dir.resolve()).as_posix()
@@ -220,15 +191,6 @@ def _rewrite_paths_for_bundle(
             continue
         rel = (dst_root / suffix).absolute().relative_to(out_dir.resolve()).as_posix()
         return f"${{recipe_dir}}/{rel}"
-    if raw.is_absolute() and candidate.exists() and _names_a_path(key_path):
-        logger.warning(
-            "pack_model: dropping %s, which points outside the bundle (%s). "
-            "An absolute path resolves only on the machine that packed the "
-            "model, and publishing it would publish that machine's layout.",
-            ".".join(key_path) or "a config value",
-            value,
-        )
-        return None
     return value
 
 
@@ -638,7 +600,11 @@ def pack_model(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
-    copied_sources: dict[Path, Path] = {}
+    # The bundle root is `${recipe_dir}` in a packed config, and it is
+    # registered first because the default out_dir sits under exp_dir: a value
+    # inside the bundle must match here rather than through the copy of
+    # exp_dir.
+    copied_sources: dict[Path, Path] = {out_dir: out_dir}
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
@@ -651,8 +617,19 @@ def pack_model(
             if isinstance(exclude_cfg, (list, tuple, ListConfig))
             else [str(exclude_cfg)]
         )
-    # Copy exp_dir and any extra include paths into the bundle.
+    # Copy exp_dir, the README template and any extra include paths into the
+    # bundle. The template is copied like an include so that the packed
+    # config's `pack_model.readme` resolves inside the bundle: it lives in the
+    # packer's checkout, and a published bundle should carry no path of theirs.
     raw_pack_paths: list[str] = [str(exp_dir)]
+    readme_template_path = getattr(pack_cfg, "readme", None)
+    template_path = (
+        _resolve_readme_template_path(readme_template_path)
+        if readme_template_path
+        else None
+    )
+    if template_path is not None:
+        raw_pack_paths.append(str(template_path))
     include_cfg = getattr(pack_cfg, "include", None)
     if include_cfg:
         raw_pack_paths += (
@@ -669,13 +646,17 @@ def pack_model(
         try:
             dest = out_dir / path.absolute().relative_to(recipe_root)
         except ValueError:
-            logger.warning(
-                "Include path is outside recipe root and will be placed at the "
-                "bundle root as '%s', losing its original directory structure. "
-                "Consider using a symlink under the recipe directory instead: %s",
-                path.name,
-                path,
-            )
+            # The README template lives in the checkout by design, so it is
+            # placed at the bundle root without complaint.
+            if template_path is None or path != template_path:
+                logger.warning(
+                    "Include path is outside recipe root and will be placed at "
+                    "the bundle root as '%s', losing its original directory "
+                    "structure. Consider using a symlink under the recipe "
+                    "directory instead: %s",
+                    path.name,
+                    path,
+                )
             dest = out_dir / path.name
         ignore = _build_pack_ignore(path, excludes) if path.is_dir() else None
         _copy_path(src=path, dst=dest, ignore=ignore)
@@ -717,10 +698,8 @@ def pack_model(
     if results_path and results_path.exists():
         shutil.copy2(results_path, out_dir / results_path.name)
 
-    # Render and write README.md from template if configured
-    readme_template_path = getattr(pack_cfg, "readme", None)
-    if readme_template_path:
-        template_path = _resolve_readme_template_path(readme_template_path)
+    # Render and write README.md from the template copied in above
+    if template_path is not None:
         context = _build_readme_context(
             training_config=training_config,
             publication_config=publication_config,
