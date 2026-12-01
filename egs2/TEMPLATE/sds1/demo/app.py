@@ -119,6 +119,9 @@ TTS_CHOICES = {
 }
 
 TITLE = "Spoken dialogue"
+STATUS_IDLE = "**Status:** ⚪ Press Record to start"
+STATUS_LISTENING = "**Status:** 🟢 Listening — speak now"
+STATUS_PLAYING = "**Status:** 🔊 Playing reply (mic muted)..."
 DESCRIPTION = f"""# Spoken dialogue
 
 Talk to a cascaded spoken dialogue system built with
@@ -286,6 +289,15 @@ class Session:
         self.history = []  # {"role", "content"} of the turns so far
         self.mute_until = 0.0  # time.time() until which the reply plays
         self.logged_input = False
+        self.status = None
+
+
+def _status(session, target):
+    """Return a status update only when the state changes (avoids UI flicker)."""
+    if session.status == target:
+        return gr.skip()
+    session.status = target
+    return target
 
 
 def _int16(samples):
@@ -316,7 +328,7 @@ def _timings(seconds, vad, turn, heard):
 def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=None):
     """Feed one microphone chunk to the VAD; answer the turn when it ends."""
     if chunk is None:
-        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
     if session is None or session.vad_choice != vad_choice:
         prev = session
         session = Session(vad_choice)
@@ -324,6 +336,7 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
             session.history = prev.history
             session.mute_until = prev.mute_until
             session.logged_input = prev.logged_input
+            session.status = prev.status
     rate, samples = chunk
     if not session.logged_input:
         # the Space's log shows what the browser sends, once per session
@@ -335,12 +348,20 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
         )
     if time.time() < session.mute_until:
         # the reply is playing: what the microphone hears now is the reply
-        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return (
+            session,
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            _status(session, STATUS_PLAYING),
+        )
+    status_out = _status(session, STATUS_LISTENING)
     if session.vad.sample_rate not in (None, int(rate)):
         session.vad.reset()
     turn = session.vad.forward(_int16(samples), int(rate))
     if turn is None:
-        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip(), status_out
     sent = (TARGET_SR, _int16(turn))
     peak = float(np.abs(turn).max()) if len(turn) else 0.0
     if peak < QUIET_PEAK:
@@ -354,7 +375,7 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
             ["turn (s of audio)", round(len(turn) / TARGET_SR, 2)],
             ["ASR heard", f"(too quiet: peak {peak:.3f} < {QUIET_PEAK}, not sent)"],
         ]
-        return session, gr.skip(), gr.skip(), sent, rows
+        return session, gr.skip(), gr.skip(), sent, rows, status_out
     forced = bool((session.vad.last_turn or {}).get("forced"))
     if forced or len(turn) / TARGET_SR >= MAX_SECS:
         gr.Warning(
@@ -366,7 +387,7 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
     )
     if gen is not None and gen[0] != turn_gen:
         # New conversation was clicked while respond() was running
-        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
     rows = _timings(seconds, session.vad, turn, heard)
     # one line per turn in the Space's log: what was cut, heard and replied
     print(
@@ -377,7 +398,7 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
     )
     if not heard or audio is None:
         # nothing recognised, or nothing replied: no turn to add
-        return session, gr.skip(), gr.skip(), sent, rows
+        return session, gr.skip(), gr.skip(), sent, rows, status_out
     session.history += [
         {"role": "user", "content": heard},
         {"role": "assistant", "content": reply},
@@ -386,21 +407,29 @@ def listen(session, chunk, vad_choice, asr_choice, llm_choice, tts_choice, gen=N
     # afresh after it
     session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
     session.vad.reset()
-    return session, session.history, audio, sent, rows
+    return (
+        session,
+        session.history,
+        audio,
+        sent,
+        rows,
+        _status(session, STATUS_PLAYING),
+    )
 
 
 def finish(session):
     """When the microphone stops: forget the stream, keep the conversation."""
     if session is not None:
         session.vad.reset()
-    return session
+        session.status = STATUS_IDLE
+    return session, STATUS_IDLE
 
 
 def clear(gen=None):
     """A new conversation."""
     if gen is not None:
         gen[0] += 1
-    return None, [], None, None, []
+    return None, [], None, None, [], STATUS_IDLE
 
 
 def preload(kind):
@@ -439,6 +468,7 @@ with gr.Blocks(title=TITLE) as demo:
         )
     session_state = gr.State()
     gen_state = gr.State(lambda: [0])
+    status = gr.Markdown(STATUS_IDLE)
     with gr.Row():
         with gr.Column():
             chat = gr.Chatbot(label="Conversation")
@@ -458,7 +488,7 @@ with gr.Blocks(title=TITLE) as demo:
     mic.stream(
         listen,
         [session_state, mic, vad_choice, asr_choice, llm_choice, tts_choice, gen_state],
-        [session_state, chat, reply_audio, turn_audio, latency],
+        [session_state, chat, reply_audio, turn_audio, latency, status],
         # a chunk every 0.1 s: the VAD's decision waits at most this long;
         # one live session at a time, capped so an idle tab cannot hold the slot;
         # hide per-chunk progress so outputs do not flicker at 10 Hz
@@ -467,9 +497,11 @@ with gr.Blocks(title=TITLE) as demo:
         time_limit=300,
         show_progress="hidden",
     )
-    mic.stop_recording(finish, session_state, session_state)
+    mic.stop_recording(finish, session_state, [session_state, status])
     new_conversation.click(
-        clear, gen_state, [session_state, chat, reply_audio, turn_audio, latency]
+        clear,
+        gen_state,
+        [session_state, chat, reply_audio, turn_audio, latency, status],
     )
     for kind, dropdown in (
         ("vad", vad_choice),
