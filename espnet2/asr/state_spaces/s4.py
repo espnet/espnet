@@ -1725,7 +1725,7 @@ class S4(nn.Module):
                 isinstance(lengths, torch.Tensor)
                 and lengths.ndim == 1
                 and lengths.size(0) in [1, u.size(0)]
-            ), print(f"l:{lengths.ndim}, {lengths.size()}, {u.size()}")
+            ), f"l:{lengths.ndim}, {lengths.size()}, {u.size()}"
             mask = torch.where(
                 torch.arange(L, device=lengths.device) < lengths[:, None, None],
                 1.0,
