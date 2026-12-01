@@ -1,7 +1,7 @@
 """Parallel beam search module for online simulation."""
 
 import logging
-from typing import Any, Dict, List, Tuple  # noqa: H301
+from typing import Any, Dict, List, Tuple
 
 import torch
 
