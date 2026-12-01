@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 
 import pytest
 
-from espnet2.bin.tokenize_text import get_parser, main
+from espnet2.bin.tokenize_text import field2slice, get_parser, main
 
 
 def test_get_parser():
@@ -13,6 +13,21 @@ def test_get_parser():
 def test_main():
     with pytest.raises(SystemExit):
         main()
+
+
+@pytest.mark.parametrize(
+    "field,expected",
+    [
+        ("2", ["b"]),
+        ("1", ["a"]),
+        ("2-", ["b", "c", "d"]),
+        ("2-3", ["b", "c"]),
+        ("-2", ["a", "b"]),
+    ],
+)
+def test_field2slice(field, expected):
+    # Same columns as `cut -f <field>`
+    assert ["a", "b", "c", "d"][field2slice(field)] == expected
 
 
 @pytest.mark.parametrize(

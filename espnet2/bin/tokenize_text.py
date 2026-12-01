@@ -24,6 +24,8 @@ def field2slice(field: Optional[str]) -> slice:
         slice(0, None, None)
         >>> field2slice("1-3")
         slice(0, 3, None)
+        >>> field2slice("2")
+        slice(1, 2, None)
         >>> field2slice("-3")
         slice(None, 3, None)
     """
@@ -45,7 +47,7 @@ def field2slice(field: Optional[str]) -> slice:
         else:
             # e.g. "2"
             s1 = int(field)
-            s2 = s1 + 1
+            s2 = s1
             if s1 == 0:
                 raise ValueError("must be 1 or more value")
     except ValueError:
