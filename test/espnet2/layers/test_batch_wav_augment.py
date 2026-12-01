@@ -1560,3 +1560,79 @@ def test_additive_weighting_by_duration(tmp_path):
         assert abs(which.float().mean().item() - share) < 0.02, weighting
     with pytest.raises(ValueError, match="additive_weighting"):
         BatchWavAugment(noise_scp=scp, additive_weighting="hours")
+
+
+def test_silent_window_noise_with_context_does_not_corrupt_telephone(tmp_path):
+    """Noise active only in the leading context must not scale up and ring into [c:]."""
+    fs, c, w = 16000, 4000, 16000
+    t = c + w
+    n = np.arange(t)
+    noise = np.zeros(t, dtype=np.float32)
+    noise[:c] = 0.8 * np.sin(2 * np.pi * 300 * n[:c] / fs)
+    scp = _scp(tmp_path, "n0", _write(tmp_path / "n0.wav", noise, fs))
+    speech = torch.zeros(1, t)
+    speech[0, c:] = 0.1 * torch.sin(2 * np.pi * 440 * torch.arange(w) / fs)
+    aug = BatchWavAugment(
+        noise_scp=scp,
+        noise_apply_prob=1.0,
+        noise_db_range="-5_-5",
+        telephone_apply_prob=1.0,
+        telephone_highpass_prob=0.0,
+        telephone_companding_prob=1.0,
+        context=c,
+        fs=fs,
+    ).train()
+    valid = torch.ones(1, t, dtype=torch.bool)
+    draws = aug.draw(torch.tensor([t]))
+    draws["noise_offset"] = torch.tensor([0])
+    out = aug.apply(speech, valid, draws)[:, c:]
+    ref = aug.apply(speech, valid, dict(draws, noise_apply=torch.tensor([False])))[
+        :, c:
+    ]
+    torch.testing.assert_close(out, ref, atol=1e-5, rtol=0)
+
+
+def test_telephone_companding_peak_ignores_leading_context():
+    """A loud transient in the discarded context must not degrade SQNR after it."""
+    fs, c, w = 16000, 4000, 16000
+    t = c + w
+    speech = torch.zeros(1, t)
+    speech[0, c:] = 0.05 * torch.sin(2 * np.pi * 440 * torch.arange(w) / fs)
+    loud_ctx = speech.clone()
+    loud_ctx[0, : c // 2] = 10.0
+    aug = telephone(telephone_companding_prob=1.0, context=c, fs=fs)
+    valid = torch.ones(1, t, dtype=torch.bool)
+    draws = aug.draw(torch.tensor([t]))
+    out_clean = aug.apply(speech, valid, draws)[:, c:]
+    out_loud = aug.apply(loud_ctx, valid, draws)[:, c:]
+    # away from the context boundary, the companded window keeps the same SQNR
+    # (without excluding context from peak, peak=10 crushes the 0.05 sine wave)
+    ref_sig = speech[:, c + 2000 :]
+    snr_clean = 10 * torch.log10(
+        ref_sig.pow(2).mean() / (out_clean[:, 2000:] - ref_sig).pow(2).mean()
+    )
+    snr_loud = 10 * torch.log10(
+        ref_sig.pow(2).mean() / (out_loud[:, 2000:] - ref_sig).pow(2).mean()
+    )
+    assert snr_loud > 30 and abs(snr_loud - snr_clean) < 0.5
+    torch.testing.assert_close(
+        out_loud[:, 2000:], out_clean[:, 2000:], atol=5e-4, rtol=0
+    )
+
+
+def test_telephone_and_lowpass_use_power_of_two_fft_lengths(monkeypatch):
+    """FFT sizes are rounded up to powers of two (at 8 kHz for telephone)."""
+    seen = []
+    orig_rfft = torch.fft.rfft
+
+    def spy_rfft(x, n=None, *args, **kwargs):
+        seen.append(n)
+        return orig_rfft(x, n=n, *args, **kwargs)
+
+    monkeypatch.setattr(torch.fft, "rfft", spy_rfft)
+    x = torch.randn(1, 16000) * 0.1
+    telephone(telephone_companding_prob=1.0)(x, None)
+    assert seen and all(n > 0 and (n & (n - 1)) == 0 for n in seen)
+    seen.clear()
+    lowpass()(x, None)
+    assert seen and all(n > 0 and (n & (n - 1)) == 0 for n in seen)

@@ -314,3 +314,40 @@ def test_a_warmed_augmenter_copies_and_pickles(tmp_path):
     assert aug._pools is not None
     copy.deepcopy(aug)
     pickle.loads(pickle.dumps(aug))
+
+
+def test_rotating_pool_refuses_multichannel_file(tmp_path):
+    """Rotating pools require mono files so *_pool_hours matches bank size."""
+    stereo = np.zeros((16000, 2), dtype=np.float32)
+    path = tmp_path / "stereo.wav"
+    soundfile.write(path, stereo, 16000)
+    pool_tsv = write_pool(
+        tmp_path, [("s0", str(path), "noise", "src", "CC0-1.0", 1.0, 0)]
+    )
+    aug = BatchWavAugment(
+        noise_pool=pool_tsv,
+        noise_pool_hours="noise=0.001",
+        noise_apply_prob=1.0,
+        rotate_every_steps=2,
+    ).train()
+    with pytest.raises(ValueError, match="mono"):
+        aug(torch.randn(1, 4000) * 0.1, None)
+
+
+def test_many_small_sources_exhaust_fast_and_carry_turn(tmp_path):
+    """Exhausted small sources are skipped in O(1) without changing walk order."""
+    rows = [
+        (f"s{si}_{fi}", "x", "noise", f"s{si:03d}", "CC0-1.0", 10, 0)
+        for si in range(200)
+        for fi in range(2)
+    ]
+    rows += [
+        (f"big_{fi}", "x", "noise", "z_big", "CC0-1.0", 10, 0) for fi in range(2000)
+    ]
+    pool = Pool(write_pool(tmp_path, rows), {"noise": 1000 * 10 / 3600})
+    for k in range(3):
+        sub = pool.subset((0, 0), k)
+        assert len(sub) == 1000
+        assert len({r.id for r in sub}) == 1000
+        assert sum(r.source != "z_big" for r in sub) == 400
+        assert sum(r.source == "z_big" for r in sub) == 600

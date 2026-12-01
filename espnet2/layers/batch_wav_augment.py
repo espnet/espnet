@@ -45,7 +45,9 @@ subsets it would have drawn. Each swap logs the subset's hours by kind, source a
 licence, the share of the pool drawn so far, and the time spent waiting and copying;
 with ``rotate_log`` it also appends them to that TSV (one file per rank). The walk
 draws each source without replacement across subsets: a file of a source comes again
-only after every file of that source has come once (Pool.subset).
+only after every file of that source has come once (Pool.subset). Pool files must be
+mono so that the hour caps match the loaded bank size (multi-channel files are
+refused).
 
 The labels are not changed: none of the steps moves the speech in time.
 
@@ -390,9 +392,13 @@ class BatchWavAugment(torch.nn.Module):
         return self._load_entries(kind, read_2columns_text(scp).items(), scp)
 
     def _load_entries(
-        self, kind: str, entries, name: str
+        self, kind: str, entries, name: str, mono_only: bool = False
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Load (key, path) entries as the bank of ``kind``."""
+        """Load (key, path) entries as the bank of ``kind``.
+
+        With ``mono_only`` (used for rotating pools), multi-channel files are
+        refused so that ``*_pool_hours`` caps the loaded bank size accurately.
+        """
         chunks, lengths = [], []
         for key, path in entries:
             # A one-column line holds the path only, as in CommonPreprocessor
@@ -400,6 +406,11 @@ class BatchWavAugment(torch.nn.Module):
             # Read every file as float. Reading a floating-point file as int16
             # does not scale it.
             wav, fs = soundfile.read(path, dtype="float32", always_2d=True)
+            if mono_only and wav.shape[1] != 1:
+                raise ValueError(
+                    f"rotating {kind} pool requires mono files so that the hour cap "
+                    f"matches the bank size, got {wav.shape[1]} channels in {path}"
+                )
             if fs != self.fs:
                 import librosa
 
@@ -489,7 +500,10 @@ class BatchWavAugment(torch.nn.Module):
         seed = (self.rotate_seed, self._rank(), 0 if kind == "noise" else 1)
         rows = pool.subset(seed, k)
         bank, starts, lengths = self._load_entries(
-            kind, [(r.id, r.path) for r in rows], f"{pool.path} subset {k}"
+            kind,
+            [(r.id, r.path) for r in rows],
+            f"{pool.path} subset {k}",
+            mono_only=True,
         )
         if self.rotate_pin_memory and torch.cuda.is_available():
             bank = bank.pin_memory()
@@ -880,10 +894,14 @@ class BatchWavAugment(torch.nn.Module):
         n = valid[:, c:].sum(1).clamp(min=1)
         noise_power = (noise[:, c:] * valid[:, c:]).pow(2).sum(1) / n
         snr = snr.to(device)
-        scale = (
+        # Leave scale 0 when the window after the context is completely silent,
+        # so non-zero samples in the leading context are not amplified by 1e5.
+        scale = torch.where(
+            noise_power > 0,
             10 ** (-snr / 20)
             * speech_power.sqrt()
-            / noise_power.clamp(min=1e-10).sqrt()
+            / noise_power.clamp(min=1e-10).sqrt(),
+            torch.zeros_like(noise_power),
         )
         return (scale * draws[f"{kind}_apply"].to(device))[:, None] * noise
 
@@ -899,11 +917,12 @@ class BatchWavAugment(torch.nn.Module):
         """
         b, t = x.shape
         device = x.device
-        # Zero-pad by 0.1 s, so the circular filtering does not carry the end of
-        # the row into its start, to an even number of samples at 8 kHz.
+        # Zero-pad by at least 0.1 s, so the circular filtering does not carry
+        # the end of the row into its start, to a power-of-two length at 8 kHz
+        # (fast radix-2/3 cuFFT kernels, and fs / n == 8000 / n8 stays exact).
         ratio = self.fs // 8000
-        n = -(-(t + self.fs // 10) // (2 * ratio)) * 2 * ratio
-        n8 = n // ratio
+        n8 = max(2, 1 << (-(-(t + self.fs // 10) // ratio) - 1).bit_length())
+        n = n8 * ratio
         spec = torch.fft.rfft(x, n)  # (B, n // 2 + 1)
         freq = torch.fft.rfftfreq(n, 1 / self.fs).to(device)
         w = self.telephone_transition_hz
@@ -918,8 +937,13 @@ class BatchWavAugment(torch.nn.Module):
         x8 = torch.fft.irfft(spec[:, : n8 // 2 + 1] * gain[:, : n8 // 2 + 1], n8)
         x8 = x8 / ratio
         if bool(compand.any()):
-            peak = x8.abs().amax(1, keepdim=True).clamp(min=1e-10)
-            y = x8 / peak
+            # Measure the peak on the window after the leading context (not the
+            # discarded context or the trailing zero-padding where sample 0 can
+            # wrap around), so a loud context transient does not crush SQNR.
+            c8 = self.context // ratio
+            t8 = -(-t // ratio)
+            peak = x8[:, c8:t8].abs().amax(1, keepdim=True).clamp(min=1e-10)
+            y = (x8 / peak).clamp(-1, 1)
             y = torch.where(alaw.to(device)[:, None], a_law_8bit(y), mu_law_8bit(y))
             x8 = torch.where(compand.to(device)[:, None], y * peak, x8)
         out = torch.fft.rfft(x8, n8) * ratio
@@ -932,13 +956,14 @@ class BatchWavAugment(torch.nn.Module):
     def _lowpass(self, x, cutoff):
         """Low-pass rows of x (B, T) at ``cutoff`` (B,) Hz, at fs, no resampling.
 
-        One FFT of each row, zero-padded by 0.1 s so that the circular filtering
+        One FFT of each row, zero-padded by at least 0.1 s (rounded up to a
+        power of two for fast cuFFT kernels) so that the circular filtering
         does not carry the end of the row into its start, times a raised-cosine
         gain of width ``lowpass_transition_hz`` centred on the cut-off.
         Returns (B, T).
         """
         b, t = x.shape
-        n = t + self.fs // 10
+        n = 1 << (t + self.fs // 10 - 1).bit_length()
         spec = torch.fft.rfft(x, n)
         freq = torch.fft.rfftfreq(n, 1 / self.fs).to(x.device)
         w = self.lowpass_transition_hz

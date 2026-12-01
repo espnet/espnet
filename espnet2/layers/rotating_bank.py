@@ -173,26 +173,37 @@ class Pool:
             # a subset holds each file at most once: a source stops for this
             # subset when it has given all its files
             taken = [set() for _ in files]  # indices of each source in this subset
-            while total < cap and any(len(t) < len(f) for t, f in zip(taken, files)):
-                si = st["turn"]
-                st["turn"] = (si + 1) % len(files)
-                if len(taken[si]) == len(files[si]):
+            turn = st["turn"]
+            active = [
+                si for si in (*range(turn, len(files)), *range(turn)) if files[si]
+            ]
+            while total < cap and active:
+                next_active = []
+                for si in active:
+                    st["turn"] = (si + 1) % len(files)
+                    src = st["sources"][si]
+                    if src[1] == len(files[si]):  # the pass is over: start the next
+                        src[0] += 1
+                        src[1] = 0
+                        order = self._order(seed, ki, si, src[0], len(files[si]))
+                        # files already in this subset go last in the new pass
+                        src[2] = np.array(
+                            [i for i in order if i not in taken[si]]
+                            + [i for i in order if i in taken[si]]
+                        )
+                    i = int(src[2][src[1]])
+                    src[1] += 1
+                    taken[si].add(i)
+                    out.append(files[si][i])
+                    total += files[si][i].duration_s
+                    if total >= cap:
+                        break
+                    if len(taken[si]) < len(files[si]):
+                        next_active.append(si)
+                else:
+                    active = next_active
                     continue
-                src = st["sources"][si]
-                if src[1] == len(files[si]):  # the pass is over: start the next
-                    src[0] += 1
-                    src[1] = 0
-                    order = self._order(seed, ki, si, src[0], len(files[si]))
-                    # files already in this subset go last in the new pass
-                    src[2] = np.array(
-                        [i for i in order if i not in taken[si]]
-                        + [i for i in order if i in taken[si]]
-                    )
-                i = int(src[2][src[1]])
-                src[1] += 1
-                taken[si].add(i)
-                out.append(files[si][i])
-                total += files[si][i].duration_s
+                break
         return out
 
 
