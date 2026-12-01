@@ -460,10 +460,12 @@ with gr.Blocks(title=TITLE) as demo:
         [session_state, mic, vad_choice, asr_choice, llm_choice, tts_choice, gen_state],
         [session_state, chat, reply_audio, turn_audio, latency],
         # a chunk every 0.1 s: the VAD's decision waits at most this long;
-        # one live session at a time, capped so an idle tab cannot hold the slot
+        # one live session at a time, capped so an idle tab cannot hold the slot;
+        # hide per-chunk progress so outputs do not flicker at 10 Hz
         stream_every=0.1,
         concurrency_limit=1,
         time_limit=300,
+        show_progress="hidden",
     )
     mic.stop_recording(finish, session_state, session_state)
     new_conversation.click(
