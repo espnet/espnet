@@ -1262,7 +1262,8 @@ class Speech2Text:
 
         batched = torch.tensor(np.array(buffers)).to(getattr(torch, self.dtype))
 
-        encoded = []
+        parts = []
+        last_trailing = None
         for idx in range(0, batched.size(0), batch_size):
             window = batched[idx : idx + batch_size]
             # the "not available" id itself: a tokenizer may split the string
@@ -1272,21 +1273,21 @@ class Speech2Text:
             frames = self.s2t_model.ctc.log_softmax(enc)
             if frames.size(1) < context_frames + chunk_frames:
                 raise ValueError("context is too short for the encoder's edge loss")
-            encoded.append(frames)
-        frames = torch.cat(encoded)
-
-        # A buffer is context + chunk + context. Keep exactly its middle
-        # chunk_frames, starting at context_frames. The convolutional
-        # frontend need not return buffer_frames audio positions, so an
-        # end-based slice would shift time at every buffer join.
-        middle = frames[:, context_frames : context_frames + chunk_frames]
-        probs = torch.cat(
-            [
-                frames[0, :context_frames],
-                middle.reshape(-1, middle.size(-1)),
-                frames[-1, context_frames + chunk_frames :],
-            ]
-        )
+            if idx == 0:
+                parts.append(frames[0, :context_frames].clone())
+            # A buffer is context + chunk + context. Keep exactly its middle
+            # chunk_frames, starting at context_frames. The convolutional
+            # frontend need not return buffer_frames audio positions, so an
+            # end-based slice would shift time at every buffer join.
+            parts.append(
+                frames[:, context_frames : context_frames + chunk_frames]
+                .reshape(-1, frames.size(-1))
+                .clone()
+            )
+            last_trailing = frames[-1, context_frames + chunk_frames :].clone()
+        if last_trailing is not None:
+            parts.append(last_trailing)
+        probs = torch.cat(parts, dim=0)
         wanted = int(round(len(speech) / self.sample_rate * self.frames_per_sec))
         return probs, context_frames, wanted
 
