@@ -21,10 +21,11 @@ models:
   - espnet/owsm_ctc_v4_1B
   - pyf98/owsm_ctc_v3.1_1B
   - espnet/owsm_v4_base_102M
-  - Qwen/Qwen3-1.7B
-  - Qwen/Qwen3-0.6B
-  - HuggingFaceTB/SmolLM2-360M-Instruct
   - HuggingFaceTB/SmolLM3-3B
+  - ibm-granite/granite-3.3-2b-instruct
+  - HuggingFaceTB/SmolLM2-1.7B-Instruct
+  - microsoft/Phi-4-mini-instruct
+  - allenai/OLMo-2-0425-1B-Instruct
   - espnet/kan-bayashi_ljspeech_vits
   - espnet/kan-bayashi_ljspeech_tacotron2
 ---
@@ -41,7 +42,7 @@ and offers its model choices:
 |---|---|---|
 | VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
 | ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M, Whisper small | `OWSMCTCModel`, `OWSMModel`, `WhisperASRModel` |
-| LLM | Qwen3 1.7B, Qwen3 0.6B, SmolLM2 360M, SmolLM3 3B | `HuggingFaceLLM` |
+| LLM | SmolLM3 3B, Granite 3.3 2B, SmolLM2 1.7B, Phi-4 mini 3.8B, OLMo 2 1B | `HuggingFaceLLM` |
 | TTS | VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
 
 ## How a turn runs

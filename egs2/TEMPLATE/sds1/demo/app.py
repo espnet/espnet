@@ -68,7 +68,7 @@ QUIET_PEAK = 0.03
 TARGET_SR = 16000
 # The default model of each stage. The Space's variables can name others.
 ASR_MODEL_TAG = os.environ.get("ASR_MODEL_TAG", "espnet/owsm_ctc_v4_1B")
-LLM_MODEL_TAG = os.environ.get("LLM_MODEL_TAG", "Qwen/Qwen3-1.7B")
+LLM_MODEL_TAG = os.environ.get("LLM_MODEL_TAG", "HuggingFaceTB/SmolLM3-3B")
 TTS_MODEL_TAG = os.environ.get("TTS_MODEL_TAG", "espnet/kan-bayashi_ljspeech_vits")
 # ZeroGPU attaches the GPU only while a @spaces.GPU function runs, so
 # torch.cuda.is_available() is False here and asking it would pin the models to
@@ -108,10 +108,11 @@ ASR_CHOICES = {
     "Whisper small": ("whisper", "small"),
 }
 LLM_CHOICES = {
-    "Qwen3 1.7B": LLM_MODEL_TAG,
-    "Qwen3 0.6B": "Qwen/Qwen3-0.6B",
-    "SmolLM2 360M": "HuggingFaceTB/SmolLM2-360M-Instruct",
-    "SmolLM3 3B": "HuggingFaceTB/SmolLM3-3B",
+    "SmolLM3 3B": LLM_MODEL_TAG,
+    "Granite 3.3 2B": "ibm-granite/granite-3.3-2b-instruct",
+    "SmolLM2 1.7B": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "Phi-4 mini 3.8B": "microsoft/Phi-4-mini-instruct",
+    "OLMo 2 1B": "allenai/OLMo-2-0425-1B-Instruct",
 }
 TTS_CHOICES = {
     "VITS (LJSpeech)": TTS_MODEL_TAG,
