@@ -77,14 +77,14 @@ def convert(jsonf, dic, refs, hyps, srcs, dic_src):
     for x in j["utts"]:
         # hyps
         if hyps:
-            hyp_file.write(j["utts"][x]["output"][0]["rec_text"].replace("<eos>", "")),
+            hyp_file.write(j["utts"][x]["output"][0]["rec_text"].replace("<eos>", ""))
 
             hyp_file.write(
                 " (" + j["utts"][x]["utt2spk"].replace("-", "_") + "-" + x + ")\n"
             )
 
         # ref
-        ref_file.write(j["utts"][x]["output"][0]["text"]),
+        ref_file.write(j["utts"][x]["output"][0]["text"])
 
         ref_file.write(
             " (" + j["utts"][x]["utt2spk"].replace("-", "_") + "-" + x + ")\n"
@@ -102,7 +102,7 @@ def convert(jsonf, dic, refs, hyps, srcs, dic_src):
                     char_list_tgt[int(i)]
                     for i in j["utts"][x]["output"][0]["tokenid_src"].split()
                 ]
-            src_file.write(" ".join(seq).replace("<eos>", "")),
+            src_file.write(" ".join(seq).replace("<eos>", ""))
             src_file.write(
                 " (" + j["utts"][x]["utt2spk"].replace("-", "_") + "-" + x + ")\n"
             )

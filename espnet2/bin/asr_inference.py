@@ -1368,6 +1368,7 @@ def get_parser():
 
     group.add_argument(
         "--transducer_conf",
+        action=NestedDictAction,
         default=None,
         help="The keyword arguments for transducer beam search.",
     )

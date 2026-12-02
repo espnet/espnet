@@ -9,7 +9,7 @@ import argparse
 import logging
 import os
 from pathlib import Path
-from typing import List, Union
+from typing import List, Tuple
 
 import numpy as np
 
@@ -64,7 +64,7 @@ class DatasetUtils:
     @staticmethod
     def train_val_files(
         train_val_path: str, train_val_ratio: float = 0.92, random_seed: int = 0
-    ) -> Union[List[str], List[str]]:
+    ) -> Tuple[List[str], List[str]]:
         """Splits the folders in 'train_val_path' into the train set and test set,
            and returns the full Train/Validation files.
 
@@ -111,7 +111,7 @@ class DatasetUtils:
     @staticmethod
     def generate_espnet_data(
         speaker_folders: list, dataset: str
-    ) -> Union[List[str], List[str], List[str]]:
+    ) -> Tuple[List[str], List[str], List[str]]:
         """Generates the utt2spk, text and wav data required by ESPNET
 
         Args:

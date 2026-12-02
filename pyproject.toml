@@ -405,11 +405,19 @@ line-length = 88
 #   E, W: pycodestyle. E203 and E231 conflict with black's formatting.
 #   F: pyflakes, including undefined names in __all__ (F822)
 #   PLE: pylint errors, including non-string items in __all__ (PLE0604)
-#   B005, B011, B015, B018, B020, B034: bugbear rules for code that does not
-#     do what it reads as (lstrip with a word, assert False under -O, a
-#     comparison or expression whose result is dropped, a loop variable
-#     that rebinds its iterable, re.sub/re.split count or flags passed by
-#     position); B017: pytest.raises(Exception)
+#   B002-B005, B011-B022, B025-B026, B029-B035, B039: bugbear rules for code
+#     that does not do what it reads as (lstrip with a word, assert False
+#     under -O, return/break/continue in finally, duplicate except/set/dict
+#     keys, expression whose result is dropped, loop variable rebinding its
+#     iterable, re.sub/re.split positional count/flags, mutable ContextVar,
+#     etc.); B017: pytest.raises(Exception).
+#   ASYNC, COM818, N804, N805, NPY001, NPY003, NPY201, PGH005, PIE796,
+#     PLW0177, PLW1508, PYI016, RUF006, RUF008, RUF016, RUF018, RUF027,
+#     RUF030, T10, YTT: targeted bug-class rules (NumPy 2.0 removed aliases,
+#     stray debuggers, method receiver bugs, missing f-string prefixes outside
+#     Hydra configs, print() in assert, NaN identity checks, non-str environ
+#     defaults, duplicate enum/union members, bare 1-tuples, invalid mock
+#     assertions, sys.version pitfalls, async bugs).
 #   D: pydocstyle, in full for espnet3 and splet only (pep257 rules plus
 #     D212), as flake8-docstrings was. In espnet2, test and utils only the
 #     docstring layout rules that flake8's hacking plugin enforced: D205,
@@ -423,7 +431,13 @@ line-length = 88
 preview = true
 select = [
   "E", "W", "F", "PLE",
-  "B005", "B011", "B015", "B017", "B018", "B020", "B034",
+  "B002", "B003", "B004", "B005", "B011", "B012", "B013", "B014", "B015",
+  "B016", "B017", "B018", "B019", "B020", "B021", "B022", "B025", "B026",
+  "B029", "B030", "B031", "B032", "B033", "B034", "B035", "B039",
+  "ASYNC", "COM818", "N804", "N805", "NPY001", "NPY003", "NPY201",
+  "PGH005", "PIE796", "PLW0177", "PLW1508", "PYI016",
+  "RUF006", "RUF008", "RUF016", "RUF018", "RUF027", "RUF030",
+  "T10", "YTT",
   "D1", "D200", "D201", "D202", "D204", "D205", "D206", "D207", "D208",
   "D209", "D210", "D211", "D212", "D3", "D400", "D401", "D402", "D403",
   "D412", "D414", "D418", "D419",
@@ -439,3 +453,5 @@ ignore = ["E203", "E231", "E741"]
   "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
   "D3", "D4",
 ]
+# OmegaConf/Hydra ${var} interpolations look like unprefixed {var} f-strings.
+"{espnet3,egs3,test/egs3,test/espnet3}/**" = ["RUF027"]
