@@ -25,13 +25,10 @@ import io
 import os
 import time
 
-import evaluate
 import librosa
 import numpy as np
 import soundfile
 import torch
-from datasets import Audio, IterableDataset
-from normalizer import data_utils
 
 from espnet2.bin.s2t_inference import Speech2Text
 
@@ -59,6 +56,17 @@ def get_parser() -> argparse.ArgumentParser:
 
 
 def main(args: argparse.Namespace) -> None:
+    import evaluate
+    from datasets import Audio, IterableDataset
+    from normalizer import data_utils
+
+    is_chunked = data_utils.is_chunked_dataset(args.dataset_path)
+    if is_chunked and args.max_eval_samples:
+        raise ValueError(
+            "--max_eval_samples is not supported for chunked datasets because it may"
+            " split a parent session"
+        )
+
     device = "cpu" if args.device < 0 else f"cuda:{args.device}"
     model = Speech2Text.from_pretrained(
         model_tag=args.model_id,
@@ -156,7 +164,6 @@ def main(args: argparse.Namespace) -> None:
         **map_kwargs,
     )
 
-    is_chunked = data_utils.is_chunked_dataset(args.dataset_path)
     keys = [
         "audio_length_s",
         "transcription_time_s",

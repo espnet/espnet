@@ -5,7 +5,7 @@
 # <s2t_exp>/RESULTS_open_asr.md.
 set -euo pipefail
 
-data_feats=dump/raw
+data_feats=${data_feats:-dump/raw}
 
 . ./path.sh
 . utils/parse_options.sh

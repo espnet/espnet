@@ -38,24 +38,45 @@ if [ ! -d "${leaderboard_dir}/.git" ]; then
     git clone -q https://github.com/huggingface/open_asr_leaderboard.git "${leaderboard_dir}"
 fi
 git -C "${leaderboard_dir}" checkout -q "${leaderboard_commit}"
+# Resolve leaderboard_dir to an absolute path so both relative and absolute
+# values work for the normalizer symlink and PYTHONPATH.
+leaderboard_dir=$(cd "${leaderboard_dir}" && pwd)
 # Only its normalizer package goes on PYTHONPATH: the repository root also holds a
 # directory per model library (transformers/, espnet/, ...) that would shadow them.
 mkdir -p "${leaderboard_dir}_path"
-ln -sfn "${PWD}/${leaderboard_dir}/normalizer" "${leaderboard_dir}_path/normalizer"
-export PYTHONPATH=${PWD}/${leaderboard_dir}_path${PYTHONPATH:+:${PYTHONPATH}}
+ln -sfn "${leaderboard_dir}/normalizer" "${leaderboard_dir}_path/normalizer"
+export PYTHONPATH=${leaderboard_dir}_path${PYTHONPATH:+:${PYTHONPATH}}
+
+# Under the default local backend (run.pl), run datasets sequentially so they do
+# not all contend for GPU 0 and OOM or skew RTFx; cluster backends (slurm/pbs/queue)
+# submit each dataset as its own GPU job in parallel.
+run_parallel=true
+case "${cuda_cmd}" in
+    *run.pl*) run_parallel=false ;;
+esac
 
 pids=()
+failed=0
 for entry in ${datasets}; do
     IFS=: read -r path config split <<<"${entry}"
     name=$(echo "${path##*/}_${config}" | tr -c 'A-Za-z0-9_\n' '_' | sed 's/_*$//')
-    ${cuda_cmd} --gpu 1 "${outdir}/logs/${name}.log" \
-        python3 local/eval_open_asr_leaderboard.py --model_id "${model}" \
-            --dataset_path "${path}" --dataset "${config}" --split "${split}" \
-            --batch_size "${batch_size}" --beam_size "${beam_size}" \
-            --ctc_weight "${ctc_weight}" --dtype "${dtype}" --output_dir "${outdir}" &
-    pids+=($!)
+    if "${run_parallel}"; then
+        ${cuda_cmd} --gpu 1 "${outdir}/logs/${name}.log" \
+            python3 local/eval_open_asr_leaderboard.py --model_id "${model}" \
+                --dataset_path "${path}" --dataset "${config}" --split "${split}" \
+                --batch_size "${batch_size}" --beam_size "${beam_size}" \
+                --ctc_weight "${ctc_weight}" --dtype "${dtype}" \
+                --output_dir "${outdir}" &
+        pids+=($!)
+    else
+        ${cuda_cmd} --gpu 1 "${outdir}/logs/${name}.log" \
+            python3 local/eval_open_asr_leaderboard.py --model_id "${model}" \
+                --dataset_path "${path}" --dataset "${config}" --split "${split}" \
+                --batch_size "${batch_size}" --beam_size "${beam_size}" \
+                --ctc_weight "${ctc_weight}" --dtype "${dtype}" \
+                --output_dir "${outdir}" || failed=1
+    fi
 done
-failed=0
 for p in "${pids[@]}"; do
     wait "${p}" || failed=1
 done

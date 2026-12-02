@@ -1666,7 +1666,7 @@ if [ ${stage} -le 13 ] && [ ${stop_stage} -ge 13 ] && ! [[ " ${skip_stages} " =~
         done
     done
 
-    [ -f local/score.sh ] && local/score.sh ${local_score_opts} "${s2t_exp}"
+    [ -f local/score.sh ] && data_feats="${data_feats}" local/score.sh ${local_score_opts} "${s2t_exp}"
 
     # Show results in Markdown syntax
     scripts/utils/show_asr_result.sh "${s2t_exp}" > "${s2t_exp}"/RESULTS.md

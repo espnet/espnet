@@ -63,9 +63,11 @@ Finally, we convert the filtered data into Kaldi format using `local/convert_to_
 
 ### Direct evaluation (`local/open_asr_leaderboard.sh`)
 
-To evaluate an OWSM checkpoint directly with the [Open ASR Leaderboard](https://github.com/huggingface/open_asr_leaderboard) data loading, results manifest format, text normalizer, and WER/RTFx computation, run `local/open_asr_leaderboard.sh`:
+To evaluate an OWSM checkpoint directly with the [Open ASR Leaderboard](https://github.com/huggingface/open_asr_leaderboard) data loading, results manifest format, text normalizer, and WER/RTFx computation, install its Python prerequisites (`datasets`, `evaluate`, and `num2words`, required by the leaderboard's `normalizer` package) and run `local/open_asr_leaderboard.sh`:
 
 ```bash
+pip install datasets evaluate num2words
+
 # Encoder-decoder (OWSM v4 medium 1B, hybrid CTC/attention beam search)
 local/open_asr_leaderboard.sh \
     --model espnet/owsm_v4_medium_1B \
@@ -96,7 +98,7 @@ It evaluates the 7 public English short-form datasets in the leaderboard average
 
 ### Stage 13 scoring (`local/score.sh`)
 
-When decoding through `s2t.sh`, stage 13 automatically runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`.
+When decoding through `s2t.sh`, stage 13 automatically runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`. This requires the optional `openai-whisper` package (`pip install openai-whisper`); if it is not installed, `local/score.sh` logs a warning and skips without failing stage 13.
 
 ## OWSM series
 
