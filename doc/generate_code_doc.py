@@ -265,7 +265,22 @@ _RUFF_DOCSTRING_SLUGS = {
 
 
 def parse_ruff_input(input_stream):
-    """Parse ruff (or flake8) output for missing docstring errors (D100-D107)."""
+    """Parse ruff (or flake8) output for missing docstring errors (D100-D107).
+
+    Accepts ruff's concise format (numeric codes or preview rule names) and
+    multi-line full format, yielding normalized dicts such as::
+
+        # Concise (preview = true):
+        #   espnet3/example.py:1:5: undocumented-public-function: ...
+        # Concise / flake8 (numeric code):
+        #   espnet3/example.py:1:5: D103 Missing docstring in public function
+        # Full (multi-line):
+        #   undocumented-public-function: Missing docstring in public function
+        #    --> espnet3/example.py:1:5
+        #
+        # Yielded dict for all three:
+        #   {"file_path": "espnet3/example.py", "line": 1, "col": "5", "error": "D103"}
+    """
     slug_alternation = "|".join(_RUFF_DOCSTRING_SLUGS)
     # Concise / flake8 format (numeric code or preview rule name):
     #   ./sample_module.py:27:5: D102 Missing docstring in public method
