@@ -134,6 +134,8 @@ def main(args: argparse.Namespace) -> None:
     dataset = data_utils.load_data(args)
     # data_utils.prepare_data, with the audio left undecoded (read_audio decodes it)
     dataset = dataset.cast_column("audio", Audio(decode=False))
+    # Decode again on every run: the cache key does not cover the espnet code, so a
+    # cached map would return the hypotheses and times of an earlier espnet
     map_kwargs = (
         {} if isinstance(dataset, IterableDataset) else {"load_from_cache_file": False}
     )
@@ -147,7 +149,11 @@ def main(args: argparse.Namespace) -> None:
         else:
             dataset = dataset.select(range(min(args.max_eval_samples, len(dataset))))
     dataset = dataset.map(
-        benchmark, batch_size=args.batch_size, batched=True, remove_columns=["audio"]
+        benchmark,
+        batch_size=args.batch_size,
+        batched=True,
+        remove_columns=["audio"],
+        **map_kwargs,
     )
 
     is_chunked = data_utils.is_chunked_dataset(args.dataset_path)
