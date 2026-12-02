@@ -129,6 +129,14 @@ LDC data), give on the same split:
 ## Citation
 
 ```bibtex
+@article{cornell2026snoar,
+  title={{SNOAR}: Self-training with Noise filtering, Observation adding, and
+    Remixing for Speech Denoising Without Clean References},
+  author={Cornell, Samuele and Maciejewski, Matthew},
+  journal={arXiv preprint arXiv:2610.20863},
+  year={2026}
+}
+
 @inproceedings{watanabe2018espnet,
   author={Shinji Watanabe and Takaaki Hori and Shigeki Karita and Tomoki Hayashi and
     Jiro Nishitoba and Yuya Unno and Nelson Yalta and Jahn Heymann and Matthew Wiesner

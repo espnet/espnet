@@ -3,7 +3,7 @@
 ##########################################################
 # Defaults for every SNOAR training run. A recipe config sets `model.mode`
 # and the datasets; everything else here is the reference setting of the
-# SNOAR paper (bDNF 2b1e186, arm `bdnf_cyc`, WHAM! table).
+# SNOAR paper (arXiv:2610.20863; bDNF 2b1e186, arm `bdnf_cyc`, WHAM! table).
 #
 #   mode        input data                              seed
 #   supervised  speech_mix + speech_ref (+ noise_ref)   -

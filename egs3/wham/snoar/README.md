@@ -8,7 +8,7 @@ the ESPnet3 SNOAR system (`espnet3/systems/snoar`):
   eq.-14 projection.
 - **MixIT** (Wisdom et al., arXiv:2006.12701): constrained 3-slot MixIT on the
   same `(x1, n2)`, with energy mixture consistency.
-- **SNOAR**: self-training of a seed from the noisy recordings alone. An EMA
+- **SNOAR** (Cornell and Maciejewski, arXiv:2610.20863): self-training of a seed from the noisy recordings alone. An EMA
   teacher relabels each recording; the student learns from the
   observation-added target `(1 - gamma) s_hat + gamma x1` remixed with another
   recording's noise estimate at a self-estimated SNR, with a two-view
@@ -145,7 +145,8 @@ SI-SDR, wide-band PESQ and STOI from VERSA, which uses the `pesq` and
 Every model is read from `export/` (`last.ckpt`, no checkpoint selection on
 labels). The supervised seeds are out of domain: they never see WHAM! audio
 or WHAM! noise. These numbers come from this port, not from the reference
-implementation of the SNOAR paper (bDNF, commit 2b1e186).
+implementation of the SNOAR paper
+(<https://arxiv.org/abs/2610.20863>; bDNF, commit 2b1e186).
 
 ### Supervised Fisher seeds and SNOAR self-training
 
@@ -183,3 +184,15 @@ checks so far; no full-length result is reported for them. No pretrained
 model of this recipe is published: the Fisher seeds are trained on LDC data
 and FSD50K clips of mixed licenses. A commercially usable seed trained on
 URGENT 2025 data is in `egs3/urgent25/snoar`.
+
+## Citation
+
+```bibtex
+@article{cornell2026snoar,
+  title={{SNOAR}: Self-training with Noise filtering, Observation adding, and
+    Remixing for Speech Denoising Without Clean References},
+  author={Cornell, Samuele and Maciejewski, Matthew},
+  journal={arXiv preprint arXiv:2610.20863},
+  year={2026}
+}
+```

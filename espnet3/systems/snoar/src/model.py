@@ -4,8 +4,9 @@
 ``forward(**batch)`` returns ``(loss, stats, weight)`` like any ESPnet model,
 so the stock ``train`` stage, checkpointing and resume apply unchanged.
 
-The SNOAR update is the reference's ``bdnf_cyc`` arm (``run_whamr_compare.py``
-at bDNF 2b1e186), step for step:
+The SNOAR update (Cornell and Maciejewski, arXiv:2610.20863) is the
+reference's ``bdnf_cyc`` arm (``run_whamr_compare.py`` at bDNF 2b1e186),
+step for step:
 
 1. The EMA teacher reads the un-augmented recording ``x``: speech ``sp`` and
    noise ``nd`` (:func:`~espnet3.systems.snoar.src.readout.read_teacher`).

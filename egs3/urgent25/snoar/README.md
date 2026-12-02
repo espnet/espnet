@@ -1,7 +1,7 @@
 # URGENT 2025 snoar recipe
 
 Supervised 16 kHz denoising seeds for SNOAR self-adaptation (ESPnet3 `snoar`
-system, see `egs3/wham/snoar`), trained on the URGENT 2025 challenge pool
+system, see `egs3/wham/snoar`; SNOAR: <https://arxiv.org/abs/2610.20863>), trained on the URGENT 2025 challenge pool
 with mixtures made on the fly. The models are BSRNN (64 channels x 6 layers)
 with two outputs, speech and noise, and energy mixture consistency.
 

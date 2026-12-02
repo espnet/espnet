@@ -1,5 +1,9 @@
 """SNOAR system: label-free speech enhancement and self-adaptation.
 
+SNOAR is described in S. Cornell and M. Maciejewski, "SNOAR: Self-training
+with Noise filtering, Observation adding, and Remixing for Speech Denoising
+Without Clean References", arXiv:2610.20863 (2026).
+
 Stages, in the order ``all`` runs them:
 
 ``create_dataset``
