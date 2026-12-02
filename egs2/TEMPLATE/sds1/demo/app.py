@@ -118,12 +118,33 @@ TTS_CHOICES = {
     "Tacotron 2 (LJSpeech)": "espnet/kan-bayashi_ljspeech_tacotron2",
 }
 
+def _banner(color, bg, text):
+    """A large, color-coded status banner readable in both light and dark modes."""
+    return (
+        f'<div style="font-size:1.25rem;font-weight:700;padding:14px 18px;'
+        f"border-radius:10px;border:2px solid {color};background:{bg};"
+        f'text-align:center;">{text}</div>'
+    )
+
+
 TITLE = "Spoken dialogue"
-STATUS_IDLE = "**Status:** ⚪ Press Record to start"
-STATUS_LISTENING = "**Status:** 🟢 Listening — speak now"
-STATUS_THINKING = "**Status:** ⏳ Thinking..."
-STATUS_THINKING_FIRST = "**Status:** ⏳ Thinking... (warming up the GPU)"
-STATUS_PLAYING = "**Status:** 🔊 Playing reply (mic muted)..."
+STATUS_IDLE = _banner("#94a3b8", "rgba(148,163,184,0.14)", "⚪ Press Record to start")
+STATUS_LISTENING = _banner(
+    "#22c55e",
+    "rgba(34,197,94,0.16)",
+    "🟢 Listening — speak now",
+)
+STATUS_THINKING = _banner("#f59e0b", "rgba(245,158,11,0.16)", "⏳ Thinking...")
+STATUS_THINKING_FIRST = _banner(
+    "#f59e0b",
+    "rgba(245,158,11,0.16)",
+    "⏳ Thinking... (warming up the GPU)",
+)
+STATUS_PLAYING = _banner(
+    "#3b82f6",
+    "rgba(59,130,246,0.16)",
+    "🔊 Playing reply (mic muted)...",
+)
 DESCRIPTION = f"""# Spoken dialogue
 
 Talk to a cascaded spoken dialogue system built with
@@ -538,7 +559,7 @@ with gr.Blocks(title=TITLE) as demo:
     session_state = gr.State()
     gen_state = gr.State(lambda: [0])
     pending_turn = gr.State()
-    status = gr.Markdown(STATUS_IDLE)
+    status = gr.HTML(STATUS_IDLE)
     with gr.Row():
         with gr.Column():
             chat = gr.Chatbot(label="Conversation")
