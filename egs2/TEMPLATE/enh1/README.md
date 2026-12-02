@@ -294,7 +294,7 @@ For a separator model, please make sure it implements the `num_spk` property. In
 
 > Please follow the coding style as mentioned in [CONTRIBUTING.md](https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#41-python).
 >
-> Remember to format your new scripts with `black` and `isort` and to pass `ruff` (`pre-commit run --all-files`), otherwise they may fail the tests in [ci/test_python_espnet2.sh](https://github.com/espnet/espnet/blob/master/ci/test_python_espnet2.sh).
+> Remember to format your new scripts with `black` and pass `ruff` (`pre-commit run --all-files`), otherwise they may fail the tests in [ci/test_python_espnet2.sh](https://github.com/espnet/espnet/blob/master/ci/test_python_espnet2.sh).
 
 #### Step 2 Add the new model to related scripts
 In [espnet2/tasks/enh.py](https://github.com/espnet/espnet/blob/master/espnet2/tasks/enh.py#L37-L62), add your new model to the corresponding `ClassChoices`, e.g.
