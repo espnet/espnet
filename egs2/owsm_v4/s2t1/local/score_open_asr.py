@@ -7,6 +7,11 @@ EnglishTextNormalizer, references that normalize to nothing are dropped, and the
 is the total number of word edits over the total number of reference words (corpus
 WER, as jiwer computes it). A missing hypothesis counts as an empty one.
 
+For chunked datasets with session-level references (e.g.
+``openasr_earnings22_chunked``), when ``utt2session`` and ``session_text`` exist in
+``<data_feats>/<set>/`` or ``<data_dir>/<set>/``, chunk hypotheses are concatenated
+in chunk order per session before scoring against ``session_text``.
+
 Writes <exp>/<inference_tag>/<set>/score_open_asr/result.txt for every set and
 <exp>/RESULTS_open_asr.md with one table per inference_tag.
 """
@@ -14,7 +19,17 @@ Writes <exp>/<inference_tag>/<set>/score_open_asr/result.txt for every set and
 import argparse
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
+
+OPENASR_PUBLIC_SETS = (
+    "openasr_ami_cleaned",
+    "openasr_earnings22_chunked",
+    "openasr_gigaspeech_cleaned",
+    "openasr_monsoon_en_in",
+    "openasr_spgispeech",
+    "openasr_urgent2024",
+    "openasr_voxpopuli_cleaned_aa",
+)
 
 
 def read_text(path: Path) -> Dict[str, str]:
@@ -28,6 +43,25 @@ def read_text(path: Path) -> Dict[str, str]:
     return out
 
 
+def read_utt2session(path: Path) -> List[Tuple[str, str, int]]:
+    """Read an utt2session file with '<utt_id> <session_id> <chunk_idx>' lines.
+
+    Example input:
+        sessA_00000 sessA 0
+        sessA_00001 sessA 1
+
+    Returns:
+        [("sessA_00000", "sessA", 0), ("sessA_00001", "sessA", 1)]
+    """
+    rows: List[Tuple[str, str, int]] = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) >= 3:
+                rows.append((parts[0], parts[1], int(parts[2])))
+    return rows
+
+
 def word_edits(ref: List[str], hyp: List[str]) -> int:
     """Return the Levenshtein distance between two word sequences."""
     prev = list(range(len(hyp) + 1))
@@ -39,10 +73,10 @@ def word_edits(ref: List[str], hyp: List[str]) -> int:
     return prev[-1]
 
 
-def score_set(ref_file: Path, hyp_file: Path, normalizer) -> Dict[str, float]:
-    """Return the corpus WER of one set and the counts behind it."""
-    refs = read_text(ref_file)
-    hyps = read_text(hyp_file)
+def score_pairs(
+    refs: Dict[str, str], hyps: Dict[str, str], normalizer
+) -> Dict[str, float]:
+    """Return the corpus WER of {id: ref} against {id: hyp} and the counts."""
     errors = words = utts = dropped = missing = 0
     for utt, ref in refs.items():
         ref_words = normalizer(ref).split()
@@ -64,10 +98,48 @@ def score_set(ref_file: Path, hyp_file: Path, normalizer) -> Dict[str, float]:
     )
 
 
+def find_session_files(
+    set_name: str, data_feats: Path, data_dir: Path
+) -> Optional[Tuple[Path, Path]]:
+    """Return (utt2session, session_text) if present for a chunked dataset."""
+    for root in (data_feats, data_dir):
+        u2s = root / set_name / "utt2session"
+        stext = root / set_name / "session_text"
+        if u2s.is_file() and stext.is_file():
+            return u2s, stext
+    return None
+
+
+def score_set(
+    ref_file: Path,
+    hyp_file: Path,
+    normalizer,
+    session_files: Optional[Tuple[Path, Path]] = None,
+) -> Dict[str, float]:
+    """Return the corpus WER of one set, merging chunked sessions when present."""
+    hyps = read_text(hyp_file)
+    if session_files is not None:
+        u2s_path, stext_path = session_files
+        session_refs = read_text(stext_path)
+        by_session: Dict[str, List[Tuple[int, str]]] = {}
+        for utt_id, sess_id, chunk_idx in read_utt2session(u2s_path):
+            by_session.setdefault(sess_id, []).append((chunk_idx, utt_id))
+        session_hyps = {}
+        for sess_id, chunks in by_session.items():
+            chunks.sort(key=lambda x: (x[0], x[1]))
+            session_hyps[sess_id] = " ".join(
+                hyps.get(utt_id, "").strip() for _, utt_id in chunks
+            ).strip()
+        return score_pairs(session_refs, session_hyps, normalizer)
+    refs = read_text(ref_file)
+    return score_pairs(refs, hyps, normalizer)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exp", type=Path, required=True, help="the s2t_exp directory")
     parser.add_argument("--data_feats", type=Path, default=Path("dump/raw"))
+    parser.add_argument("--data_dir", type=Path, default=Path("data"))
     args = parser.parse_args()
 
     try:
@@ -87,7 +159,8 @@ def main() -> None:
         ref_file = args.data_feats / set_dir.name / "text"
         if not ref_file.is_file():
             continue
-        r = score_set(ref_file, hyp_file, normalizer)
+        session_files = find_session_files(set_dir.name, args.data_feats, args.data_dir)
+        r = score_set(ref_file, hyp_file, normalizer, session_files=session_files)
         out = set_dir / "score_open_asr"
         out.mkdir(exist_ok=True)
         (out / "result.txt").write_text(
@@ -120,6 +193,12 @@ def main() -> None:
             "|---|---|---|---|",
         ]
         lines += [f"|{s}|{r['utts']}|{r['words']}|{r['wer']:.2f}|" for s, r in rows]
+        by_name = dict(rows)
+        if all(s in by_name for s in OPENASR_PUBLIC_SETS):
+            avg = sum(by_name[s]["wer"] for s in OPENASR_PUBLIC_SETS) / len(
+                OPENASR_PUBLIC_SETS
+            )
+            lines.append(f"|**openasr 7-set average**|||**{avg:.2f}**|")
         lines.append("")
     (args.exp / "RESULTS_open_asr.md").write_text("\n".join(lines))
     print("\n".join(lines))

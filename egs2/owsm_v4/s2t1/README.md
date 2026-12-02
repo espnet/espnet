@@ -61,44 +61,57 @@ Finally, we convert the filtered data into Kaldi format using `local/convert_to_
 
 ## Open ASR Leaderboard evaluation
 
-### Direct evaluation (`local/open_asr_leaderboard.sh`)
+The 7 public English short-form datasets averaged by the [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) (`openasr_ami_cleaned`, `openasr_earnings22_chunked`, `openasr_gigaspeech_cleaned`, `openasr_monsoon_en_in`, `openasr_spgispeech`, `openasr_urgent2024`, `openasr_voxpopuli_cleaned_aa`) are integrated directly into `run.sh` and `local/data.sh` using standard ESPnet stages (stage 1 → 3 → 12 → 13).
 
-To evaluate an OWSM checkpoint directly with the [Open ASR Leaderboard](https://github.com/huggingface/open_asr_leaderboard) data loading, results manifest format, text normalizer, and WER/RTFx computation, install its Python prerequisites (`datasets`, `evaluate`, and `num2words`, required by the leaderboard's `normalizer` package) and run `local/open_asr_leaderboard.sh`:
+### Prerequisites
 
 ```bash
-pip install datasets evaluate num2words
-
-# Encoder-decoder (OWSM v4 medium 1B, hybrid CTC/attention beam search)
-local/open_asr_leaderboard.sh \
-    --model espnet/owsm_v4_medium_1B \
-    --ctc_weight 0.1 \
-    --beam_size 5 \
-    --batch_size 64
-
-# CTC-only (OWSM-CTC v4 1B, best-path decode_long)
-local/open_asr_leaderboard.sh \
-    --model espnet/owsm_ctc_v4_1B \
-    --batch_size 16
+pip install datasets openai-whisper
 ```
 
-It evaluates the 7 public English short-form datasets in the leaderboard average (`ami_cleaned`, `gigaspeech_cleaned`, `voxpopuli_cleaned_aa`, `Earnings22-Cleaned-AA-chunked`, `spgispeech`, `urgent2024`, `Monsoon_en_IN_test`) in `float32` via `cmd.sh`'s `cuda_cmd`.
+(`openai-whisper` is optional for stage 13: if absent, `local/score.sh` logs a warning and skips Open ASR Leaderboard scoring without failing `sclite`.)
 
-#### H200 Benchmark Results (`float32`, WER % / RTFx)
+### Running via `run.sh`
+
+```bash
+# Stage 1: prepare the 7 public Open ASR Leaderboard test sets in Kaldi format
+./run.sh --stage 1 --stop_stage 1 \
+    --local_data_opts "--stage 5 --stop_stage 5"
+
+# Stages 3, 12, 13: dump features, decode with a pretrained checkpoint, and score
+OPENASR_SETS="openasr_ami_cleaned openasr_earnings22_chunked openasr_gigaspeech_cleaned openasr_monsoon_en_in openasr_spgispeech openasr_urgent2024 openasr_voxpopuli_cleaned_aa"
+
+# Encoder-decoder (OWSM v4 medium 1B, hybrid CTC/attention beam search)
+./run.sh --stage 3 --stop_stage 13 --skip_train true \
+    --download_model espnet/owsm_v4_medium_1B \
+    --test_sets "${OPENASR_SETS}" \
+    --inference_config conf/decode_openasr.yaml \
+    --batch_size 64 \
+    --inference_nj 8
+
+# CTC-only (OWSM-CTC v4 1B, best-path decode_long)
+./run.sh --stage 3 --stop_stage 13 --skip_train true \
+    --download_model espnet/owsm_ctc_v4_1B \
+    --test_sets "${OPENASR_SETS}" \
+    --inference_config conf/decode_openasr.yaml \
+    --batch_size 16 \
+    --inference_nj 8
+```
+
+Stage 13 runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, session-level merge for `openasr_earnings22_chunked`, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`.
+
+### H200 Benchmark Results (`float32`, WER % / RTFx)
 
 | Dataset | `owsm_ctc_v4_1B` (`decode_long`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.1, bs=64`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.0, bs=32`) |
 | :--- | ---: | ---: | ---: |
-| `ami_cleaned` | 10.10 (71.8x) | 10.55 (7.8x) | 10.63 (4.4x) |
-| `Earnings22-Cleaned-AA-chunked` | 9.95 (283.3x) | 9.33 (34.1x) | 9.61 (35.8x) |
-| `gigaspeech_cleaned` | 9.57 (130.8x) | 9.35 (21.3x) | 9.48 (14.9x) |
-| `Monsoon_en_IN_test` | 5.69 (187.5x) | 6.84 (15.5x) | 6.96 (13.5x) |
-| `spgispeech` | 2.40 (180.1x) | 2.20 (33.2x) | 2.21 (35.6x) |
-| `urgent2024` | 16.32 (136.2x) | 16.39 (25.9x) | 16.71 (17.7x) |
-| `voxpopuli_cleaned_aa` | 4.14 (216.0x) | 3.90 (29.2x) | 4.14 (34.9x) |
+| `openasr_ami_cleaned` | 10.10 (71.8x) | 10.55 (7.8x) | 10.63 (4.4x) |
+| `openasr_earnings22_chunked` | 9.95 (283.3x) | 9.33 (34.1x) | 9.61 (35.8x) |
+| `openasr_gigaspeech_cleaned` | 9.57 (130.8x) | 9.35 (21.3x) | 9.48 (14.9x) |
+| `openasr_monsoon_en_in` | 5.69 (187.5x) | 6.84 (15.5x) | 6.96 (13.5x) |
+| `openasr_spgispeech` | 2.40 (180.1x) | 2.20 (33.2x) | 2.21 (35.6x) |
+| `openasr_urgent2024` | 16.32 (136.2x) | 16.39 (25.9x) | 16.71 (17.7x) |
+| `openasr_voxpopuli_cleaned_aa` | 4.14 (216.0x) | 3.90 (29.2x) | 4.14 (34.9x) |
 | **7-dataset average** | **8.31%** | **8.37%** | **8.53%** |
-
-### Stage 13 scoring (`local/score.sh`)
-
-When decoding through `s2t.sh`, stage 13 automatically runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`. This requires the optional `openai-whisper` package (`pip install openai-whisper`); if it is not installed, `local/score.sh` logs a warning and skips without failing stage 13.
 
 ## OWSM series
 
