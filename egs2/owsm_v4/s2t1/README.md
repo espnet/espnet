@@ -59,6 +59,45 @@ The CTC segmentation algorithm assigns a score to each utterance, which indicate
 
 Finally, we convert the filtered data into Kaldi format using `local/convert_to_kaldi.py`. The resulting data is stored in `data`.
 
+## Open ASR Leaderboard evaluation
+
+### Direct evaluation (`local/open_asr_leaderboard.sh`)
+
+To evaluate an OWSM checkpoint directly with the [Open ASR Leaderboard](https://github.com/huggingface/open_asr_leaderboard) data loading, results manifest format, text normalizer, and WER/RTFx computation, run `local/open_asr_leaderboard.sh`:
+
+```bash
+# Encoder-decoder (OWSM v4 medium 1B, hybrid CTC/attention beam search)
+local/open_asr_leaderboard.sh \
+    --model espnet/owsm_v4_medium_1B \
+    --ctc_weight 0.1 \
+    --beam_size 5 \
+    --batch_size 64
+
+# CTC-only (OWSM-CTC v4 1B, best-path decode_long)
+local/open_asr_leaderboard.sh \
+    --model espnet/owsm_ctc_v4_1B \
+    --batch_size 16
+```
+
+It evaluates the 7 public English short-form datasets in the leaderboard average (`ami_cleaned`, `gigaspeech_cleaned`, `voxpopuli_cleaned_aa`, `Earnings22-Cleaned-AA-chunked`, `spgispeech`, `urgent2024`, `Monsoon_en_IN_test`) in `float32` via `cmd.sh`'s `cuda_cmd`.
+
+#### H200 Benchmark Results (`float32`, WER % / RTFx)
+
+| Dataset | `owsm_ctc_v4_1B` (`decode_long`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.1, bs=64`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.0, bs=32`) |
+| :--- | ---: | ---: | ---: |
+| `ami_cleaned` | 10.10 (71.8x) | 10.55 (7.8x) | 10.63 (4.4x) |
+| `Earnings22-Cleaned-AA-chunked` | 9.95 (283.3x) | 9.33 (34.1x) | 9.61 (35.8x) |
+| `gigaspeech_cleaned` | 9.57 (130.8x) | 9.35 (21.3x) | 9.48 (14.9x) |
+| `Monsoon_en_IN_test` | 5.69 (187.5x) | 6.84 (15.5x) | 6.96 (13.5x) |
+| `spgispeech` | 2.40 (180.1x) | 2.20 (33.2x) | 2.21 (35.6x) |
+| `urgent2024` | 16.32 (136.2x) | 16.39 (25.9x) | 16.71 (17.7x) |
+| `voxpopuli_cleaned_aa` | 4.14 (216.0x) | 3.90 (29.2x) | 4.14 (34.9x) |
+| **7-dataset average** | **8.31%** | **8.37%** | **8.53%** |
+
+### Stage 13 scoring (`local/score.sh`)
+
+When decoding through `s2t.sh`, stage 13 automatically runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`.
+
 ## OWSM series
 
 ### Encoder-decoder OWSM
