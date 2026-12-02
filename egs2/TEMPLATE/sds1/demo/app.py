@@ -393,16 +393,12 @@ def listen(session, chunk, vad_choice, gen=None):
     """Feed one microphone chunk to the VAD; hand off a finished turn to answer."""
     if chunk is None:
         return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
-    if session is None or session.vad_choice != vad_choice:
-        prev = session
+    if session is None:
         session = Session(vad_choice)
-        if prev is not None:
-            session.history = prev.history
-            session.mute_until = prev.mute_until
-            session.logged_input = prev.logged_input
-            session.status = prev.status
-            session.busy = prev.busy
-            session.turns_done = prev.turns_done
+    elif session.vad_choice != vad_choice:
+        # Keep the same Session object so answer()'s finally clears busy on it
+        session.vad_choice = vad_choice
+        session.vad = turn_detector(vad_choice)
     rate, samples = chunk
     if not session.logged_input:
         # the Space's log shows what the browser sends, once per session
@@ -534,16 +530,36 @@ def clear(gen=None):
     return None, [], None, None, [], STATUS_IDLE, None
 
 
+def _prefetch(kind, choice):
+    """Download a GPU stage's checkpoint to local disk without touching CUDA."""
+    if kind == "llm":
+        from huggingface_hub import snapshot_download
+
+        snapshot_download(LLM_CHOICES[choice])
+    elif kind == "tts":
+        from espnet_model_zoo.downloader import ModelDownloader
+
+        ModelDownloader().download_and_unpack(TTS_CHOICES[choice])
+    elif kind == "asr":
+        family, tag = ASR_CHOICES[choice]
+        if family in ("owsm_ctc", "owsm"):
+            from espnet_model_zoo.downloader import ModelDownloader
+
+            ModelDownloader().download_and_unpack(tag)
+
+
 def preload(kind):
     """Load a stage's model when it is chosen, not at the next turn.
 
     On ZeroGPU, GPU stages run in forked @spaces.GPU workers whose memory comes
     from startup, so loading CUDA models here would run outside @spaces.GPU and
-    never reach those workers; only the CPU VAD preloads on ZeroGPU.
+    never reach those workers; instead, prefetch checkpoints to local disk on
+    CPU so the timed @spaces.GPU call only reads from local cache.
     """
 
     def load(choice):
         if ZERO_GPU and kind != "vad":
+            _prefetch(kind, choice)
             return
         if kind == "vad" and VAD_CHOICES[choice][0] == "webrtc":
             return  # nothing to load: WebrtcVADModel is built per session
