@@ -282,3 +282,15 @@ def test_diar_collate_fn_widens_labels_to_num_spk():
     # wider labels are kept
     wide = [("c", {"spk_labels": np.ones((2, 3))})]
     assert DiarCollateFn(num_spk=2)(wide)[1]["spk_labels"].shape == (1, 2, 3)
+
+
+def test_HuBERTCollateFn_invalid_noise_db_range(tmp_path):
+    noise_scp = tmp_path / "noise.scp"
+    noise_scp.write_text("n1 dummy.wav\n")
+    with pytest.raises(ValueError, match="Format error: '1_2_3'"):
+        HuBERTCollateFn(
+            train=True,
+            mix_speech=True,
+            noise_scp=str(noise_scp),
+            noise_db_range="1_2_3",
+        )
