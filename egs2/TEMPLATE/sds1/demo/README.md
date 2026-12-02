@@ -44,7 +44,7 @@ and offers its model choices:
 |---|---|---|
 | VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
 | ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M, Whisper small | `OWSMCTCModel`, `OWSMModel`, `WhisperASRModel` |
-| LLM | SmolLM3 3B, Granite 3.3 2B, SmolLM2 1.7B, Phi-4 mini 3.8B, OLMo 2 1B | `HuggingFaceLLM` |
+| LLM | SmolLM2 1.7B, SmolLM3 3B, Granite 3.3 2B, Phi-4 mini 3.8B, OLMo 2 1B | `HuggingFaceLLM` |
 | TTS | Conformer-FS2+HiFiGAN (LJSpeech), Full-band VITS (VCTK 44.1 kHz), VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
 
 ## How a turn runs

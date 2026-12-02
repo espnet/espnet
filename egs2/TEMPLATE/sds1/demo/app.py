@@ -71,7 +71,7 @@ QUIET_PEAK = 0.03
 TARGET_SR = 16000
 # The default model of each stage. The Space's variables can name others.
 ASR_MODEL_TAG = os.environ.get("ASR_MODEL_TAG", "espnet/owsm_ctc_v4_1B")
-LLM_MODEL_TAG = os.environ.get("LLM_MODEL_TAG", "HuggingFaceTB/SmolLM3-3B")
+LLM_MODEL_TAG = os.environ.get("LLM_MODEL_TAG", "HuggingFaceTB/SmolLM2-1.7B-Instruct")
 TTS_MODEL_TAG = os.environ.get(
     "TTS_MODEL_TAG",
     "espnet/kan-bayashi_ljspeech_joint_finetune_conformer_fastspeech2_hifigan",
@@ -114,9 +114,9 @@ ASR_CHOICES = {
     "Whisper small": ("whisper", "small"),
 }
 LLM_CHOICES = {
-    "SmolLM3 3B": LLM_MODEL_TAG,
+    "SmolLM2 1.7B": LLM_MODEL_TAG,
+    "SmolLM3 3B": "HuggingFaceTB/SmolLM3-3B",
     "Granite 3.3 2B": "ibm-granite/granite-3.3-2b-instruct",
-    "SmolLM2 1.7B": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
     "Phi-4 mini 3.8B": "microsoft/Phi-4-mini-instruct",
     "OLMo 2 1B": "allenai/OLMo-2-0425-1B-Instruct",
 }
@@ -192,11 +192,19 @@ def _build(kind, choice):
         if family == "owsm_ctc":
             from espnet2.sds.asr.owsm_ctc_asr import OWSMCTCModel
 
-            model = OWSMCTCModel(tag=tag, device=DEVICE)
+            model = OWSMCTCModel(
+                tag=tag,
+                device=DEVICE,
+                dtype="bfloat16" if DEVICE == "cuda" else "float32",
+            )
         elif family == "owsm":
             from espnet2.sds.asr.owsm_asr import OWSMModel
 
-            model = OWSMModel(tag=tag, device=DEVICE)
+            model = OWSMModel(
+                tag=tag,
+                device=DEVICE,
+                dtype="bfloat16" if DEVICE == "cuda" else "float32",
+            )
         else:
             from espnet2.sds.asr.whisper_asr import WhisperASRModel
 
@@ -276,38 +284,6 @@ try:
     )
 except Exception:
     pass
-
-_warmed = False
-_warmup_lock = threading.Lock()
-
-
-@spaces.GPU(duration=20)
-def _warmup_on_gpu(asr_choice, llm_choice, tts_choice):
-    """Run one tiny pass through the GPU models so CUDA is warm before turn 1."""
-    model("asr", asr_choice).forward(np.zeros(TARGET_SR, dtype=np.float32))
-    for _ in model("llm", llm_choice).stream(
-        [
-            {"role": "system", "content": "Reply with one word."},
-            {"role": "user", "content": "Hi"},
-        ]
-    ):
-        pass
-    model("tts", tts_choice).forward("Hi.")
-
-
-def warmup(asr_choice, llm_choice, tts_choice):
-    """Warm up the GPU once when recording starts, while the user speaks."""
-    global _warmed
-    if _warmed or DEVICE == "cpu":
-        return
-    with _warmup_lock:
-        if _warmed:
-            return
-        _warmed = True
-    try:
-        _warmup_on_gpu(asr_choice, llm_choice, tts_choice)
-    except Exception:
-        _warmed = False
 
 
 # ------------------------------------------------------------------- one turn
@@ -612,12 +588,6 @@ with gr.Blocks(title=TITLE) as demo:
             )
     gr.Markdown(ARTICLE)
 
-    mic.start_recording(
-        warmup,
-        [asr_choice, llm_choice, tts_choice],
-        None,
-        show_progress="hidden",
-    )
     mic.stream(
         listen,
         [session_state, mic, vad_choice, gen_state],
