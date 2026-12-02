@@ -313,10 +313,11 @@ def warmup(asr_choice, llm_choice, tts_choice):
 # ------------------------------------------------------------------- one turn
 @spaces.GPU(duration=GPU_SECONDS)
 def respond(turn, history, asr_choice, llm_choice, tts_choice):
-    """ASR, LLM and TTS of one turn (float32 at TARGET_SR).
+    """Stream ASR, LLM and TTS of one turn (float32 at TARGET_SR).
 
-    Returns what was heard, the reply, its audio (rate, samples) and the
-    seconds each stage took.
+    Yields (stage, heard, reply, audio, seconds) as each stage produces
+    output: "asr" once transcribed, "llm" as reply text arrives, and "done"
+    with the synthesized audio (rate, int16 samples).
     """
     seconds = {}
     t0 = time.perf_counter()
@@ -325,7 +326,9 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
     if not re.search(r"\w", heard):
         # silence, noise or the reply's echo: ASR returns nothing or only
         # punctuation (e.g. "."), and the LLM would answer that
-        return "", "", None, seconds
+        yield "done", "", "", None, dict(seconds)
+        return
+    yield "asr", heard, "", None, dict(seconds)
     messages = [{"role": "system", "content": SYSTEM}]
     messages += history[-2 * HISTORY_TURNS :]
     messages.append({"role": "user", "content": heard})
@@ -335,15 +338,18 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
         if "LLM first text" not in seconds and piece.strip():
             seconds["LLM first text"] = time.perf_counter() - t0
         reply += piece
+        if reply.strip():
+            yield "llm", heard, reply.strip(), None, dict(seconds)
     reply = _whole_sentences(reply.strip())
     seconds["LLM"] = time.perf_counter() - t0
     if not reply:
-        return heard, "", None, seconds
+        yield "done", heard, "", None, dict(seconds)
+        return
     t0 = time.perf_counter()
     rate, wav = model("tts", tts_choice).forward(reply)
     seconds["TTS"] = time.perf_counter() - t0
     wav = _int16(wav.cpu() if torch.is_tensor(wav) else wav)
-    return heard, reply, (int(rate), wav), seconds
+    yield "done", heard, reply, (int(rate), wav), dict(seconds)
 
 
 def _whole_sentences(reply):
@@ -474,52 +480,65 @@ def listen(session, chunk, vad_choice, gen=None):
 
 
 def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
-    """Run ASR, LLM and TTS for a turn handed off by listen()."""
+    """Stream ASR, LLM and TTS for a turn handed off by listen()."""
     if payload is None or session is None:
-        return session, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return
     turn_gen, turn, peak, endpoint_delay_s = payload
     try:
         if gen is not None and gen[0] != turn_gen:
-            return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
-        heard, reply, audio, seconds = respond(
-            turn, session.history, asr_choice, llm_choice, tts_choice
-        )
-        if gen is not None and gen[0] != turn_gen:
-            # New conversation was clicked while respond() was running
-            return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
-        session.turns_done += 1
-        rows = _timings(seconds, endpoint_delay_s, turn, heard)
-        # one line per turn in the Space's log: what was cut, heard and replied
-        print(
-            f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak {peak:.3f}, "
-            f"{asr_choice} / {llm_choice}: heard {heard!r} -> reply {reply!r}; "
-            + ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in seconds.items()),
-            flush=True,
-        )
-        if not heard or audio is None:
-            # nothing recognised, or nothing replied: no turn to add
-            return (
-                session,
-                gr.skip(),
-                gr.skip(),
-                rows,
-                _status(session, STATUS_LISTENING),
-            )
-        session.history += [
-            {"role": "user", "content": heard},
-            {"role": "assistant", "content": reply},
-        ]
-        # ignore the microphone while the reply plays, and start the next turn
-        # afresh after it
-        session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
-        session.vad.reset()
-        return (
-            session,
-            session.history,
-            audio,
-            rows,
-            _status(session, STATUS_PLAYING),
-        )
+            return
+        base_history = list(session.history)
+        for stage, heard, reply, audio, seconds in respond(
+            turn, base_history, asr_choice, llm_choice, tts_choice
+        ):
+            if gen is not None and gen[0] != turn_gen:
+                # New conversation was clicked while respond() was running
+                return
+            if stage == "asr":
+                chat_now = base_history + [{"role": "user", "content": heard}]
+                rows = _timings(seconds, endpoint_delay_s, turn, heard)
+                yield session, chat_now, gr.skip(), rows, gr.skip()
+            elif stage == "llm":
+                chat_now = base_history + [
+                    {"role": "user", "content": heard},
+                    {"role": "assistant", "content": reply},
+                ]
+                yield session, chat_now, gr.skip(), gr.skip(), gr.skip()
+            else:
+                session.turns_done += 1
+                rows = _timings(seconds, endpoint_delay_s, turn, heard)
+                # one line per turn in the Space's log
+                print(
+                    f"[sds] turn {len(turn) / TARGET_SR:.2f} s, peak {peak:.3f}, "
+                    f"{asr_choice} / {llm_choice}: heard {heard!r} -> "
+                    f"reply {reply!r}; "
+                    + ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in seconds.items()),
+                    flush=True,
+                )
+                if not heard or audio is None:
+                    yield (
+                        session,
+                        gr.skip(),
+                        gr.skip(),
+                        rows,
+                        _status(session, STATUS_LISTENING),
+                    )
+                    return
+                session.history = base_history + [
+                    {"role": "user", "content": heard},
+                    {"role": "assistant", "content": reply},
+                ]
+                # ignore the microphone while the reply plays, and start the
+                # next turn afresh after it
+                session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
+                session.vad.reset()
+                yield (
+                    session,
+                    session.history,
+                    audio,
+                    rows,
+                    _status(session, STATUS_PLAYING),
+                )
     finally:
         session.busy = False
 
