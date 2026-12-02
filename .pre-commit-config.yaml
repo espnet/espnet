@@ -26,12 +26,6 @@ repos:
     -   id: black
         exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)
 
--   repo: https://github.com/pycqa/isort
-    rev: 10.0.0b3
-    hooks:
-    -   id: isort
-        exclude: ^(egs2/TEMPLATE/asr1/utils|egs2/TEMPLATE/asr1/steps|egs2/TEMPLATE/tts1/sid|doc)
-
 -   repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:
