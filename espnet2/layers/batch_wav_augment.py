@@ -304,6 +304,10 @@ class BatchWavAugment(torch.nn.Module):
         self.telephone_highpass_hz = float(telephone_highpass_hz)
         self.telephone_highpass_prob = telephone_highpass_prob
         self.telephone_companding_prob = telephone_companding_prob
+        if telephone_apply_prob > 0 and float(telephone_transition_hz) <= 0:
+            raise ValueError(
+                f"telephone_transition_hz must be > 0: {telephone_transition_hz}"
+            )
         self.telephone_transition_hz = float(telephone_transition_hz)
         self.lowpass_apply_prob = lowpass_apply_prob
         low, high = _db_range("lowpass_cutoff_range", lowpass_cutoff_range)
@@ -313,6 +317,10 @@ class BatchWavAugment(torch.nn.Module):
                 f"{lowpass_cutoff_range}"
             )
         self.lowpass_cutoff_low, self.lowpass_cutoff_high = low, high
+        if lowpass_apply_prob > 0 and float(lowpass_transition_hz) <= 0:
+            raise ValueError(
+                f"lowpass_transition_hz must be > 0: {lowpass_transition_hz}"
+            )
         self.lowpass_transition_hz = float(lowpass_transition_hz)
         self.rir_scp = rir_scp
         self.rir_apply_prob = rir_apply_prob if rir_scp else 0.0
@@ -513,8 +521,6 @@ class BatchWavAugment(torch.nn.Module):
 
         Returns (bank, starts, lengths, rows).
         """
-        from espnet2.layers.rotating_bank import Pool  # noqa: F401
-
         pool = self._pools[kind]
         seed = (self.rotate_seed, self._rank(), 0 if kind == "noise" else 1)
         rows = pool.subset(seed, k)
@@ -565,11 +571,10 @@ class BatchWavAugment(torch.nn.Module):
                 )
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
-                if self.keep_on_device:
-                    # the host keeps only starts and lengths (draw() needs them): the
-                    # samples are on the device, and the host memory holds the next
-                    # subset being loaded instead
-                    self._cache[(kind, "host")] = (bank.new_empty(0), starts, lengths)
+                # the host keeps only starts and lengths (draw() needs them): the
+                # samples are on the device, and the host memory holds the next
+                # subset being loaded instead
+                self._cache[(kind, "host")] = (bank.new_empty(0), starts, lengths)
             stats[f"{kind}_copy_s"] = time.perf_counter() - t0
             seen = self._seen.setdefault(kind, {})
             for r in rows:
@@ -589,6 +594,9 @@ class BatchWavAugment(torch.nn.Module):
             )
             if self.rotate_log:
                 path = f"{self.rotate_log}.rank{self._rank()}.tsv"
+                parent = os.path.dirname(path)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
                 new = not os.path.exists(path)
                 with open(path, "a") as f:
                     if new:
@@ -1081,6 +1089,11 @@ class BatchWavAugment(torch.nn.Module):
         if augment:
             if speech.dim() != 2:
                 raise ValueError(f"speech must be (Batch, Time): {tuple(speech.shape)}")
+            if self.context > 0 and speech.size(1) <= self.context:
+                raise ValueError(
+                    f"a row of {speech.size(1)} samples has no samples after the "
+                    f"context of {self.context}"
+                )
             b, t = speech.shape
             device = speech.device
             if speech_lengths is None:

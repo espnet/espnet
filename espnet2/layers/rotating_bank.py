@@ -69,7 +69,8 @@ class Pool:
             raise ValueError(
                 f"{path}: give a positive, finite cap in hours per kind: {caps}"
             )
-        rows = list(csv.DictReader(open(path, newline=""), delimiter="\t"))
+        with open(path, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
         missing = [c for c in COLUMNS if not rows or c not in rows[0]]
         if missing:
             raise ValueError(f"{path}: no column {missing}")
@@ -139,6 +140,8 @@ class Pool:
 
     def subset(self, seed: Sequence[int], k: int) -> List[PoolRow]:
         """Return subset k (k = 0, 1, ...) of the walk of this seed (ints)."""
+        if k < 0:
+            raise ValueError(f"subset index k must be >= 0: {k}")
         seed = tuple(int(x) for x in seed)
         with self._lock:
             next_k, state = self._walks.get(seed, (0, None))

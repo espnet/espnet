@@ -231,3 +231,11 @@ def test_a_batch_smaller_than_world_size_stops_the_draw():
         )
         with pytest.raises(RuntimeError, match="1 < 2"):
             s.generate(s.seed + 1)
+
+
+@pytest.mark.parametrize("bad_num_batches", [0, -1])
+def test_non_positive_num_batches_is_refused(bad_num_batches):
+    with pytest.raises(ValueError, match="num_batches"):
+        CategoryPowerChunkSampler(
+            _chunks(), UTT2CAT, 8, 0.5, num_batches=bad_num_batches
+        )

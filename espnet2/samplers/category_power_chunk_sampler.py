@@ -93,6 +93,8 @@ class CategoryPowerChunkSampler(AbsSampler):
             )
         if batch_size <= 0:
             raise ValueError(f"batch_size must be positive: {batch_size}")
+        if num_batches is not None and num_batches <= 0:
+            raise ValueError(f"num_batches must be positive: {num_batches}")
         if len(chunks) == 0:
             raise ValueError("no chunks")
         self.category2chunks: Dict[str, List[Chunk]] = defaultdict(list)

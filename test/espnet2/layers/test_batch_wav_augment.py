@@ -1627,7 +1627,7 @@ def test_telephone_and_lowpass_use_power_of_two_fft_lengths(monkeypatch):
 
     def spy_rfft(x, n=None, *args, **kwargs):
         seen.append(n)
-        return orig_rfft(x, n=n, *args, **kwargs)
+        return orig_rfft(x, n, *args, **kwargs)
 
     monkeypatch.setattr(torch.fft, "rfft", spy_rfft)
     x = torch.randn(1, 16000) * 0.1
@@ -1636,3 +1636,13 @@ def test_telephone_and_lowpass_use_power_of_two_fft_lengths(monkeypatch):
     seen.clear()
     lowpass()(x, None)
     assert seen and all(n > 0 and (n & (n - 1)) == 0 for n in seen)
+
+
+def test_transition_hz_and_short_context_in_training_raise():
+    with pytest.raises(ValueError, match="telephone_transition_hz"):
+        BatchWavAugment(telephone_apply_prob=1.0, telephone_transition_hz=0.0)
+    with pytest.raises(ValueError, match="lowpass_transition_hz"):
+        BatchWavAugment(lowpass_apply_prob=1.0, lowpass_transition_hz=-10.0)
+    aug = BatchWavAugment(telephone_apply_prob=1.0, context=100)
+    with pytest.raises(ValueError, match="no samples after the context"):
+        aug(torch.zeros(2, 100), torch.tensor([100, 100]))

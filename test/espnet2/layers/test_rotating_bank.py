@@ -389,3 +389,25 @@ def test_pool_hours_are_checked_at_init():
         BatchWavAugment(
             noise_pool="p.tsv", noise_pool_hours="noise=0", rotate_every_steps=10
         )
+
+
+def test_negative_subset_index_is_refused(tmp_path):
+    rows = [("n1", "x", "noise", "s", "CC0-1.0", 10.0, 0)]
+    pool = Pool(write_pool(tmp_path, rows), {"noise": 1})
+    with pytest.raises(ValueError, match="subset index k"):
+        pool.subset((0, 0, 0), -1)
+
+
+def test_rotate_log_creates_missing_parent_directory(tmp_path):
+    p = tmp_path / "n.wav"
+    soundfile.write(p, np.ones(1600, np.float32) * 0.1, 16000)
+    pool_tsv = write_pool(tmp_path, [("n1", str(p), "noise", "s", "CC0-1.0", 0.1, 0)])
+    log_prefix = tmp_path / "nested" / "dir" / "rot"
+    aug = BatchWavAugment(
+        noise_pool=str(pool_tsv),
+        noise_pool_hours="noise=1",
+        rotate_every_steps=1,
+        rotate_log=str(log_prefix),
+    )
+    aug(torch.randn(1, 1600), torch.tensor([1600]))
+    assert (tmp_path / "nested" / "dir" / "rot.rank0.tsv").is_file()
