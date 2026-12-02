@@ -767,6 +767,55 @@ def test_conv2d6_default_context_keeps_contiguous_frames(ctc_config_file, monkey
             decode(speech, context_len_in_secs=2)
 
 
+@pytest.mark.parametrize("seconds", [2, 10])
+def test_decode_long_ctc_reads_labels_in_the_outer_context(
+    ctc_config_file, monkeypatch, seconds
+):
+    """CTC may emit a word's label before its sound starts or after it ends.
+
+    The first buffer's leading context and the last buffer's trailing part
+    have no neighbouring buffer, so a label emitted there is a word of the
+    recording; dropping it deletes the first or the last word. Labels in the
+    contexts between two buffers are read from the neighbour's middle chunk
+    instead, and stay dropped.
+    """
+    speech2text = Speech2Text(s2t_train_config=ctc_config_file)
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 4)
+    token2id = speech2text.converter.token2id
+    first, last = token2id["a"], token2id["i"]
+    vocab = len(speech2text.converter.token_list)
+    blank = speech2text.s2t_model.blank_id
+
+    def encode(speech, prefix, **kwargs):
+        # one frame short of 4 s, as the convolutions are
+        enc = speech.new_zeros((speech.size(0), prefix.size(1) + 49, 1))
+        return enc, None
+
+    def log_softmax(enc):
+        # blank everywhere, "a" on the second frame and "i" on the last frame
+        # of every buffer: both inside the 0.8 s contexts
+        out = torch.full((*enc.shape[:2], vocab), -1e4)
+        out[..., blank] = 0.0
+        out[:, 1] = -1e4
+        out[:, 1, first] = 0.0
+        out[:, -1] = -1e4
+        out[:, -1, last] = 0.0
+        return out
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", encode)
+    monkeypatch.setattr(speech2text.s2t_model.ctc, "log_softmax", log_softmax)
+    speech = np.zeros(seconds * speech2text.sample_rate, dtype=np.float32)
+
+    # the frames assigned to the recording itself hold neither label
+    probs = speech2text.ctc_log_probs(speech, batch_size=2, context_len_in_secs=0.8)
+    assert len(probs) == round(seconds * speech2text.frames_per_sec)
+    assert (probs.argmax(-1) == blank).all()
+    ((_, _, text),) = speech2text.decode_long(
+        speech, batch_size=2, context_len_in_secs=0.8
+    )
+    assert text == "ai"
+
+
 def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transformer):
     """A padded numpy array or a list of utterances decodes like the tensor."""
     batched = Speech2Text(
