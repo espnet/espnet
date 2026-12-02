@@ -8,7 +8,6 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.bin.s2t_inference import Speech2Text as Speech2TextBase
@@ -499,7 +498,7 @@ def get_parser():
     group.add_argument("--task_sym", type=str, default="asr", help="Task symbol.")
     group.add_argument(
         "--generate_interctc_outputs",
-        type=bool,
+        type=str2bool,
         default=False,
         help="Also write intermediate CTC outputs.",
     )

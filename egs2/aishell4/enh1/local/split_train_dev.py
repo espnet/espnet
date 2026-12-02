@@ -39,7 +39,7 @@ def split_train_dev(all_data, num_dev, outfile):
         all_data (Dict[group_name: List[str]]): all paths grouped by their category
         num_dev (int or Fraction): number/percentage of the samples for the dev set
         outfile (str): template path to the ourput file
-    """  # noqa: H405
+    """  # noqa: D205
 
     # all groups must have the same number of paths
     group_id0 = next(iter(all_data.keys()))
@@ -101,7 +101,7 @@ def split_train_dev_v2(
         allowed_deviation (int): Allowed number of samples for the final dev split to be
                                 less than or more than the specified `num_dev`
         max_solutions (int): maximum number of possible coin change solutions to search
-    """  # noqa: H405
+    """  # noqa: D205
 
     lengths = [len(v) for v in all_data.values()]
     total_length = sum(lengths)

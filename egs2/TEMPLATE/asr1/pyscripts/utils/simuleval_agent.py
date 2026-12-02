@@ -5,8 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import logging
-import random
-from typing import Any, List, Optional, Sequence, Tuple, Union
+import pickle
 
 import torch
 from mosestokenizer import MosesDetokenizer
@@ -14,10 +13,17 @@ from simuleval.agents import SpeechToTextAgent
 from simuleval.agents.actions import ReadAction, WriteAction
 from simuleval.utils import entrypoint
 
+from espnet2.asr.encoder.contextual_block_conformer_encoder import (
+    ContextualBlockConformerEncoder,
+)
+from espnet2.asr.encoder.contextual_block_transformer_encoder import (
+    ContextualBlockTransformerEncoder,
+)
 from espnet2.bin.st_inference import Speech2Text
 from espnet2.bin.st_inference_streaming import Speech2TextStreaming
+from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
-from espnet2.utils.types import str2bool, str2triple_str, str_or_none
+from espnet2.utils.types import str2bool, str_or_none
 
 
 @entrypoint
@@ -441,6 +447,18 @@ class DummyAgent(SpeechToTextAgent):
 
         return parser
 
+    def speech2text_buffers_audio(self):
+        """Return True if Speech2TextStreaming keeps unencoded audio itself.
+
+        Speech2TextStreaming runs contextual block encoders through its
+        streaming frontend, which holds samples between calls; every other
+        encoder gets each call's samples at once.
+        """
+        return isinstance(
+            self.speech2text.st_model.encoder,
+            (ContextualBlockTransformerEncoder, ContextualBlockConformerEncoder),
+        )
+
     def clean(self):
         self.processed_index = -1
         self.maxlen = 0
@@ -485,8 +503,20 @@ class DummyAgent(SpeechToTextAgent):
                         speech=speech, is_final=self.states.source_finished
                     )
                 except TooShortUttError:
-                    print("skipping inference for too short input")
-                    results = [[""]]
+                    if not self.states.source_finished:
+                        # A contextual block encoder has already moved these
+                        # samples into its frontend buffer. Any other encoder
+                        # raised before keeping them, so they stay unread and
+                        # are passed again with the next chunk.
+                        if self.speech2text_buffers_audio():
+                            self.processed_index = len(self.states.source) - 1
+                        print("input too short; waiting for more audio")
+                        return ReadAction()
+                    # The final input is too short to encode: finish with
+                    # the hypothesis decoded so far.
+                    print("final input too short; keeping the previous output")
+                    self.speech2text.reset()
+                    results = []
 
                 self.processed_index = len(self.states.source) - 1
                 if not self.states.source_finished:
