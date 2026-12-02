@@ -17,9 +17,11 @@ latest release receives security fixes; please upgrade before reporting.
 
 ## Before you report: known and fixed issues
 
-The following issues are already fixed and published. Reports that rediscover
-them (including variants in the same code path on a fixed version) will be
-closed as duplicates.
+The following issues are already fixed and published. A report with the same
+root cause, reproduced only on a version older than the "Fixed in" version, will
+be closed as a duplicate. A report that reaches a different write sink or
+deserialization path, or that bypasses the fix on a fixed version, is a new
+issue even if it is in the same function; please say so in the report.
 
 | Advisory | Issue | Fixed in |
 |---|---|---|
@@ -29,12 +31,19 @@ closed as duplicates.
 
 ## Loading untrusted models
 
-Checkpoints are loaded through `espnet2.torch_utils.safe_torch_load`, which
-uses `torch.load(weights_only=True)`. It falls back to unpickling arbitrary
-objects only when the user opts in, by setting
-`ESPNET_ALLOW_UNSAFE_TORCH_LOAD=1` or by confirming on an interactive prompt.
-Opting in executes code from the checkpoint; do it only for models you trust.
-Behaviour that requires this opt-in is not considered a vulnerability.
+Model loading (`build_model_from_file` and the pretrained-model loaders)
+goes through `espnet2.torch_utils.safe_torch_load`, which uses
+`torch.load(weights_only=True)`. It falls back to unpickling arbitrary objects
+only when the user opts in, by setting `ESPNET_ALLOW_UNSAFE_TORCH_LOAD=1` or by
+confirming on an interactive prompt. Opting in executes code from the
+checkpoint; do it only for models you trust. Behaviour that requires this
+opt-in is not considered a vulnerability.
+
+Some components call `torch.load` directly without `weights_only` (for
+example `espnet2/bin/enh_inference.py` and `espnet2/tasks/uasr.py`). With the
+supported PyTorch versions (>= 2.11) this uses PyTorch's default
+`weights_only=True`, so it does not unpickle arbitrary objects either, but it
+does not read `ESPNET_ALLOW_UNSAFE_TORCH_LOAD`.
 
 Recipe scripts under `egs2/` and `egs3/` download and process public corpora
 and are meant to be run by the user on their own data; they are not hardened
