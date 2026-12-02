@@ -494,7 +494,7 @@ def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
                 if not heard or audio is None:
                     yield (
                         session,
-                        gr.skip(),
+                        base_history if heard else gr.skip(),
                         gr.skip(),
                         rows,
                         _status(session, STATUS_LISTENING),
