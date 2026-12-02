@@ -265,3 +265,15 @@ def test_HuBERTCollateFn_repr(
             sample_rate=sample_rate,
         )
     )
+
+
+def test_HuBERTCollateFn_invalid_noise_db_range(tmp_path):
+    noise_scp = tmp_path / "noise.scp"
+    noise_scp.write_text("n1 dummy.wav\n")
+    with pytest.raises(ValueError, match="Format error: '1_2_3'"):
+        HuBERTCollateFn(
+            train=True,
+            mix_speech=True,
+            noise_scp=str(noise_scp),
+            noise_db_range="1_2_3",
+        )
