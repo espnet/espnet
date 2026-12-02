@@ -118,6 +118,7 @@ TTS_CHOICES = {
     "Tacotron 2 (LJSpeech)": "espnet/kan-bayashi_ljspeech_tacotron2",
 }
 
+
 def _banner(color, bg, text):
     """A large, color-coded status banner readable in both light and dark modes."""
     return (
