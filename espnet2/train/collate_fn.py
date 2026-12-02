@@ -113,7 +113,7 @@ class HuBERTCollateFn(CommonCollateFn):
                 self.noise_db_low, self.noise_db_high = float(sps[0]), float(sps[1])
             else:
                 raise ValueError(
-                    "Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
+                    f"Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
                 )
         else:
             self.noises = None

@@ -7,7 +7,7 @@ Most variables are renamed according to https://github.com/huggingface/transform
 """  # noqa
 
 import math
-from typing import Dict, Optional, Tuple, Union
+from typing import Dict, Optional, Tuple
 
 import torch
 
@@ -174,7 +174,7 @@ class MultiHeadDampedEMA(torch.nn.Module):
         x: torch.Tensor,
         mask: Optional[torch.Tensor] = None,
         state: Optional[Dict[str, torch.Tensor]] = None,
-    ) -> Union[torch.Tensor, Optional[torch.Tensor]]:
+    ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
         """Compute multi-dimensional damped EMA.
 
         Args:

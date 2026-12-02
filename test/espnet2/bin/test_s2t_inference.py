@@ -607,6 +607,113 @@ def test_ctc_log_probs_row_i_is_the_audio_at_frame_i(
     assert probs[:, 0].tolist() == (1 + hop * np.arange(len(probs))).tolist()
 
 
+@pytest.mark.parametrize("batch_size", [1, 3])
+def test_ctc_log_probs_row_i_is_the_audio_at_frame_i_without_a_prefix(
+    s2t_long_form_config_file, monkeypatch, batch_size
+):
+    """The encoder-decoder model's encoder takes the audio alone.
+
+    It has no language or task positions in front of the frames, so nothing is
+    stripped from its output.
+    """
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    assert speech2text.ctc_only is False
+    # 2.5 frames a second: a 4 s window with 0.8 s of context is whole frames
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 4)
+    hop = round(speech2text.sample_rate / speech2text.frames_per_sec)
+
+    def encode(speech, speech_lengths):
+        # one frame per hop holding its first sample, one short like the convolutions
+        return speech[:, ::hop][:, :-1].unsqueeze(-1), speech_lengths
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", encode)
+    monkeypatch.setattr(speech2text.s2t_model.ctc, "log_softmax", lambda enc: enc)
+
+    seconds = 30
+    speech = np.arange(1, seconds * speech2text.sample_rate + 1, dtype=np.float32)
+    probs = speech2text.ctc_log_probs(
+        speech, batch_size=batch_size, context_len_in_secs=0.8
+    )
+
+    assert len(probs) == round(seconds * speech2text.frames_per_sec)
+    assert probs[:, 0].tolist() == (1 + hop * np.arange(len(probs))).tolist()
+
+
+def test_an_encoder_decoder_model_is_aligned_through_its_ctc_head(
+    s2t_long_form_config_file, monkeypatch
+):
+    from espnet2.bin.align import ForcedAligner
+
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    # 6 s holds the default two seconds of context on either side
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    speech = np.random.randn(9 * speech2text.sample_rate).astype(np.float32)
+
+    probs = speech2text.ctc_log_probs(speech)
+    assert probs.shape == (
+        round(9 * speech2text.frames_per_sec),
+        len(speech2text.converter.token_list),
+    )
+    segments = ForcedAligner(speech2text)(speech, ["a i", "i a"])
+    assert [s.text for s in segments] == ["a i", "i a"]
+    assert segments[0].start <= segments[0].end <= segments[1].start
+    assert segments[1].end <= 9.0
+
+
+def test_an_encoder_decoder_model_needs_no_language_symbol(
+    s2t_long_form_config_file, monkeypatch
+):
+    """Older OWSM vocabularies write <en>, not <eng>; only OWSM-CTC reads it."""
+    from espnet2.bin.align import ForcedAligner
+
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    monkeypatch.delitem(speech2text.converter.token2id, "<eng>")
+    speech = np.random.randn(9 * speech2text.sample_rate).astype(np.float32)
+
+    segments = ForcedAligner(speech2text)(speech, ["a i", "i a"])
+    assert [s.text for s in segments] == ["a i", "i a"]
+
+
+@pytest.mark.parametrize("config", ["ctc_config_file", "s2t_long_form_config_file"])
+def test_ctc_log_probs_feeds_the_encoder_as_best_path_does(
+    config, request, monkeypatch
+):
+    """Both read the CTC head, so the encoder must see the same batch in both.
+
+    Either model: OWSM-CTC gets the language, task and "not available"
+    previous text, the encoder-decoder model the audio alone.
+    """
+    speech2text = Speech2Text(s2t_train_config=request.getfixturevalue(config))
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    window = 6 * speech2text.sample_rate
+    calls = []
+    encode = speech2text.s2t_model.encode
+
+    def recording_encode(**batch):
+        calls.append({k: v.tolist() for k, v in batch.items() if k not in ("speech",)})
+        return encode(**batch)
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", recording_encode)
+
+    na = [speech2text.s2t_model.na]
+    speech2text.best_path(np.zeros(window, dtype=np.float32), text_prev=na)
+    speech2text.ctc_log_probs(np.zeros(2 * speech2text.sample_rate, np.float32))
+
+    assert len(calls) > 1
+    assert all(call == calls[0] for call in calls[1:])
+    assert ("prefix" in calls[0]) is speech2text.ctc_only
+
+
+def test_ctc_log_probs_needs_a_ctc_head(s2t_long_form_config_file, monkeypatch):
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    # what ESPnetS2TModel builds for ctc_weight 0
+    monkeypatch.setattr(speech2text.s2t_model, "ctc", None)
+    with pytest.raises(ValueError, match="no CTC head"):
+        speech2text.ctc_log_probs(np.zeros(16000, dtype=np.float32))
+
+
 @pytest.mark.parametrize(
     "context,window,argument",
     [
