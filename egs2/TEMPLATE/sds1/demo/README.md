@@ -26,6 +26,8 @@ models:
   - HuggingFaceTB/SmolLM2-1.7B-Instruct
   - microsoft/Phi-4-mini-instruct
   - allenai/OLMo-2-0425-1B-Instruct
+  - espnet/kan-bayashi_ljspeech_joint_finetune_conformer_fastspeech2_hifigan
+  - espnet/kan-bayashi_vctk_full_band_multi_spk_vits
   - espnet/kan-bayashi_ljspeech_vits
   - espnet/kan-bayashi_ljspeech_tacotron2
 ---
@@ -43,11 +45,11 @@ and offers its model choices:
 | VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
 | ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M, Whisper small | `OWSMCTCModel`, `OWSMModel`, `WhisperASRModel` |
 | LLM | SmolLM3 3B, Granite 3.3 2B, SmolLM2 1.7B, Phi-4 mini 3.8B, OLMo 2 1B | `HuggingFaceLLM` |
-| TTS | VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
+| TTS | Conformer-FS2+HiFiGAN (LJSpeech), Full-band VITS (VCTK 44.1 kHz), VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
 
 ## How a turn runs
 
-The microphone streams to the VAD in chunks of 0.25 s. The VAD is a
+The microphone streams to the VAD in chunks of 0.2 s. The VAD is a
 `TurnDetector` per session and runs on the CPU: ZeroGPU attaches a GPU only
 while a `@spaces.GPU` function runs, and the chunks arrive between those
 calls. When the VAD finds the end of a turn, one GPU call (`respond`) runs ASR,

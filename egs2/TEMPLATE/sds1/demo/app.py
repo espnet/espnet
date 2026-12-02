@@ -55,6 +55,9 @@ REPLY_TOKENS = 64
 # Default TurnDetector start + end padding (300 ms each), reserved inside
 # MAX_SECS so a forced turn fits within OWSM's 30 s window without truncation.
 VAD_PAD_MS = 600
+# Silence after speech that ends a turn (TurnDetector defaults to 500 ms;
+# 300 ms cuts endpoint delay from 624 ms to 424 ms for snappier dialogue).
+HANGOVER_MS = 300.0
 # The conversation the LLM sees: the system prompt and the last turns.
 HISTORY_TURNS = 6
 # How long the microphone stays ignored after a reply's own length: the reply
@@ -69,7 +72,10 @@ TARGET_SR = 16000
 # The default model of each stage. The Space's variables can name others.
 ASR_MODEL_TAG = os.environ.get("ASR_MODEL_TAG", "espnet/owsm_ctc_v4_1B")
 LLM_MODEL_TAG = os.environ.get("LLM_MODEL_TAG", "HuggingFaceTB/SmolLM3-3B")
-TTS_MODEL_TAG = os.environ.get("TTS_MODEL_TAG", "espnet/kan-bayashi_ljspeech_vits")
+TTS_MODEL_TAG = os.environ.get(
+    "TTS_MODEL_TAG",
+    "espnet/kan-bayashi_ljspeech_joint_finetune_conformer_fastspeech2_hifigan",
+)
 # ZeroGPU attaches the GPU only while a @spaces.GPU function runs, so
 # torch.cuda.is_available() is False here and asking it would pin the models to
 # the CPU on the very hardware bought to run them. SPACES_ZERO_GPU is the
@@ -115,7 +121,11 @@ LLM_CHOICES = {
     "OLMo 2 1B": "allenai/OLMo-2-0425-1B-Instruct",
 }
 TTS_CHOICES = {
-    "VITS (LJSpeech)": TTS_MODEL_TAG,
+    "Conformer-FS2+HiFiGAN (LJSpeech)": TTS_MODEL_TAG,
+    "Full-band VITS (VCTK 44.1 kHz)": (
+        "espnet/kan-bayashi_vctk_full_band_multi_spk_vits"
+    ),
+    "VITS (LJSpeech)": "espnet/kan-bayashi_ljspeech_vits",
     "Tacotron 2 (LJSpeech)": "espnet/kan-bayashi_ljspeech_tacotron2",
 }
 
@@ -233,13 +243,18 @@ def turn_detector(choice):
     if family == "webrtc":
         from espnet2.sds.vad.webrtc_vad import WebrtcVADModel
 
-        return WebrtcVADModel(max_turn_ms=max_turn_ms, target_sr=TARGET_SR)
+        return WebrtcVADModel(
+            hangover_ms=HANGOVER_MS,
+            max_turn_ms=max_turn_ms,
+            target_sr=TARGET_SR,
+        )
     detector = model("vad", choice)
     if look_ahead == "max":
         look_ahead = detector.max_look_ahead
     return FrontiaVADModel.from_detector(
         detector,
         look_ahead=look_ahead,
+        hangover_ms=HANGOVER_MS,
         max_turn_ms=max_turn_ms,
         target_sr=TARGET_SR,
     )
@@ -588,11 +603,10 @@ with gr.Blocks(title=TITLE) as demo:
         listen,
         [session_state, mic, vad_choice, gen_state],
         [session_state, turn_audio, latency, status, pending_turn],
-        # a chunk every 0.25 s (4 POSTs/s) keeps HF Space proxy traffic low
-        # while adding little latency; one live session at a time, capped so
-        # an idle tab cannot hold the slot; hide per-chunk progress to avoid
-        # output flicker
-        stream_every=0.25,
+        # a chunk every 0.2 s (5 POSTs/s) balances responsiveness and HF Space
+        # proxy load; one live session at a time, capped so an idle tab cannot
+        # hold the slot; hide per-chunk progress to avoid output flicker
+        stream_every=0.2,
         concurrency_limit=1,
         time_limit=300,
         show_progress="hidden",
