@@ -1,43 +1,63 @@
-##### ASVSPOOF5 ADDITION: this file is not provided by TEMPLATE/cls1; reused from cls_beta. #####
-# Frozen WavLM Base+ frontend; existing ESPnet classification backend.
-##### TRAINING: beta hyperparameters copied unchanged. #####
+##### ASVSPOOF5: official MELD configuration reference; existing experiment values retained. #####
+# Source: egs2/meld/cls1 at ESPnet 9bc42799b8643a7c3233b45f845f7277d68c3811.
+# Reference file: conf/train_cls_wavlm_transformer.yaml.
+# Architecture matches MELD except dropout; original copy history is not recorded.
+##### END SOURCE NOTE #####
+
+# ======== Training ========
+##### ASVSPOOF5: retain folded batching, batch 16 and 20 epochs. #####
 batch_type: folded
 batch_size: 16
 max_epoch: 20
-patience: null
+##### ASVSPOOF5: retain runtime settings. #####
 num_workers: 4
 use_amp: true
 log_interval: 100
+
+# ======== Optimizer ========
 optim: adam
 optim_conf:
+    ##### ASVSPOOF5: retain learning rate 3e-4 (MELD: 1e-3). #####
     lr: 0.0003
+
+# ======== Learning rate scheduler ========
 scheduler: warmuplr
 scheduler_conf:
+    ##### ASVSPOOF5: retain 2000 warmup steps (MELD: 3180). #####
     warmup_steps: 2000
-##### CHECKPOINT SELECTION: training loss, even with dev validation enabled. #####
+
+# ======== Checkpointing and logging ========
+##### ASVSPOOF5: retain no early stopping and train-loss selection; dev validation remains enabled. #####
+patience: null
 best_model_criterion:
-- [train, loss, min]
+-   - train
+    - loss
+    - min
 keep_nbest_models: 1
 num_att_plot: 0
-##### FRONTEND: frozen WavLM Base+, existing S3PRL interface. #####
+
+# ======== Model architecture ========
 frontend: s3prl
 frontend_conf:
     frontend_conf:
         upstream: wavlm_base_plus
     download_dir: ./hub
     multilayer_feature: true
+
 freeze_param:
 - frontend.upstream
-##### BACKEND: existing Transformer encoder and multi-class classification model. #####
+
 encoder: transformer
 encoder_conf:
     output_size: 128
     attention_heads: 4
     linear_units: 1024
     num_blocks: 4
+    ##### ASVSPOOF5: retain dropout 0.1 (MELD: 0.4). #####
     dropout_rate: 0.1
     input_layer: linear
+
+# ======== Classification task settings ========
 model_conf:
     classification_type: multi-class
     log_epoch_metrics: true
-##### END ASVSPOOF5 CONFIG; all parameter values remain unchanged. #####

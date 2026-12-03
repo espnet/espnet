@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-##### ASVSPOOF5 ADDITION: this file is not provided by TEMPLATE/cls1; reused from cls_beta. #####
+##### ASVSPOOF5: task-specific Track 1 TSV/FLAC parser, retained from our original recipe. #####
+# Not copied from MELD local/data_prep.py (which reads emotion CSV/video).
+# Output contract follows official CLS: wav.scp, text, utt2spk and spk2utt.
 """Prepare ASVspoof 5 Track 1 data without copying audio."""
 import argparse
 from collections import Counter, defaultdict
