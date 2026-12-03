@@ -90,9 +90,10 @@ if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
         cls_exp="${expdir}/$(basename "${download_model}")"
     fi
     official_dir="${expdir}/asvspoof5_official_scoring"
-    if [ ! -f "${official_dir}/calculate_modules.py" ]; then
-        "${python}" local/download_scoring.py --output-dir "${official_dir}"
-    fi
+    ##### ASVSPOOF5: verify the cached official package; fetch missing pinned files. #####
+    "${python}" local/download_scoring.py --output-dir "${official_dir}"
+    official_dir="$(cd "${official_dir}" && pwd)"
+    python_cmd="$(command -v "${python}")"
     scored_sets=" "
     for dset in "${valid_set}" ${test_sets}; do
         [[ "${scored_sets}" == *" ${dset} "* ]] && continue
@@ -103,12 +104,18 @@ if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
             *) echo "$0: No official protocol mapping for split '${dset}'" >&2; exit 1 ;;
         esac
         echo "$0: ASVspoof5 official scoring: ${dset}"
-        "${python}" local/score.py \
-            --official-dir "${official_dir}" \
+        ##### ASVSPOOF5: convert inputs, then call the unchanged official Track 1 entry point. #####
+        "${python}" local/convert_scores.py \
             --token-list "${datadir}/token_list" \
             --scores "${cls_exp}/cls_${dset}/score" \
             --protocol "${protocol}" \
             --output-dir "${cls_exp}/cls_${dset}/scoring_asvspoof5"
+        (
+            cd "${cls_exp}/cls_${dset}/scoring_asvspoof5"
+            "${python_cmd}" "${official_dir}/evaluation.py" \
+                --m t1 --cm scores.tsv --cm_keys keys.tsv
+        )
+        ##### END OFFICIAL ENTRY POINT #####
     done
 fi
 ##### END ASVSPOOF5 AUTOMATIC SCORING #####

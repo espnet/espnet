@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+# ##### ASVSPOOF5: format conversion only; all metrics are computed by evaluation.py. #####
+import argparse
+import math
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--scores", type=Path, required=True)
+parser.add_argument("--token-list", type=Path, required=True)
+parser.add_argument("--protocol", type=Path, required=True)
+parser.add_argument("--output-dir", type=Path, required=True)
+args = parser.parse_args()
+tokens = [t for t in args.token_list.read_text().splitlines() if t != "<unk>"]
+if len(tokens) != 2 or set(tokens) != {"bonafide", "spoof"}:
+    raise ValueError("Expected bonafide/spoof token list")
+labels = {}
+for line in args.protocol.read_text().splitlines():
+    fields = line.split()
+    if len(fields) != 10 or fields[8] not in tokens or fields[1] in labels:
+        raise ValueError("Invalid or duplicate protocol entry")
+    labels[fields[1]] = fields[8]
+scores = {}
+for line in args.scores.read_text().splitlines():
+    uid, *values = line.split()
+    probs = list(map(float, values))
+    if uid in scores or len(probs) != 2:
+        raise ValueError(f"Duplicate ID or invalid score columns: {uid}")
+    if not all(math.isfinite(v) and 0 < v <= 1 for v in probs):
+        raise ValueError(f"Zero or invalid probability: {uid}")
+    if abs(sum(probs) - 1) > 1e-5:
+        raise ValueError(f"Probabilities do not sum to one: {uid}")
+    scores[uid] = (math.log(probs[tokens.index("bonafide")])
+                   - math.log(probs[tokens.index("spoof")]))
+if scores.keys() != labels.keys():
+    raise ValueError("Prediction/protocol IDs differ")
+args.output_dir.mkdir(parents=True, exist_ok=True)
+with (args.output_dir / "scores.tsv").open("w") as out:
+    out.write("filename\tcm-score\n")
+    for uid in labels:
+        out.write(f"{uid}\t{scores[uid]:.17g}\n")
+with (args.output_dir / "keys.tsv").open("w") as out:
+    out.write("filename\tcm-label\n")
+    for uid, label in labels.items():
+        out.write(f"{uid}\t{label}\n")
