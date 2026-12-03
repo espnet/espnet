@@ -36,7 +36,19 @@ ${model_detail_section}
 
 ## Usage
 
-The bundle contains `exp/<exp_tag>/beats_encoder_iter<N>.pt`, a portable
+`InferenceModel` runs the tokenizer of this iteration, the one that produced
+the pre-training targets of the encoder (a seeded random projection at
+iteration 0, the bundled `beats_tokenizer_iter<N>.pt` afterwards):
+
+```python
+from espnet3.publication import InferenceModel
+
+model = InferenceModel.from_pretrained(${usage_model_args})
+output = model({"speech": "speech.wav"})  # resampled to 16 kHz mono
+print(output["target"])  # token ids separated by spaces, one per patch
+```
+
+The bundle also contains `exp/<exp_tag>/beats_encoder_iter<N>.pt`, a portable
 checkpoint in the `{"model": ..., "cfg": ...}` layout that `BeatsEncoder`
 loads directly (`<exp_tag>` is `beats_iter<N>_<ssl_tag>`, see the training
 config below):
