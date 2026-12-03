@@ -35,7 +35,8 @@ from espnet3.publication import InferenceModel
 
 model = InferenceModel.from_pretrained(${usage_model_args})
 # Stand-in for the speaker x-vector of the voice to use: a 1-D float array
-# with as many values as the model's `spk_embed_dim` (192 in this example).
+# with as many values as the model's `spk_embed_dim` (192 for the template's
+# default extractor, `espnet/voxcelebs12_rawnet3`).
 spembs = np.zeros(192, dtype=np.float32)
 output = model(
     {

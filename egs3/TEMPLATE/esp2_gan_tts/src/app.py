@@ -73,7 +73,7 @@ def build_xvector_extractor(demo_cfg) -> Callable[[Any], np.ndarray]:
 
             extract = build_xvector_extractor(session.demo_cfg)
             spembs = extract((22050, np.zeros(22050, dtype=np.float32)))
-            spembs.shape  # -> (192,) for ECAPA-TDNN, (256,) for RawNet3
+            spembs.shape  # -> (192,) for the default espnet/voxcelebs12_rawnet3
     """
     from espnet3.systems.esp2_gan_tts.src.xvector_provider import XVectorProvider
     from espnet3.systems.esp2_gan_tts.src.xvector_runner import XVectorRunner

@@ -61,8 +61,9 @@ create_dataset:
 # `<save_path>/<spk_embed_tag>_<split>`. The defaults are espnet2's
 # `tts.sh` defaults (`spk_embed_tool=espnet`,
 # `spk_embed_model=espnet/voxcelebs12_rawnet3`), which need no extra
-# dependency. `toolkit` may also be `speechbrain` (pip install speechbrain)
-# or `rawnet`.
+# dependency and give embeddings of 192 values. `toolkit` may also be
+# `speechbrain` (pip install speechbrain) or `rawnet`. The model's
+# `spk_embed_dim` must equal the size of the extractor's embeddings.
 xvector:
   toolkit: espnet
   pretrained_model: espnet/voxcelebs12_rawnet3
