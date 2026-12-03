@@ -20,7 +20,9 @@ Ampere-or-newer GPUs (`bf16-mixed`).
 ## Run
 
 `--stages pretrain` runs one whole BEATs iteration (`create_dataset`,
-`train_tokenizer`, `infer`, `collect_stats`, `train`) on a single device. This
+`train_tokenizer`, `infer`, `collect_stats`, `train`) on a single device and
+needs `--training_config`, `--train_tokenizer_config`, and
+`--inference_config` at every iteration. This
 recipe trains on 2 GPUs (`num_device: 2`), and Lightning re-runs the invoked
 stages in every rank, so `pretrain` refuses to run and the stages are invoked
 one at a time instead:
@@ -107,8 +109,10 @@ Differences from the egs2 recipe:
   therefore trained with the defaults, which is also what downstream recipes
   use when `fbank_mean`/`fbank_std` are not set.
 - Existing egs2 fbank dumps can be reused with
-  `data_src_args.feats_path: <egs2>/dump/fbank/<split>/feats.scp` and
-  `waveform_input: false`.
+  `data_src_args.feats_path: <egs2>/dump/fbank/<split>/feats.scp` (in the
+  training, tokenizer training, and inference configs) and
+  `waveform_input: false` in `conf/training.yaml`. The dataset then declares
+  `speech` as `fbank` instead of `audio`, and so does the inference contract.
 
 ## Pretrained models (egs2 recipe)
 

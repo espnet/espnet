@@ -198,6 +198,7 @@ rm -rf exp data
 cd "${cwd}" || exit
 
 cd ./egs3/mini_an4/beats || exit
+gen_dummy_coverage
 echo "==== [ESPnet3] BEATs ===="
 source path.sh
 # Iteration 0: random-projection targets -> encoder, then codebook usage and
@@ -205,6 +206,7 @@ source path.sh
 ${python} run.py \
     --stages pretrain measure pack_model \
     --training_config conf/training.yaml \
+    --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml \
     --publication_config conf/publication.yaml

@@ -5,7 +5,9 @@
 #
 # Quick usage (iteration 0, single device):
 #   python run.py --stages pretrain \
-#       --training_config conf/training.yaml --inference_config conf/inference.yaml
+#       --training_config conf/training.yaml \
+#       --train_tokenizer_config conf/train_tokenizer.yaml \
+#       --inference_config conf/inference.yaml
 #
 # `pretrain` runs create_dataset, train_tokenizer, infer, collect_stats, and
 # train. Run those stages one invocation at a time for multi-GPU training.
@@ -14,7 +16,7 @@
 # - `create_dataset`: uses `create_dataset` and `dataset`
 # - `collect_stats`: uses `dataset`, `dataloader`, `model`, and `parallel`
 # - `train`: uses most fields in this file
-# - `train_tokenizer` / `infer`: run.py copies the iteration context
+# - `train_tokenizer` / `infer`: BeatsSystem copies the iteration context
 #   (`iteration`, `teacher_ckpt_path`, `fbank_mean`, `fbank_std`,
 #   `waveform_input`, data paths) from this file into those configs.
 

@@ -18,7 +18,7 @@
 #                    PATHS AND INPUTS                    #
 ##########################################################
 recipe_dir: .
-# run.py copies `exp_tag`/`exp_dir` from `--training_config` and
+# `launch()` copies `exp_tag`/`exp_dir` from `--training_config` and
 # `inference_dir` (the target directory) from `--inference_config`.
 exp_tag: ${self_name:}
 exp_dir: exp/${exp_tag}

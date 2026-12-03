@@ -12,7 +12,7 @@
 #       --train_tokenizer_config conf/train_tokenizer.yaml \
 #       --inference_config conf/inference.yaml
 #
-# (Separate invocations because training uses 2 GPUs; see readme.md.)
+# (Separate invocations because training uses 2 GPUs; see README.md.)
 defaults:
   - training
 

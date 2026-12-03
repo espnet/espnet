@@ -21,7 +21,7 @@
 #                    PATHS AND INPUTS                    #
 ##########################################################
 recipe_dir: .
-# run.py copies `exp_tag`/`exp_dir` from `--training_config` and
+# `launch()` copies `exp_tag`/`exp_dir` from `--training_config` and
 # `inference_dir` (the target directory) from `--inference_config`.
 exp_tag:
 exp_dir: ${recipe_dir}/exp/${exp_tag}
@@ -43,5 +43,7 @@ metrics:
       _target_: espnet3.systems.beats.metrics.codebook_usage.CodebookUsage
       # Must equal the tokenizer `codebook_vocab_size`.
       codebook_size: 1024
+    # Binds the metric's declared `target` input (text) to
+    # `<test_name>/target.scp`.
     inputs:
-      target: target      # -> `<test_name>/target.scp`
+      target: target

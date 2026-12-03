@@ -9,11 +9,15 @@
 #       --training_config conf/training_iter1.yaml \
 #       --train_tokenizer_config conf/train_tokenizer.yaml
 #
-# Used only by the `train_tokenizer` stage. The values below are the BEATs
-# base tokenizer (the TEMPLATE is BEATs-specific: `espnet3.systems.beats`).
+# Used by the `train_tokenizer` stage, and by `infer` at iteration > 0 to
+# locate the exported tokenizer. `pretrain` and `train_tokenizer` require this
+# config at every iteration; at iteration 0 it is loaded but nothing is
+# trained. The values below are the BEATs base tokenizer (the TEMPLATE is
+# BEATs-specific: `espnet3.systems.beats`).
 #
-# Keys marked `???` describe the BEATs iteration, not the tokenizer. run.py
-# copies them from `--training_config` (TOKENIZER_CONTEXT_KEYS in run.py), so
+# Keys marked `???` describe the BEATs iteration, not the tokenizer.
+# BeatsSystem copies them from `--training_config` (TOKENIZER_CONTEXT_KEYS in
+# espnet3/systems/beats/system.py), so
 # the tokenizer, its teacher, and tokenization always use the same iteration
 # and fbank statistics. Set them in the encoder training config, not here.
 
