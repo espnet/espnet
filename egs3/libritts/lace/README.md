@@ -111,9 +111,9 @@ The checkpoint was trained with the paper's own code and converted to the checkp
 `conf/training_lace_dac.yaml` is the same configuration written for this recipe.
 It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage with VERSA `signal_metric` and `pseudo_mos`.
 
-| dataset | sdr | si_snr | ci_sdr | utmos | dns_overall | dns_p808 |
-| --- | --- | --- | --- | --- | --- | --- |
-| test-clean | 9.13 | 7.29 | 9.04 | 3.96 | 3.11 | 3.67 |
+| dataset | sdr | si_snr | ci_sdr | utmos | dns_overall | dns_p808 | spk_similarity |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| test-clean | 9.13 | 7.29 | 9.04 | 3.96 | 3.11 | 3.67 | 0.986 |
 
 #### Pretrained model
 
@@ -137,9 +137,9 @@ The checkpoint was trained with the paper's own code and converted to the checkp
 `conf/training_lace_encodec.yaml` is the same configuration written for this recipe.
 It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage with VERSA `signal_metric` and `pseudo_mos`.
 
-| dataset | sdr | si_snr | ci_sdr | utmos | dns_overall | dns_p808 |
-| --- | --- | --- | --- | --- | --- | --- |
-| test-clean | 4.36 | 1.45 | 4.31 | 3.95 | 3.13 | 3.77 |
+| dataset | sdr | si_snr | ci_sdr | utmos | dns_overall | dns_p808 | spk_similarity |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| test-clean | 4.36 | 1.45 | 4.31 | 3.95 | 3.13 | 3.77 | 0.984 |
 
 #### Pretrained model
 
@@ -163,9 +163,9 @@ The checkpoint was trained with the paper's own code and converted to the checkp
 `conf/training_lace_soundstream.yaml` is the same configuration written for this recipe.
 It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage with VERSA `signal_metric` and `pseudo_mos`.
 
-| dataset | sdr | si_snr | ci_sdr | utmos | dns_overall | dns_p808 |
-| --- | --- | --- | --- | --- | --- | --- |
-| test-clean | 3.12 | 0.03 | 3.07 | 3.73 | 3.09 | 3.74 |
+| dataset | sdr | si_snr | ci_sdr | utmos | dns_overall | dns_p808 | spk_similarity |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| test-clean | 3.12 | 0.03 | 3.07 | 3.73 | 3.09 | 3.74 | 0.974 |
 
 #### Pretrained model
 
