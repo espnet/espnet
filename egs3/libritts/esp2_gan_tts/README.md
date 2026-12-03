@@ -105,7 +105,7 @@ The recipe as checked in resamples the corpus to 22.05 kHz in `create_dataset`; 
 
 #### Pretrained model
 
-- Model: [`NewGame/libritts_esp2_gan_tts_train_vits_libritts`](https://huggingface.co/NewGame/libritts_esp2_gan_tts_train_vits_libritts)
+- Model: [`espnet/libritts_esp2_gan_tts_train_vits_libritts`](https://huggingface.co/espnet/libritts_esp2_gan_tts_train_vits_libritts)
 
 The model loads directly once you have a speaker embedding for the target voice.
 `spembs` is a SpeechBrain `spkrec-ecapa-voxceleb` embedding (192 values) of a reference recording, the same extractor `compute_xvectors` runs; `build_xvector_extractor` in `egs3/TEMPLATE/esp2_gan_tts/src/app.py` computes it from a `(rate, samples)` pair.
@@ -113,7 +113,7 @@ The model loads directly once you have a speaker embedding for the target voice.
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("NewGame/libritts_esp2_gan_tts_train_vits_libritts")
+model = InferenceModel.from_pretrained("espnet/libritts_esp2_gan_tts_train_vits_libritts")
 audio = model({"text": "He hoped there would be stew for dinner.", "spembs": spembs})["wav"]
 # an Audio: audio.array (float32) at audio.rate (24000)
 ```
