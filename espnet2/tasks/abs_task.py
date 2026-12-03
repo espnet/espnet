@@ -1146,9 +1146,12 @@ class AbsTask(ABC):
             type=float_or_none,
             default=None,
             help="With --chunk_upsampling_factor: each category draws at most "
-            "floor(this * its chunk count) chunks per epoch (>= 1; with a "
-            "fraction some chunks repeat once more); the quota above that goes "
-            "to the other categories by their shares. None: no cap.",
+            "floor(this * its chunk count) chunks per pass of the sampler (>= 1; "
+            "with a fraction some chunks repeat once more); the quota above that "
+            "goes to the other categories by their shares. A pass is one epoch; "
+            "with --num_iters_per_epoch an epoch can be part of a pass or span "
+            "several passes, so a category can then be drawn more often in one "
+            "epoch. None: no cap.",
         )
         group.add_argument(
             "--chunk_discard_short_samples",

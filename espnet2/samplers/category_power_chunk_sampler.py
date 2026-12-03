@@ -26,7 +26,8 @@ def capped_counts(
     """Allocate a total by weights without exceeding repetition caps.
 
     Args:
-        weights: Proportional category weights.
+        weights: Share of each category, summing to 1 (e.g.
+            ``category_power_weights``).
         sizes: Number of chunks in each category.
         total: Total number of chunks to allocate.
         max_repeat: The factor in the floor(max_repeat * size) cap on each

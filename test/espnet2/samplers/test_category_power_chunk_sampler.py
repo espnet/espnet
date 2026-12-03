@@ -77,7 +77,7 @@ def test_max_repeat_one_draws_every_chunk_once():
 def test_capped_counts_uses_multiple_water_filling_steps():
     # Equal initial shares are 13/3. Fixing cap 2 leaves 11/2; fixing cap 4
     # then leaves 7 for the final category.
-    assert capped_counts([1, 1, 1], [1, 2, 10], 13, 2).tolist() == [2, 4, 7]
+    assert capped_counts([1 / 3, 1 / 3, 1 / 3], [1, 2, 10], 13, 2).tolist() == [2, 4, 7]
 
 
 def test_capped_counts_tolerates_float_product_roundoff():
