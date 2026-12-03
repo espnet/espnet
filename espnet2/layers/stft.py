@@ -92,7 +92,7 @@ class Stft(torch.nn.Module, InversibleInterface):
         stft_kwargs["return_complex"] = True
         # NOTE(Jinchuan) CuFFT is not compatible with bfloat16
         waveforms = input.float()
-        if self.center and ilens is not None and bs > 1 and self.n_fft > 1:
+        if self.center and ilens is not None and self.n_fft > 1:
             pad = self.n_fft // 2
             width = waveforms.size(1)
             lengths = ilens.to(device=waveforms.device, dtype=torch.long)

@@ -33,6 +33,13 @@ def test_centered_mixed_lengths_match_singletons(channels):
         singleton, _ = layer(waveforms[index : index + 1, :length])
         torch.testing.assert_close(mixed[index, :frame_count], singleton[0])
         assert torch.count_nonzero(mixed[index, frame_count:]) == 0
+        padded_singleton, padded_frames = layer(
+            waveforms[index : index + 1], lengths[index : index + 1]
+        )
+        torch.testing.assert_close(padded_frames, frames[index : index + 1])
+        torch.testing.assert_close(padded_singleton[0, :frame_count], singleton[0])
+        assert torch.count_nonzero(padded_singleton[0, frame_count:]) == 0
+
         independent_power = independent_power + singleton.square().sum()
 
     mixed_gradient = torch.autograd.grad(mixed.square().sum(), waveforms)[0]
