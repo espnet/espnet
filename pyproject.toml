@@ -151,6 +151,10 @@ train = [
   "datasets",
   "dask[distributed]",
   "dask_jobqueue",
+  # SQL index over omniio dumps (espnet3/components/data/omniio_dataset.py).
+  # 1.1 is the floor: earlier versions ignore file_search_path, which resolves
+  # the queries' relative paths against the dump root.
+  "duckdb>=1.1",
 ]
 # Two of the packages below are ESPnet-maintained forks of projects whose
 # upstream releases do not work here, published to PyPI under their own names:
@@ -326,25 +330,21 @@ mcp = [
 
 dev = [
   "black",
-  "flake8>=3.7.8",
+  "pre-commit",
   "pytest>=7.0.0,<8.4.0",
   "pytest-cov>=2.7.1",
-  "isort",
 ]
 
 test = [
   "espnet[train]",
+  # Keep this version in sync with the Ruff hook in .pre-commit-config.yaml.
+  "ruff==0.17.6",
   "pytest>=7.0.0,<8.4.0",
   "pytest-timeouts>=1.2.1",
   "pytest-pythonpath>=0.7.3",
   "pytest-cov>=2.7.1",
-  "hacking>=2.0.0",
-  "pycodestyle",
   "jsondiff>=2.0.0",
-  "flake8>=3.7.8",
-  "flake8-docstrings>=1.3.1",
   "black",
-  "isort",
   "h5py>=2.10.0",
   "gradio",
   "playwright",
@@ -386,33 +386,69 @@ all = [
 
 
 [tool.ruff]
-# Vendored code (Kaldi utils/steps, the tts1 sid scripts) and docs are not
-# linted. force-exclude applies this to files that pre-commit names one by one.
+# Exclude vendored code (Kaldi utils/steps and the tts1 sid scripts).
+# force-exclude also applies to files that pre-commit names one by one.
 extend-exclude = [
   "egs2/TEMPLATE/asr1/utils",
   "egs2/TEMPLATE/asr1/steps",
   "egs2/TEMPLATE/tts1/sid",
-  "doc",
 ]
 force-exclude = true
+line-length = 88
 
 [tool.ruff.lint]
 # Rules are added a group at a time, after the tree passes them.
-#   E4, E7, E9: import placement, statements, syntax errors (ruff's default E)
+#   E, W: pycodestyle. E203 and E231 conflict with black's formatting.
 #   F: pyflakes, including undefined names in __all__ (F822)
+#   I: isort import sorting, replacing the standalone isort hook.
 #   PLE: pylint errors, including non-string items in __all__ (PLE0604)
-#   B005, B011, B015, B018, B020, B034: bugbear rules for code that does not
-#     do what it reads as (lstrip with a word, assert False under -O, a
-#     comparison or expression whose result is dropped, a loop variable
-#     that rebinds its iterable, re.sub/re.split count or flags passed by
-#     position); B017: pytest.raises(Exception)
+#   B002-B005, B011-B022, B025-B026, B029-B035, B039: bugbear rules for code
+#     that does not do what it reads as (lstrip with a word, assert False
+#     under -O, return/break/continue in finally, duplicate except/set/dict
+#     keys, expression whose result is dropped, loop variable rebinding its
+#     iterable, re.sub/re.split positional count/flags, mutable ContextVar,
+#     etc.); B017: pytest.raises(Exception).
+#   ASYNC, COM818, N804, N805, NPY001, NPY003, NPY201, PGH005, PIE796,
+#     PLW0177, PLW1508, PYI016, RUF006, RUF008, RUF016, RUF018, RUF027,
+#     RUF030, T10, YTT: targeted bug-class rules (NumPy 2.0 removed aliases,
+#     stray debuggers, method receiver bugs, missing f-string prefixes outside
+#     Hydra configs, print() in assert, NaN identity checks, non-str environ
+#     defaults, duplicate enum/union members, bare 1-tuples, invalid mock
+#     assertions, sys.version pitfalls, async bugs).
+#   D: pydocstyle, in full for espnet3 and splet only (pep257 rules plus
+#     D212), as flake8-docstrings was. In espnet2, test and utils only the
+#     docstring layout rules that flake8's hacking plugin enforced: D205,
+#     D209, D210, D212 (see per-file-ignores).
+#   UP005, UP026: deprecated unittest aliases and the mock backport, as
+#     hacking's H213 and H216 required.
 # E741 (a variable named l, O or I) is a naming style rule and stays off.
 # preview makes F822 check __init__.py too. It also reports a submodule named
 # in a package's __all__, which star-import does load: mark that name with
 # `# noqa: F822`.
 preview = true
 select = [
-  "E4", "E7", "E9", "F", "PLE",
-  "B005", "B011", "B015", "B017", "B018", "B020", "B034",
+  "E", "W", "F", "I", "PLE",
+  "B002", "B003", "B004", "B005", "B011", "B012", "B013", "B014", "B015",
+  "B016", "B017", "B018", "B019", "B020", "B021", "B022", "B025", "B026",
+  "B029", "B030", "B031", "B032", "B033", "B034", "B035", "B039",
+  "ASYNC", "COM818", "N804", "N805", "NPY001", "NPY003", "NPY201",
+  "PGH005", "PIE796", "PLW0177", "PLW1508", "PYI016",
+  "RUF006", "RUF008", "RUF016", "RUF018", "RUF027", "RUF030",
+  "T10", "YTT",
+  "D1", "D200", "D201", "D202", "D204", "D205", "D206", "D207", "D208",
+  "D209", "D210", "D211", "D212", "D3", "D400", "D401", "D402", "D403",
+  "D412", "D414", "D418", "D419",
+  "UP005", "UP026",
 ]
-ignore = ["E741"]
+ignore = ["E203", "E231", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Apply docstring rules to documentation scripts, packages, tests and utils.
+"!{doc,espnet2,espnet3,splet,test,utils}/**" = ["D"]
+# Outside espnet3 and splet, only D205, D209, D210 and D212 apply.
+"!{espnet3,splet}/**" = [
+  "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
+  "D3", "D4",
+]
+# OmegaConf/Hydra ${var} interpolations look like unprefixed {var} f-strings.
+"{espnet3,egs3,test/egs3,test/espnet3}/**" = ["RUF027"]

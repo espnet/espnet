@@ -153,8 +153,9 @@ Models published on Zenodo are legacy. To port one to the Hub, run
       your machine
 - [ ] code style is clean: `pre-commit run --all-files`
 
-`black` and `isort` are applied automatically by `pre-commit.ci`, so formatting alone will
-not block your PR. Running `pre-commit` yourself just avoids the extra commit.
+`black` is applied automatically by `pre-commit.ci`, and `ruff` checks import
+sorting as well as lint rules. Running `pre-commit` yourself avoids the extra
+commit.
 
 ESPnet3 recipes (`egs3`) have no `db.sh`, `cmd.sh` or shared shell stages; the equivalent
 settings live in the recipe's `conf/*.yaml`. The rest of the checklist still applies.
@@ -213,8 +214,8 @@ You can run the test suite with [pytest](https://docs.pytest.org/en/latest/) and
 [coverage](https://pytest-cov.readthedocs.io/en/latest/reporting.html) by
 
 ``` console
-$ ./ci/test_python_espnet2.sh   # pycodestyle, pytest test/espnet2, coverage
-$ ./ci/test_python_espnet3.sh   # flake8, pycodestyle, pytest test/espnet3, coverage
+$ ./ci/test_python_espnet2.sh   # ruff, pytest test/espnet2, coverage
+$ ./ci/test_python_espnet3.sh   # ruff, pytest test/espnet3, coverage
 ```
 
 Each script also runs the style checks, so a green run locally means the same checks pass in
@@ -293,7 +294,8 @@ ${python} run.py \
 
 ### 5.1 Configuration files
 
-- [setup.cfg](setup.cfg) configures pytest, flake8, and isort.
+- [setup.cfg](setup.cfg) configures pytest.
+- [pyproject.toml](pyproject.toml) configures ruff under `[tool.ruff]`.
 - [.github/workflows](.github/workflows/) configures GitHub Actions (unit tests,
   integration tests).
 - [codecov.yml](codecov.yml) configures CodeCov (code coverage).

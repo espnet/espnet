@@ -232,3 +232,14 @@ def test_rir_delay_of_a_multichannel_rir(tmp_path, per_channel, expected):
         corr = [np.dot(out[k:, ch], speech[: 1600 - k]) for k in range(64)]
         shifts.append(int(np.argmax(corr)))
     assert shifts == expected
+
+
+def test_common_preprocessor_invalid_noise_db_range(tmp_path):
+    noise_scp = tmp_path / "noise.scp"
+    noise_scp.write_text("n1 dummy.wav\n")
+    with pytest.raises(ValueError, match="Format error: '1_2_3'"):
+        CommonPreprocessor(
+            train=True,
+            noise_scp=str(noise_scp),
+            noise_db_range="1_2_3",
+        )

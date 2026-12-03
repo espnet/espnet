@@ -712,13 +712,12 @@ def test_collect_stats_builds_a_data_organizer_without_training_mode(
 
     Training mode, and with it the augmentation, is applied only on request.
     """
+    import espnet3.components.data.data_organizer as data_organizer_module
     from test.espnet3.components.data.test_data_organizer import (
         ESPNET_TRAIN_FLAG_PREPROCESSOR_TARGET,
         DummyDataset,
         _entry,
     )
-
-    import espnet3.components.data.data_organizer as data_organizer_module
 
     monkeypatch.setattr(
         data_organizer_module,
