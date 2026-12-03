@@ -1,10 +1,7 @@
 """Parallel beam search module for online simulation."""
 
 import logging
-from typing import Any  # noqa: H301
-from typing import Dict  # noqa: H301
-from typing import List  # noqa: H301
-from typing import Tuple  # noqa: H301
+from typing import Any, Dict, List, Tuple
 
 import torch
 
@@ -390,6 +387,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         """Recognize one block."""
         # extend states for ctc
         self.extend(h, self.running_hyps)
+        local_ended_hyps = []
         while self.process_idx < maxlen:
             logging.debug("position " + str(self.process_idx))
             best = self.search(self.running_hyps, h)
@@ -461,11 +459,6 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         if is_final:
             return self.assemble_hyps(self.ended_hyps)
         else:
-            try:
-                local_ended_hyps
-            except Exception:
-                local_ended_hyps = []
-
             for hyp in self.ended_hyps:
                 local_ended_hyps.append(hyp)
             rets = self.assemble_hyps(local_ended_hyps)

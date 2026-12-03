@@ -1,5 +1,5 @@
-"""
-Trainer module for speaker recognition.
+"""Trainer module for speaker recognition.
+
 In speaker recognition (embedding extractor training/inference),
 calculating validation loss in closed set is not informative since
 generalization in unseen utterances from known speakers are good in most cases.
@@ -12,7 +12,6 @@ from typing import Dict, Iterable
 import numpy as np
 import torch
 import torch.nn.functional as F
-import torch.optim
 from typeguard import typechecked
 
 from espnet2.torch_utils.device_funcs import to_device
@@ -185,7 +184,7 @@ class SpkTrainer(Trainer):
                 raise ValueError(f"{_l}, {type(_l)}")
         trg_mean = float(np.mean(scores_trg))
         trg_std = float(np.std(scores_trg))
-        nontrg_mean = float(np.std(scores_nontrg))
+        nontrg_mean = float(np.mean(scores_nontrg))
         nontrg_std = float(np.std(scores_nontrg))
 
         # exception for collect_stats.

@@ -86,7 +86,12 @@ class CodecPackedContents(PackedContents):
     yaml_files = ["train_config"]
 
 
-class AudioMetricPackedContents(PackedContents):
+class TokPackedContents(PackedContents):
+    files = ["model_file"]
+    yaml_files = ["train_config"]
+
+
+class AqaPackedContents(PackedContents):
     files = ["model_file"]
     yaml_files = ["train_config"]
 
@@ -119,9 +124,9 @@ def get_parser() -> argparse.ArgumentParser:
         ("spk", SpkPackedContents),
         ("lid", LIDPackedContents),
         ("codec", CodecPackedContents),
+        ("tok", TokPackedContents),
         ("cls", ClassificationPackedContents),
-        ("audio_metric", AudioMetricPackedContents),
-        ("universa", AudioMetricPackedContents),
+        ("aqa", AqaPackedContents),
     ]:
         parser_asr = subparsers.add_parser(
             name,

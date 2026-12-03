@@ -22,9 +22,7 @@ from typing import List
 import librosa
 import numpy as np
 import soundfile as sf
-import torch
 from discrete_speech_metrics import SpeechBERTScore
-from scipy import spatial
 
 
 def find_files(
@@ -152,9 +150,9 @@ def main():
         gt_x, gt_fs = sf.read(gt_path, dtype="int16")
 
         if gt_fs != SR:
-            gt_x = librosa.resample(gt_x.astype(np.float), gt_fs, SR)
+            gt_x = librosa.resample(gt_x.astype(float), orig_sr=gt_fs, target_sr=SR)
         if gen_fs != SR:
-            gen_x = librosa.resample(gen_x.astype(np.float), gen_fs, SR)
+            gen_x = librosa.resample(gen_x.astype(float), orig_sr=gen_fs, target_sr=SR)
 
         # Amp Normalization -1 ~ 1
         gen_amax = np.amax(np.absolute(gen_x))

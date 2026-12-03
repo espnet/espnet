@@ -21,6 +21,40 @@ def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
 
 
+def test_get_parser_transducer_conf():
+    base = [
+        "--output_dir",
+        "out",
+        "--data_path_and_name_and_type",
+        "wav.scp,speech,sound",
+    ]
+    args = get_parser().parse_args(base)
+    assert args.transducer_conf is None
+
+    args = get_parser().parse_args(
+        base + ["--transducer_conf", "{search_type: tsd, max_sym_exp: 3}"]
+    )
+    assert args.transducer_conf == {"search_type": "tsd", "max_sym_exp": 3}
+
+
+def test_get_parser_hugging_face_decoder_conf():
+    base = [
+        "--output_dir",
+        "out",
+        "--data_path_and_name_and_type",
+        "wav.scp,speech,sound",
+    ]
+    args = get_parser().parse_args(base)
+    assert args.hugging_face_decoder_conf == {}
+
+    args = get_parser().parse_args(
+        base
+        + ["--hugging_face_decoder_conf", "num_beams=4"]
+        + ["--hugging_face_decoder_conf", "max_new_tokens=32"]
+    )
+    assert args.hugging_face_decoder_conf == {"num_beams": 4, "max_new_tokens": 32}
+
+
 def test_main():
     with pytest.raises(SystemExit):
         main()
@@ -283,6 +317,44 @@ def asr_config_file_streaming(tmp_path: Path, token_list):
     return tmp_path / "asr_streaming" / "config.yaml"
 
 
+@pytest.mark.parametrize("speech_length", [16000, 16050])
+@pytest.mark.parametrize("chunk", [128, 205, 410, 640, 1000, 1600])
+@pytest.mark.parametrize(
+    "n_fft,win_length,hop_length", [(512, 512, 128), (512, 400, 160), (256, 256, 128)]
+)
+def test_Speech2Text_streaming_frontend(
+    asr_config_file_streaming, chunk, n_fft, win_length, hop_length, speech_length
+):
+    config = yaml.safe_load(asr_config_file_streaming.read_text())
+    config["frontend"] = "default"
+    config["encoder_conf"] = dict(look_ahead=16, hop_size=16, block_size=40)
+    config["frontend_conf"] = dict(
+        n_fft=n_fft, win_length=win_length, hop_length=hop_length
+    )
+    config["normalize"] = None
+    asr_config_file_streaming.write_text(yaml.safe_dump(config))
+    speech2text = Speech2TextStreaming(
+        asr_train_config=asr_config_file_streaming, beam_size=1
+    )
+    speech = torch.randn(speech_length, generator=torch.Generator().manual_seed(0))
+    with torch.no_grad():
+        offline, _ = speech2text.asr_model._extract_feats(
+            speech[None], torch.tensor([speech.numel()])
+        )
+        feats, states = [], None
+        for start in range(0, speech.numel(), chunk):
+            feat, _, states = speech2text.apply_frontend(
+                speech[start : start + chunk],
+                states,
+                is_final=start + chunk >= speech.numel(),
+            )
+            if feat is not None:
+                feats.append(feat)
+    streamed = torch.cat(feats, dim=1)
+    assert streamed.shape == offline.shape
+    torch.testing.assert_close(streamed, offline, rtol=0, atol=1e-5)
+
+
 @pytest.mark.execution_timeout(20)
 def test_Speech2Text_streaming_from_pretrained(asr_config_file_streaming):
     with open(asr_config_file_streaming, "r", encoding="utf-8") as f:
@@ -337,6 +409,38 @@ def test_Speech2Text_streaming_from_pretrained_tag(
     )
     assert isinstance(speech2text, Speech2TextStreaming)
     assert speech2text.beam_search.beam_size == 1
+
+
+@pytest.mark.execution_timeout(20)
+def test_Speech2Text_streaming_over_a_built_model(asr_config_file_streaming):
+    """asr_model + asr_train_args in place of the files: the same decoder."""
+    with open(asr_config_file_streaming, "r", encoding="utf-8") as f:
+        asr_train_config = yaml.full_load(f.read())
+    asr_train_config["frontend"] = "default"
+    asr_train_config["encoder_conf"] = {
+        "look_ahead": 16,
+        "hop_size": 16,
+        "block_size": 40,
+    }
+    with open(asr_config_file_streaming, "w", encoding="utf-8") as f:
+        yaml.dump(asr_train_config, f)
+    from_files = Speech2TextStreaming(
+        asr_train_config=asr_config_file_streaming, beam_size=1
+    )
+    over_model = Speech2TextStreaming(
+        asr_model=from_files.asr_model,
+        asr_train_args=from_files.asr_train_args,
+        beam_size=1,
+    )
+    assert over_model.asr_model is from_files.asr_model
+    speech = np.random.randn(6000)
+    expected = from_files(speech, is_final=True)
+    actual = over_model(speech, is_final=True)
+    assert [r[2] for r in actual] == [r[2] for r in expected]
+    with pytest.raises(ValueError, match="asr_train_config, or asr_model"):
+        Speech2TextStreaming(beam_size=1)
+    with pytest.raises(ValueError, match="needs its asr_train_args"):
+        Speech2TextStreaming(asr_model=from_files.asr_model)
 
 
 @pytest.mark.execution_timeout(20)
@@ -934,3 +1038,29 @@ def test_Speech2Text_list_input_falls_back_without_batch_beam_search(
     assert [r[0][0] for r in results] == [speech2text(s)[0][0] for s in speech]
     notes = [r for r in caplog.records if "one at a time" in r.getMessage()]
     assert len(notes) == 1, "warned once, not per call"
+
+
+def test_Speech2Text_batch_decode_accepts_numpy_and_lists(asr_config_file_transformer):
+    """A padded numpy array or a list of utterances decodes like the tensor."""
+    batched = Speech2Text(
+        asr_train_config=asr_config_file_transformer, beam_size=2, batch_size=3
+    )
+    lengths = [16000, 12000, 20000]
+    padded = torch.zeros(len(lengths), max(lengths))
+    for i, n in enumerate(lengths):
+        padded[i, :n] = torch.randn(n)
+    expected = batched.batch_decode(padded, torch.tensor(lengths))
+
+    from_numpy = batched.batch_decode(padded.numpy(), np.array(lengths))
+    from_list = batched.batch_decode(
+        [padded[i, :n].numpy() for i, n in enumerate(lengths)]
+    )
+    with_int_lengths = batched.batch_decode(padded, lengths)
+    with_numpy_ints = batched.batch_decode(padded, [np.int64(x) for x in lengths])
+    for actual in (from_numpy, from_list, with_int_lengths, with_numpy_ints):
+        assert len(actual) == len(expected)
+        for exp, act in zip(expected, actual):
+            assert [e[1] for e in exp] == [a[1] for a in act]
+            np.testing.assert_allclose(
+                [float(e[3].score) for e in exp], [float(a[3].score) for a in act]
+            )

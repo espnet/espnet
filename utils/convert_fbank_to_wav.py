@@ -82,7 +82,7 @@ def griffin_lim(spc, n_fft, n_shift, win_length, window="hann", n_iters=100):
             "if you want to use fast Griffin-Lim, please update librosa via "
             "`source ./path.sh && pip install librosa==0.7.0`."
         )
-        cspc = np.abs(spc).astype(np.complex).T
+        cspc = np.abs(spc).astype(complex).T
         angles = np.exp(2j * np.pi * np.random.rand(*cspc.shape))
         y = librosa.istft(cspc * angles, n_shift, win_length, window=window)
         for i in range(n_iters):

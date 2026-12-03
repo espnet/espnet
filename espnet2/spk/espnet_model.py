@@ -179,4 +179,8 @@ class ESPnetSpeakerModel(AbsESPnetModel):
         **kwargs,
     ) -> Dict[str, torch.Tensor]:
         feats, feats_lengths = self.extract_feats(speech, speech_lengths)
-        return {"feats": feats}
+        # collect_stats extracts each utterance on its own, so the frame counts
+        # differ between calls; without a frontend the feats are the samples.
+        if feats_lengths is None:
+            feats_lengths = speech_lengths
+        return {"feats": feats, "feats_lengths": feats_lengths}
