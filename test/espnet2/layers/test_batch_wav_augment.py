@@ -1,3 +1,4 @@
+import inspect
 import logging
 
 import numpy as np
@@ -1875,3 +1876,14 @@ def test_clipping_on_an_accelerator(device):
     acc = aug.apply(speech.to(device), valid.to(device), draws)
     assert acc.device.type == device
     torch.testing.assert_close(acc.cpu(), cpu, rtol=0, atol=1e-6)
+
+
+def test_clipping_options_come_after_the_existing_parameters():
+    """The new options are appended, so positional callers keep their meaning."""
+    names = list(inspect.signature(BatchWavAugment).parameters)
+    assert names[-4:] == [
+        "additive_weighting",
+        "clipping_apply_prob",
+        "clipping_min_quantile_range",
+        "clipping_max_quantile_range",
+    ]

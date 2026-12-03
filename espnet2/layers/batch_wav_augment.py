@@ -216,16 +216,16 @@ class BatchWavAugment(torch.nn.Module):
             utterance; at most fs / 2 (8000 at 16 kHz, where the filter keeps the
             full band).
         lowpass_transition_hz: Width in Hz of its raised-cosine transition.
-        clipping_apply_prob: Probability of quantile clipping each utterance.
-        clipping_min_quantile_range: Range of lower quantiles, ``"low_high"``,
-            drawn per utterance.
-        clipping_max_quantile_range: Range of upper quantiles, ``"low_high"``,
-            drawn per utterance.
         additive_weighting: How a recording of the noise or music bank is drawn.
             "file" (default): every recording equally likely, as
             CommonPreprocessor does. "duration": in proportion to its length,
             so every second of the bank is equally likely and a few long
             recordings are not drawn as rarely as each of many short ones.
+        clipping_apply_prob: Probability of quantile clipping each utterance.
+        clipping_min_quantile_range: Range of lower quantiles, ``"low_high"``,
+            drawn per utterance.
+        clipping_max_quantile_range: Range of upper quantiles, ``"low_high"``,
+            drawn per utterance.
     """
 
     def __init__(
@@ -256,9 +256,6 @@ class BatchWavAugment(torch.nn.Module):
         lowpass_apply_prob: float = 0.0,
         lowpass_cutoff_range: str = "3400_8000",
         lowpass_transition_hz: float = 200.0,
-        clipping_apply_prob: float = 0.0,
-        clipping_min_quantile_range: str = "0.0_0.1",
-        clipping_max_quantile_range: str = "0.9_1.0",
         noise_pool: Optional[str] = None,
         noise_pool_hours=None,
         music_pool: Optional[str] = None,
@@ -268,6 +265,9 @@ class BatchWavAugment(torch.nn.Module):
         rotate_log: Optional[str] = None,
         rotate_pin_memory: bool = False,
         additive_weighting: str = "file",
+        clipping_apply_prob: float = 0.0,
+        clipping_min_quantile_range: str = "0.0_0.1",
+        clipping_max_quantile_range: str = "0.9_1.0",
     ):
         """Check the options; the lists and pools are read at the first step."""
         super().__init__()
