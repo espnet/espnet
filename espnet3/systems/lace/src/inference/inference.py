@@ -18,7 +18,7 @@ Example:
 
         >>> from espnet3.publication import InferenceModel
         >>> model = InferenceModel.from_pretrained(
-        ...     "NewGame/libritts_lace_dac", rate=0.25
+        ...     "espnet/libritts_lace_dac", rate=0.25
         ... )
         >>> model("utt.wav")["resyn_audio"].rate
         24000

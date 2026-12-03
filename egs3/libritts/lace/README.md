@@ -117,12 +117,12 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 
 #### Pretrained model
 
-- Model: [`NewGame/libritts_lace_dac`](https://huggingface.co/NewGame/libritts_lace_dac)
+- Model: [`espnet/libritts_lace_dac`](https://huggingface.co/espnet/libritts_lace_dac)
 
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("NewGame/libritts_lace_dac", rate=0.5)
+model = InferenceModel.from_pretrained("espnet/libritts_lace_dac", rate=0.5)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
@@ -143,12 +143,12 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 
 #### Pretrained model
 
-- Model: [`NewGame/libritts_lace_encodec`](https://huggingface.co/NewGame/libritts_lace_encodec)
+- Model: [`espnet/libritts_lace_encodec`](https://huggingface.co/espnet/libritts_lace_encodec)
 
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("NewGame/libritts_lace_encodec", rate=0.5)
+model = InferenceModel.from_pretrained("espnet/libritts_lace_encodec", rate=0.5)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
@@ -169,12 +169,12 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 
 #### Pretrained model
 
-- Model: [`NewGame/libritts_lace_soundstream`](https://huggingface.co/NewGame/libritts_lace_soundstream)
+- Model: [`espnet/libritts_lace_soundstream`](https://huggingface.co/espnet/libritts_lace_soundstream)
 
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("NewGame/libritts_lace_soundstream", rate=0.5)
+model = InferenceModel.from_pretrained("espnet/libritts_lace_soundstream", rate=0.5)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
