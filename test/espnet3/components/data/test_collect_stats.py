@@ -13,6 +13,7 @@ from espnet3.components.data.collect_stats import (
     _build_model,
     _chunk_indices,
     _instantiate_dataset,
+    _select_utterance,
     collect_stats,
     collect_stats_batch,
 )
@@ -152,6 +153,60 @@ class NoCollectModel:
 
     def eval(self):
         return self
+
+
+class PaddingSensitiveDataset:
+    """Variable-length sequences in deliberately non-key-sorted order."""
+
+    def __init__(self):
+        self.keys = ["utt-c", "utt-a", "utt-d", "utt-b"]
+        self.values = [
+            torch.tensor([3.0, 5.0, 7.0]),
+            torch.tensor([11.0]),
+            torch.tensor([13.0, 17.0, 19.0, 23.0]),
+            torch.tensor([29.0, 31.0]),
+        ]
+        self.use_espnet_preprocessor = True
+
+    def __len__(self):
+        return len(self.keys)
+
+    def __getitem__(self, idx):
+        return self.keys[idx], {"x": self.values[idx]}
+
+
+class PaddingSensitiveOrganizer:
+    """Expose padding-sensitive train and valid datasets to Hydra."""
+
+    def __init__(self):
+        self.train = PaddingSensitiveDataset()
+        self.valid = PaddingSensitiveDataset()
+
+
+class PaddingSensitiveCollate:
+    """Pad sequences with -1 and provide the matching x_lengths tensor."""
+
+    def __call__(self, items):
+        uids = [uid for uid, _ in items]
+        lengths = torch.tensor([len(sample["x"]) for _, sample in items])
+        x = torch.full((len(items), int(lengths.max())), -1.0)
+        for batch_idx, (_, sample) in enumerate(items):
+            x[batch_idx, : lengths[batch_idx]] = sample["x"]
+        return uids, {"x": x, "x_lengths": lengths}
+
+
+class PaddingSensitiveModel:
+    """Make each output frame depend on the following input frame."""
+
+    def to(self, device):
+        return self
+
+    def eval(self):
+        return self
+
+    def collect_feats(self, x, x_lengths):
+        following = torch.cat((x[:, 1:], torch.zeros_like(x[:, :1])), dim=1)
+        return {"mel": x + following, "mel_lengths": x_lengths}
 
 
 # ---------------------------------------
@@ -344,6 +399,95 @@ def test_collect_stats_batch_rejects_conflicting_kwargs():
         )
 
 
+def test_select_utterance_trims_batched_tensors_and_preserves_other_values():
+    metadata = {"source": "test"}
+    scalar = torch.tensor(3.0)
+    batch = {
+        "x": torch.arange(8.0).reshape(2, 4),
+        "x_lengths": torch.tensor([4, 3]),
+        "speaker": torch.tensor([[7], [9]]),
+        "durations": torch.tensor([5, 6]),
+        "durations_lengths": torch.tensor([1, 1]),
+        "metadata": metadata,
+        "scalar": scalar,
+    }
+
+    selected = _select_utterance(batch, 1, 2)
+
+    assert selected["x"].tolist() == [[4.0, 5.0, 6.0]]
+    assert selected["x_lengths"].tolist() == [3]
+    assert selected["speaker"].tolist() == [[9]]
+    # A per-utterance value without a time dimension is only sliced.
+    assert selected["durations"].tolist() == [6]
+    assert selected["metadata"] is metadata
+    assert selected["scalar"] is scalar
+
+
+def _aggregate_padding_sensitive_batches(groups):
+    dataset = PaddingSensitiveDataset()
+    aggregated = {
+        "sum": np.float64(0.0),
+        "sq": np.float64(0.0),
+        "count": 0,
+    }
+    for group in groups:
+        stats, _ = collect_stats_batch(
+            group,
+            model=PaddingSensitiveModel(),
+            dataset=dataset,
+            collate_fn=PaddingSensitiveCollate(),
+            device=torch.device("cpu"),
+        )
+        aggregated["sum"] += stats["mel"]["sum"]
+        aggregated["sq"] += stats["mel"]["sq"]
+        aggregated["count"] += stats["mel"]["count"]
+    return aggregated
+
+
+def test_collect_stats_batch_is_independent_of_padding_and_batch_grouping():
+    dataset = PaddingSensitiveDataset()
+    groupings = [
+        [[0, 1, 2, 3]],
+        [[0], [1], [2], [3]],
+        [[0, 2], [1, 3]],
+    ]
+    results = [_aggregate_padding_sensitive_batches(groups) for groups in groupings]
+
+    expected_frames = []
+    for x in dataset.values:
+        expected_frames.extend((x + torch.cat((x[1:], x.new_zeros(1)))).tolist())
+    expected = np.asarray(expected_frames, dtype=np.float64)
+    for result in results:
+        np.testing.assert_allclose(result["sum"], expected.sum(), rtol=0, atol=1e-12)
+        np.testing.assert_allclose(
+            result["sq"], (expected**2).sum(), rtol=0, atol=1e-12
+        )
+        assert result["count"] == len(expected)
+
+
+def test_collect_stats_batch_accumulates_in_float64_without_precision_loss():
+    class PrecisionDataset:
+        use_espnet_preprocessor = True
+
+        def __init__(self):
+            self.values = [torch.tensor([1e8]), torch.tensor([1.0])]
+
+        def __getitem__(self, idx):
+            return f"precision-{idx}", {"x": self.values[idx]}
+
+    stats, _ = collect_stats_batch(
+        [0, 1],
+        model=PaddingSensitiveModel(),
+        dataset=PrecisionDataset(),
+        collate_fn=PaddingSensitiveCollate(),
+        device=torch.device("cpu"),
+    )
+
+    assert stats["mel"]["sum"].dtype == np.float64
+    assert stats["mel"]["sq"].dtype == np.float64
+    assert stats["mel"]["sum"] == np.float64(100000001.0)
+
+
 def test_collect_stats_batch_unwraps_collator_pairs():
     """Enhancement-style datasets set use_espnet_collator without a preprocessor.
 
@@ -479,6 +623,61 @@ def test_collect_stats_entrypoint_valid(tmp_path: Path, use_parallel):
     for k in ["mel", "mel_lengths"]:
         assert (mode_dir / f"{k}_stats.npz").exists()
         assert (mode_dir / "collect_feats" / f"{k}.scp").exists()
+
+
+@pytest.mark.execution_timeout(30)
+def test_parallel_collect_stats_is_batch_independent_and_sorts_outputs(tmp_path: Path):
+    model_cfg = OmegaConf.create({"_target_": f"{__name__}.PaddingSensitiveModel"})
+    dataset_cfg = OmegaConf.create(
+        {"_target_": f"{__name__}.PaddingSensitiveOrganizer"}
+    )
+    dataloader_cfg = OmegaConf.create(
+        {
+            "train": {},
+            "valid": {},
+            "collate_fn": {"_target_": f"{__name__}.PaddingSensitiveCollate"},
+        }
+    )
+    mode_dirs = []
+    for batch_size in (1, 3):
+        output_dir = tmp_path / f"batch-{batch_size}"
+        collect_stats(
+            model_config=model_cfg,
+            dataset_config=dataset_cfg,
+            dataloader_config=dataloader_cfg,
+            mode="train",
+            output_dir=output_dir,
+            parallel_config=make_parallel_cfg(n_workers=2),
+            write_collected_feats=True,
+            batch_size=batch_size,
+        )
+        mode_dirs.append(output_dir / "train")
+
+    reference = np.load(mode_dirs[0] / "mel_stats.npz")
+    for mode_dir in mode_dirs:
+        actual = np.load(mode_dir / "mel_stats.npz")
+        assert actual["sum"].dtype == np.float64
+        assert actual["sum_square"].dtype == np.float64
+        np.testing.assert_allclose(actual["sum"], reference["sum"], rtol=0, atol=1e-12)
+        np.testing.assert_allclose(
+            actual["sum_square"], reference["sum_square"], rtol=0, atol=1e-12
+        )
+        assert actual["count"] == reference["count"]
+
+        shape_lines = (mode_dir / "mel_shape").read_text().splitlines()
+        assert [line.split()[0] for line in shape_lines] == sorted(
+            line.split()[0] for line in shape_lines
+        )
+
+        scp_lines = (mode_dir / "collect_feats" / "mel.scp").read_text().splitlines()
+        assert [line.split()[0] for line in scp_lines] == sorted(
+            line.split()[0] for line in scp_lines
+        )
+        arrays = {key: np.load(path) for key, path in map(str.split, scp_lines)}
+        dataset = PaddingSensitiveDataset()
+        for key, x in zip(dataset.keys, dataset.values):
+            expected = x + torch.cat((x[1:], x.new_zeros(1)))
+            np.testing.assert_array_equal(arrays[key], expected.numpy())
 
 
 @pytest.mark.parametrize("flag", [True, False])
@@ -671,7 +870,7 @@ def test_collect_stats_batch_records_text_shapes():
     assert [shape_info["text"][f"utt{i:03d}"] for i in range(3)] == ["2", "3", "4"]
     assert [shape_info["speech"][f"utt{i:03d}"] for i in range(3)] == ["8", "16", "24"]
     # feats_shape still comes from collect_feats, in frames x dim.
-    assert shape_info["feats"]["utt000"] == "12,4"
+    assert shape_info["feats"]["utt000"] == "4,4"
     # Statistics remain feats-only.
     assert set(stats) == {"feats", "feats_lengths"}
 
