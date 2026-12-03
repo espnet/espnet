@@ -1,0 +1,43 @@
+##### ASVSPOOF5 ADDITION: this file is not provided by TEMPLATE/cls1; reused from cls_beta. #####
+# Frozen WavLM Base+ frontend; existing ESPnet classification backend.
+##### TRAINING: beta hyperparameters copied unchanged. #####
+batch_type: folded
+batch_size: 16
+max_epoch: 20
+patience: null
+num_workers: 4
+use_amp: true
+log_interval: 100
+optim: adam
+optim_conf:
+    lr: 0.0003
+scheduler: warmuplr
+scheduler_conf:
+    warmup_steps: 2000
+##### CHECKPOINT SELECTION: training loss, even with dev validation enabled. #####
+best_model_criterion:
+- [train, loss, min]
+keep_nbest_models: 1
+num_att_plot: 0
+##### FRONTEND: frozen WavLM Base+, existing S3PRL interface. #####
+frontend: s3prl
+frontend_conf:
+    frontend_conf:
+        upstream: wavlm_base_plus
+    download_dir: ./hub
+    multilayer_feature: true
+freeze_param:
+- frontend.upstream
+##### BACKEND: existing Transformer encoder and multi-class classification model. #####
+encoder: transformer
+encoder_conf:
+    output_size: 128
+    attention_heads: 4
+    linear_units: 1024
+    num_blocks: 4
+    dropout_rate: 0.1
+    input_layer: linear
+model_conf:
+    classification_type: multi-class
+    log_epoch_metrics: true
+##### END ASVSPOOF5 CONFIG; all parameter values remain unchanged. #####
