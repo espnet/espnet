@@ -4,6 +4,7 @@ import argparse
 import functools
 import itertools
 import logging
+import math
 import os
 import sys
 import tempfile
@@ -1141,6 +1142,15 @@ class AbsTask(ABC):
             "every category the same share. None: every chunk once.",
         )
         group.add_argument(
+            "--chunk_max_repeat",
+            type=float_or_none,
+            default=None,
+            help="With --chunk_upsampling_factor: each category draws at most "
+            "floor(this * its chunk count) chunks per epoch (>= 1; with a "
+            "fraction some chunks repeat once more); the quota above that goes "
+            "to the other categories by their shares. None: no cap.",
+        )
+        group.add_argument(
             "--chunk_discard_short_samples",
             type=str2bool,
             default=True,
@@ -1972,6 +1982,8 @@ class AbsTask(ABC):
         else:
             iterator_type = args.iterator_type
 
+        cls._check_chunk_max_repeat(args, iter_options)
+
         if (
             iter_options.train
             and iterator_type != "chunk"
@@ -2294,8 +2306,26 @@ class AbsTask(ABC):
             )
 
     @staticmethod
+    def _check_chunk_max_repeat(args, iter_options):
+        """Validate --chunk_max_repeat for a training iterator."""
+        max_repeat = getattr(args, "chunk_max_repeat", None)
+        if not iter_options.train or max_repeat is None:
+            return
+        if not (math.isfinite(max_repeat) and max_repeat >= 1):
+            raise ValueError(
+                f"--chunk_max_repeat must be a finite number >= 1: {max_repeat}"
+            )
+        if getattr(args, "chunk_upsampling_factor", None) is None:
+            raise ValueError("--chunk_max_repeat needs --chunk_upsampling_factor")
+
+    @staticmethod
     def _category_power_chunk_sampler(
-        chunks, upsampling_factor: float, seed: int, iter_options, mode: str
+        chunks,
+        upsampling_factor: float,
+        max_repeat: Optional[float],
+        seed: int,
+        iter_options,
+        mode: str,
     ):
         """CategoryPowerChunkSampler over the chunks (--chunk_upsampling_factor)."""
         utt2category_file = (
@@ -2319,12 +2349,15 @@ class AbsTask(ABC):
             seed=seed,
             rank=rank,
             world_size=world_size,
+            max_repeat=max_repeat,
         )
         for category, (n, m) in sampler.category_counts().items():
             logging.info(f"[{mode}] category {category}: {n} chunks, {m} per epoch")
         logging.info(
             f"[{mode}] {len(chunks)} chunks drawn per epoch with upsampling factor "
-            f"{upsampling_factor}, {len(sampler)} mini-batches"
+            f"{upsampling_factor}, "
+            f"max repeat {max_repeat}, "
+            f"{len(sampler)} mini-batches"
         )
         return sampler
 
@@ -2375,9 +2408,10 @@ class AbsTask(ABC):
         if len(chunks) == 0:
             raise RuntimeError(f"no sequence is {W} samples or longer: {mode}")
         beta = getattr(args, "chunk_upsampling_factor", None)
+        max_repeat = getattr(args, "chunk_max_repeat", None)
         if beta is not None and iter_options.train:
             batches = cls._category_power_chunk_sampler(
-                chunks, beta, args.seed, iter_options, mode
+                chunks, beta, max_repeat, args.seed, iter_options, mode
             )
         else:
             # the split of UnsortedBatchSampler (drop_last=False)
@@ -2440,6 +2474,7 @@ class AbsTask(ABC):
         iter_options: IteratorOptions,
         mode: str,
     ) -> AbsIterFactory:
+        cls._check_chunk_max_repeat(args, iter_options)
         if getattr(args, "chunk_random_access", False):
             return cls.build_random_access_chunk_iter_factory(args, iter_options, mode)
         if (
