@@ -49,7 +49,7 @@ python run.py --stages pretrain measure \
 # `teacher_ckpt_path` to the iteration-0 encoder)
 python run.py --stages pretrain measure \
     --training_config conf/training_iter1.yaml \
-    --train_tokenizer_config conf/training_tokenizer.yaml \
+    --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 ```

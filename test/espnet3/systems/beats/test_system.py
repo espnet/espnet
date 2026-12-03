@@ -1,5 +1,6 @@
 """Tests for the BEATs system stage hooks."""
 
+import logging
 import os
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from omegaconf import OmegaConf
 
 import espnet3.systems.base.system as base_sysmod
 import espnet3.systems.beats.system as sysmod
+from espnet3.contract.stages import stage_log_dir
 from espnet3.systems.beats.system import (
     BeatsSystem,
     _write_target_shape,
@@ -23,6 +25,12 @@ from espnet3.systems.beats.system import (
 # |---------------------------------------------|------------------------------|
 # | test_iteration_defaults_to_zero             | Missing iteration -> 0.      |
 # | test_negative_iteration_raises              | iteration < 0 raises.        |
+#
+# launcher hooks
+# | Test Name                                   | Description                  |
+# |---------------------------------------------|------------------------------|
+# | test_prepare_configs_copies_iteration_context| Context copy.               |
+# | test_prepare_configs_skips_missing_roles    | Absent roles are ignored.    |
 #
 # pretrain
 # | Test Name                                   | Description                  |
@@ -127,6 +135,56 @@ def test_negative_iteration_raises(tmp_path):
 
 
 # ---------------------------------------------------------------
+# launcher hooks
+# ---------------------------------------------------------------
+
+
+def test_prepare_configs_copies_iteration_context():
+    training = OmegaConf.create(
+        {
+            "recipe_dir": ".",
+            "data_dir": "${recipe_dir}/data",
+            "iteration": 1,
+            "teacher_ckpt_path": "exp/beats_iter0/beats_encoder_iter0.pt",
+            "fbank_mean": 1.5,
+            "fbank_std": 2.5,
+            "waveform_input": False,
+            "num_device": 2,
+        }
+    )
+    tokenizer = OmegaConf.create({"iteration": 9, "fbank_mean": "???"})
+    inference = OmegaConf.create({"fbank_std": "???"})
+
+    BeatsSystem._prepare_configs(
+        {"training": training, "train_tokenizer": tokenizer, "inference": inference},
+        logging.getLogger("test"),
+    )
+
+    assert tokenizer.iteration == 1
+    assert tokenizer.fbank_mean == 1.5
+    assert tokenizer.data_dir == "./data"
+    assert tokenizer.num_device == 2
+    assert tokenizer.teacher_ckpt_path.endswith("beats_encoder_iter0.pt")
+    assert inference.waveform_input is False
+    assert inference.fbank_std == 2.5
+    assert "teacher_ckpt_path" not in inference
+
+
+def test_prepare_configs_skips_missing_roles():
+    inference = OmegaConf.create({"iteration": "???"})
+
+    BeatsSystem._prepare_configs(
+        {"training": None, "inference": inference}, logging.getLogger("test")
+    )
+    BeatsSystem._prepare_configs(
+        {"training": OmegaConf.create({"iteration": 2}), "inference": None},
+        logging.getLogger("test"),
+    )
+
+    assert OmegaConf.is_missing(inference, "iteration")
+
+
+# ---------------------------------------------------------------
 # pretrain
 # ---------------------------------------------------------------
 
@@ -205,11 +263,8 @@ def test_train_tokenizer_trains_its_own_config(tmp_path, monkeypatch):
 
     # The tokenizer config is trained, not training_config (the encoder).
     assert trained == [tokenizer_config]
-    assert (
-        system.stage_log_dirs["train_tokenizer"]
-        .as_posix()
-        .endswith("exp/beats_tokenizer_iter1")
-    )
+    log_dir = stage_log_dir(system, "train_tokenizer")
+    assert log_dir.as_posix().endswith("exp/beats_tokenizer_iter1")
 
 
 def test_train_tokenizer_skips_existing_export(tmp_path, monkeypatch):

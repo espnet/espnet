@@ -5,15 +5,55 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from typing import ClassVar, Mapping, Sequence
 
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
+from espnet3.contract.stages import StageSpec, stage_names
 from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.base.training import train as train_model
+from espnet3.utils.stages_utils import resolve_stages
 
 logger = logging.getLogger(__name__)
 
 UNKNOWN_TOKEN = "<unk>"
+
+# Stages of one BEATs iteration that `pretrain` runs in this order. They stay
+# available on their own for multi-GPU training, where each training stage must
+# be a separate invocation (see BeatsSystem.pretrain).
+PRETRAIN_STAGES = (
+    "create_dataset",
+    "train_tokenizer",
+    "infer",
+    "collect_stats",
+    "train",
+)
+
+# Stages run by default and by `--stages all`. There are no demo stages: a
+# pre-trained encoder has no user-facing output to demo; downstream recipes
+# (e.g. audio classification) own that.
+DEFAULT_STAGES = ("pretrain", "measure", "pack_model", "upload_model")
+
+# Fields shared by one BEATs iteration. They are set in the encoder training
+# config and copied into the other configs, so data locations, iteration,
+# teacher, and fbank normalization cannot drift between models.
+_SHARED_CONTEXT_KEYS = (
+    "recipe_dir",
+    "data_dir",
+    "dataset_dir",
+    "iteration",
+    "fbank_mean",
+    "fbank_std",
+    "waveform_input",
+)
+TOKENIZER_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS + (
+    "stats_dir",
+    "ssl_tag",
+    "teacher_ckpt_path",
+    "num_device",
+    "num_nodes",
+)
+INFERENCE_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS
 
 
 class BeatsSystem(BaseSystem):
@@ -27,22 +67,31 @@ class BeatsSystem(BaseSystem):
     - iteration N > 0: train a VQ tokenizer distilled from the iteration N-1
       encoder, re-tokenize the corpus with it, and train the encoder again.
 
-    Stages (canonical order, see ``egs3/TEMPLATE/beats/run.py``):
+    Stages, in declared order. The config column lists the roles a stage
+    needs, as ``--<role>_config``; the first one provides its log directory:
 
-    | Stage             | Config                    | What it does                    |
-    |---                |---                        |---                              |
-    | `pretrain`        | all of the below          | Runs the next five stages       |
-    | `create_dataset`  | `training_config`         | Recipe `DatasetBuilder`         |
-    | `train_tokenizer` | `train_tokenizer_config`  | No-op at iteration 0; otherwise |
-    |                   |                           | trains the tokenizer            |
-    | `infer`           | `inference_config`        | Writes `target.scp` and         |
-    |                   |                           | `target_shape` per test set     |
-    | `collect_stats`   | `training_config`         | Writes `feats_shape` files      |
-    | `train`           | `training_config`         | Trains the encoder              |
-    | `measure`         | `metrics_config`          | Scores the targets, e.g. with   |
-    |                   |                           | `CodebookUsage`                 |
-    | `pack_model`,     | `publication_config`      | Packs / uploads the exported    |
-    | `upload_model`    |                           | encoder                         |
+    | Stage             | Config roles                | What it does               |
+    |---                |---                          |---                         |
+    | `create_dataset`  | `training`                  | Recipe `DatasetBuilder`    |
+    | `train_tokenizer` | `train_tokenizer`,          | No-op at iteration 0;      |
+    |                   | `training`                  | otherwise trains the       |
+    |                   |                             | tokenizer                  |
+    | `infer`           | `inference`, `training`     | Writes `target.scp` and    |
+    |                   |                             | `target_shape` per test set|
+    | `collect_stats`   | `training`                  | Writes `feats_shape` files |
+    | `train`           | `training`                  | Trains the encoder         |
+    | `pretrain`        | `training`, `inference`,    | Runs the five stages above |
+    |                   | `train_tokenizer`           |                            |
+    | `measure`         | `metrics`                   | Scores the targets, e.g.   |
+    |                   |                             | with `CodebookUsage`       |
+    | `pack_model`      | `training`, `publication`   | Packs the exported encoder |
+    | `upload_model`    | `publication`               | Uploads the packed encoder |
+
+    ``--stages all`` (the default) runs :data:`DEFAULT_STAGES`: ``pretrain``
+    already runs :data:`PRETRAIN_STAGES`, so the two cannot be requested
+    together (see :meth:`_resolve_stages`). ``train_tokenizer`` is a no-op at
+    iteration 0, but its config role is checked before the stage runs, so
+    ``--train_tokenizer_config`` is passed at every iteration.
 
     The portable checkpoints (``beats_encoder_iter<N>.pt`` and
     ``beats_tokenizer_iter<N>.pt``) are written at the end of training by
@@ -61,64 +110,177 @@ class BeatsSystem(BaseSystem):
       ``train_tokenizer_config.model.beats_teacher_ckpt_path`` (iteration > 0).
     - ``inference_config.model.tokenizer_ckpt_path``: filled with
       ``train_tokenizer_config.export_path`` when left ``null`` at
-      iteration > 0.
+      iteration > 0. ``infer`` therefore also needs
+      ``--train_tokenizer_config`` at iteration > 0 unless that path is set.
 
-    Additional stage log paths:
-        | Stage           | Path reference                  |
-        |---              |---                              |
-        | train_tokenizer | train_tokenizer_config.exp_dir  |
+    The iteration context (:data:`TOKENIZER_CONTEXT_KEYS`,
+    :data:`INFERENCE_CONTEXT_KEYS`) is copied from ``training_config`` into
+    the other two configs by :meth:`_prepare_configs`.
 
     Args:
         training_config: Encoder training configuration.
+        train_tokenizer_config: Tokenizer training configuration.
         inference_config: Tokenization configuration for the ``infer`` stage.
         metrics_config: Measurement configuration for the ``measure`` stage.
         publication_config: Publication configuration.
-        stage_log_mapping: Optional per-stage log directory overrides.
-        demo_config: Unused; BEATs has no demo stages.
-        train_tokenizer_config: Tokenizer training configuration, required for
-            ``train_tokenizer`` at iteration > 0.
 
     Examples:
-        Iteration 0, then iteration 1 (see ``egs3/mini_an4/beats/readme.md``):
+        Iteration 0, then iteration 1 (see ``egs3/mini_an4/beats/README.md``):
 
         .. code-block:: bash
 
             python run.py --stages pretrain measure \
                 --training_config conf/training.yaml \
+                --train_tokenizer_config conf/train_tokenizer.yaml \
                 --inference_config conf/inference.yaml \
                 --metrics_config conf/metrics.yaml
             python run.py --stages pretrain measure \
                 --training_config conf/training_iter1.yaml \
-                --train_tokenizer_config conf/training_tokenizer.yaml \
+                --train_tokenizer_config conf/train_tokenizer.yaml \
                 --inference_config conf/inference.yaml \
                 --metrics_config conf/metrics.yaml
     """
 
+    stages: ClassVar[tuple[StageSpec, ...]] = (
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
+        StageSpec(
+            name="train_tokenizer",
+            config=("train_tokenizer", "training"),
+            log_dir="exp_dir",
+        ),
+        StageSpec(
+            name="infer", config=("inference", "training"), log_dir="inference_dir"
+        ),
+        StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(
+            name="pretrain",
+            config=("training", "inference", "train_tokenizer"),
+            log_dir="exp_dir",
+        ),
+        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="pack_model", config=("training", "publication")),
+        StageSpec(name="upload_model", config="publication"),
+    )
+
     def __init__(
         self,
         training_config: DictConfig | None = None,
+        train_tokenizer_config: DictConfig | None = None,
         inference_config: DictConfig | None = None,
         metrics_config: DictConfig | None = None,
         publication_config: DictConfig | None = None,
-        stage_log_mapping: dict | None = None,
-        demo_config: DictConfig | None = None,
-        train_tokenizer_config: DictConfig | None = None,
     ) -> None:
-        """Initialize the BEATs system with the per-stage configs."""
-        # Set before BaseSystem.__init__ so the stage log mapping can resolve
-        # `train_tokenizer_config.exp_dir`.
-        self.train_tokenizer_config = train_tokenizer_config
+        """Initialize the BEATs system with the per-role configs."""
         super().__init__(
             training_config=training_config,
             inference_config=inference_config,
             metrics_config=metrics_config,
             publication_config=publication_config,
-            stage_log_mapping={
-                "train_tokenizer": "train_tokenizer_config.exp_dir",
-                **(stage_log_mapping or {}),
-            },
-            demo_config=demo_config,
         )
+        self.train_tokenizer_config = train_tokenizer_config
+
+    # ---------------------------------------------------------
+    # Launcher hooks
+    # ---------------------------------------------------------
+    @classmethod
+    def _resolve_stages(cls, requested: Sequence[str]) -> list[str]:
+        """Resolve ``--stages`` into the stages to run, in declared order.
+
+        ``all`` expands to :data:`DEFAULT_STAGES`, and so does a request for
+        every declared stage, which is what the CLI passes when ``--stages``
+        is omitted. ``pretrain`` already runs :data:`PRETRAIN_STAGES`, so
+        combining it with any of them is rejected instead of running those
+        stages twice.
+
+        Args:
+            requested: The ``--stages`` values.
+
+        Returns:
+            The stage names to run.
+
+        Raises:
+            ValueError: If ``pretrain`` is combined with one of its stages.
+
+        Examples:
+            >>> BeatsSystem._resolve_stages(["measure", "pretrain"])
+            ['pretrain', 'measure']
+            >>> BeatsSystem._resolve_stages(["all"])
+            ['pretrain', 'measure', 'pack_model', 'upload_model']
+            >>> BeatsSystem._resolve_stages(["train", "infer"])
+            ['infer', 'train']
+        """
+        names = stage_names(cls)
+        if "all" in requested or set(requested) == set(names):
+            return list(DEFAULT_STAGES)
+        stages = resolve_stages(requested, names)
+        duplicated = [stage for stage in PRETRAIN_STAGES if stage in stages]
+        if "pretrain" in stages and duplicated:
+            raise ValueError(
+                "`pretrain` already runs "
+                + ", ".join(PRETRAIN_STAGES)
+                + "; do not also request "
+                + ", ".join(duplicated)
+                + "."
+            )
+        return stages
+
+    @classmethod
+    def _prepare_configs(
+        cls, configs: Mapping[str, DictConfig | None], log: logging.Logger
+    ) -> None:
+        """Copy the iteration context from the encoder config into the others.
+
+        Values set in the ``training`` config win:
+        :data:`TOKENIZER_CONTEXT_KEYS` are copied into the ``train_tokenizer``
+        config and :data:`INFERENCE_CONTEXT_KEYS` into the ``inference``
+        config. Selecting ``--training_config conf/training_iter1.yaml``
+        therefore selects the iteration, teacher, and fbank statistics for
+        every stage. Keys that are unset (``null``) in the training config
+        are left as they are in the target.
+
+        Args:
+            configs: Config role -> its loaded, unresolved config, or
+                ``None`` when the role was not given.
+            log: Logger for the values that change.
+
+        Examples:
+            >>> import logging
+            >>> from omegaconf import OmegaConf
+            >>> configs = {
+            ...     "training": OmegaConf.create({"iteration": 1}),
+            ...     "inference": OmegaConf.create({"iteration": "???"}),
+            ... }
+            >>> BeatsSystem._prepare_configs(configs, logging.getLogger("example"))
+            >>> configs["inference"].iteration
+            1
+        """
+        training_config = configs.get("training")
+        if training_config is None:
+            return
+        targets = (
+            ("train_tokenizer", TOKENIZER_CONTEXT_KEYS),
+            ("inference", INFERENCE_CONTEXT_KEYS),
+        )
+        for role, keys in targets:
+            config = configs.get(role)
+            if config is None:
+                continue
+            # Compare unresolved values: the targets hold `???` placeholders
+            # and interpolations of them (e.g. `stats_dir: ...${ssl_tag}`).
+            current = OmegaConf.to_container(config, resolve=False)
+            for key in keys:
+                if training_config.get(key) is None:
+                    continue
+                value = training_config[key]
+                if current.get(key) != value:
+                    log.info(
+                        "Setting %s_config.%s=%r from training_config",
+                        role,
+                        key,
+                        value,
+                    )
+                config[key] = value
 
     # ---------------------------------------------------------
     # Stages
@@ -135,7 +297,7 @@ class BeatsSystem(BaseSystem):
         the invoked stages in every rank, so with ``num_device > 1`` the
         non-training steps (tokenization, statistics) would run once per rank
         and the second ``fit`` would start a second set of ranks. Run the five
-        stages as separate invocations instead (see the recipe readme).
+        stages as separate invocations instead (see the recipe README).
 
         Raises:
             RuntimeError: If ``num_device * num_nodes > 1``.
@@ -149,7 +311,7 @@ class BeatsSystem(BaseSystem):
                 f"pretrain runs on a single device, but num_device * num_nodes = "
                 f"{num_ranks}. Run `create_dataset`, `train_tokenizer`, `infer`, "
                 "`collect_stats`, and `train` as separate run.py invocations; "
-                "see the recipe readme."
+                "see the recipe README."
             )
         self.create_dataset()
         self.train_tokenizer()

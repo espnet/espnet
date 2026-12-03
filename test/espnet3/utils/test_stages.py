@@ -199,8 +199,12 @@ def test_run_stages_train_tokenizer_skips_file_log_on_nonzero_rank(
     seen = {}
 
     class TokenizerSystem:
+        stages: ClassVar[tuple[StageSpec, ...]] = (
+            StageSpec(name="train_tokenizer", config="training"),
+        )
+
         def __init__(self):
-            self.stage_log_dirs = {"default": tmp_path, "train_tokenizer": tmp_path}
+            self._default_log_dir = tmp_path
             self.training_config = argparse.Namespace(stage_log_mode="rank0")
 
         def train_tokenizer(self):

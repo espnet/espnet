@@ -213,7 +213,7 @@ test -f exp/beats_iter0_tiny/model_pack/exp/beats_iter0_tiny/beats_encoder_iter0
 ${python} run.py \
     --stages pretrain measure \
     --training_config conf/training_iter1.yaml \
-    --train_tokenizer_config conf/training_tokenizer.yaml \
+    --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 test -f exp/beats_tokenizer_iter1_tiny/beats_tokenizer_iter1.pt

@@ -6,10 +6,10 @@
 #
 #   python run.py --stages train_tokenizer \
 #       --training_config conf/training_iter1.yaml \
-#       --train_tokenizer_config conf/training_tokenizer.yaml
+#       --train_tokenizer_config conf/train_tokenizer.yaml
 #   python run.py --stages infer train \
 #       --training_config conf/training_iter1.yaml \
-#       --train_tokenizer_config conf/training_tokenizer.yaml \
+#       --train_tokenizer_config conf/train_tokenizer.yaml \
 #       --inference_config conf/inference.yaml
 #
 # (Separate invocations because training uses 2 GPUs; see readme.md.)

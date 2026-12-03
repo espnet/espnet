@@ -7,7 +7,7 @@
 # Quick usage (iteration 1):
 #   python run.py --stages train_tokenizer \
 #       --training_config conf/training_iter1.yaml \
-#       --train_tokenizer_config conf/training_tokenizer.yaml
+#       --train_tokenizer_config conf/train_tokenizer.yaml
 #
 # Used only by the `train_tokenizer` stage. The values below are the BEATs
 # base tokenizer (the TEMPLATE is BEATs-specific: `espnet3.systems.beats`).

@@ -38,11 +38,11 @@ python run.py --stages train --training_config conf/training.yaml
 # Iteration 1: tokenizer distilled from the iteration-0 encoder
 python run.py --stages train_tokenizer \
     --training_config conf/training_iter1.yaml \
-    --train_tokenizer_config conf/training_tokenizer.yaml
+    --train_tokenizer_config conf/train_tokenizer.yaml
 # Iteration 1: tokenize with it, then re-train the encoder
 python run.py --stages infer \
     --training_config conf/training_iter1.yaml \
-    --train_tokenizer_config conf/training_tokenizer.yaml \
+    --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml
 python run.py --stages train --training_config conf/training_iter1.yaml
 
@@ -85,7 +85,7 @@ encoder_conf:
 | (all of the above, one iteration) | `pretrain` (single device) |
 | (HF upload, manual) | `measure`, `pack_model`, `upload_model` |
 | `conf/beats_base.yaml` + `conf/ds_beats.json` | `conf/training.yaml` (+ TEMPLATE defaults) |
-| `conf/tok_beats_base.yaml` + `conf/ds_beats_tok.json` | `conf/training_tokenizer.yaml` (+ TEMPLATE defaults) |
+| `conf/tok_beats_base.yaml` + `conf/ds_beats_tok.json` | `conf/train_tokenizer.yaml` (+ TEMPLATE defaults) |
 | `conf/as2m_inf.yaml` | `conf/inference.yaml` (+ TEMPLATE defaults) |
 
 Differences from the egs2 recipe:
