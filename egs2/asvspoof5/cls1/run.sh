@@ -91,9 +91,18 @@ if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
     fi
     official_dir="${expdir}/asvspoof5_official_scoring"
     ##### ASVSPOOF5: verify the cached official package; fetch missing pinned files. #####
-    "${python}" local/download_scoring.py --output-dir "${official_dir}"
+    ##### ASVSPOOF5: match cls.sh command expansion; anchor paths before changing directory. #####
+    case "${python%% *}" in
+        /*) ;;
+        */*) python="${PWD}/${python}" ;;
+    esac
+    export COVERAGE_FILE="$(realpath -m "${COVERAGE_FILE:-.coverage}")"
+    if [ -n "${COVERAGE_RCFILE:-}" ]; then
+        export COVERAGE_RCFILE="$(realpath -m "${COVERAGE_RCFILE}")"
+    fi
+    # shellcheck disable=SC2086
+    ${python} local/download_scoring.py --output-dir "${official_dir}"
     official_dir="$(cd "${official_dir}" && pwd)"
-    python_cmd="$(command -v "${python}")"
     scored_sets=" "
     for dset in "${valid_set}" ${test_sets}; do
         [[ "${scored_sets}" == *" ${dset} "* ]] && continue
@@ -105,14 +114,16 @@ if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
         esac
         echo "$0: ASVspoof5 official scoring: ${dset}"
         ##### ASVSPOOF5: convert inputs, then call the unchanged official Track 1 entry point. #####
-        "${python}" local/convert_scores.py \
+        # shellcheck disable=SC2086
+        ${python} local/convert_scores.py \
             --token-list "${datadir}/token_list" \
             --scores "${cls_exp}/cls_${dset}/score" \
             --protocol "${protocol}" \
             --output-dir "${cls_exp}/cls_${dset}/scoring_asvspoof5"
         (
             cd "${cls_exp}/cls_${dset}/scoring_asvspoof5"
-            "${python_cmd}" "${official_dir}/evaluation.py" \
+            # shellcheck disable=SC2086
+            ${python} "${official_dir}/evaluation.py" \
                 --m t1 --cm scores.tsv --cm_keys keys.tsv
         )
         ##### END OFFICIAL ENTRY POINT #####

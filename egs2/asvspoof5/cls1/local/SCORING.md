@@ -41,3 +41,14 @@ and test splits are scored, with duplicates removed. Path overrides are honored.
 
 The shared cls.sh, its native stage-8 metrics, and all model/training code
 remain unchanged. Input conversion does not rerun inference.
+
+## Python command overrides
+
+Like the shared cls.sh, the scoring calls accept commands such as
+--python "coverage run --append". A relative interpreter path is anchored to
+the recipe directory before entering the official scoring output directory.
+COVERAGE_FILE (default: .coverage) and an explicit COVERAGE_RCFILE are also
+anchored there, so coverage runs append to the same data file across the cd.
+Use an explicit COVERAGE_RCFILE when coverage configuration is needed across
+working directories. Command words follow the shared pipeline's shell word
+splitting convention; this is not an eval of shell syntax.
