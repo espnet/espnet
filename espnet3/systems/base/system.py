@@ -3,7 +3,7 @@
 import logging
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Mapping, Sequence
 
 from omegaconf import DictConfig, OmegaConf
 
@@ -11,7 +11,7 @@ from espnet3.components.data.dataset_module import (
     load_dataset_module,
     parse_dataset_reference_config,
 )
-from espnet3.contract.stages import StageSpec, check_stage_contract
+from espnet3.contract.stages import StageSpec, check_stage_contract, stage_names
 from espnet3.parallel.parallel import set_parallel
 from espnet3.publication.demo.packing import pack_demo as _pack_demo
 from espnet3.publication.demo.packing import upload_demo as _upload_demo
@@ -20,6 +20,7 @@ from espnet3.systems.base.metric import measure
 from espnet3.systems.base.training import collect_stats, train
 from espnet3.utils.publication_utils import pack_model as _pack_model
 from espnet3.utils.publication_utils import upload_model as _upload_model
+from espnet3.utils.stages_utils import resolve_stages
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,58 @@ class BaseSystem:
                 f"Stage '{stage}' does not accept arguments. "
                 "Put all settings in the YAML config."
             )
+
+    # ---------------------------------------------------------
+    # Launcher hooks (override in subclasses if needed)
+    # ---------------------------------------------------------
+    @classmethod
+    def _resolve_stages(cls, requested: Sequence[str]) -> list[str]:
+        """Return the stages ``launch()`` runs for the ``--stages`` values.
+
+        The default keeps the declared order, and ``all`` (also the CLI
+        default) selects every declared stage. Override it when the declared
+        stages cannot all run in one invocation, for example when one stage
+        runs several of the others.
+
+        Args:
+            requested: The ``--stages`` values, possibly containing ``all``.
+
+        Returns:
+            Declared stage names, in the order they are run.
+
+        Examples:
+            >>> BaseSystem._resolve_stages(["train", "create_dataset"])
+            ['create_dataset', 'train']
+            >>> BaseSystem._resolve_stages(["all"])[:2]
+            ['create_dataset', 'collect_stats']
+        """
+        return resolve_stages(requested, stage_names(cls))
+
+    @classmethod
+    def _prepare_configs(
+        cls, configs: Mapping[str, DictConfig | None], log: logging.Logger
+    ) -> None:
+        """Adjust the loaded role configs in place before they are resolved.
+
+        ``launch()`` calls this after the shared ``exp_tag``/``exp_dir``/
+        ``inference_dir`` propagation and before interpolations are resolved.
+        The default does nothing. Override it when one role's config has to
+        supply values to another role's config, so that a value set once
+        cannot drift between them.
+
+        Args:
+            configs: Config role -> its loaded, unresolved config, or ``None``
+                when ``--<role>_config`` was not given.
+            log: Logger for the changes made.
+
+        Examples:
+            >>> import logging
+            >>> from omegaconf import OmegaConf
+            >>> configs = {"training": OmegaConf.create({"exp_tag": "a"})}
+            >>> BaseSystem._prepare_configs(configs, logging.getLogger("example"))
+            >>> configs["training"].exp_tag
+            'a'
+        """
 
     @staticmethod
     def _get_required_config(config, key: str, error_message: str):

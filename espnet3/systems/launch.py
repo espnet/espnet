@@ -121,8 +121,13 @@ def launch(
     """
     parser = parser or build_parser(system_cls)
     args = parser.parse_args(argv)
-    names = stage_names(system_cls)
-    stages_to_run = resolve_stages(args.stages, names)
+    # A system may override how --stages is expanded (BaseSystem._resolve_stages).
+    custom_resolve = getattr(system_cls, "_resolve_stages", None)
+    stages_to_run = (
+        custom_resolve(args.stages)
+        if custom_resolve is not None
+        else resolve_stages(args.stages, stage_names(system_cls))
+    )
     system_roles = roles(system_cls)
     check_requested_stages(
         system_cls,
@@ -151,6 +156,11 @@ def launch(
         demo_config=configs.get("demo"),
         log=logger,
     )
+    # A system may copy values between its role configs before they are
+    # resolved (BaseSystem._prepare_configs).
+    prepare_configs = getattr(system_cls, "_prepare_configs", None)
+    if prepare_configs is not None:
+        prepare_configs(configs, logger)
     # TODO(config_fix): removed by the upcoming config fix PR
     validate_experiment_context(
         training_config=configs.get("training"),
