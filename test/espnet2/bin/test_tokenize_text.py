@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 
 import pytest
 
-from espnet2.bin.tokenize_text import get_parser, main
+from espnet2.bin.tokenize_text import field2slice, get_parser, main
 
 
 def test_get_parser():
@@ -13,6 +13,21 @@ def test_get_parser():
 def test_main():
     with pytest.raises(SystemExit):
         main()
+
+
+@pytest.mark.parametrize(
+    "field,expected",
+    [
+        ("2", ["b"]),
+        ("1", ["a"]),
+        ("2-", ["b", "c", "d"]),
+        ("2-3", ["b", "c"]),
+        ("-2", ["a", "b"]),
+    ],
+)
+def test_field2slice(field, expected):
+    # Same columns as `cut -f <field>`
+    assert ["a", "b", "c", "d"][field2slice(field)] == expected
 
 
 @pytest.mark.parametrize(
@@ -230,3 +245,24 @@ def test_write_vocabulary_size_equal_to_added_symbols(tmp_path):
 def test_write_vocabulary_duplicate_added_symbol(tmp_path, args):
     with pytest.raises(RuntimeError, match="more than once.*<unk>"):
         _write_vocabulary(tmp_path, "abc", ["--token_type", "char"] + args)
+
+
+def test_write_vocabulary_empty_field(tmp_path, caplog):
+    # The selected column is empty on every row: no tokens, no OOV rate
+    with caplog.at_level(logging.INFO):
+        tokens = _write_vocabulary(
+            tmp_path,
+            "utt1,,abc",
+            [
+                "--delimiter",
+                ",",
+                "--field",
+                "2",
+                "--token_type",
+                "char",
+                "--add_symbol",
+                "<unk>:0",
+            ],
+        )
+    assert tokens == ["<unk>"]
+    assert "OOV rate is not computed" in caplog.text

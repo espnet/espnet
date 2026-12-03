@@ -88,7 +88,7 @@ def test_legacy_noncausal_time_pooling_norm(norm_type):
     with pytest.raises(ValueError):
         encoder.set_look_ahead(0)
     with pytest.raises(RuntimeError):
-        encoder.receptive_field
+        _ = encoder.receptive_field
     with pytest.raises(RuntimeError):
         encoder.forward_streaming(torch.randn(1, 4, D_IN))
     y, _, _ = encoder(torch.randn(2, 20, D_IN), torch.tensor([20, 20]))
