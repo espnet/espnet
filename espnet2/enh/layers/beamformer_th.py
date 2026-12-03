@@ -267,7 +267,7 @@ def get_mvdr_vector_with_rtf(
         eps (float):
     Returns:
         beamform_vector (torch.complex64): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     # (B, F, C)
     rtf = get_rtf(
         psd_speech,
@@ -379,7 +379,7 @@ def get_sdw_mwf_vector(
         eps (float):
     Returns:
         beamform_vector (torch.complex64): (..., F, C)
-    """  # noqa: H405, D205, D400, E501
+    """  # noqa: D205, D400, E501
     if approx_low_rank_psd_speech:
         if diagonal_loading:
             psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
@@ -458,7 +458,7 @@ def get_rank1_mwf_vector(
         eps (float):
     Returns:
         beamform_vector (torch.complex64): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if diagonal_loading:
         psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
     if approx_low_rank_psd_speech:
@@ -506,7 +506,7 @@ def get_rtf_matrix(
 ):
     """Calculate the RTF matrix with each column the relative transfer function
     of the corresponding source.
-    """  # noqa: H405
+    """  # noqa: D205
     assert isinstance(psd_speeches, list) and isinstance(psd_noises, list)
     rtf_mat = torch.stack(
         [
@@ -554,7 +554,7 @@ def get_lcmv_vector_with_rtf(
         eps (float):
     Returns:
         beamform_vector (torch.complex64): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if diagonal_loading:
         psd_n = tik_reg(psd_n, reg=diag_eps, eps=eps)
 
@@ -593,7 +593,7 @@ def generalized_eigenvalue_decomposition(a: torch.Tensor, b: torch.Tensor, eps=1
     Returns:
         e_val: generalized eigenvalues (ascending order)
         e_vec: generalized eigenvectors
-    """  # noqa: H405, E501
+    """  # noqa: D205, E501
     try:
         cholesky = torch.linalg.cholesky(b)
     except RuntimeError:
@@ -683,7 +683,7 @@ def get_gev_vector(
         eps (float):
     Returns:
         beamform_vector (torch.complex64): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if diagonal_loading:
         psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
 
@@ -814,7 +814,7 @@ def get_covariances(
     Returns:
         Correlation matrix: (B, F, (btaps+1) * C, (btaps+1) * C)
         Correlation vector: (B, F, btaps + 1, C, C)
-    """  # noqa: H405, D205, D400, D401
+    """  # noqa: D205, D400, D401
     assert inverse_power.dim() == 3, inverse_power.dim()
     assert inverse_power.size(0) == Y.size(0), (inverse_power.size(0), Y.size(0))
 

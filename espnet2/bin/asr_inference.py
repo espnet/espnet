@@ -134,6 +134,7 @@ class Speech2Text:
         max_seq_len: int = 5,
         max_mask_parallel: int = -1,
     ):
+        hugging_face_decoder_conf = dict(hugging_face_decoder_conf)
         if enh_s2t_task:
             try:
                 from espnet2.tasks.enh_s2t import EnhS2TTask
@@ -1367,6 +1368,7 @@ def get_parser():
 
     group.add_argument(
         "--transducer_conf",
+        action=NestedDictAction,
         default=None,
         help="The keyword arguments for transducer beam search.",
     )

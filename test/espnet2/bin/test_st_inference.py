@@ -9,12 +9,47 @@ import yaml
 
 from espnet2.bin.st_inference import Speech2Text, get_parser, main
 from espnet2.bin.st_inference_streaming import Speech2TextStreaming
+from espnet2.bin.st_inference_streaming import get_parser as get_streaming_parser
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.st import STTask
 
 
 def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
+
+
+def test_get_parser_transducer_conf():
+    base = [
+        "--output_dir",
+        "out",
+        "--data_path_and_name_and_type",
+        "wav.scp,speech,sound",
+    ]
+    args = get_parser().parse_args(base)
+    assert args.transducer_conf is None
+
+    args = get_parser().parse_args(
+        base + ["--transducer_conf", "{search_type: tsd, max_sym_exp: 3}"]
+    )
+    assert args.transducer_conf == {"search_type": "tsd", "max_sym_exp": 3}
+
+
+def test_get_streaming_parser_transducer_conf():
+    args = get_streaming_parser().parse_args(
+        [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "wav.scp,speech,sound",
+            "--st_train_config",
+            "config.yaml",
+            "--st_model_file",
+            "model.pth",
+            "--transducer_conf",
+            "{search_type: tsd, max_sym_exp: 3}",
+        ]
+    )
+    assert args.transducer_conf == {"search_type": "tsd", "max_sym_exp": 3}
 
 
 def test_main():

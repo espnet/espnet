@@ -85,9 +85,10 @@ Each recording, and a live session, is cut at 120 s (`MAX_SECS`), with a
 warning saying so; `espnet detect` has no such limit.
 
 `requirements.txt` asks for the first espnet release with the VAD classes
-and both TCN encoders; until that release is out the Space cannot be built.
+and both TCN encoders, 202612. The Space runs at
+[espnet/frontia-vad](https://huggingface.co/spaces/espnet/frontia-vad).
 
-To publish, from the ESPnet checkout, once the model is on the Hub:
+To publish it again, from the ESPnet checkout:
 
 ```sh
 hf auth login
