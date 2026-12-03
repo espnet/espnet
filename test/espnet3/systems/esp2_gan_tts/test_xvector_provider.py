@@ -3,11 +3,6 @@
 import builtins
 import sys
 import types
-from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
-    make_config,
-    make_provider,
-    write_manifest,
-)
 
 import pytest
 import torch
@@ -17,6 +12,11 @@ from espnet3.systems.esp2_gan_tts.src.xvector_provider import (
     DEFAULT_PRETRAINED_MODEL,
     DEFAULT_TOOLKIT,
     XVectorProvider,
+)
+from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
+    make_config,
+    make_provider,
+    write_manifest,
 )
 
 # ===============================================================

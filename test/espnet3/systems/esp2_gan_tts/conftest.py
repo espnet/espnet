@@ -2,11 +2,6 @@
 
 import sys
 import types
-from test.espnet3.systems.esp2_gan_tts._gan_dummies import DummyDataset
-from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
-    write_manifest,
-    write_wav,
-)
 
 import numpy as np
 import pytest
@@ -14,6 +9,11 @@ import pytest
 from espnet3.components.data import data_organizer as data_organizer_module
 from espnet3.systems.esp2_gan_tts.src.xvector_provider import XVectorProvider
 from espnet3.systems.esp2_gan_tts.src.xvector_runner import XVectorRunner
+from test.espnet3.systems.esp2_gan_tts._gan_dummies import DummyDataset
+from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
+    write_manifest,
+    write_wav,
+)
 
 
 @pytest.fixture

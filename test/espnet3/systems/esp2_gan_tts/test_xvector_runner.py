@@ -1,10 +1,6 @@
 """Tests for the x-vector runner used by compute_xvectors."""
 
 import json
-from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
-    make_provider,
-    write_wav,
-)
 
 import numpy as np
 import pytest
@@ -13,6 +9,10 @@ import torch
 
 from espnet3.systems.esp2_gan_tts.src.xvector_provider import XVectorProvider
 from espnet3.systems.esp2_gan_tts.src.xvector_runner import XVectorRunner
+from test.espnet3.systems.esp2_gan_tts._xvector_helpers import (
+    make_provider,
+    write_wav,
+)
 
 # ===============================================================
 # Test Case Summary

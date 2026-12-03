@@ -1,12 +1,5 @@
 """Tests for the GAN-TTS Lightning adapter used by the VITS recipe."""
 
-from test.espnet3.systems.esp2_gan_tts._gan_dummies import (
-    DummyGANModel,
-    DummyNonGANModel,
-    make_batch,
-    make_module,
-    prepare_manual_optimization,
-)
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +11,13 @@ from espnet3.components.modeling.optimization_spec import OptimizationStep
 from espnet3.systems.esp2_gan_tts.src import gan_model
 from espnet3.systems.esp2_gan_tts.src.gan_model import (
     _wrap_collect_feats_with_inputs,
+)
+from test.espnet3.systems.esp2_gan_tts._gan_dummies import (
+    DummyGANModel,
+    DummyNonGANModel,
+    make_batch,
+    make_module,
+    prepare_manual_optimization,
 )
 
 pytestmark = pytest.mark.usefixtures("patch_dataset_reference")
