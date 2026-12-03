@@ -1,87 +1,49 @@
 """ESPnet2 GAN-TTS system: the staged pipeline of a VITS / JETS recipe.
 
-On top of :class:`~espnet3.systems.f5tts.system.F5TTSSystem`, whose manifest
-stages (``remove_long_short``, ``create_token_list``) an espnet2 GAN-TTS
-recipe shares, this adds the ``compute_xvectors`` stage and routes
-``collect_stats`` / ``train`` through the two-optimizer GAN Lightning trainer
-whenever the configured model is an ``AbsGANESPnetModel``.
+On top of :class:`~espnet3.systems.base.gan_system.BaseGANSystem`, which
+routes ``collect_stats`` / ``train`` through the two-optimizer GAN Lightning
+trainer whenever the configured model is an ``AbsGANESPnetModel``, this adds
+the stages an espnet2 GAN-TTS recipe needs before training:
+``compute_xvectors``, ``remove_long_short`` and ``create_token_list``.
 """
 
 import logging
-import time
 from pathlib import Path
-from typing import Any, ClassVar, Dict
+from typing import Any, ClassVar
 
-import lightning as L
-import torch
-from omegaconf import DictConfig, OmegaConf
-
-from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
-from espnet3.components.modeling.lightning_module import ESPnetLightningModule
-from espnet3.components.trainers.trainer import ESPnet3LightningTrainer
 from espnet3.contract.stages import StageSpec
 from espnet3.parallel.parallel import set_parallel
-from espnet3.systems.base.training import _instantiate_model
-from espnet3.systems.esp2_gan_tts.src.gan_trainer import build_gan_trainer
+from espnet3.systems.base.gan_system import BaseGANSystem
+from espnet3.systems.esp2_gan_tts.src.create_token_list import create_token_list
+from espnet3.systems.esp2_gan_tts.src.gan_trainer import (
+    GANTTSLightningTrainer,
+    build_gan_trainer,
+)
+from espnet3.systems.esp2_gan_tts.src.remove_long_short import remove_long_short
 from espnet3.systems.esp2_gan_tts.src.xvector_provider import XVectorProvider
 from espnet3.systems.esp2_gan_tts.src.xvector_runner import XVectorRunner
-from espnet3.systems.f5tts.system import F5TTSSystem
-from espnet3.utils.task_utils import save_espnet_config
 
 logger = logging.getLogger(__name__)
 
 
-def _build_trainer(config: DictConfig) -> ESPnet3LightningTrainer:
-    """Build the Lightning trainer for a GAN-TTS training config.
-
-    Shadows ``espnet3.systems.base.training._build_trainer`` to add GAN-TTS
-    dispatch: GAN-TTS models need a second optimizer and a
-    generator/discriminator step schedule, which the plain
-    ``ESPnetLightningModule``/``ESPnet3LightningTrainer`` pair cannot express.
-    The non-GAN branch is deliberately a copy of the base builder's body rather
-    than a delegation to it, so that the model is instantiated exactly once -
-    instantiating and discarding a model would advance the global RNG and make
-    training depend on whether this dispatch happened.
-
-    Args:
-        config (DictConfig): The training config. ``config.model`` (with
-            ``config.task``, if set) selects the model; ``config.trainer``,
-            ``config.exp_dir`` and ``config.best_model_criterion`` configure
-            the trainer.
-
-    Returns:
-        ESPnet3LightningTrainer: A ``GANTTSLightningTrainer`` if the model is
-        an ``AbsGANESPnetModel``, otherwise a plain ``ESPnet3LightningTrainer``.
-    """
-    model = _instantiate_model(config)
-    if isinstance(model, AbsGANESPnetModel):
-        return build_gan_trainer(config, model)
-
-    lit_model = ESPnetLightningModule(model, config)
-    return ESPnet3LightningTrainer(
-        model=lit_model,
-        exp_dir=config.exp_dir,
-        config=config.trainer,
-        best_model_criterion=config.best_model_criterion,
-    )
-
-
-class ESP2GANTTSSystem(F5TTSSystem):
+class ESP2GANTTSSystem(BaseGANSystem):
     """System for espnet2 GAN-based TTS models (VITS, JETS, ...).
 
     The stage order is ``create_dataset -> compute_xvectors ->
     remove_long_short -> create_token_list -> collect_stats -> train -> infer
     -> measure -> pack_model -> upload_model -> pack_demo -> upload_demo``.
-    ``remove_long_short`` and ``create_token_list`` are inherited from
-    :class:`~espnet3.systems.f5tts.system.F5TTSSystem` (both systems prepare
-    the same ``utt_id / wav_path / text`` manifests); this class adds:
+    ``collect_stats`` and ``train`` come from
+    :class:`~espnet3.systems.base.gan_system.BaseGANSystem`, so an
+    ``AbsGANESPnetModel`` gets the two-optimizer ``GANTTSLightningTrainer``
+    (see :meth:`_build_gan_trainer`). This class adds:
 
       - ``compute_xvectors``: per-utterance speaker embeddings for
         multi-speaker conditioning, logged under
         ``training_config.xvector.save_path``.
-      - GAN-aware ``collect_stats`` / ``train``: both build the trainer
-        through :func:`_build_trainer`, so an ``AbsGANESPnetModel`` gets the
-        two-optimizer ``GANTTSLightningTrainer``.
+      - ``remove_long_short``: the duration filter over the
+        ``utt_id / wav_path / text`` manifests ``create_dataset`` writes.
+      - ``create_token_list``: the token list built from the filtered
+        training manifest.
 
     Examples:
         Wired through a recipe's ``run.py``:
@@ -98,42 +60,40 @@ class ESP2GANTTSSystem(F5TTSSystem):
     """
 
     stages: ClassVar[tuple[StageSpec, ...]] = (
-        # create_dataset; the manifest-consuming stages come right after it.
-        F5TTSSystem.stages[:1]
-        + (
-            StageSpec(
-                name="compute_xvectors",
-                config="training",
-                log_dir="xvector.save_path",
-            ),
-        )
-        # remove_long_short, create_token_list, collect_stats, train, infer,
-        # measure, pack_model, upload_model, pack_demo, upload_demo.
-        + F5TTSSystem.stages[1:]
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
+        StageSpec(
+            name="compute_xvectors",
+            config="training",
+            log_dir="xvector.save_path",
+        ),
+        StageSpec(
+            name="remove_long_short",
+            config="training",
+            log_dir="remove_long_short.save_path",
+        ),
+        StageSpec(
+            name="create_token_list",
+            config="training",
+            log_dir="create_token_list.save_path",
+        ),
+        StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="pack_model", config=("training", "publication")),
+        StageSpec(name="upload_model", config="publication"),
+        StageSpec(name="pack_demo", config="demo", log_dir="pack.out_dir"),
+        StageSpec(name="upload_demo", config="demo", log_dir="pack.out_dir"),
     )
 
-    def _prepare_training_runtime(self) -> None:
-        """Set up directories, parallelism, seeding and matmul precision.
+    def _build_gan_trainer(self, model: Any) -> GANTTSLightningTrainer:
+        """Wrap a GAN-TTS model in ``GANTTSLightningTrainer``.
 
-        The base training module inlines this same sequence inside its
-        ``collect_stats`` / ``train`` functions instead of exposing it as a
-        reusable helper, so the GAN-aware stages below repeat it here.
+        The trainer's Lightning module also exposes ``speech_shape`` /
+        ``text_shape`` during ``collect_stats``, which the ``numel`` batch
+        sampler reads.
         """
-        config = self.training_config
-        Path(config.exp_dir).mkdir(parents=True, exist_ok=True)
-        # `stats_dir` may be declared but left null, so check the value
-        # rather than key presence.
-        stats_dir = config.get("stats_dir")
-        if stats_dir is not None:
-            Path(stats_dir).mkdir(parents=True, exist_ok=True)
-
-        if config.get("parallel"):
-            set_parallel(config.parallel)
-
-        if config.get("seed") is not None:
-            L.seed_everything(int(config.seed), workers=True)
-
-        torch.set_float32_matmul_precision("high")
+        return build_gan_trainer(self.training_config, model)
 
     def compute_xvectors(self, *args, **kwargs):
         r"""Compute x-vectors for multiple data splits using parallel execution.
@@ -285,113 +245,75 @@ class ESP2GANTTSSystem(F5TTSSystem):
 
         logger.info("X-vector computation completed for all splits")
 
-    def collect_stats(self, *args, **kwargs):
-        """Run the collect_stats stage using the GAN-aware trainer.
+    def remove_long_short(self, *args, **kwargs) -> None:
+        """Filter the recipe's manifests by audio duration.
 
-        Prepares the training runtime (directories, parallelism, seed), then
-        builds the trainer through this module's :func:`_build_trainer`, so a
-        GAN-TTS model collects its statistics through
-        ``GANTTSLightningModule`` (which also exposes ``speech_shape`` /
-        ``text_shape`` for the ``numel`` batch sampler).
-
-        Args:
-            *args: Must be empty. Passing any positional argument raises
-                ``TypeError`` via ``_reject_stage_args``.
-            **kwargs: Must be empty. Passing any keyword argument raises
-                ``TypeError`` via ``_reject_stage_args``.
-
-        Returns:
-            None
-
-        Raises:
-            TypeError: If any positional or keyword arguments are passed.
-
-        Notes:
-            Unlike ``espnet3.systems.base.training.collect_stats``, this
-            override does NOT pop ``normalize`` / ``normalize_conf`` out of
-            ``config.model`` before building the trainer. That is
-            load-bearing: ``GANTTSTask`` declares ``normalize_choices`` with
-            ``default="global_mvn"``, so removing the key does not mean "no
-            normalizer", it restores the ``GlobalMVN`` default, which then
-            fails with ``missing 1 required positional argument:
-            'stats_file'`` - the very file this stage exists to produce. A
-            recipe's ``normalize: null`` has to reach the task builder intact.
-
-        Examples:
-            ```bash
-            python run.py --stages collect_stats \
-                --training_config conf/training.yaml
-            ```
-        """
-        self._reject_stage_args("collect_stats", args, kwargs)
-        start = time.perf_counter()
-        self._prepare_training_runtime()
-
-        trainer = _build_trainer(self.training_config)
-        trainer.collect_stats()
-        logger.info(
-            "Collect stats finished in %.2fs | exp_dir=%s stats_dir=%s",
-            time.perf_counter() - start,
-            self.training_config.exp_dir,
-            getattr(self.training_config, "stats_dir", None),
-        )
-
-    def train(self, *args, **kwargs):
-        """Run the training stage using the GAN-aware trainer.
-
-        Mirrors :func:`espnet3.systems.base.training.train` exactly, except
-        that the trainer comes from this module's :func:`_build_trainer`. The
-        override exists only for that dispatch: the base implementation
-        resolves ``_build_trainer`` in its own module namespace, so a GAN-TTS
-        model would otherwise be wrapped in the plain single-optimizer trainer
-        and fail at the first discriminator step.
+        Runs the ``remove_long_short`` stage on ``training_config``. See
+        :func:`espnet3.systems.esp2_gan_tts.src.remove_long_short.remove_long_short`
+        for the ``training_config.remove_long_short`` fields and the files
+        written.
 
         Args:
-            *args: Must be empty. Passing any positional argument raises
-                ``TypeError`` via ``_reject_stage_args``.
-            **kwargs: Must be empty. Passing any keyword argument raises
-                ``TypeError`` via ``_reject_stage_args``.
+            *args: Not accepted. Stage settings belong in the YAML config.
+            **kwargs: Not accepted, for the same reason.
 
         Returns:
-            None
+            None. The filtered manifests are written under
+            ``training_config.remove_long_short.save_path``.
 
         Raises:
-            TypeError: If any positional or keyword arguments are passed.
+            TypeError: If any positional or keyword argument is passed.
+            RuntimeError: If required configuration is missing or a manifest
+                file is not found.
 
-        Notes:
-            ``training_config.fit`` is forwarded verbatim to ``trainer.fit``.
-            When ``training_config.task`` is set, the espnet2-style
-            ``config.yaml`` is written to ``exp_dir`` first so that
-            ``Text2Speech`` can rebuild the model, and the text preprocessing
-            it applies to raw text, at inference time.
+        Example:
+            .. code-block:: bash
 
-        Examples:
-            ```bash
-            python run.py --stages train --training_config conf/training.yaml
-            ```
+                python run.py --stages remove_long_short \
+                    --training_config conf/training.yaml
+
+        Note:
+            Run it after ``create_dataset``, which writes the manifests it
+            reads, and before ``create_token_list``, which reads the filtered
+            training manifest.
         """
-        self._reject_stage_args("train", args, kwargs)
-        start = time.perf_counter()
-        self._prepare_training_runtime()
+        self._reject_stage_args("remove_long_short", args, kwargs)
+        logger.info("ESP2GANTTSSystem.remove_long_short(): starting duration filtering")
+        return remove_long_short(self.training_config)
 
-        task = self.training_config.get("task")
-        if task:
-            save_espnet_config(task, self.training_config, self.training_config.exp_dir)
+    def create_token_list(self, *args, **kwargs) -> None:
+        """Build the token list from the training manifest.
 
-        trainer = _build_trainer(self.training_config)
+        Runs the ``create_token_list`` stage on ``training_config``. See
+        :func:`espnet3.systems.esp2_gan_tts.src.create_token_list.create_token_list`
+        for the ``training_config.create_token_list`` fields and the file
+        written.
 
-        fit_kwargs: Dict[str, Any] = {}
-        if hasattr(self.training_config, "fit") and self.training_config.fit:
-            fit_kwargs = OmegaConf.to_container(self.training_config.fit, resolve=True)
+        Args:
+            *args: Not accepted. Stage settings belong in the YAML config.
+            **kwargs: Not accepted, for the same reason.
 
-        trainer.fit(**fit_kwargs)
+        Returns:
+            None. The token list is written under
+            ``training_config.create_token_list.save_path``.
+
+        Raises:
+            TypeError: If any positional or keyword argument is passed.
+            RuntimeError: If required configuration is missing or the
+                manifest file is not found.
+
+        Example:
+            .. code-block:: bash
+
+                python run.py --stages create_token_list \
+                    --training_config conf/training.yaml
+
+        Note:
+            The model and the dataset preprocessor both read the token list
+            this stage writes, so it has to run before ``collect_stats``.
+        """
+        self._reject_stage_args("create_token_list", args, kwargs)
         logger.info(
-            "Training finished in %.2fs | exp_dir=%s model=%s",
-            time.perf_counter() - start,
-            self.training_config.exp_dir,
-            (
-                self.training_config.model.get("_target_", None)
-                if isinstance(self.training_config.model, DictConfig)
-                else None
-            ),
+            "ESP2GANTTSSystem.create_token_list(): starting token list creation"
         )
+        return create_token_list(self.training_config)
