@@ -55,6 +55,9 @@ TOKENIZER_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS + (
 )
 INFERENCE_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS
 
+# Registers the `fbank` kind that `waveform_input: false` recipes declare.
+FBANK_KIND_MODULE = "espnet3.systems.beats.src.kinds"
+
 
 class BeatsSystem(BaseSystem):
     r"""System for BEATs iterative pre-training (arXiv:2212.09058).
@@ -239,6 +242,11 @@ class BeatsSystem(BaseSystem):
         every stage. Keys that are unset (``null``) in the training config
         are left as they are in the target.
 
+        ``waveform_input`` also selects the kind the inference contract
+        declares for ``speech``: ``audio`` (the TEMPLATE default) for
+        waveforms, and the ``fbank`` kind of
+        :mod:`espnet3.systems.beats.src.kinds` for precomputed features.
+
         Args:
             configs: Config role -> its loaded, unresolved config, or
                 ``None`` when the role was not given.
@@ -281,6 +289,7 @@ class BeatsSystem(BaseSystem):
                         value,
                     )
                 config[key] = value
+        _declare_speech_input(configs.get("inference"), log)
 
     # ---------------------------------------------------------
     # Stages
@@ -504,6 +513,36 @@ class BeatsSystem(BaseSystem):
             model_config.encoder_conf.beats_config.get("codebook_vocab_size", 1024)
         )
         _write_token_list(token_list, codebook_size)
+
+
+def _declare_speech_input(inference_config: DictConfig | None, log) -> None:
+    """Declare ``speech`` as ``fbank`` in the contract of an fbank recipe.
+
+    The TEMPLATE inference config declares a 16 kHz mono ``audio`` input,
+    which is what ``waveform_input: true`` reads. With
+    ``waveform_input: false`` the dataset yields precomputed fbank features,
+    so the ``speech`` declaration is replaced by the ``fbank`` kind and its
+    module is added to ``contract.imports``. A config whose ``speech`` is not
+    declared as ``audio`` (a recipe that wrote its own) is left as it is.
+    """
+    if inference_config is None or "contract" not in inference_config:
+        return
+    if OmegaConf.is_missing(inference_config, "waveform_input"):
+        return
+    if inference_config.get("waveform_input") is not False:
+        return
+    speech = OmegaConf.select(inference_config, "contract.inputs.speech")
+    if speech is None or speech.get("kind") != "audio":
+        return
+    contract = inference_config.contract
+    contract.inputs.speech = {"kind": "fbank"}
+    imports = list(contract.get("imports") or [])
+    if FBANK_KIND_MODULE not in imports:
+        contract.imports = imports + [FBANK_KIND_MODULE]
+    log.info(
+        "Declared inference_config.contract.inputs.speech as fbank "
+        "(waveform_input=false)"
+    )
 
 
 def _write_token_list(output_path: str | Path, codebook_size: int) -> Path:

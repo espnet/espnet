@@ -14,9 +14,10 @@
 # - `${inference_dir}/<test_name>/target.scp`: `<idx> <id> <id> ...`
 # - `${inference_dir}/<test_name>/target_shape`: `<idx> <num_ids>`
 #
-# run.py copies `exp_tag`/`exp_dir` and the iteration context below (keys
-# marked `???`, INFERENCE_CONTEXT_KEYS in run.py) from `--training_config`, so
-# tokenization always matches the encoder that trains on its targets.
+# `launch()` copies `exp_tag`/`exp_dir`, and BeatsSystem copies the iteration
+# context below (keys marked `???`, INFERENCE_CONTEXT_KEYS in
+# espnet3/systems/beats/system.py) from `--training_config`, so tokenization
+# always matches the encoder that trains on its targets.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
@@ -83,19 +84,39 @@ model:
   fbank_std: ${fbank_std}
   waveform_input: ${waveform_input}
 
+# The dataset field passed to the model.
 input_key: speech
-output_keys:
-  - target
-# Targets are keyed by dataset index; recipe datasets carry no `utt_id`.
+# Targets are keyed by dataset index; recipe datasets carry no `utt_id`. The
+# runner attaches the index of each item under this key.
 idx_key: idx
 # Number of clips tokenized per forward. Only affects speed and GPU memory.
 batch_size: 64
-output_fn: espnet3.systems.beats.src.tokenization_model.build_target_output
+
+# What the runner checks around the model. `speech` below is the contract of
+# `waveform_input: true`: a mono 16 kHz waveform. For `waveform_input: false`
+# BeatsSystem replaces it before the config is resolved with
+#   imports: [espnet3.systems.beats.src.kinds]
+#   inputs:
+#     speech:
+#       kind: fbank        # (num_frames, 128), finite, not normalized
+# so the declared kind always follows `training_config.waveform_input`.
+# `target` is the text of one `target.scp` line: token ids separated by spaces.
+contract:
+  inputs:
+    speech:
+      kind: audio
+      sample_rate: 16000
+      channels: 1
+  outputs:
+    target:
+      kind: text
 
 ##########################################################
 #               PROVIDER AND RUNNER SETTING              #
 ##########################################################
+# The provider builds `model`; BeatsInferenceRunner passes it plain arrays and
+# formats its token ids as `target`.
 provider:
   _target_: espnet3.systems.base.inference_provider.InferenceProvider
 runner:
-  _target_: espnet3.systems.base.inference_runner.InferenceRunner
+  _target_: espnet3.systems.beats.src.inference_runner.BeatsInferenceRunner

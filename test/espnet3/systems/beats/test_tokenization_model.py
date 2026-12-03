@@ -7,10 +7,7 @@ import pytest
 import torch
 
 from espnet2.beats.tokenizer import BeatsTokenizer
-from espnet3.systems.beats.src.tokenization_model import (
-    BeatsTokenizationModel,
-    build_target_output,
-)
+from espnet3.systems.beats.src.tokenization_model import BeatsTokenizationModel
 
 # ===============================================================
 # Test Case Summary
@@ -30,11 +27,6 @@ from espnet3.systems.beats.src.tokenization_model import (
 # | test_rejects_wrong_input_rank                     | Shape mismatch raises.   |
 # | test_trained_tokenizer_checkpoint                 | Loads an exported        |
 # |                                                   | tokenizer checkpoint.    |
-#
-# build_target_output
-# | Test Name                                         | Description              |
-# |---------------------------------------------------|--------------------------|
-# | test_build_target_output_single_and_batched       | Index-keyed records.     |
 
 TINY_CONFIG = {
     "encoder_layers": 1,
@@ -133,14 +125,3 @@ def test_trained_tokenizer_checkpoint(tmp_path):
     assert model.codebook_size == 16
     assert codes.ndim == 1 and len(codes) > 0
     assert codes.min() >= 0 and codes.max() < 16
-
-
-def test_build_target_output_single_and_batched():
-    assert build_target_output({}, np.array([3, 1, 2]), 7) == {
-        "idx": 7,
-        "target": "3 1 2",
-    }
-    assert build_target_output([{}, {}], [np.array([1]), np.array([4, 5])], [0, 1]) == [
-        {"idx": 0, "target": "1"},
-        {"idx": 1, "target": "4 5"},
-    ]

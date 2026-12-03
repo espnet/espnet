@@ -28,14 +28,21 @@ class BeatsTokenizationModel:
       exported by ``train_tokenizer`` (``BeatsTokenizer``). This is used for
       iterations greater than 0.
 
-    Input contract (controlled by ``waveform_input``):
+    Input (controlled by ``waveform_input``; the inference contract declares
+    the matching kind for ``speech``):
 
-    - ``waveform_input: true``: each item is a mono waveform of shape
-      ``(num_samples,)`` with float values in ``[-1, 1]``, sampled at 16 kHz.
-      Int16-scaled input (values outside ``[-1, 1]``) is rescaled with a
-      warning, matching ``espnet2.beats.audio_tokenizer.AudioTokenizer``.
-    - ``waveform_input: false``: each item is a Kaldi-style 128-bin log-mel
-      fbank of shape ``(num_frames, 128)``, not normalized.
+    - ``waveform_input: true`` (``audio`` kind): each item is a mono waveform
+      of shape ``(num_samples,)`` with float values in ``[-1, 1]``, sampled at
+      16 kHz. Int16-scaled input (values outside ``[-1, 1]``) is rescaled
+      with a warning, matching ``espnet2.beats.audio_tokenizer.AudioTokenizer``.
+    - ``waveform_input: false`` (``fbank`` kind,
+      :class:`~espnet3.systems.beats.src.kinds.FbankKind`): each item is a
+      Kaldi-style 128-bin log-mel fbank of shape ``(num_frames, 128)``, not
+      normalized.
+
+    The ``infer`` stage calls it through
+    :class:`~espnet3.systems.beats.src.inference_runner.BeatsInferenceRunner`,
+    which turns the returned token ids into ``target.scp`` text.
 
     Args:
         tokenizer_ckpt_path: Portable BEATs tokenizer checkpoint
@@ -163,34 +170,3 @@ class BeatsTokenizationModel:
         code_lengths = encoded["code_lengths"].cpu().numpy()
         outputs = [code[: int(length)] for code, length in zip(codes, code_lengths)]
         return outputs if batched else outputs[0]
-
-
-def build_target_output(data, model_output, idx):
-    """Format tokenization results as ``target.scp`` records.
-
-    Referenced from the BEATs ``inference.yaml`` as ``output_fn``. Each record is
-    keyed by the dataset item index (``idx_key: idx``) so the training dataset
-    can join targets back to its samples without an ``utt_id`` field.
-
-    Args:
-        data: Dataset sample, or a list of samples for batched inference.
-            Unused; accepted for the ``output_fn`` protocol.
-        model_output: Code ids returned by :class:`BeatsTokenizationModel`,
-            one array per item when batched.
-        idx: Dataset index, or a list of indices when batched.
-
-    Returns:
-        dict | list[dict]: ``{"idx": <int>, "target": "<id> <id> ..."}`` for
-        one item, or a list of such dicts for a batch.
-
-    Examples:
-        >>> build_target_output({}, np.array([3, 1, 2]), 7)
-        {'idx': 7, 'target': '3 1 2'}
-    """
-    if isinstance(idx, (list, tuple)):
-        return [
-            build_target_output(item, output, index)
-            for item, output, index in zip(data, model_output, idx)
-        ]
-    codes = np.asarray(model_output).reshape(-1)
-    return {"idx": int(idx), "target": " ".join(str(int(c)) for c in codes)}
