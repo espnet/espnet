@@ -1,11 +1,11 @@
 """Tests for the AudioSet-2M BEATs dataset builder and dataset."""
 
-import builtins
 import json
 
 import numpy as np
 import pytest
 import soundfile as sf
+from omniio import kaldi as kaldi_io
 
 import espnet3.parallel.parallel as parallel_module
 from egs3.audioset.beats.dataset import Dataset, DatasetBuilder
@@ -14,6 +14,7 @@ from egs3.audioset.beats.dataset.builder import (
     PrepareClipRunner,
     _prepare_clip,
 )
+from espnet3.contract.data import DatasetContractError
 
 # ===============================================================
 # Test Case Summary
@@ -32,10 +33,12 @@ from egs3.audioset.beats.dataset.builder import (
 # | test_prepare_clip_propagates_write_errors    | A failed cut stops the build   |
 # |                                              | instead of dropping the clip.  |
 # | test_dataset_reads_waveforms_and_targets     | Raw waveform + target join.    |
+# | test_dataset_declares_fields_per_mode        | audio / fbank, with and        |
+# |                                              | without targets.               |
 # | test_dataset_reads_kaldi_features            | feats_path mode.               |
+# | test_dataset_requires_features_for_every_clip| Missing utterance id raises.   |
+# | test_dataset_checks_items_against_the_...    | Non-fbank features are caught. |
 # | test_dataset_rejects_unknown_split           | Unknown split raises.          |
-# | test_dataset_requires_kaldiio_for_features   | feats_path without kaldiio     |
-# |                                              | raises a pointed ImportError.  |
 
 SAMPLE_RATE = 16000
 
@@ -185,10 +188,23 @@ def test_dataset_reads_waveforms_and_targets(tmp_path):
     assert set(Dataset("train", recipe_dir=tmp_path)[0]) == {"speech"}
 
 
+def test_dataset_declares_fields_per_mode(tmp_path):
+    _write_wav(tmp_path / "a.wav", 1.0)
+    _write_manifest(tmp_path, "train", [("a", tmp_path / "a.wav", 16000)])
+    target_path = tmp_path / "target.scp"
+    target_path.write_text("0 5\n", encoding="utf-8")
+
+    def kinds(**kwargs):
+        dataset = Dataset("train", recipe_dir=tmp_path, **kwargs)
+        return [(field.name, field.kind) for field in dataset.fields]
+
+    assert kinds() == [("speech", "audio")]
+    assert kinds(target_path=target_path) == [("speech", "audio"), ("target", "text")]
+
+
 def test_dataset_reads_kaldi_features(tmp_path):
-    kaldiio = pytest.importorskip("kaldiio")
     feats = {"a": np.ones((98, 128), dtype=np.float32)}
-    with kaldiio.WriteHelper(
+    with kaldi_io.WriteHelper(
         f"ark,scp:{tmp_path}/feats.ark,{tmp_path}/feats.scp"
     ) as writer:
         for key, value in feats.items():
@@ -198,26 +214,33 @@ def test_dataset_reads_kaldi_features(tmp_path):
     dataset = Dataset("eval", recipe_dir=tmp_path, feats_path=tmp_path / "feats.scp")
 
     np.testing.assert_array_equal(dataset[0]["speech"], feats["a"])
+    assert [(f.name, f.kind) for f in dataset.fields] == [("speech", "fbank")]
+
+
+def test_dataset_requires_features_for_every_clip(tmp_path):
+    with kaldi_io.WriteHelper(
+        f"ark,scp:{tmp_path}/feats.ark,{tmp_path}/feats.scp"
+    ) as writer:
+        writer["a"] = np.ones((98, 128), dtype=np.float32)
+    _write_manifest(tmp_path, "eval", [("a", "-", 98), ("b", "-", 98)])
+
+    with pytest.raises(KeyError, match="no features for 'b'"):
+        Dataset("eval", recipe_dir=tmp_path, feats_path=tmp_path / "feats.scp")
+
+
+def test_dataset_checks_items_against_the_declared_kind(tmp_path):
+    """A feats.scp that does not hold 128-bin fbanks fails on the first item."""
+    with kaldi_io.WriteHelper(
+        f"ark,scp:{tmp_path}/feats.ark,{tmp_path}/feats.scp"
+    ) as writer:
+        writer["a"] = np.ones((98, 80), dtype=np.float32)
+    _write_manifest(tmp_path, "eval", [("a", "-", 98)])
+    dataset = Dataset("eval", recipe_dir=tmp_path, feats_path=tmp_path / "feats.scp")
+
+    with pytest.raises(DatasetContractError, match="declared fbank"):
+        dataset[0]
 
 
 def test_dataset_rejects_unknown_split(tmp_path):
     with pytest.raises(ValueError, match="Unknown split"):
         Dataset("dev", recipe_dir=tmp_path)
-
-
-def test_dataset_requires_kaldiio_for_features(tmp_path, monkeypatch):
-    _write_manifest(tmp_path, "eval", [("a", "-", 98)])
-    real_import = builtins.__import__
-
-    def without_kaldiio(name, *args, **kwargs):
-        if name == "kaldiio":
-            raise ImportError("No module named 'kaldiio'")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", without_kaldiio)
-
-    with pytest.raises(ImportError, match="espnet\\[kaldiio\\]"):
-        Dataset("eval", recipe_dir=tmp_path, feats_path=tmp_path / "feats.scp")
-
-    # The default waveform path stays importable without kaldiio.
-    assert len(Dataset("eval", recipe_dir=tmp_path)) == 1

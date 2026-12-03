@@ -8,8 +8,12 @@ from typing import Any
 
 import numpy as np
 import soundfile as sf
-from torch.utils.data import Dataset as TorchDataset
+from omniio import kaldi as kaldi_io
 
+# Imported for its side effect: it registers the `fbank` kind declared below.
+import espnet3.systems.beats.src.kinds  # noqa: F401
+from espnet3.components.data.base_dataset import BaseDataset
+from espnet3.contract import Field
 from espnet3.systems.beats.src.target_reader import BeatsTargetReader
 from espnet3.utils.config_utils import load_config_with_defaults
 
@@ -38,17 +42,26 @@ def _read_manifest(manifest_path: Path) -> tuple[list[str], list[str]]:
     return utt_ids, audio_paths
 
 
-class AudioSetDataset(TorchDataset):
+class AudioSetDataset(BaseDataset):
     """AudioSet clips (and optional BEATs targets) in manifest order.
 
-    Samples have the following fields:
+    The declared ``fields`` depend on the arguments, so they are set per
+    instance:
 
-    - ``speech``: ``float32`` waveform ``(num_samples,)`` in ``[-1, 1]`` when
-      ``feats_path`` is ``None``, or a 128-bin fbank ``(num_frames, 128)`` read
-      from ``feats_path`` (set ``waveform_input: false`` in the training config).
-    - ``target``: space-separated token ids for this item, only when
-      ``target_path`` is given (encoder training). Tokenization and tokenizer
-      training use datasets without targets.
+    | ``feats_path`` | ``target_path`` | ``fields``                        |
+    |---             |---              |---                                |
+    | not given      | not given       | ``speech`` (``audio``)            |
+    | not given      | given           | ``speech`` (``audio``), ``target``|
+    | given          | not given       | ``speech`` (``fbank``)            |
+    | given          | given           | ``speech`` (``fbank``), ``target``|
+
+    - ``speech`` as ``audio``: ``float32`` waveform ``(num_samples,)`` in
+      ``[-1, 1]`` at 16 kHz, read from the clip written by ``create_dataset``.
+    - ``speech`` as ``fbank``: 128-bin fbank ``(num_frames, 128)`` read from
+      ``feats_path`` (set ``waveform_input: false`` in the training config).
+    - ``target`` (``text``): space-separated token ids for this item, only
+      when ``target_path`` is given (encoder training). Tokenization and
+      tokenizer training use datasets without targets.
 
     Args:
         split: ``train`` or ``eval``.
@@ -57,15 +70,29 @@ class AudioSetDataset(TorchDataset):
         target_path: Index-keyed ``target.scp`` written by the ``infer`` stage
             for the same split.
         feats_path: Optional Kaldi ``feats.scp`` keyed by the manifest utterance
-            ids, for example an egs2 ``dump/fbank/<split>/feats.scp``. Reading
-            one needs the optional ``kaldiio`` dependency
-            (``pip install "espnet[kaldiio]"``).
+            ids, for example an egs2 ``dump/fbank/<split>/feats.scp``.
 
     Raises:
         ValueError: If ``split`` is unknown.
         FileNotFoundError: If the manifest is missing (run ``create_dataset``).
-        ImportError: If ``feats_path`` is given but ``kaldiio`` is not installed.
         KeyError: If ``feats_path`` lacks a manifest utterance id.
+
+    Examples:
+        Waveforms for tokenization, then fbank features with targets for
+        encoder training:
+
+        >>> dataset = AudioSetDataset("eval")  # doctest: +SKIP
+        >>> [(f.name, f.kind) for f in dataset.fields]  # doctest: +SKIP
+        [('speech', 'audio')]
+        >>> dataset = AudioSetDataset(
+        ...     "train",
+        ...     target_path="exp/beats_iter0_base_as2m/targets/train/target.scp",
+        ...     feats_path="dump/fbank/train/feats.scp",
+        ... )  # doctest: +SKIP
+        >>> [(f.name, f.kind) for f in dataset.fields]  # doctest: +SKIP
+        [('speech', 'fbank'), ('target', 'text')]
+        >>> dataset[0]["speech"].shape, dataset[0]["target"][:11]  # doctest: +SKIP
+        ((998, 128), '886 468 468')
     """
 
     def __init__(
@@ -94,15 +121,7 @@ class AudioSetDataset(TorchDataset):
         self._utt_ids, self._audio_paths = _read_manifest(manifest_path)
         self._feats = None
         if feats_path is not None:
-            # Optional dependency: the default waveform path does not need it.
-            try:
-                import kaldiio
-            except ImportError as err:
-                raise ImportError(
-                    "Reading feats_path requires kaldiio: "
-                    'pip install "espnet[kaldiio]".'
-                ) from err
-            self._feats = kaldiio.load_scp(str(feats_path))
+            self._feats = kaldi_io.load_scp(str(feats_path))
             missing = next((u for u in self._utt_ids if u not in self._feats), None)
             if missing is not None:
                 raise KeyError(f"{feats_path} has no features for '{missing}'.")
@@ -111,6 +130,11 @@ class AudioSetDataset(TorchDataset):
             if target_path is not None
             else None
         )
+        # Declared per instance: the kinds follow the arguments above.
+        self.fields = (Field("speech", "audio" if self._feats is None else "fbank"),)
+        if self._targets is not None:
+            # The raw `target.scp` text; the preprocessor turns it into ids.
+            self.fields += (Field("target", "text"),)
 
     def __len__(self) -> int:
         """Return the number of clips."""
