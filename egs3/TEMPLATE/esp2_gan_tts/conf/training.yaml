@@ -50,9 +50,7 @@ inference_dir: ${exp_dir}/inference
 #                DATA PREPARATION SETTING                #
 ##########################################################
 # `create_dataset` calls the recipe's `dataset/builder.py` with these
-# keyword arguments. The LibriTTS builder also accepts `fs` (defaults to
-# `builder.fs` in dataset/config.yaml) and `num_workers` for the one-off
-# resampling of the corpus, e.g. `num_workers: 16`.
+# keyword arguments. A recipe adds the options its own builder accepts.
 create_dataset:
   recipe_dir: ${recipe_dir}
 

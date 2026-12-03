@@ -11,6 +11,9 @@ The configs under `conf/` are merged over `egs3/TEMPLATE/esp2_gan_tts/conf/`, so
 python run.py --stages create_dataset --training_config conf/training_vits_speechbrain.yaml
 ```
 
+The LibriTTS builder takes two options of its own under `create_dataset` in the training config: `fs`, the sampling rate of the written audio (defaults to `builder.fs` in `dataset/config.yaml`), and `num_workers`, the number of resampling processes (defaults to 1).
+For example, `create_dataset: {num_workers: 16}` resamples the corpus with 16 processes.
+
 Each finished extraction is marked with `downloads/LibriTTS/<subset>/.complete`.
 If you already have LibriTTS on disk, symlink or copy it to `downloads/LibriTTS/` and create that marker for every subset yourself (for example `touch downloads/LibriTTS/train-clean-100/.complete`); without it the stage treats the subset as unfinished and downloads it again.
 

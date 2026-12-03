@@ -10,6 +10,18 @@
 exp_tag: train_vits_libritts
 
 ##########################################################
+#                DATA PREPARATION SETTING                #
+##########################################################
+# The LibriTTS builder resamples the corpus once, in `create_dataset`. It
+# accepts `fs`, the sampling rate of the written audio (defaults to
+# `builder.fs` in dataset/config.yaml), and `num_workers`, the number of
+# resampling processes (defaults to 1). The template passes `recipe_dir`;
+# to resample with 16 processes, add:
+#
+# create_dataset:
+#   num_workers: 16
+
+##########################################################
 #               SPEAKER EMBEDDING SETTING                #
 ##########################################################
 # This model was trained against SpeechBrain ECAPA-TDNN embeddings
