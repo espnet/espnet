@@ -58,7 +58,11 @@ class Lang2VecConditionedLayer(nn.Module):
                 raise ValueError("Expected a 2-D or 4-D SSL attention mask.")
             valid = mask if mask.dtype == torch.bool else mask == 0
             lengths = valid.long().sum(-1)
-        frames = self.encoder(hidden_states)
+        if lengths is None:
+            frames = self.encoder(hidden_states)
+        else:
+            # the encoder may subsample time, so pool over its output lengths
+            frames, lengths = self.encoder(hidden_states, lengths)
         embedding = self.projector(self.pooling(frames, feat_lengths=lengths))
         prediction = self.prediction(embedding)
         self.intermediate_out = prediction
