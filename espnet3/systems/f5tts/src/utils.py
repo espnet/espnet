@@ -36,9 +36,9 @@ zh+en pinyin scheme is available via ``g2p_type: f5_pinyin`` or
 # ``src/f5_tts/model/utils.py``.
 # That project is MIT-licensed and the notice above is its own.
 #
-# Kept close to upstream, so flake8 is not enforced on this file
+# Kept close to upstream, so ruff is not enforced on this file
 # (einops-style shape annotations trip F722/F821).
-# flake8: noqa
+# ruff: noqa
 
 from __future__ import annotations
 
