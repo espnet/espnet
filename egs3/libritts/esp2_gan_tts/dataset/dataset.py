@@ -156,10 +156,9 @@ class LibriTTSDataset(BaseDataset):
                 in ``dataset/config.yaml``, the rate ``build`` already resampled
                 the audio to, so normally no work happens here. A wav at any
                 other rate (e.g. a stale manifest pointing at the 24 kHz
-                originals) is resampled on the fly, as the F5-TTS LibriTTS
-                dataset does, and a warning is logged once so the slow path
-                does not go unnoticed. Pass ``None`` to keep each file's own
-                rate.
+                originals) is resampled on the fly, and a warning is logged
+                once so the slow path does not go unnoticed. Pass ``None`` to
+                keep each file's own rate.
 
         Raises:
             ValueError: If *load_xvector* is set without *xvector_dir*, or
