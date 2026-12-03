@@ -1,13 +1,5 @@
 """Unit tests for espnet3.systems.lace.src.training.gan_lightning_module."""
 
-from test.espnet3.systems.lace._gan_dummies import (
-    DummyGANModel,
-    build_gan_training_config,
-    build_train_batch,
-    build_valid_batch,
-    prepare_manual_optimization,
-)
-
 import pytest
 import torch
 import torch.nn as nn
@@ -15,6 +7,13 @@ from omegaconf import OmegaConf
 
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
 from espnet3.systems.lace.src.training.gan_lightning_module import GANLightningModule
+from test.espnet3.systems.lace._gan_dummies import (
+    DummyGANModel,
+    build_gan_training_config,
+    build_train_batch,
+    build_valid_batch,
+    prepare_manual_optimization,
+)
 
 
 def _build_module(tmp_path, gan=None, model=None, optimizers=None):

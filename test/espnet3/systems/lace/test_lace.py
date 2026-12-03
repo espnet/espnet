@@ -1,12 +1,5 @@
 """Unit tests for espnet3.systems.lace.src.models.lace."""
 
-from test.espnet3.systems.lace._codec_dummies import (
-    TASK,
-    build_tiny_codec_conf,
-    build_tiny_codec_model,
-    write_tiny_bundle,
-)
-
 import pytest
 import torch
 from omegaconf import OmegaConf
@@ -32,6 +25,12 @@ from espnet3.systems.lace.src.models.lace import (
     read_model_state,
 )
 from espnet3.systems.lace.src.models.quantizer import CompressionResidualVectorQuantizer
+from test.espnet3.systems.lace._codec_dummies import (
+    TASK,
+    build_tiny_codec_conf,
+    build_tiny_codec_model,
+    write_tiny_bundle,
+)
 
 COMPRESSION = {"name": "cosine_similarity", "params": {}, "eval_rate": 0.5}
 

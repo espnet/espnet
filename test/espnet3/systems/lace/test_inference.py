@@ -1,11 +1,6 @@
 """Unit tests for espnet3.systems.lace.src.inference.inference."""
 
 import shutil
-from test.espnet3.systems.lace._codec_dummies import (
-    HOP_LENGTH,
-    NUM_CODEBOOKS,
-    write_tiny_bundle,
-)
 
 import numpy as np
 import pytest
@@ -23,6 +18,11 @@ from espnet3.systems.lace.system import (
     write_lace_model_config,
 )
 from espnet3.utils.config_utils import load_default_config
+from test.espnet3.systems.lace._codec_dummies import (
+    HOP_LENGTH,
+    NUM_CODEBOOKS,
+    write_tiny_bundle,
+)
 
 COMPRESSION = {"name": "cosine_similarity", "params": {}, "eval_rate": 0.5}
 

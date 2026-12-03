@@ -1,15 +1,6 @@
 """Unit tests for espnet3.systems.lace.system."""
 
 import shutil
-from test.espnet3.systems.lace._codec_dummies import (
-    TASK,
-    build_tiny_codec_conf,
-    write_tiny_bundle,
-)
-from test.espnet3.systems.lace._gan_dummies import (
-    DummyGANModel,
-    build_gan_training_config,
-)
 
 import pytest
 import torch.nn as nn
@@ -23,6 +14,15 @@ from espnet3.systems.lace.system import (
     LACESystem,
     build_lace_model_config,
     write_lace_model_config,
+)
+from test.espnet3.systems.lace._codec_dummies import (
+    TASK,
+    build_tiny_codec_conf,
+    write_tiny_bundle,
+)
+from test.espnet3.systems.lace._gan_dummies import (
+    DummyGANModel,
+    build_gan_training_config,
 )
 
 COMPRESSION = {"name": "cosine_similarity", "params": {}, "eval_rate": 0.5}

@@ -1,14 +1,13 @@
 """Unit tests for espnet3.systems.lace.src.training.gan_trainer."""
 
-from test.espnet3.systems.lace._gan_dummies import (
-    DummyGANModel,
-    build_gan_training_config,
-)
-
 from omegaconf import OmegaConf
 
 import espnet3.systems.lace.src.training.gan_trainer as gt
 from espnet3.systems.lace.src.training.gan_lightning_module import GANLightningModule
+from test.espnet3.systems.lace._gan_dummies import (
+    DummyGANModel,
+    build_gan_training_config,
+)
 
 
 def _capture_parent_init(monkeypatch):

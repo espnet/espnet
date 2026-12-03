@@ -1,11 +1,6 @@
 """Unit tests for espnet3.systems.lace.src.models.quantizer."""
 
 import copy
-from test.espnet3.systems.lace._codec_dummies import (
-    HIDDEN_DIM,
-    NUM_CODEBOOKS,
-    build_tiny_codec_model,
-)
 
 import pytest
 import torch
@@ -19,6 +14,11 @@ from espnet3.systems.lace.src.models.quantizer import (
     RVQCompressionWrapper,
 )
 from espnet3.utils.task_utils import get_espnet_model
+from test.espnet3.systems.lace._codec_dummies import (
+    HIDDEN_DIM,
+    NUM_CODEBOOKS,
+    build_tiny_codec_model,
+)
 
 FRAME_RATE = 30
 
