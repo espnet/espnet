@@ -139,7 +139,7 @@ Results by the number of speakers in the reference:
 | Metric | 1 speaker | 2 speakers | 3 speakers | 4 speakers |
 | --- | ---: | ---: | ---: | ---: |
 | cpWER | 14.21 | 26.29 | 42.53 | 56.38 |
-| DER | 1.15 | 6.71 | 20.17 | 28.92 |
+| DER | 1.16 | 6.69 | 20.18 | 28.91 |
 | Speaker-counting accuracy | 96.37 | 70.10 | 40.80 | 12.35 |
 | Utterance groups | 3962 | 1234 | 522 | 162 |
 

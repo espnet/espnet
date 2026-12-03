@@ -51,7 +51,7 @@ def split_speakers(text: str, cleaner, speaker_change_symbol: str) -> List[str]:
         One text block per speaker, in the order of the text.
 
     Examples:
-        >>> text = "<|0.00|> hi<|0.40|> ???? <|0.20|> yes<|0.60|>"
+        >>> text = "<|0.00|> hi<|0.40|>????<|0.20|> yes<|0.60|>"
         >>> split_speakers(text, None, "????")
         ['hi', 'yes']
     """
@@ -154,8 +154,8 @@ class UtteranceGroupCpWER(BaseMetric):
 
     Examples:
         >>> metric = UtteranceGroupCpWER("????")
-        >>> metric.update(ref=["<|0.00|> a b ???? <|0.00|> c<|1.00|>"],
-        ...               hyp=["<|0.00|> c ???? <|0.00|> a x<|1.00|>"])
+        >>> metric.update(ref=["<|0.00|> a b<|1.00|>????<|0.00|> c<|1.00|>"],
+        ...               hyp=["<|0.00|> c<|1.00|>????<|0.00|> a x<|1.00|>"])
         >>> metric.compute()
         {'ug_cpWER': 33.33}
     """

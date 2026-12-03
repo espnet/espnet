@@ -72,7 +72,7 @@ def test_der_reports_the_utterance_group_key(tmp_path):
     recording.
     """
     ref, hyp = tmp_path / "ref.scp", tmp_path / "hyp.scp"
-    line = "u1 <|0.00|> a<|1.00|> ???? <|2.00|> b<|3.00|>\n"
+    line = "u1 <|0.00|> a<|1.00|>????<|2.00|> b<|3.00|>\n"
     ref.write_text(line, encoding="utf-8")
     hyp.write_text(line, encoding="utf-8")
     metric = UtteranceGroupDER("????", clean_types=None)
@@ -121,7 +121,7 @@ def test_a_metric_refuses_a_symbol_it_cannot_split_on(metric_cls, symbol):
         # the whole window. So the second second is given to the wrong speaker.
         (
             "second speaker heard as the first",
-            "<|0.00|> a<|1.00|> ???? <|1.00|> b<|2.00|>",
+            "<|0.00|> a<|1.00|>????<|1.00|> b<|2.00|>",
             "<|0.00|> a<|2.00|>",
             50.0,
         ),
@@ -149,8 +149,8 @@ def test_der_counts_the_seconds_it_should(
 
 _GROUPS = [
     (
-        "<|0.00|> the cat sat<|1.00|> ???? <|1.00|> a dog<|2.00|>",
-        "<|0.00|> a dog<|1.50|> ???? <|0.50|> the bat sat<|1.00|>",
+        "<|0.00|> the cat sat<|1.00|>????<|1.00|> a dog<|2.00|>",
+        "<|0.00|> a dog<|1.50|>????<|0.50|> the bat sat<|1.00|>",
     ),
     ("<|0.00|> yes<|0.80|>", "<|0.00|> yes no<|1.20|>"),
     ("<|0.00|> one two three<|2.50|>", ""),
@@ -231,8 +231,8 @@ def test_speaker_counting_counts_cleaned_blocks():
 
     metric = UtteranceGroupSpeakerCountAccuracy("????")
     metric.update(
-        ref=["<|0.00|> a<|1.00|> ???? <|1.00|> b<|2.00|>", "<|0.00|> c<|1.00|>"],
-        hyp=["<|0.00|> a b<|2.00|>", "<|0.00|> c<|1.00|> ???? <|1.00|><|2.00|>"],
+        ref=["<|0.00|> a<|1.00|>????<|1.00|> b<|2.00|>", "<|0.00|> c<|1.00|>"],
+        hyp=["<|0.00|> a b<|2.00|>", "<|0.00|> c<|1.00|>????<|1.00|><|2.00|>"],
     )
     assert metric.compute() == {"ug_spk_count_acc": 50.0}
 
@@ -246,8 +246,8 @@ def test_wer_puts_the_reference_in_fifo_order_and_keeps_the_hypothesis_order():
     """
     from espnet3.systems.esp2_s2t.metrics.wer import UtteranceGroupWER
 
-    longest_first = "<|1.00|> b c d<|2.00|> ???? <|0.00|> a<|1.00|>"
-    in_order = "<|0.00|> a<|1.00|> ???? <|1.00|> b c d<|2.00|>"
+    longest_first = "<|1.00|> b c d<|2.00|>????<|0.00|> a<|1.00|>"
+    in_order = "<|0.00|> a<|1.00|>????<|1.00|> b c d<|2.00|>"
     swapped = longest_first
 
     metric = UtteranceGroupWER("????")

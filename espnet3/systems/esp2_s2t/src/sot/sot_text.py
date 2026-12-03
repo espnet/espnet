@@ -30,6 +30,7 @@ they can be tested without a manifest. Any object with ``speaker``,
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 # Whisper emits timestamps on a 20 ms grid, so segment bounds snap to it.
@@ -47,8 +48,14 @@ _ORDERINGS = {
 
 
 def round_nearest(value: float, resolution: float = TIMESTAMP_RESOLUTION) -> float:
-    """Snap ``value`` to the nearest multiple of ``resolution``."""
-    return round(value / resolution) * resolution
+    """Snap ``value`` to the nearest multiple of ``resolution``, halves up.
+
+    Decimal avoids float error at the halfway points, and ``round`` would send
+    halves to the even step instead (0.33 s to 0.32 s instead of 0.34 s).
+    """
+    step = Decimal(str(resolution))
+    steps = (Decimal(str(value)) / step).to_integral_value(rounding=ROUND_HALF_UP)
+    return float(steps * step)
 
 
 def merge_supervisions(
@@ -68,7 +75,9 @@ def merge_supervisions(
     for sup in sorted(supervisions, key=lambda s: s.start):
         segment = {
             "start": sup.start,
-            "end": sup.start + sup.duration,
+            # Rounded like lhotse's SupervisionSegment.end, so a float error
+            # does not decide whether a gap of exactly max_timestamp_pause merges.
+            "end": round(sup.start + sup.duration, 8),
             "text": sup.text,
         }
         if merged and (sup.start - merged[-1]["end"]) <= max_timestamp_pause:
@@ -167,7 +176,8 @@ def build_sot_text(
         supervisions: Every supervision in the cut.
         max_timestamp_pause: Passed to :func:`merge_supervisions`.
         ordering: A key of ``_ORDERINGS``. See the module docstring.
-        separator: Speaker-change symbol placed between blocks.
+        separator: Speaker-change symbol placed between blocks. With
+            timestamps, it has no spaces around it.
         lowercase: Case-fold the transcript text.
         use_timestamps: Wrap each segment in ``<|start|> text<|end|>``.
         eos: End-of-sequence token appended to the line, or None to omit it.
@@ -193,7 +203,10 @@ def build_sot_text(
     )
     blocks = sorted(blocks, key=_ORDERINGS[ordering])
 
-    body = f" {separator} ".join(block["text"] for block in blocks)
+    # With timestamps, the end and start timestamps around the separator already
+    # delimit it, so spaces would only add space tokens to the target.
+    joiner = separator if use_timestamps else f" {separator} "
+    body = joiner.join(block["text"] for block in blocks)
     if not body:
         # A cut without usable text gives an empty target.
         return "" if eos is None else eos

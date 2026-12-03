@@ -50,8 +50,8 @@ class UtteranceGroupWER(BaseMetric):
     Examples:
         >>> metric = UtteranceGroupWER("????")
         >>> metric.update(
-        ...     ref=["<|1.00|> b<|2.00|> ???? <|0.00|> a<|1.00|>"],
-        ...     hyp=["<|0.00|> a<|1.00|> ???? <|1.00|> b<|2.00|>"],
+        ...     ref=["<|1.00|> b<|2.00|>????<|0.00|> a<|1.00|>"],
+        ...     hyp=["<|0.00|> a<|1.00|>????<|1.00|> b<|2.00|>"],
         ... )
         >>> metric.compute()
         {'ug_WER': 0.0}

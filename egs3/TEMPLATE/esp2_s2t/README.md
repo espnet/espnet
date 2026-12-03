@@ -34,7 +34,7 @@ fields = (
 ```
 
 In the SOT recipes, `text` has the Whisper timestamps and the speaker-change
-symbols, for example `<|0.00|> hello<|1.20|> ???? <|0.80|> hi<|1.50|>`. The SOT
+symbols, for example `<|0.00|> hello<|1.20|>????<|0.80|> hi<|1.50|>`. The SOT
 preprocessor adds the language and task symbols in front, for example
 `<|en|><|transcribe|>`, without `<|notimestamps|>`. It also removes `utt_id`
 before training. At inference time, the input is 16 kHz mono speech, and the

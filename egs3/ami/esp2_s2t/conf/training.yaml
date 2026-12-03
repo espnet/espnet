@@ -76,6 +76,10 @@ dataset:
     # sets text_prev to na_symbol for every sample, so the result is the same
     # either way, and no random choice is made.
     text_prev_apply_prob: 0.0
+    # The default 1.0 pads up to 1 s of silence before each training sample and
+    # shifts the timestamps by the same amount. The released checkpoint was
+    # trained without this padding.
+    speech_init_silence: 0
     speech_length: 30
     speech_resolution: 0.02
     fs: 16000

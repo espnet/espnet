@@ -76,3 +76,14 @@ def test_the_recipe_decodes_with_the_sot_speech2text_and_runner():
         "espnet3.systems.esp2_s2t.src.sot.inference_runner.SotInferenceRunner"
     )
     assert config["batch_size"] is None
+
+
+def test_training_adds_no_silence_before_the_speech():
+    """speech_init_silence is 0, so the timestamps of a target are never shifted.
+
+    With the default of 1.0 s, S2TPreprocessor pads up to 1 s of silence in
+    front of each training sample and shifts the timestamps to match.
+    """
+    for name in ("training.yaml", "training_whisper_sot.yaml"):
+        config = _load(name, "training")
+        assert config["dataset"]["preprocessor"]["speech_init_silence"] == 0, name

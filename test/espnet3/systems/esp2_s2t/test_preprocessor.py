@@ -58,7 +58,7 @@ def _build(token_list=None, **kwargs):
     return pp.SotS2TPreprocessor(**options)
 
 
-_LINE = "<|0.00|> one<|1.00|> ???? <|1.20|> two<|2.00|>"
+_LINE = "<|0.00|> one<|1.00|>????<|1.20|> two<|2.00|>"
 
 
 def _run(preprocessor, text=_LINE):

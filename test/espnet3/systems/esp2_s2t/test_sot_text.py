@@ -30,21 +30,21 @@ def test_single_speaker_carries_no_separator():
 def test_start_time_ordering_puts_the_earliest_onset_first():
     sups = [Sup("B", 1.0, 1.0, "second"), Sup("A", 0.0, 1.0, "first")]
     out = st.build_sot_text(sups, ordering="start_time", separator="????")
-    assert out.startswith("<|0.00|> first<|1.00|> ???? <|1.00|> second<|2.00|>")
+    assert out.startswith("<|0.00|> first<|1.00|>????<|1.00|> second<|2.00|>")
 
 
 def test_longest_first_ordering_ranks_by_character_length_with_markup():
     # "B" starts later, but its rendered block is longer, so it comes first.
     sups = [Sup("A", 0.0, 1.0, "hi"), Sup("B", 1.0, 1.0, "a much longer turn")]
     out = st.build_sot_text(sups, ordering="longest_first", separator="????")
-    assert out.startswith("<|1.00|> a much longer turn<|2.00|> ???? <|0.00|> hi")
+    assert out.startswith("<|1.00|> a much longer turn<|2.00|>????<|0.00|> hi")
 
 
 def test_longest_first_is_stable_so_ties_keep_alphabetical_speaker_order():
     # The rendered lengths are equal, so the input (alphabetical) order is kept.
     sups = [Sup("B", 0.0, 1.0, "xx"), Sup("A", 0.0, 1.0, "yy")]
     out = st.build_sot_text(sups, ordering="longest_first", separator="????")
-    assert out == "<|0.00|> yy<|1.00|> ???? <|0.00|> xx<|1.00|> <|endoftext|>"
+    assert out == "<|0.00|> yy<|1.00|>????<|0.00|> xx<|1.00|> <|endoftext|>"
 
 
 def test_lowercase_can_be_turned_off():
@@ -81,7 +81,34 @@ def test_empty_text_supervisions_are_dropped():
 
 def test_separator_is_configurable():
     sups = [Sup("A", 0.0, 1.0, "a"), Sup("B", 1.0, 1.0, "b")]
-    assert " <sc> " in st.build_sot_text(sups, separator="<sc>")
+    assert "<|1.00|><sc><|1.00|>" in st.build_sot_text(sups, separator="<sc>")
+
+
+def test_with_timestamps_the_separator_has_no_spaces_around_it():
+    """The timestamps already delimit the blocks, so no space tokens are added."""
+    sups = [Sup("A", 0.0, 1.0, "a"), Sup("B", 1.0, 1.0, "b")]
+    out = st.build_sot_text(sups, separator="????", eos=None)
+    assert out == "<|0.00|> a<|1.00|>????<|1.00|> b<|2.00|>"
+
+
+def test_timestamps_round_half_up():
+    """A time halfway between two grid points goes to the later one.
+
+    round() rounds 16.5 steps down to 16 (0.32 s), half to even.
+    """
+    sups = [Sup("A", 0.0, 0.33, "a")]
+    assert st.build_sot_text(sups, eos=None) == "<|0.00|> a<|0.34|>"
+
+
+def test_a_gap_of_exactly_the_pause_merges_despite_float_error():
+    """The end time is rounded like lhotse's SupervisionSegment.end.
+
+    0.01 + 2.11 is 2.1199999999999997 as a float, so without the rounding the gap
+    to 4.12 is slightly more than 2.0 s and the two segments would not merge.
+    """
+    sups = [Sup("A", 0.01, 2.11, "one"), Sup("A", 4.12, 1.0, "two")]
+    out = st.build_sot_text(sups, max_timestamp_pause=2.0, eos=None)
+    assert out == "<|0.02|> one two<|5.12|>"
 
 
 def test_timestamps_can_be_disabled():
@@ -145,7 +172,7 @@ def test_text_norm_runs_before_the_timestamps_wrap_the_text():
     )
 
     assert seen == ["i dont know", "me neither"]  # no markup, no separator
-    assert "<|0.00|> i do not know<|1.00|> ???? <|2.00|> me neither<|3.00|>" in out
+    assert "<|0.00|> i do not know<|1.00|>????<|2.00|> me neither<|3.00|>" in out
 
 
 def test_text_norm_replaces_lowercasing_rather_than_stacking_with_it():
