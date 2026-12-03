@@ -1,8 +1,4 @@
 from argparse import Namespace
-from test.espnet2.tok.test_hifigan_loss import (
-    TINY_DISCRIMINATOR_PARAMS,
-    TINY_GENERATOR_PARAMS,
-)
 from types import SimpleNamespace
 
 import joblib
@@ -14,6 +10,10 @@ from espnet2.tasks.gan_tok import GANSpeechTokenizerTask
 from espnet2.tok.espnet_model import ESPnetGANSpeechTokenizerModel
 from espnet2.train.gan_trainer import GANTrainer
 from espnet2.utils.get_default_kwargs import get_default_kwargs
+from test.espnet2.tok.test_hifigan_loss import (
+    TINY_DISCRIMINATOR_PARAMS,
+    TINY_GENERATOR_PARAMS,
+)
 
 
 def test_add_arguments():

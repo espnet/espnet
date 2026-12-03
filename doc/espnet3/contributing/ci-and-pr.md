@@ -36,7 +36,7 @@ For formatting and style checks, run:
 
 ```bash
 black espnet3/ test/espnet3/ ci/
-isort espnet3/ test/espnet3/ ci/
+ruff check --select I --fix espnet3/ test/espnet3/ ci/
 bash ci/test_ruff.sh
 pytest -q test/espnet3/
 ```
