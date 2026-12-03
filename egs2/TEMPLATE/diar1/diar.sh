@@ -20,6 +20,15 @@ min() {
   done
   echo "${a}"
 }
+# split_key_file KEY_FILE OUT...: split KEY_FILE into the OUT files.
+# With --split_by_length true, the parts have about equal total length
+# (utt2num_samples next to KEY_FILE); without that file, equal line counts.
+split_key_file() {
+    local key_file=$1
+    shift
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" "$@"
+}
 SECONDS=0
 
 # General configuration
@@ -36,6 +45,7 @@ num_nodes=1             # The number of nodes
 nj=32                   # The number of parallel jobs.
 dumpdir=dump            # Directory to dump features.
 inference_nj=32         # The number of parallel jobs in decoding.
+split_by_length=true    # Split stage 4 and inference jobs by total utt2num_samples instead of line count.
 gpu_inference=false     # Whether to perform gpu decoding.
 inference_max_jobs_run= # Stage 6: most inference jobs at once (--max-jobs-run; run.pl allows one per GPU with --gpu; pbs.pl ignores it).
 expdir=exp              # Directory to save experiments.
@@ -106,6 +116,9 @@ Options:
     --num_nodes          # The number of nodes
     --nj                 # The number of parallel jobs (default="${nj}").
     --inference_nj       # The number of parallel jobs in inference (default="${inference_nj}").
+    --split_by_length    # Give each stage 4 and inference job about the same total audio length
+                         # (utt2num_samples), not the same number of lines; without utt2num_samples,
+                         # the same number of lines (default="${split_by_length}").
     --gpu_inference      # Whether to use gpu for inference (default="${gpu_inference}").
     --inference_max_jobs_run # Stage 6: most inference jobs at once; passed as --max-jobs-run to run.pl,
                          # queue.pl and slurm.pl, ignored by pbs.pl (default="${inference_max_jobs_run}").
@@ -229,19 +242,33 @@ if ! "${skip_data_prep}"; then
                 _suf=""
             fi
             # .stage2_done is written last, with the audio format and rate of the dump;
-            # a set is skipped only if the files later stages read are still there
+            # a set is skipped only if the files later stages read are still there,
+            # and its utt2category matches data/<set>/reco2category (or both are
+            # absent): a dump made before reco2category was added or changed is redone
             _dump="${data_feats}${_suf}/${dset}"
             _done="${_dump}/.stage2_done"
             if "${skip_dumped}" && [ -f "${_done}" ] \
                     && [ "$(<"${_done}")" = "${audio_format} ${fs}" ] \
                     && [ -s "${_dump}/wav.scp" ] && [ -s "${_dump}/utt2num_samples" ] \
-                    && [ -s "${_dump}/espnet_rttm" ] && [ -f "${_dump}/feats_type" ]; then
+                    && [ -s "${_dump}/espnet_rttm" ] && [ -f "${_dump}/feats_type" ] \
+                    && { if [ -f "data/${dset}/reco2category" ]; then
+                             cmp -s "data/${dset}/reco2category" "${_dump}/utt2category"
+                         else
+                             [ ! -e "${_dump}/utt2category" ]
+                         fi; }; then
                 log "Skip ${dset}: ${data_feats}${_suf}/${dset} is already dumped"
                 continue
             fi
             rm -f "${_done}"
             utils/copy_data_dir.sh --validate_opts --non-print data/"${dset}" "${data_feats}${_suf}/${dset}"
             rm -f ${data_feats}${_suf}/${dset}/{wav.scp,reco2file_and_channel}
+            # the category of each recording (wav.scp key), for --chunk_upsampling_factor;
+            # removed first, so that one from an earlier dump does not outlive a
+            # reco2category that is gone from data/
+            rm -f "${data_feats}${_suf}/${dset}/utt2category"
+            if [ -f "data/${dset}/reco2category" ]; then
+                cp "data/${dset}/reco2category" "${data_feats}${_suf}/${dset}/utt2category"
+            fi
 
             # shellcheck disable=SC2086
             scripts/audio/format_wav_scp.sh --nj "${nj}" --cmd "${train_cmd}" \
@@ -300,6 +327,12 @@ if ! "${skip_data_prep}"; then
 
             # fix_data_dir.sh leaves only utts which exist in all files
             utils/fix_data_dir.sh "${data_feats}/${dset}"
+            rm -f "${data_feats}/${dset}/utt2category"
+            if [ -f "${data_feats}/org/${dset}/utt2category" ]; then
+                utils/filter_scp.pl "${data_feats}/${dset}/wav.scp" \
+                    <"${data_feats}/org/${dset}/utt2category" \
+                    >"${data_feats}/${dset}/utt2category"
+            fi
 
             # specifics for diarization
             steps/segmentation/convert_utt2spk_and_segments_to_rttm.py \
@@ -369,7 +402,7 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        split_key_file "${key_file}" ${split_scps}
 
         key_file="${_diar_valid_dir}/${_scp}"
         split_scps=""
@@ -377,7 +410,7 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        split_key_file "${key_file}" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${diar_stats_dir}/run.sh'. You can resume the process from stage 4 using this script"
@@ -574,7 +607,7 @@ if ! "${skip_eval}"; then
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
             # shellcheck disable=SC2086
-            utils/split_scp.pl "${key_file}" ${split_scps}
+            split_key_file "${key_file}" ${split_scps}
 
             # 2. Submit inference jobs
             log "Diarization started... log: '${_logdir}/diar_inference.*.log'"

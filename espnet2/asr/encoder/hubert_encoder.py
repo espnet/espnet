@@ -532,7 +532,7 @@ class FairseqHubertPretrainEncoder(AbsEncoder):
         self.use_amp = use_amp
         try:
             from fairseq.data.dictionary import Dictionary
-            from fairseq.models.hubert.hubert import (  # noqa: H301
+            from fairseq.models.hubert.hubert import (
                 HubertConfig,
                 HubertModel,
                 HubertPretrainingConfig,

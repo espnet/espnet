@@ -1,6 +1,4 @@
-"""
-Trainer module for language identification and language embedding extraction.
-"""
+"""Trainer module for language identification and language embedding extraction."""
 
 import logging
 import os

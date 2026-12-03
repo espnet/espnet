@@ -4,6 +4,7 @@
 
 """Joint score-to-wav module for end-to-end training."""
 
+import copy
 from typing import Any, Dict, Optional
 
 import torch
@@ -261,6 +262,8 @@ class JointScore2Wav(AbsGANSVS):
             cache_generator_outputs (bool): Whether to cache generator outputs.
 
         """
+        score2mel_params = copy.deepcopy(score2mel_params)
+        vocoder_params = copy.deepcopy(vocoder_params)
         super().__init__()
         self.segment_size = segment_size
         self.use_pqmf = use_pqmf

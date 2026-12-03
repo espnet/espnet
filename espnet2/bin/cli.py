@@ -47,6 +47,7 @@ from typing import List, Optional
 
 # stdlib-only at import time, so the constant costs nothing here
 from espnet2.bin.speechlm_inference import UNDERSTAND_PROMPT
+from espnet2.diar.vad_models import VAD_MODELS, VAD_RULES
 from espnet2.utils.pretrained import ModelTagError, build_pretrained
 
 # One flagship per task, so that `espnet transcribe x.wav` works with no
@@ -63,11 +64,10 @@ DEFAULT_MODELS = {
     "translate": "espnet/owsm_ctc_v4_1B",
     "synthesize": "espnet/kan-bayashi_ljspeech_vits",
     "enhance": "espnet/Wangyou_Zhang_universal_train_enh_uses_refch0_2mem_raw",
-    # the offline VAD model (egs2/frontia_vad_v1/diar1); --online, --stream and
-    # --live load the online one, --online-model. Both are
-    # espnet2.bin.diar_inference.VAD_MODELS, which test_cli.py holds this to;
-    # either takes a packed .zip from stage 8.
-    "detect": "espnet/frontia_vad_v1_offline",
+    # the offline VAD model; --online, --stream and --live load the online
+    # one, --online-model. Both come from espnet2.diar.vad_models, and either
+    # takes a packed .zip from stage 8.
+    "detect": VAD_MODELS["offline"],
     # Bagpiper, which answers about audio and renders it. The general SFT
     # checkpoint does both directions; --model espnet/bagpiper-tts-sft is the
     # speech-focused one. Either is an 8B model: --server is the other way.
@@ -736,7 +736,14 @@ def build_parser() -> argparse.ArgumentParser:
         # share one parser, so the old name keeps working exactly, and the
         # help listing says "transcribe (asr)" - which is where someone
         # looking for the name they remember will look.
-        p = sub.add_parser(name, aliases=[was] if was else [], help=help_text)
+        # description is what `espnet <name> --help` and the generated docs
+        # print; argparse does not copy it from help.
+        p = sub.add_parser(
+            name,
+            aliases=[was] if was else [],
+            help=help_text,
+            description=help_text,
+        )
         p.add_argument(
             "--model",
             default=DEFAULT_MODELS.get(name),
@@ -840,7 +847,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--online-model",
         default=None,
         help="tag or packed .zip of the online model, for --online, --stream "
-        "and --live (default: espnet/frontia_vad_v1_online)",
+        f"and --live (default: {VAD_MODELS['online']})",
     )
     p.add_argument(
         "--threshold",
@@ -853,8 +860,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--median",
         type=int,
         default=None,
-        help="median filter over this many frames, odd; 1 for none (default: "
-        "the model's, tuned with the threshold)",
+        help="centred median filter over this many frames, odd; 1 for none "
+        f"(default: {VAD_RULES['offline'][1]} offline, "
+        f"{VAD_RULES['online'][1]} online). A median of M frames delays every "
+        "decision by (M - 1) / 2 frames of 8 ms, 96 ms at 25, so a default "
+        "above 1 makes --online, --stream and --live detection not strictly "
+        "causal; --median 1 makes it so",
     )
     p.add_argument(
         "--batch-size",
@@ -913,9 +924,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="also publish a temporary public gradio.live link",
     )
 
-    sub.add_parser(
-        "models", help="show the default model of each command"
-    ).set_defaults(func=cmd_models)
+    models_help = "show the default model of each command"
+    sub.add_parser("models", help=models_help, description=models_help).set_defaults(
+        func=cmd_models
+    )
     return parser
 
 
