@@ -1,4 +1,4 @@
-"""Collect statistics over a dataset using a model's feature extraction."""
+"""Collect batch-independent float64 statistics over extracted features."""
 
 from __future__ import annotations
 
@@ -28,6 +28,36 @@ __all__ = [
 ]
 
 
+def _select_utterance(
+    batch: Dict[str, Any], batch_idx: int, batch_size: int
+) -> Dict[str, Any]:
+    """Select one utterance as a batch of one and remove its padding.
+
+    Batched tensors are sliced on dimension zero. When a corresponding
+    ``<name>_lengths`` tensor exists, a tensor with a time dimension is also
+    truncated on dimension one. Non-batched values, including mappings and scalars, pass
+    through unchanged.
+    """
+    selected = {}
+    for name, value in batch.items():
+        if (
+            isinstance(value, torch.Tensor)
+            and value.dim() > 0
+            and value.size(0) == batch_size
+        ):
+            value = value[batch_idx : batch_idx + 1]
+            lengths = batch.get(f"{name}_lengths")
+            if lengths is not None and value.dim() > 1:
+                value = value[:, : int(lengths[batch_idx])]
+        selected[name] = value
+    return selected
+
+
+def _initialize_float64_stats() -> Dict[str, Any]:
+    """Initialize one feature's float64 accumulators."""
+    return {"sum": np.float64(0.0), "sq": np.float64(0.0), "count": 0}
+
+
 def collect_stats_batch(
     idxs: List[int],
     model=None,
@@ -37,7 +67,12 @@ def collect_stats_batch(
     write_collected_feats: bool = False,
     collect_stats_kwargs: Optional[Dict[str, Any]] = None,
 ):
-    """Process a batch of dataset indices and compute feature statistics."""
+    """Compute padding-independent feature statistics for one input batch.
+
+    Features are extracted one utterance at a time without the surrounding
+    batch's padding, then summed in float64, so the statistics do not depend
+    on which utterances share a batch or a shard.
+    """
     structured_items: List[Tuple[str, Any]] = []
     for i in idxs:
         item = dataset[i]
@@ -72,7 +107,10 @@ def collect_stats_batch(
             "collect_stats expects collate_fn to return a mapping for batch tensors."
         )
 
-    tensors = {k: v.to(device) for k, v in features.items()}
+    tensors = {
+        k: v.to(device) if isinstance(v, torch.Tensor) else v
+        for k, v in features.items()
+    }
 
     extra_kwargs = dict(collect_stats_kwargs or {})
     conflict = set(extra_kwargs).intersection(tensors)
@@ -95,30 +133,40 @@ def collect_stats_batch(
                 row = row[: int(lengths[batch_idx])]
             shape_info[name][uid] = ",".join(map(str, row.shape))
 
-    with torch.no_grad():
-        feats = model.collect_feats(**{**tensors, **extra_kwargs})
-
-    feats = {
-        k: (v.detach().cpu().numpy() if hasattr(v, "detach") else v)
-        for k, v in feats.items()
-    }
-
-    stats = defaultdict(lambda: {"sum": 0, "sq": 0, "count": 0})
+    stats = defaultdict(_initialize_float64_stats)
+    feats = defaultdict(dict)
     for batch_idx, uid in enumerate(list(uids)):
-        for feat_key in list(feats.keys()):
-            if f"{feat_key}_lengths" in feats:
-                length = int(feats[f"{feat_key}_lengths"][batch_idx])
-                seq = feats[feat_key][batch_idx][:length]
-            else:
-                seq = feats[feat_key][batch_idx][None]
+        with torch.no_grad():
+            utterance_feats = model.collect_feats(
+                **{
+                    **_select_utterance(tensors, batch_idx, len(uids)),
+                    **extra_kwargs,
+                }
+            )
+        utterance_feats = {
+            k: (v.detach().cpu().numpy() if hasattr(v, "detach") else v)
+            for k, v in utterance_feats.items()
+        }
 
-            stats[feat_key]["sum"] += seq.sum(0)
-            stats[feat_key]["sq"] += (seq**2).sum(0)
+        for feat_key, value in utterance_feats.items():
+            seq = value[0]
+            if f"{feat_key}_lengths" in utterance_feats:
+                length = int(utterance_feats[f"{feat_key}_lengths"][0])
+                seq = seq[:length]
+            else:
+                seq = seq[None]
+
+            seq = np.asarray(seq)
+            seq64 = seq.astype(np.float64)
+            stats[feat_key]["sum"] += seq64.sum(0)
+            stats[feat_key]["sq"] += (seq64**2).sum(0)
             stats[feat_key]["count"] += len(seq)
             shape_info[feat_key][uid] = ",".join(map(str, seq.shape))
+            if write_collected_feats:
+                feats[feat_key][uid] = seq
 
     if write_collected_feats:
-        return stats, shape_info, feats
+        return stats, shape_info, dict(feats)
     else:
         return stats, shape_info
 
@@ -225,20 +273,13 @@ def _get_dataset_length(
 
 def _persist_feats_for_key(
     writer: NpyScpWriter,
-    feats: Dict[str, np.ndarray],
+    feats: Dict[str, Dict[str, np.ndarray]],
     feat_key: str,
     uids_in_order: List[str],
 ) -> None:
     """Write one collected feature key to its SCP-backed numpy store."""
-    feat_batch = feats[feat_key]
-    len_batch = feats.get(f"{feat_key}_lengths", None)
-    for batch_idx, uid in enumerate(uids_in_order):
-        seq = feat_batch[batch_idx]
-        if len_batch is not None:
-            length = int(len_batch[batch_idx])
-            seq = seq[:length]
-        else:
-            seq = seq[None]
+    for uid in uids_in_order:
+        seq = feats[feat_key][uid]
         if not isinstance(seq, np.ndarray):
             seq = np.asarray(seq)
         writer[uid] = seq
@@ -249,6 +290,18 @@ def _read_lines_if_exists(path: Path) -> List[str]:
     if not path.exists():
         return []
     return path.read_text(encoding="utf-8").splitlines()
+
+
+def _concatenate_and_sort_by_key(
+    shard_dirs: Sequence[Path], relative_name: str, out_path: Path
+) -> bool:
+    """Concatenate shard text files and stably sort their lines by key."""
+    if not concatenate_shard_files(shard_dirs, relative_name, out_path):
+        return False
+    lines = out_path.read_text(encoding="utf-8").splitlines()
+    lines.sort(key=lambda line: (line.split(maxsplit=1) or [""])[0])
+    out_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    return True
 
 
 class CollectStatsInferenceProvider(EnvironmentProvider):
@@ -407,12 +460,12 @@ class CollectStatsRunner(BaseRunner):
             stats, shape_info = result
             feats = None
 
-        sum_acc = state.setdefault("sum", defaultdict(float))
-        sq_acc = state.setdefault("sq", defaultdict(float))
+        sum_acc = state.setdefault("sum", defaultdict(np.float64))
+        sq_acc = state.setdefault("sq", defaultdict(np.float64))
         count_acc = state.setdefault("count", defaultdict(int))
         for feat_key, agg in stats.items():
-            sum_acc[feat_key] += agg["sum"]
-            sq_acc[feat_key] += agg["sq"]
+            sum_acc[feat_key] += np.asarray(agg["sum"], dtype=np.float64)
+            sq_acc[feat_key] += np.asarray(agg["sq"], dtype=np.float64)
             count_acc[feat_key] += agg["count"]
 
         for feat_key, uid2shape in shape_info.items():
@@ -476,8 +529,8 @@ class CollectStatsRunner(BaseRunner):
         shape_keys: set = set()
         feat_keys_written: set = set()
         stats_keys: set = set()
-        sum_dict: Dict[str, Any] = defaultdict(float)
-        sq_dict: Dict[str, Any] = defaultdict(float)
+        sum_dict: Dict[str, Any] = defaultdict(np.float64)
+        sq_dict: Dict[str, Any] = defaultdict(np.float64)
         count_dict: Dict[str, int] = defaultdict(int)
         for shard_dir in shard_dirs:
             shape_keys.update(_read_lines_if_exists(shard_dir / "shape_keys.txt"))
@@ -487,15 +540,15 @@ class CollectStatsRunner(BaseRunner):
             for key in _read_lines_if_exists(shard_dir / "stats_keys.txt"):
                 stats_keys.add(key)
                 data = np.load(shard_dir / f"{key}_stats.npz")
-                sum_dict[key] += data["sum"]
-                sq_dict[key] += data["sum_square"]
+                sum_dict[key] += np.asarray(data["sum"], dtype=np.float64)
+                sq_dict[key] += np.asarray(data["sum_square"], dtype=np.float64)
                 count_dict[key] += data["count"]
 
         mode_dir = self.output_dir / self.mode
         mode_dir.mkdir(parents=True, exist_ok=True)
 
         for feat_key in shape_keys:
-            concatenate_shard_files(
+            _concatenate_and_sort_by_key(
                 shard_dirs, f"{feat_key}_shape", mode_dir / f"{feat_key}_shape"
             )
 
@@ -503,7 +556,7 @@ class CollectStatsRunner(BaseRunner):
             feat_dir = mode_dir / "collect_feats"
             feat_dir.mkdir(parents=True, exist_ok=True)
             for feat_key in feat_keys_written:
-                concatenate_shard_files(
+                _concatenate_and_sort_by_key(
                     shard_dirs,
                     f"collect_feats/{feat_key}.scp",
                     feat_dir / f"{feat_key}.scp",
@@ -568,11 +621,14 @@ def collect_stats(
     batch_size: int = 4,
     train_mode: bool = False,
 ):
-    """Entry point for collecting dataset statistics used for feature normalization.
+    """Collect padding-independent float64 feature-normalization statistics.
 
     Runs the runner-based collection once, optionally configuring parallel
     execution via :func:`espnet3.parallel.set_parallel` when ``parallel_config``
-    is provided.
+    is provided. Each utterance is extracted without its batch's padding and
+    accumulated in float64, so with ``train_mode=False`` the results do not
+    depend on how utterances are grouped into batches or shards (up to float64
+    rounding).
 
     Args:
         model_config: Configuration object used to instantiate the model that
