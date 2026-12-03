@@ -33,3 +33,23 @@ Official compute_eer and compute_mindcf calculate pooled Track 1 metrics,
 with Pspoof=0.05, Cmiss=1 and Cfa=10. Outputs: metrics.json and headerless
 two-column scores.tsv. This does not produce the full challenge report or
 Track 2 metrics. The shared cls.sh and native scoring stage remain unchanged.
+
+## Automatic scoring from run.sh
+
+After the shared CLS pipeline returns successfully, run.sh computes official
+metrics when the requested stage range includes inference (7) or scoring (8).
+It respects --skip_eval, --datadir, --expdir, --cls_tag and --test_sets.
+Both the validation split and test splits are scored, with duplicates removed.
+Only official split names train/dev/eval are supported. Protocols are located
+using ASVSPOOF5_PROTOCOLS, or ASVSPOOF5/ASVspoof5_protocols.
+
+Results: <expdir>/cls_<cls_tag>/cls_<split>/scoring_asvspoof5/metrics.json
+The downloaded module is cached in <expdir>/asvspoof5_official_scoring.
+To score existing predictions without inference or training, run:
+
+~~~bash
+./run.sh --stage 8 --stop_stage 8
+~~~
+
+This also runs the unchanged native CLS stage-8 metrics. All required outputs
+for the selected validation/test splits must already exist.

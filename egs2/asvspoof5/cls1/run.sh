@@ -37,3 +37,78 @@ mkdir -p "${storage_dir}"
     --valid_set "${valid_set}" \
     --test_sets "${test_sets}" "$@"
 ##### END ASVSPOOF5 OPTIONS #####
+
+
+##### ASVSPOOF5: read relevant options using the official parser; preserve cls.sh arguments. #####
+# Keep the defaults above and honor command-line overrides when locating scores.
+stage=1
+stop_stage=10000
+skip_eval=false
+datadir=${storage_dir}/data
+expdir=${storage_dir}/exp
+cls_tag=${mynametag}
+cls_args=
+download_model=
+python=python3
+output_all_probabilities=true
+score_options=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --help|-h)
+            exit 0
+            ;;
+        --stage|--stop_stage|--skip_eval|--datadir|--expdir|--cls_tag|--cls_config|--cls_args|--valid_set|--test_sets|--download_model|--python|--output_all_probabilities)
+            score_options+=("$1" "$2")
+            shift
+            ;;
+    esac
+    shift
+done
+. utils/parse_options.sh "${score_options[@]}"
+
+# Run after stage 7 inference or stage 8 native scoring, including scoring-only runs.
+if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
+    . ./path.sh
+    . ./db.sh
+    if ! "${output_all_probabilities}"; then
+        echo "$0: ASVspoof5 scoring requires --output_all_probabilities true" >&2
+        exit 1
+    fi
+    protocol_root=${ASVSPOOF5_PROTOCOLS:-${ASVSPOOF5:?Set ASVSPOOF5 or ASVSPOOF5_PROTOCOLS}/ASVspoof5_protocols}
+    if [ -z "${cls_tag}" ]; then
+        if [ -n "${cls_config}" ]; then
+            cls_tag="$(basename "${cls_config}" .yaml)"
+        else
+            cls_tag=train
+        fi
+        if [ -n "${cls_args}" ]; then
+            cls_tag+="$(echo "${cls_args}" | sed -e 's/--/\_/g' -e 's/[ |=/]//g')"
+        fi
+    fi
+    cls_exp="${expdir}/cls_${cls_tag}"
+    if [ -n "${download_model}" ]; then
+        cls_exp="${expdir}/$(basename "${download_model}")"
+    fi
+    official_dir="${expdir}/asvspoof5_official_scoring"
+    if [ ! -f "${official_dir}/calculate_modules.py" ]; then
+        "${python}" local/download_scoring.py --output-dir "${official_dir}"
+    fi
+    scored_sets=" "
+    for dset in "${valid_set}" ${test_sets}; do
+        [[ "${scored_sets}" == *" ${dset} "* ]] && continue
+        scored_sets+="${dset} "
+        case "${dset}" in
+            train) protocol="${protocol_root}/ASVspoof5.train.tsv" ;;
+            dev|eval) protocol="${protocol_root}/ASVspoof5.${dset}.track_1.tsv" ;;
+            *) echo "$0: No official protocol mapping for split '${dset}'" >&2; exit 1 ;;
+        esac
+        echo "$0: ASVspoof5 official scoring: ${dset}"
+        "${python}" local/score.py \
+            --official-dir "${official_dir}" \
+            --token-list "${datadir}/token_list" \
+            --scores "${cls_exp}/cls_${dset}/score" \
+            --protocol "${protocol}" \
+            --output-dir "${cls_exp}/cls_${dset}/scoring_asvspoof5"
+    done
+fi
+##### END ASVSPOOF5 AUTOMATIC SCORING #####
