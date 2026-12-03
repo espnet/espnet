@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Dict
+from typing import Dict, Sequence
 
 import numpy as np
 
 from espnet3.components.metrics.base_metric import BaseMetric
+from espnet3.contract import Field
 
 
 class CodebookUsage(BaseMetric):
@@ -19,7 +19,13 @@ class CodebookUsage(BaseMetric):
     ``usage`` and ``perplexity``, well before it shows up downstream; the
     random-projection tokenizer of iteration 0 gives a reference point.
 
-    Returned values:
+    Declared input:
+
+    - ``target`` (``text``): the token ids of one item, separated by spaces.
+      An item without ids (an empty string) is allowed and adds nothing.
+
+    Declared outputs, all computed from the code counts of the whole test
+    set (never averaged over batches):
 
     - ``num_tokens``: number of target ids (patches) in the test set.
     - ``used_codes``: number of distinct codebook ids that occur.
@@ -28,13 +34,21 @@ class CodebookUsage(BaseMetric):
     - ``perplexity``: ``2 ** entropy``; equals ``codebook_size`` for a
       uniform distribution over all codes.
 
+    State:
+        ``code_counts``: occurrences of each codebook id, a list whose length
+        is a multiple of ``codebook_size``. It is a ``"cat"`` state, so
+        merging the states of several ranks appends one block of
+        ``codebook_size`` counts per rank; :meth:`compute` adds the blocks.
+
     Args:
         codebook_size: Number of codebook entries (``codebook_vocab_size``).
-        target_key: Input alias of the ``target.scp`` file in the metrics
-            config ``inputs``.
+
+    Raises:
+        ValueError: If ``codebook_size`` is not positive.
 
     Examples:
-        Configure it in ``metrics.yaml``:
+        Configure it in ``metrics.yaml``; ``inputs`` binds the declared
+        ``target`` to ``<test_name>/target.scp``:
 
         .. code-block:: yaml
 
@@ -46,60 +60,89 @@ class CodebookUsage(BaseMetric):
                 inputs:
                   target: target
 
-        With a ``target.scp`` such as::
+        With the ``target.scp`` lines ``0 3 3 1 2`` and ``1 3 0``:
 
-            0 3 3 1 2
-            1 3 0
-
-        >>> CodebookUsage(codebook_size=4)(
-        ...     {"target": Path("valid/target.scp")}, "valid", Path("targets")
-        ... )  # doctest: +SKIP
-        {'num_tokens': 6, 'used_codes': 4, 'usage': 1.0, 'entropy': 1.7925,
-         'perplexity': 3.4641}
+        >>> metric = CodebookUsage(codebook_size=4)
+        >>> metric.update(target=["3 3 1 2", "3 0"])
+        >>> metric.compute()
+        {'num_tokens': 6, 'used_codes': 4, 'usage': 1.0, 'entropy': 1.7925, \
+'perplexity': 3.4641}
     """
 
-    def __init__(self, codebook_size: int = 1024, target_key: str = "target"):
-        """Store the codebook size and the target input alias."""
+    inputs = (Field("target", "text"),)
+    outputs = (
+        Field("num_tokens", "number"),
+        Field("used_codes", "number"),
+        Field("usage", "number"),
+        Field("entropy", "number"),
+        Field("perplexity", "number"),
+    )
+
+    def __init__(self, codebook_size: int = 1024):
+        """Store the codebook size and register the code counts."""
         if codebook_size <= 0:
             raise ValueError(f"codebook_size must be positive: {codebook_size}")
         self.codebook_size = int(codebook_size)
-        self.target_key = target_key
+        super().__init__()
+        self.add_state("code_counts", [0] * self.codebook_size, "cat")
 
-    def __call__(
-        self, data: Dict[str, Path], test_name: str, output_dir: Path
-    ) -> Dict[str, float]:
-        """Count code occurrences in ``data[target_key]`` and summarize them.
+    def _total_counts(self) -> np.ndarray:
+        """Return the per-code counts, adding the blocks of merged states."""
+        counts = np.asarray(self.code_counts, dtype=np.int64)
+        return counts.reshape(-1, self.codebook_size).sum(axis=0)
+
+    def update(self, *, target: Sequence[str]) -> None:
+        """Add the code occurrences of one batch to the state.
 
         Args:
-            data: Mapping that contains ``target_key`` -> ``target.scp`` path.
-            test_name: Test set name. Unused.
-            output_dir: Inference directory. Unused.
-
-        Returns:
-            Dict[str, float]: ``num_tokens``, ``used_codes``, ``usage``,
-            ``entropy``, and ``perplexity``.
+            target: One string of space-separated token ids per item.
 
         Raises:
-            ValueError: If a target id is outside ``[0, codebook_size)`` or the
-                test set has no target ids.
+            ValueError: If a token is not an integer, or an id is outside
+                ``[0, codebook_size)``.
+
+        Examples:
+            >>> metric = CodebookUsage(codebook_size=4)
+            >>> metric.update(target=["3 3 1", ""])
+            >>> metric.code_counts
+            [0, 1, 0, 2]
         """
-        counts = np.zeros(self.codebook_size, dtype=np.int64)
-        for utt_id, row in self.iter_inputs(data, self.target_key):
-            ids = np.asarray(row[self.target_key].split(), dtype=np.int64)
+        counts = self._total_counts()
+        for position, row in enumerate(target):
+            ids = np.asarray(row.split(), dtype=np.int64)
             if ids.size == 0:
                 continue
             if ids.min() < 0 or ids.max() >= self.codebook_size:
                 raise ValueError(
-                    f"{test_name}/{utt_id}: target ids must be in "
-                    f"[0, {self.codebook_size}), got [{ids.min()}, {ids.max()}]. "
-                    "Check codebook_size."
+                    f"target[{position}]: ids must be in [0, {self.codebook_size}), "
+                    f"got [{ids.min()}, {ids.max()}]. Check codebook_size."
                 )
             counts += np.bincount(ids, minlength=self.codebook_size)
+        self.code_counts = [int(count) for count in counts]
+
+    def compute(self) -> Dict[str, float]:
+        """Return the codebook statistics of everything added so far.
+
+        Returns:
+            ``num_tokens``, ``used_codes``, ``usage``, ``entropy`` and
+            ``perplexity``; the last three are rounded to 4 places.
+
+        Raises:
+            ValueError: If no token id was added.
+
+        Examples:
+            >>> metric = CodebookUsage(codebook_size=16)
+            >>> metric.update(target=["5 5 5", "5"])
+            >>> metric.compute()["perplexity"]
+            1.0
+        """
+        counts = self._total_counts()
         num_tokens = int(counts.sum())
         if num_tokens == 0:
-            raise ValueError(f"{test_name}: target.scp contains no target ids.")
+            raise ValueError("nothing to score: the targets contain no target ids")
         probs = counts[counts > 0] / num_tokens
-        entropy = float(-(probs * np.log2(probs)).sum())
+        # `+ 0.0` turns the -0.0 of a single-code distribution into 0.0.
+        entropy = float(-(probs * np.log2(probs)).sum()) + 0.0
         used_codes = int((counts > 0).sum())
         return {
             "num_tokens": num_tokens,
