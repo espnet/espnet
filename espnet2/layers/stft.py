@@ -91,7 +91,28 @@ class Stft(torch.nn.Module, InversibleInterface):
         )
         stft_kwargs["return_complex"] = True
         # NOTE(Jinchuan) CuFFT is not compatible with bfloat16
-        output = torch.stft(input.float(), **stft_kwargs)
+        waveforms = input.float()
+        if self.center and ilens is not None and bs > 1 and self.n_fft > 1:
+            pad = self.n_fft // 2
+            width = waveforms.size(1)
+            lengths = ilens.to(device=waveforms.device, dtype=torch.long)
+            if multi_channel:
+                lengths = lengths.repeat_interleave(waveforms.size(0) // bs)
+
+            # Match each utterance's singleton reflection, including when it
+            # ends less than one reflection window before the batch boundary.
+            # Keep the existing batch padding for rows too short to reflect.
+            boundaries = torch.where(
+                (lengths > pad) & (lengths < width), lengths, width
+            )
+            offsets = torch.arange(pad, device=waveforms.device)
+            padded = torch.nn.functional.pad(waveforms, (pad, pad), mode="reflect")
+            reflection = waveforms.gather(1, boundaries[:, None] - 2 - offsets)
+            waveforms = padded.scatter_(
+                1, pad + boundaries[:, None] + offsets, reflection
+            )
+            stft_kwargs["center"] = False
+        output = torch.stft(waveforms, **stft_kwargs)
         output = torch.view_as_real(output).type(input.dtype)
 
         # output: (Batch, Freq, Frames, 2=real_imag)
