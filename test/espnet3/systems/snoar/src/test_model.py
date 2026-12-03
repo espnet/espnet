@@ -1,8 +1,8 @@
 import pytest
 import torch
 
+from espnet3.systems.snoar.src.backbone import load_net, save_net
 from espnet3.systems.snoar.src.model import SNOARModel
-from espnet3.systems.snoar.src.net import load_net, save_net
 
 from ..conftest import tiny_net
 
@@ -78,7 +78,7 @@ def test_invalid_configurations_raise(tmp_path):
 
 
 def test_stft_domain_networks_run_in_float32():
-    from espnet3.systems.snoar.src.net import build_net
+    from espnet3.systems.snoar.src.backbone import build_net
 
     stft = build_net(
         {
@@ -104,7 +104,7 @@ def test_stft_domain_networks_run_in_float32():
 
 def test_stft_network_receives_the_sampling_rate():
     """An STFT model with ``default_fs: 8000`` must get fs to scale its window."""
-    from espnet3.systems.snoar.src.net import build_net
+    from espnet3.systems.snoar.src.backbone import build_net
 
     conf = {
         "encoder": "stft",
@@ -133,7 +133,7 @@ def test_stft_network_receives_the_sampling_rate():
 
 def test_bsrnn_runs_under_bf16_autocast():
     """BSRNN follows the trainer's bf16 precision; its complex mask stays fp32."""
-    from espnet3.systems.snoar.src.net import build_net
+    from espnet3.systems.snoar.src.backbone import build_net
 
     stft = {"n_fft": 960, "hop_length": 480, "default_fs": 48000}
     conf = {

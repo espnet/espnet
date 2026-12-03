@@ -158,8 +158,8 @@ class SNOARSystem(BaseSystem):
             FileNotFoundError: If the checkpoint does not exist.
         """
         self._reject_stage_args("export", args, kwargs)
+        from espnet3.systems.snoar.src.backbone import save_net
         from espnet3.systems.snoar.src.model import load_trained_model
-        from espnet3.systems.snoar.src.net import save_net
 
         export_config = self._get_required_config(
             self.training_config,

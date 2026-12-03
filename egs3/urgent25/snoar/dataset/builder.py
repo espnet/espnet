@@ -379,7 +379,7 @@ class Urgent25Builder(DatasetBuilder):
                 "stores."
             )
         workers = (
-            int(os.environ.get("NWORK", 0)) if num_workers is None else num_workers
+            int(os.environ.get("NWORK", "0")) if num_workers is None else num_workers
         )
         write_omniio_store(urgent_root, source_lists, num_workers=workers)
         write_omniio_store(dev_root, dev_source_lists, num_workers=workers)

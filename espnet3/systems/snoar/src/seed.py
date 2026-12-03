@@ -21,7 +21,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from espnet3.systems.snoar.src.net import (
+from espnet3.systems.snoar.src.backbone import (
     EnhNet,
     load_net,
     read_sidecar,

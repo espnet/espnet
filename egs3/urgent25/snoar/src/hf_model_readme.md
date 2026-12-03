@@ -23,12 +23,20 @@ It was trained as the supervised seed of SNOAR self-adaptation (ESPnet3
 `snoar` system), and can be adapted to a folder of unlabeled noisy
 recordings with `espnet3 snoar adapt`.
 
+## Model
+
 - Repository: `${hf_repo}`
-- Recipe: `${recipe}` (config `conf/training.yaml` in this repository)
-- Git: `${git_head}` (${git_dirty})
+- Recipe: `${recipe}`
+- Corpus: `${corpus}`
+- System: `${system}`
+- Creator: `${creator}`
 - Created: `${created_at}`
+- Branch: `${git_branch}`
+- Git: `${git_head}` (${git_dirty})
+- Origin: ${git_origin}
 
 ${model_summary_section}
+${model_detail_section}
 
 ## Usage
 
@@ -48,6 +56,12 @@ enhanced = model({"speech": (16000, waveform)})["enhanced"].array
 
 Input is resampled to 16 kHz mono. Recordings longer than 20 s are processed
 in 20 s chunks with 50 % overlap.
+
+## Packaging
+
+- Bundle: `${pack_name}`
+- Exp dir: `${exp_dir}`
+- Strategy: `${pack_strategy}`
 
 ## Training data
 
@@ -88,6 +102,7 @@ so a denoising-only model that keeps reverberation scores lower against the
 dry clean reference than a full restoration model.
 
 ${results_section}
+${results_note}
 
 | Model | SI-SDR (dB) | PESQ-WB | STOI | UTMOS |
 |---|---|---|---|---|
@@ -125,6 +140,16 @@ LDC data), give on the same split:
 | SNOAR from it | 12.61 | 1.95 | 0.931 |
 | BSRNN Fisher seed | 7.92 | 1.53 | 0.850 |
 | SNOAR from it | 11.81 | 1.67 | 0.916 |
+
+## Training config
+
+<details><summary>expand</summary>
+
+```
+${train_config}
+```
+
+</details>
 
 ## Citation
 

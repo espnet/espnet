@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -190,6 +191,7 @@ def build_net(
     finally:
         sys.argv = argv
     full.update(_complete_enh_config(enh_config))
+    full["criterions"] = None  # SNOAR computes its own losses
     enh = EnhancementTask.build_model(Namespace(**full))
     return EnhNet(enh, full, mix_consistency=mix_consistency, fs=fs)
 
@@ -313,9 +315,17 @@ def load_net(
     from espnet2.tasks.enh import EnhancementTask
 
     config, model_file = _resolve_pretrained(source)
-    enh, _ = EnhancementTask.build_model_from_file(config, model_file, "cpu")
     with open(config, encoding="utf-8") as f:
         enh_config = yaml.safe_load(f)
+    # The ESPnet2 training losses (``criterions``, ``si_snr`` by default) are
+    # never used here, and building them needs ``fast_bss_eval``: the model is
+    # rebuilt from a copy of the config without them.
+    enh_config["criterions"] = None
+    with tempfile.TemporaryDirectory() as tmp:
+        stripped = Path(tmp) / CONFIG_NAME
+        with open(stripped, "w", encoding="utf-8") as f:
+            yaml.safe_dump(enh_config, f, sort_keys=False)
+        enh, _ = EnhancementTask.build_model_from_file(stripped, model_file, "cpu")
     stored = read_sidecar(Path(config).parent)
     mode = mix_consistency or stored.get("mix_consistency", "none")
     net = EnhNet(enh, enh_config, mix_consistency=mode, fs=fs)

@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 from espnet3.systems.base.inference_runner import InferenceRunner
-from espnet3.systems.snoar.src.net import load_net, read_sidecar, resolve_model_dir
+from espnet3.systems.snoar.src.backbone import load_net, read_sidecar, resolve_model_dir
 from espnet3.systems.snoar.src.readout import read_speech
 
 logger = logging.getLogger(__name__)

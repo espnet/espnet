@@ -15,9 +15,13 @@ ${description}
 
 - Repository: `${hf_repo}`
 - Recipe: `${recipe}`
+- Corpus: `${corpus}`
 - System: `${system}`
+- Creator: `${creator}`
 - Created: `${created_at}`
+- Branch: `${git_branch}`
 - Git: `${git_head}` (${git_dirty})
+- Origin: ${git_origin}
 
 ${model_summary_section}
 ${model_detail_section}
@@ -38,12 +42,24 @@ enhanced = model({"speech": (16000, waveform)})["enhanced"].array
 The network is the bundled `export` directory (`config.yaml`, `model.pth`,
 `snoar.yaml`): an ordinary ESPnet2 enhancement model plus the SNOAR readout.
 
+## Packaging
+
+- Bundle: `${pack_name}`
+- Exp dir: `${exp_dir}`
+- Strategy: `${pack_strategy}`
+
 ${results_section}
 ${results_note}
 
 ## Training config
 
-See `conf/training.yaml`.
+<details><summary>expand</summary>
+
+```
+${train_config}
+```
+
+</details>
 
 ## Citation
 

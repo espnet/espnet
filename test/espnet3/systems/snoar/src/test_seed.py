@@ -2,8 +2,8 @@ import pytest
 import torch
 from omegaconf import OmegaConf
 
+from espnet3.systems.snoar.src.backbone import save_net
 from espnet3.systems.snoar.src.model import SNOARModel
-from espnet3.systems.snoar.src.net import save_net
 from espnet3.systems.snoar.src.seed import load_seed
 
 from ..conftest import tiny_net

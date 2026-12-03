@@ -3,7 +3,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from espnet3.systems.snoar.src.net import EnhNet, resolve_model_dir
+from espnet3.systems.snoar.src.backbone import EnhNet, resolve_model_dir
 
 BUNDLE = [
     "README.md",

@@ -433,42 +433,175 @@ def _run_seed(args) -> int:
     return 0
 
 
+def build_enhance_config(
+    manifest: Path,
+    model_dir: str,
+    work: Path,
+    fs: int,
+    device: Optional[str] = None,
+    chunk_seconds: Optional[float] = 20.0,
+    parallel: Optional[Dict] = None,
+):
+    """Return the inference config ``espnet3 snoar enhance`` runs.
+
+    The config is the one the ``infer`` stage of a SNOAR recipe reads, with
+    the recordings of ``manifest`` as its only test set (``enhance``), so the
+    same runner and provider do the work and ``parallel`` spreads it over
+    several GPUs or cluster jobs.
+
+    Args:
+        manifest: Recording manifest (``describe_recordings`` rows).
+        model_dir: Exported model directory or ESPnet2 model tag.
+        work: Directory the runner writes its outputs to.
+        fs: Sampling rate of the model and the recordings.
+        device: Torch device of every worker; ``None`` picks the worker's
+            GPU when there is one, else the CPU.
+        chunk_seconds: See :class:`~espnet3.systems.snoar.inference.SNOAREnhancer`.
+        parallel: An ``espnet3.parallel`` config (``env``, ``n_workers``,
+            ``options``); ``None`` runs in this process.
+
+    Returns:
+        The config as an OmegaConf ``DictConfig``.
+
+    Examples:
+        >>> config = build_enhance_config(
+        ...     Path("m.jsonl"), "exp/export", Path("work"), 16000,
+        ...     parallel={"env": "local_gpu", "n_workers": 2})
+        >>> config.parallel.n_workers
+        2
+    """
+    config = {
+        "inference_dir": str(work),
+        "device": device,
+        "dataset": {
+            "_target_": "espnet3.components.data.data_organizer.DataOrganizer",
+            "_recursive_": False,
+            "test": [
+                {
+                    "name": "enhance",
+                    "data_src": f"{NOISY}.UtteranceDataset",
+                    "data_src_args": {"manifest": str(manifest), "fs": fs},
+                }
+            ],
+        },
+        "parallel": parallel,
+        "model": {
+            "_target_": "espnet3.systems.snoar.inference.SNOAREnhancer",
+            "model_dir": model_dir,
+            "chunk_seconds": chunk_seconds,
+            "fs": fs,
+        },
+        "input_key": "speech",
+        "batch_size": None,
+        "contract": {
+            "inputs": {
+                "speech": {
+                    "kind": "audio",
+                    "sample_rate": fs,
+                    "channels": 1,
+                    "normalize": ["first_channel"],
+                }
+            },
+            "outputs": {"enhanced": {"kind": "audio", "sample_rate": fs}},
+        },
+        "output_artifacts": {"enhanced": {"type": "wav", "sample_rate": fs}},
+        "provider": {
+            "_target_": "espnet3.systems.base.inference_provider.InferenceProvider"
+        },
+        "runner": {"_target_": "espnet3.systems.snoar.inference.SNOARInferenceRunner"},
+    }
+    return OmegaConf.create(config)
+
+
+def _read_parallel_config(path: Optional[str]) -> Optional[Dict]:
+    """Read ``--parallel``: a YAML file holding a ``parallel`` section or one."""
+    if path is None:
+        return None
+    if not Path(path).is_file():
+        raise SNOARCommandError(f"--parallel {path}: no such file")
+    loaded = OmegaConf.to_container(OmegaConf.load(path), resolve=True) or {}
+    parallel = loaded.get("parallel", loaded)
+    if not isinstance(parallel, dict) or "env" not in parallel:
+        raise SNOARCommandError(
+            f"--parallel {path}: expected an espnet3.parallel config with `env` "
+            "and `n_workers` (e.g. env: local_gpu, n_workers: 4)"
+        )
+    return parallel
+
+
 def _run_enhance(args) -> int:
-    """Enhance one file, or every audio file of a directory."""
+    """Enhance one file, or every audio file of a directory or list."""
+    import shutil
+
     import soundfile as sf
 
-    from espnet3.systems.snoar.inference import SNOAREnhancer
-    from espnet3.systems.snoar.src.data.manifest import list_audio
-
-    device = args.device
-    if device == "auto":
-        import torch
-
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    enhancer = SNOAREnhancer(
-        args.model, device=device, chunk_seconds=args.chunk_seconds
+    from espnet3.systems.base.inference import infer
+    from espnet3.systems.snoar.src.backbone import read_sidecar, resolve_model_dir
+    from espnet3.systems.snoar.src.data.manifest import (
+        describe_recordings,
+        list_audio,
+        write_manifest,
     )
-    fs = enhancer.fs
+
     src = Path(args.input)
     try:
         files = list_audio(src)
     except FileNotFoundError as e:
         raise SNOARCommandError(str(e)) from e
+    # Without --parallel, one worker thread in this process: a worker process
+    # would take longer to start and stop than a few files take to enhance.
+    parallel = _read_parallel_config(args.parallel) or {
+        "env": "local",
+        "n_workers": 1,
+        "options": {"processes": False},
+    }
+    model_dir = resolve_model_dir(args.model)
+    meta = read_sidecar(model_dir) if Path(model_dir).is_dir() else {}
+    fs = int(meta.get("fs", load_cli_defaults().fs))
+    # Index ids: a file name may hold spaces, which an SCP line cannot.
+    rows = describe_recordings(files, ids=[f"{i:08d}" for i in range(len(files))])
+    for f, row in zip(files, rows):
+        if int(row["sample_rate"]) != fs:
+            raise SNOARCommandError(
+                f"{f} is {row['sample_rate']} Hz; the model expects {fs} Hz"
+            )
+
     dst = Path(args.output)
     single = src.is_file() and dst.suffix.lower() in (".wav", ".flac")
-    for f in files:
-        x, rate = sf.read(str(f), dtype="float32", always_2d=True)
-        if rate != fs:
-            raise SNOARCommandError(f"{f} is {rate} Hz; the model expects {fs} Hz")
-        y = enhancer(x[:, 0])
+    work = (dst.parent if single else dst) / ".snoar_enhance"
+    if work.exists():  # left by an interrupted run; holds no results
+        shutil.rmtree(work)
+    write_manifest(rows, work / "manifest.jsonl")
+    config = build_enhance_config(
+        work / "manifest.jsonl",
+        model_dir,
+        work,
+        fs,
+        device=None if args.device == "auto" else args.device,
+        chunk_seconds=args.chunk_seconds,
+        parallel=parallel,
+    )
+    infer(config)
+
+    enhanced = {}
+    with open(work / "enhance" / "enhanced.scp", encoding="utf-8") as f:
+        for line in f:
+            utt_id, path = line.rstrip("\n").split(maxsplit=1)
+            enhanced[utt_id] = Path(path)
+    for f, row in zip(files, rows):
         target = (
             dst
             if single
-            else dst / Path(f).relative_to(src if src.is_dir() else f.parent)
+            else dst / Path(f).relative_to(src if src.is_dir() else Path(f).parent)
         )
         target.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(str(target), y, rate)
+        if target.suffix.lower() == ".wav":
+            shutil.move(str(enhanced[row["id"]]), str(target))
+        else:
+            y, rate = sf.read(str(enhanced[row["id"]]), dtype="float32")
+            sf.write(str(target), y, rate)
         print(f"wrote {target}", file=sys.stderr)
+    shutil.rmtree(work)
     return 0
 
 
@@ -585,6 +718,11 @@ def add_arguments(sub) -> argparse.ArgumentParser:
         type=float,
         default=20.0,
         help="longest piece processed at once (overlap-added)",
+    )
+    e.add_argument(
+        "--parallel",
+        help="YAML espnet3.parallel config (env, n_workers, options) to spread "
+        "the files over GPUs or cluster jobs, e.g. env: local_gpu, n_workers: 4",
     )
     e.set_defaults(func=_run_enhance)
 

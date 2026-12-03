@@ -1,5 +1,4 @@
 from pathlib import Path
-from test.espnet3.systems.snoar.conftest import tiny_net
 
 import numpy as np
 import pytest
@@ -9,7 +8,13 @@ from omegaconf import OmegaConf
 
 import espnet3.systems.launch
 from espnet3.bin.main import main
-from espnet3.bin.snoar.command import SNOARCommandError, write_noise_pool
+from espnet3.bin.snoar.command import (
+    SNOARCommandError,
+    _read_parallel_config,
+    build_enhance_config,
+    write_noise_pool,
+)
+from espnet3.systems.snoar.src.backbone import save_net
 from espnet3.systems.snoar.src.data.manifest import (
     describe_recordings,
     list_audio,
@@ -17,7 +22,7 @@ from espnet3.systems.snoar.src.data.manifest import (
     write_manifest,
 )
 from espnet3.systems.snoar.src.model import SNOARModel
-from espnet3.systems.snoar.src.net import save_net
+from test.espnet3.systems.snoar.conftest import tiny_net
 
 
 def test_enhance_harvest_manifest(wav_dir, tmp_path):
@@ -229,3 +234,23 @@ def test_write_noise_pool_errors(wav_dir, tmp_path):
         write_noise_pool(None, None, train, work, 16000, long_gaps)
     with pytest.raises(SNOARCommandError, match="no such file or directory"):
         write_noise_pool(str(tmp_path / "none"), None, train, work, 16000, HARVEST)
+
+
+def test_enhance_parallel_config(tmp_path):
+    assert _read_parallel_config(None) is None
+    (tmp_path / "p.yaml").write_text("parallel:\n  env: local_gpu\n  n_workers: 4\n")
+    parallel = _read_parallel_config(str(tmp_path / "p.yaml"))
+    assert parallel == {"env": "local_gpu", "n_workers": 4}
+    (tmp_path / "bare.yaml").write_text("env: pbs\nn_workers: 2\n")
+    assert _read_parallel_config(str(tmp_path / "bare.yaml"))["env"] == "pbs"
+    (tmp_path / "bad.yaml").write_text("n_workers: 2\n")
+    with pytest.raises(SNOARCommandError, match="env"):
+        _read_parallel_config(str(tmp_path / "bad.yaml"))
+    with pytest.raises(SNOARCommandError, match="no such file"):
+        _read_parallel_config(str(tmp_path / "none.yaml"))
+    config = build_enhance_config(
+        tmp_path / "m.jsonl", "exp/export", tmp_path / "w", 16000, parallel=parallel
+    )
+    assert config.parallel.n_workers == 4 and config.device is None
+    assert config.dataset.test[0].data_src_args.manifest == str(tmp_path / "m.jsonl")
+    assert config.runner._target_.endswith("SNOARInferenceRunner")

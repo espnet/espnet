@@ -34,7 +34,7 @@ from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
 
-from espnet3.systems.snoar.src.net import EnhNet, build_net
+from espnet3.systems.snoar.src.backbone import EnhNet, build_net
 from espnet3.systems.snoar.src.ops import (
     add_observation,
     anneal_gamma,

@@ -3,8 +3,8 @@ import pytest
 import torch
 
 from espnet3.systems.snoar.inference import SNOAREnhancer, SNOARInferenceRunner
+from espnet3.systems.snoar.src.backbone import save_net
 from espnet3.systems.snoar.src.model import SNOARModel
-from espnet3.systems.snoar.src.net import save_net
 
 from .conftest import tiny_net
 
