@@ -36,7 +36,7 @@ The config column lists the roles a stage needs, each passed as
 | `train` | `training` | Train the encoder; export `beats_encoder_iter<N>.pt` | Same |
 | `pretrain` | `training`, `inference`, `train_tokenizer` | The five stages above | Same |
 | `measure` | `metrics` | Codebook usage of the targets (`CodebookUsage`) | Same |
-| `pack_model` | `training`, `publication` | Bundle the exported encoder | Same |
+| `pack_model` | `training`, `publication` | Bundle the exported encoder | Bundle the encoder and `beats_tokenizer_iter<N>.pt` (also needs `train_tokenizer` to locate it, unless `model.tokenizer_ckpt_path` is set) |
 | `upload_model` | `publication` | Upload the bundle | Same |
 
 The `.pt` exports are written by the `BeatsCheckpointExport` callback

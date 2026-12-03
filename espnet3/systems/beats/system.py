@@ -88,7 +88,8 @@ class BeatsSystem(BaseSystem):
     | `measure`         | `metrics`                   | Scores the targets, e.g.   |
     |                   |                             | with `CodebookUsage`       |
     | `pack_model`      | `training`, `publication`   | Packs the exported encoder |
-    | `upload_model`    | `publication`               | Uploads the packed encoder |
+    |                   |                             | and its tokenizer          |
+    | `upload_model`    | `publication`               | Uploads the bundle         |
 
     ``--stages all`` (the default) runs :data:`DEFAULT_STAGES`: ``pretrain``
     already runs :data:`PRETRAIN_STAGES`, so the two cannot be requested
@@ -113,7 +114,7 @@ class BeatsSystem(BaseSystem):
       ``train_tokenizer_config.model.beats_teacher_ckpt_path`` (iteration > 0).
     - ``inference_config.model.tokenizer_ckpt_path``: filled with
       ``train_tokenizer_config.export_path`` when left ``null`` at
-      iteration > 0. ``infer`` therefore also needs
+      iteration > 0. ``infer`` and ``pack_model`` therefore also need
       ``--train_tokenizer_config`` at iteration > 0 unless that path is set.
 
     The iteration context (:data:`TOKENIZER_CONTEXT_KEYS`,
@@ -414,17 +415,7 @@ class BeatsSystem(BaseSystem):
         config = self.inference_config
         self._validate_target_dir()
         iteration = self._get_iteration()
-        model_config = config.model
-        if iteration > 0 and not model_config.get("tokenizer_ckpt_path"):
-            model_config.tokenizer_ckpt_path = str(
-                self._get_tokenizer_checkpoint_path()
-            )
-        tokenizer_ckpt_path = model_config.get("tokenizer_ckpt_path")
-        if tokenizer_ckpt_path and not Path(tokenizer_ckpt_path).is_file():
-            raise FileNotFoundError(
-                f"Tokenizer checkpoint not found: {tokenizer_ckpt_path}. Run the "
-                f"`train_tokenizer` stage for iteration {iteration} first."
-            )
+        tokenizer_ckpt_path = self._select_tokenizer_checkpoint()
         logger.info(
             "Tokenizing with %s tokenizer | iteration=%d",
             tokenizer_ckpt_path or "random-projection",
@@ -435,6 +426,31 @@ class BeatsSystem(BaseSystem):
             test_dir = Path(config.inference_dir) / test_set.name
             _write_target_shape(test_dir / "target.scp", test_dir / "target_shape")
         return result
+
+    def pack_model(self, *args, **kwargs):
+        """Pack the exported encoder and the tokenizer of this iteration.
+
+        The inference config of a bundle runs the tokenizer, so at
+        iteration > 0 the tokenizer checkpoint is packed as the ``tokenizer``
+        entry of ``pack_model.files`` and the packed
+        ``model.tokenizer_ckpt_path`` points at it. Like ``infer``, this needs
+        ``--train_tokenizer_config`` unless that path is set. At iteration 0
+        the tokenizer is a seeded random projection and has no checkpoint.
+
+        Without an inference config the bundle only holds the encoder.
+
+        Raises:
+            FileNotFoundError: If the tokenizer checkpoint is missing.
+        """
+        self._reject_stage_args("pack_model", args, kwargs)
+        if self.inference_config is not None:
+            tokenizer_ckpt_path = self._select_tokenizer_checkpoint()
+            if tokenizer_ckpt_path:
+                pack_config = self.publication_config.pack_model
+                files = dict(pack_config.get("files") or {})
+                files.setdefault("tokenizer", tokenizer_ckpt_path)
+                pack_config.files = files
+        return super().pack_model()
 
     def collect_stats(self, *args, **kwargs):
         """Write the token list if needed, then collect shape statistics."""
@@ -479,6 +495,30 @@ class BeatsSystem(BaseSystem):
                 "train_tokenizer_config.export_path must be set.",
             )
         )
+
+    def _select_tokenizer_checkpoint(self) -> str | None:
+        """Return the tokenizer checkpoint the inference config runs.
+
+        At iteration > 0, ``inference_config.model.tokenizer_ckpt_path`` is
+        filled with this iteration's exported tokenizer when it is unset.
+        ``None`` selects the random-projection tokenizer.
+
+        Raises:
+            FileNotFoundError: If the selected checkpoint does not exist.
+        """
+        iteration = self._get_iteration()
+        model_config = self.inference_config.model
+        if iteration > 0 and not model_config.get("tokenizer_ckpt_path"):
+            model_config.tokenizer_ckpt_path = str(
+                self._get_tokenizer_checkpoint_path()
+            )
+        tokenizer_ckpt_path = model_config.get("tokenizer_ckpt_path")
+        if tokenizer_ckpt_path and not Path(tokenizer_ckpt_path).is_file():
+            raise FileNotFoundError(
+                f"Tokenizer checkpoint not found: {tokenizer_ckpt_path}. Run the "
+                f"`train_tokenizer` stage for iteration {iteration} first."
+            )
+        return tokenizer_ckpt_path or None
 
     def _has_shape_stats(self) -> bool:
         stats_dir = Path(self.training_config.stats_dir)

@@ -56,6 +56,13 @@ from espnet3.systems.beats.system import (
 # | test_infer_requires_tokenizer_checkpoint    | Missing checkpoint raises.   |
 # | test_infer_rejects_target_dir_mismatch      | target_dir != inference_dir. |
 #
+# pack_model
+# | Test Name                                   | Description                  |
+# |---------------------------------------------|------------------------------|
+# | test_pack_model_packs_iteration_tokenizer   | Tokenizer in the bundle.     |
+# | test_pack_model_has_no_tokenizer_at_iter_0  | Random projection: no file.  |
+# | test_pack_model_requires_tokenizer_checkpoint| Missing checkpoint raises.  |
+#
 # collect_stats / train
 # | Test Name                                   | Description                  |
 # |---------------------------------------------|------------------------------|
@@ -381,6 +388,70 @@ def test_infer_rejects_target_dir_mismatch(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------
+# pack_model
+# ---------------------------------------------------------------
+
+
+def _publication_config(tmp_path, iteration):
+    exp_dir = tmp_path / f"exp/beats_iter{iteration}"
+    return OmegaConf.create(
+        {
+            "recipe_dir": str(tmp_path),
+            "exp_dir": str(exp_dir),
+            "pack_model": {"out_dir": str(exp_dir / "model_pack")},
+        }
+    )
+
+
+def _pack(tmp_path, iteration):
+    """Pack an exported encoder and return the bundle directory."""
+    training_config = _training_config(tmp_path, iteration=iteration)
+    training_config.recipe_dir = str(tmp_path)
+    encoder = Path(training_config.exp_dir) / f"beats_encoder_iter{iteration}.pt"
+    encoder.parent.mkdir(parents=True, exist_ok=True)
+    encoder.write_bytes(b"encoder")
+    system = BeatsSystem(
+        training_config=training_config,
+        inference_config=_inference_config(tmp_path, iteration=iteration),
+        train_tokenizer_config=_tokenizer_config(tmp_path),
+        publication_config=_publication_config(tmp_path, iteration),
+    )
+    system.pack_model()
+    return Path(training_config.exp_dir) / "model_pack"
+
+
+def test_pack_model_packs_iteration_tokenizer(tmp_path):
+    checkpoint = tmp_path / "exp/beats_tokenizer_iter1/beats_tokenizer_iter1.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"tokenizer")
+
+    bundle = _pack(tmp_path, iteration=1)
+
+    packed = "exp/beats_tokenizer_iter1/beats_tokenizer_iter1.pt"
+    assert (bundle / packed).read_bytes() == b"tokenizer"
+    assert (bundle / "exp/beats_iter1/beats_encoder_iter1.pt").is_file()
+    inference_config = OmegaConf.load(bundle / "conf/inference.yaml")
+    # `${recipe_dir}/<packed>` with `recipe_dir: .`, the bundle root.
+    assert inference_config.recipe_dir == "."
+    assert Path(inference_config.model.tokenizer_ckpt_path) == Path(packed)
+    assert OmegaConf.load(bundle / "meta.yaml").files.tokenizer == packed
+
+
+def test_pack_model_has_no_tokenizer_at_iter_0(tmp_path):
+    bundle = _pack(tmp_path, iteration=0)
+
+    assert (bundle / "exp/beats_iter0/beats_encoder_iter0.pt").is_file()
+    inference_config = OmegaConf.load(bundle / "conf/inference.yaml")
+    assert inference_config.model.tokenizer_ckpt_path is None
+    assert "tokenizer" not in (OmegaConf.load(bundle / "meta.yaml").get("files") or {})
+
+
+def test_pack_model_requires_tokenizer_checkpoint(tmp_path):
+    with pytest.raises(FileNotFoundError, match="train_tokenizer"):
+        _pack(tmp_path, iteration=1)
+
+
+# ---------------------------------------------------------------
 # collect_stats / train
 # ---------------------------------------------------------------
 
@@ -412,7 +483,8 @@ def test_collect_stats_writes_token_list(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "stage", ["pretrain", "train_tokenizer", "infer", "collect_stats", "train"]
+    "stage",
+    ["pretrain", "train_tokenizer", "infer", "collect_stats", "train", "pack_model"],
 )
 def test_stage_rejects_arguments(tmp_path, stage):
     system = BeatsSystem(training_config=_training_config(tmp_path))

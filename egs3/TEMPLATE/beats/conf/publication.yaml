@@ -4,6 +4,7 @@
 # Quick usage:
 #   python run.py --stages pack_model upload_model \
 #       --training_config conf/training.yaml \
+#       --train_tokenizer_config conf/train_tokenizer.yaml \
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml \
 #       --publication_config conf/publication.yaml
@@ -11,6 +12,9 @@
 # Packs the encoder of one BEATs iteration. The bundle carries the portable
 # checkpoint written by BeatsCheckpointExport (`training_config.export_path`,
 # `beats_encoder_iter<N>.pt`), the configs, and `metrics.json` from `measure`.
+# At iteration N > 0, BeatsSystem also packs the tokenizer that the packed
+# inference config runs (`beats_tokenizer_iter<N>.pt`, found through
+# `--train_tokenizer_config`) as the `tokenizer` entry of `pack_model.files`.
 # Lightning checkpoints and the targets are left out: they are large and only
 # needed to resume pre-training.
 
@@ -28,7 +32,7 @@ data_dir: ${recipe_dir}/data
 ##########################################################
 #                   PACK MODEL SETTING                   #
 ##########################################################
-# See egs3/TEMPLATE/asr/conf/publication.yaml for how `include`, `exclude`,
+# See egs3/TEMPLATE/esp2_asr/conf/publication.yaml for how `include`, `exclude`,
 # and `files` are applied.
 pack_model:
   out_dir: ${exp_dir}/model_pack

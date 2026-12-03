@@ -13,10 +13,12 @@ python run.py --stages pretrain measure pack_model \
     --metrics_config conf/metrics.yaml \
     --publication_config conf/publication.yaml
 
-# Iteration 1: tokenizer distilled from the iteration-0 encoder -> encoder
-python run.py --stages pretrain measure \
+# Iteration 1: tokenizer distilled from the iteration-0 encoder -> encoder,
+# codebook usage, bundle with that tokenizer
+python run.py --stages pretrain measure pack_model \
     --training_config conf/training_iter1.yaml \
     --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \
-    --metrics_config conf/metrics.yaml
+    --metrics_config conf/metrics.yaml \
+    --publication_config conf/publication.yaml
 ```

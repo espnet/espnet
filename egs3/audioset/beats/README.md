@@ -51,6 +51,7 @@ python run.py --stages train --training_config conf/training_iter1.yaml
 # Any iteration: codebook usage of its targets, then the model bundle
 python run.py --stages measure pack_model upload_model \
     --training_config conf/training_iter1.yaml \
+    --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml \
     --publication_config conf/publication.yaml
@@ -59,8 +60,9 @@ python run.py --stages measure pack_model upload_model \
 `measure` reports how the tokenizer uses its codebook on the eval targets
 (`CodebookUsage`: usage, entropy, perplexity), which catches a collapsed
 tokenizer before the encoder is trained on it. `pack_model` bundles the
-exported encoder, the configs, and those numbers; Lightning checkpoints and
-targets are left out.
+exported encoder, the tokenizer of that iteration (at iteration N > 0; this is
+what `--train_tokenizer_config` is for), the configs, and those numbers;
+Lightning checkpoints and targets are left out.
 
 The exported `beats_encoder_iter<N>.pt` loads directly into the downstream
 classification recipes (`egs2/esc50/asr1`, `egs2/as20k/cls1`) via
