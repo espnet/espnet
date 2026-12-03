@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from espnet2.beats.tokenizer import BeatsTokenizer
-from espnet3.systems.beats.tokenization_model import (
+from espnet3.systems.beats.src.tokenization_model import (
     BeatsTokenizationModel,
     build_target_output,
 )

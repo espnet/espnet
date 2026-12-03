@@ -7,7 +7,7 @@ from pathlib import Path
 
 from lightning.pytorch.callbacks import Callback
 
-from espnet3.systems.beats.checkpoint_export import (
+from espnet3.systems.beats.src.checkpoint_export import (
     export_beats_checkpoint,
     resolve_best_checkpoints,
 )
@@ -48,7 +48,7 @@ class BeatsCheckpointExport(Callback):
             export_path: ${exp_dir}/beats_encoder_iter${iteration}.pt
             trainer:
               callbacks:
-                - _target_: espnet3.systems.beats.callbacks.BeatsCheckpointExport
+                - _target_: espnet3.systems.beats.src.callbacks.BeatsCheckpointExport
                   exp_dir: ${exp_dir}
                   output_path: ${export_path}
 

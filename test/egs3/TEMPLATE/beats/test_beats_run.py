@@ -118,7 +118,7 @@ def test_training_defaults_export_at_train_end(config_name, export_name):
     assert raw["export_path"] == "${exp_dir}/" + export_name
     assert raw["trainer"]["callbacks"] == [
         {
-            "_target_": "espnet3.systems.beats.callbacks.BeatsCheckpointExport",
+            "_target_": "espnet3.systems.beats.src.callbacks.BeatsCheckpointExport",
             "exp_dir": "${exp_dir}",
             "output_path": "${export_path}",
         }
@@ -153,7 +153,7 @@ def test_inference_defaults_use_tokenization_model():
 
     assert (
         config.model._target_
-        == "espnet3.systems.beats.tokenization_model.BeatsTokenizationModel"
+        == "espnet3.systems.beats.src.tokenization_model.BeatsTokenizationModel"
     )
     assert config.idx_key == "idx"
     raw = OmegaConf.to_container(config, resolve=False)

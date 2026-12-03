@@ -71,7 +71,7 @@ parallel:
 #                    MODEL AND OUTPUT                    #
 ##########################################################
 model:
-  _target_: espnet3.systems.beats.tokenization_model.BeatsTokenizationModel
+  _target_: espnet3.systems.beats.src.tokenization_model.BeatsTokenizationModel
   # null: random-projection tokenizer at iteration 0. At iteration N > 0,
   # BeatsSystem fills this with `beats_tokenizer_iter<N>.pt` from the tokenizer
   # training run. Set it explicitly to use an external tokenizer.
@@ -90,7 +90,7 @@ output_keys:
 idx_key: idx
 # Number of clips tokenized per forward. Only affects speed and GPU memory.
 batch_size: 64
-output_fn: espnet3.systems.beats.tokenization_model.build_target_output
+output_fn: espnet3.systems.beats.src.tokenization_model.build_target_output
 
 ##########################################################
 #               PROVIDER AND RUNNER SETTING              #

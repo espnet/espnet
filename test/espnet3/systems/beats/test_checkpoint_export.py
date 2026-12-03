@@ -8,7 +8,7 @@ import yaml
 
 from espnet2.beats.encoder import BeatsEncoder, BeatsPretrainingPredictor
 from espnet2.beats.espnet_model import BeatsPretrainModel
-from espnet3.systems.beats.checkpoint_export import (
+from espnet3.systems.beats.src.checkpoint_export import (
     export_beats_checkpoint,
     resolve_best_checkpoints,
 )

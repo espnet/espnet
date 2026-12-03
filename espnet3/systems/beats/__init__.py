@@ -1,5 +1,6 @@
 """BEATs system package for ESPnet3.
 
-Exposes the BEATs iterative pre-training system and its tokenization,
-target-reading, and checkpoint-export components.
+``system.py`` holds the BEATs iterative pre-training system and ``metrics/``
+its metrics; the tokenization model, target reader, and checkpoint export
+live under ``src/``.
 """

@@ -68,7 +68,7 @@ def export_beats_checkpoint(
 ) -> Path:
     """Average top-K checkpoints into a portable BEATs checkpoint.
 
-    Called by :class:`~espnet3.systems.beats.callbacks.BeatsCheckpointExport`
+    Called by :class:`~espnet3.systems.beats.src.callbacks.BeatsCheckpointExport`
     when encoder or tokenizer training ends. The
     output has the ``{"model": state_dict, "cfg": config}`` layout expected by
     ``BeatsEncoder(beats_ckpt_path=...)`` (tokenizer teacher, downstream

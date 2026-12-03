@@ -8,7 +8,7 @@ from typing import Any
 from torch.utils.data import Dataset as TorchDataset
 
 from egs3.mini_an4.asr.dataset.dataset import MiniAn4Dataset
-from espnet3.systems.beats.target_reader import BeatsTargetReader
+from espnet3.systems.beats.src.target_reader import BeatsTargetReader
 
 
 class MiniAn4BeatsDataset(TorchDataset):

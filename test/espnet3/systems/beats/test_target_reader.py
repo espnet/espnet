@@ -6,7 +6,7 @@ import pickle
 import pytest
 import torch
 
-from espnet3.systems.beats.target_reader import BeatsTargetReader
+from espnet3.systems.beats.src.target_reader import BeatsTargetReader
 
 # ===============================================================
 # Test Case Summary

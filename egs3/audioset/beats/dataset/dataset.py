@@ -10,7 +10,7 @@ import numpy as np
 import soundfile as sf
 from torch.utils.data import Dataset as TorchDataset
 
-from espnet3.systems.beats.target_reader import BeatsTargetReader
+from espnet3.systems.beats.src.target_reader import BeatsTargetReader
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")

@@ -58,7 +58,7 @@ class BeatsTokenizationModel:
 
             model:
               _target_: >-
-                espnet3.systems.beats.tokenization_model.BeatsTokenizationModel
+                espnet3.systems.beats.src.tokenization_model.BeatsTokenizationModel
               tokenizer_ckpt_path: null
               tokenizer_config:
                 seed: 45

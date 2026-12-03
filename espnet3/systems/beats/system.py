@@ -46,7 +46,7 @@ class BeatsSystem(BaseSystem):
 
     The portable checkpoints (``beats_encoder_iter<N>.pt`` and
     ``beats_tokenizer_iter<N>.pt``) are written at the end of training by
-    :class:`~espnet3.systems.beats.callbacks.BeatsCheckpointExport`,
+    :class:`~espnet3.systems.beats.src.callbacks.BeatsCheckpointExport`,
     configured under ``trainer.callbacks`` of the two training configs.
 
     Config fields read by this class, on top of the ``BaseSystem`` ones:

@@ -2,8 +2,8 @@
 
 import types
 
-import espnet3.systems.beats.callbacks as cbmod
-from espnet3.systems.beats.callbacks import BeatsCheckpointExport
+import espnet3.systems.beats.src.callbacks as cbmod
+from espnet3.systems.beats.src.callbacks import BeatsCheckpointExport
 
 # ===============================================================
 # Test Case Summary
