@@ -9,9 +9,16 @@ from typing import Dict, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
-from liger_kernel.ops.fused_linear_cross_entropy import (
-    LigerFusedLinearCrossEntropyFunction,
-)
+
+try:
+    # Keep model/configuration imports usable when the optional CUDA kernel is
+    # not installed.  The dependency is required only when a training forward
+    # actually computes the fused loss, and tests can still inject a CPU stub.
+    from liger_kernel.ops.fused_linear_cross_entropy import (
+        LigerFusedLinearCrossEntropyFunction,
+    )
+except ImportError:  # pragma: no cover - exercised in minimal installations
+    LigerFusedLinearCrossEntropyFunction = None
 from torch.distributed.tensor import Partial
 
 
@@ -82,6 +89,12 @@ def fused_cross_entropy_loss(
         ce_sum and stats['z_loss'] are raw sums (not divided by count).
         The caller is responsible for normalization.
     """
+    if LigerFusedLinearCrossEntropyFunction is None:
+        raise ImportError(
+            "fused_cross_entropy_loss requires the optional liger-kernel "
+            "package. Install the SpeechLM dependencies before training."
+        )
+
     # The fused loss uses the weight without calling lm_head.forward(), so
     # FSDP does not reduce its gradient. Each rank contributes a different
     # local loss: average those contributions over every DP mesh dimension
