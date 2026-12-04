@@ -23,12 +23,13 @@ num_nodes: 1
 # here; a recipe only has to override it to use another.
 task: espnet3.systems.esp2_st.task.STTask
 
-# Path scaffold relative to the recipe root.
+# Directory-tree experiment scaffold. data_dir is the parent data node;
+# each training config creates an independent child under it.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-stats_dir: ${recipe_dir}/exp/stats
+exp_dir: ${data_dir}/exp/${exp_tag}
+stats_dir: ${exp_dir}/stats
 
 # Directory where this recipe stores prepared manifests and any recipe-local
 # dataset artifacts.
