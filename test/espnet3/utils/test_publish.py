@@ -116,6 +116,16 @@ def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path)
     assert _resolve_results(publication, None, None) == first / "metrics.json"
 
 
+def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
+    metrics_path = tmp_path / "metrics.json"
+    metrics_path.write_text("{}", encoding="utf-8")
+    publication = OmegaConf.create({"pack_model": {"results": []}})
+    metrics = OmegaConf.create({"inference_dir": str(tmp_path)})
+
+    assert _resolve_result_paths(publication, metrics, None) == []
+    assert _resolve_results(publication, metrics, None) is None
+
+
 def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
     publication = OmegaConf.create(
         {"pack_model": {"results": [str(tmp_path / "missing")]}}
