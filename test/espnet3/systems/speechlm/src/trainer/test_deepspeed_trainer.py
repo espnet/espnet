@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/trainer/deepspeed_trainer.py — DeepSpeedTrainer."""
+"""Tests for ESPnet SpeechLM/trainer/deepspeed_trainer.py — DeepSpeedTrainer."""
 
 import json
 from unittest.mock import MagicMock, patch
@@ -108,7 +108,9 @@ class TestInit:
         assert (output_dir / "checkpoints").exists()
 
     def test_freezes_params(self, tmp_dir):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         model = _SimpleModel()
         args = _make_trainer_args(tmp_dir)
@@ -132,7 +134,9 @@ class TestInit:
     def test_calls_deepspeed_initialize(self, tmp_dir):
         import deepspeed
 
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         original_init = deepspeed.initialize
         call_count = [0]
@@ -161,7 +165,9 @@ class TestLoadCheckpoint:
         assert trainer.global_step == 0
 
     def test_load_checkpoint_directory(self, tmp_dir):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         # Create a fake checkpoint dir
         ckpt_dir = tmp_dir / "output4" / "checkpoints" / "step_5"
@@ -183,7 +189,9 @@ class TestLoadCheckpoint:
         assert trainer.global_step == 0  # mock returns None for client_state
 
     def test_load_checkpoint_file(self, tmp_dir):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         # Create a checkpoint file
         model = _SimpleModel()
@@ -203,7 +211,9 @@ class TestLoadCheckpoint:
         assert trainer.global_step == 0
 
     def test_load_checkpoint_latest_in_output(self, tmp_dir):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         # Create multiple checkpoint dirs
         output_dir = tmp_dir / "output6"
@@ -256,19 +266,25 @@ class TestAllReduceStats:
 # ---------------------------------------------------------------------------
 class TestTrainDtype:
     def test_bf16(self):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         ds_config = {"bf16": {"enabled": True}}
         assert DeepSpeedTrainer.train_dtype(None, ds_config) == torch.bfloat16
 
     def test_fp16(self):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         ds_config = {"fp16": {"enabled": True}}
         assert DeepSpeedTrainer.train_dtype(None, ds_config) == torch.float16
 
     def test_default(self):
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         ds_config = {}
         assert DeepSpeedTrainer.train_dtype(None, ds_config) == torch.float

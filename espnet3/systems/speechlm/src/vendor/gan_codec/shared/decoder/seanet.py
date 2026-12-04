@@ -24,7 +24,9 @@ from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet import 
     apply_parametrization_norm,
     get_norm_module,
 )
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.snake_activation import Snake1d
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.snake_activation import (
+    Snake1d,
+)
 
 
 def unpad1d(x: torch.Tensor, paddings: Tuple[int, int]):

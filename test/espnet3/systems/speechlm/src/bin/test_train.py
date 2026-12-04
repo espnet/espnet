@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/bin/train.py.
+"""Tests for ESPnet SpeechLM/bin/train.py.
 
 Covers the trainer-type dispatch logic plus the two standalone helpers
 (get_parser, set_seed). The full main() orchestration depends on CUDA +
@@ -193,7 +193,9 @@ class TestMainDispatch:
     def test_dispatch_deepspeed(
         self, train_module, tmp_path, valid_specifiers, expected_paths
     ):
-        from espnet3.systems.speechlm.src.dataloader.iterator import _parse_data_specifier
+        from espnet3.systems.speechlm.src.dataloader.iterator import (
+            _parse_data_specifier,
+        )
 
         train_cfg = {
             "trainer": {"type": "deepspeed", "max_step": 1},

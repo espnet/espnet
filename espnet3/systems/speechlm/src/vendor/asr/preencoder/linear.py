@@ -9,7 +9,9 @@ from typing import Tuple
 import torch
 from typeguard import typechecked
 
-from espnet3.systems.speechlm.src.vendor.asr.preencoder.abs_preencoder import AbsPreEncoder
+from espnet3.systems.speechlm.src.vendor.asr.preencoder.abs_preencoder import (
+    AbsPreEncoder,
+)
 
 
 class LinearProjection(AbsPreEncoder):

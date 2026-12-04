@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/model/__init__.py — Model Registry.
+"""Tests for ESPnet SpeechLM/model/__init__.py — Model Registry.
 
 ``SpeechLMJobTemplate`` transitively imports ``lm/loss.py`` (via
 ``lm/parallel.py``), which pulls in ``liger_kernel`` at module load

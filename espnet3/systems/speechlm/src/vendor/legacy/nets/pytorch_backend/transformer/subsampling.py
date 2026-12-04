@@ -8,7 +8,9 @@
 
 import torch
 
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.embedding import PositionalEncoding
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.embedding import (
+    PositionalEncoding,
+)
 
 
 class TooShortUttError(Exception):

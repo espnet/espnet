@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/trainer/titan_trainer.py.
+"""Tests for ESPnet SpeechLM/trainer/titan_trainer.py.
 
 CPU-only coverage of module-level helpers and TitanTrainer methods that do
 not require a live CUDA device or process group, including checkpoint loading
@@ -13,7 +13,10 @@ import torch.distributed.checkpoint as dcp
 import torch.nn as nn
 from torch.distributed.checkpoint.state_dict import get_optimizer_state_dict
 
-from espnet3.systems.speechlm.src.trainer.titan_trainer import TitanTrainer, reinit_model
+from espnet3.systems.speechlm.src.trainer.titan_trainer import (
+    TitanTrainer,
+    reinit_model,
+)
 
 
 # ---------------------------------------------------------------------------

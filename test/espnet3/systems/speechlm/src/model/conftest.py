@@ -1,6 +1,6 @@
-"""Collection gate for espnet2/speechlm/model tests.
+"""Collection gate for ESPnet SpeechLM/model tests.
 
-``espnet2/speechlm/model/__init__.py`` eagerly imports
+``ESPnet SpeechLM/model/__init__.py`` eagerly imports
 ``SpeechLMJobTemplate`` → ``lm/parallel.py`` → ``lm/loss.py``, and
 ``lm/loss.py`` imports ``liger_kernel`` at module-load time.
 ``liger_kernel`` is listed in the ``espnet[speechlm]`` extra but is

@@ -23,7 +23,9 @@ from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet import 
     get_extra_padding_for_conv1d,
     get_norm_module,
 )
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.snake_activation import Snake1d
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.snake_activation import (
+    Snake1d,
+)
 
 
 def get_activation(activation: str = None, channels=None, **kwargs):

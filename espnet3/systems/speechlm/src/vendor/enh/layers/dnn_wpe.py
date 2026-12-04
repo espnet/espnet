@@ -3,10 +3,15 @@ from typing import Tuple, Union
 import torch
 from torch_complex.tensor import ComplexTensor
 
-from espnet3.systems.speechlm.src.vendor.enh.layers.complex_utils import to_double, to_float
+from espnet3.systems.speechlm.src.vendor.enh.layers.complex_utils import (
+    to_double,
+    to_float,
+)
 from espnet3.systems.speechlm.src.vendor.enh.layers.mask_estimator import MaskEstimator
 from espnet3.systems.speechlm.src.vendor.enh.layers.wpe import wpe_one_iteration
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    make_pad_mask,
+)
 
 
 class DNN_WPE(torch.nn.Module):

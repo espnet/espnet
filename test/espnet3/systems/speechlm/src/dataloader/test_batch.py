@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/dataloader/batch.py — batching algorithms."""
+"""Tests for ESPnet SpeechLM/dataloader/batch.py — batching algorithms."""
 
 from contextlib import contextmanager
 from types import SimpleNamespace

@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/dataloader/iterator.py — helpers & factory."""
+"""Tests for ESPnet SpeechLM/dataloader/iterator.py — helpers & factory."""
 
 import json
 from pathlib import Path

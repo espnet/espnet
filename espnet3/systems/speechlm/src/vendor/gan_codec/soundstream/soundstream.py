@@ -15,21 +15,35 @@ import torch.nn.functional as F  # noqa
 from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.gan_codec.abs_gan_codec import AbsGANCodec
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.decoder.seanet import SEANetDecoder
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.decoder.seanet import (
+    SEANetDecoder,
+)
 from espnet3.systems.speechlm.src.vendor.gan_codec.shared.discriminator.stft_discriminator import (
     ComplexSTFTDiscriminator,
 )
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet import SEANetEncoder
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.loss.freq_loss import MultiScaleMelSpectrogramLoss
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.loss.loss_balancer import Balancer
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.quantizer.residual_vq import ResidualVectorQuantizer
-from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.hifigan import HiFiGANMultiScaleDiscriminator
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet import (
+    SEANetEncoder,
+)
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.loss.freq_loss import (
+    MultiScaleMelSpectrogramLoss,
+)
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.loss.loss_balancer import (
+    Balancer,
+)
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.quantizer.residual_vq import (
+    ResidualVectorQuantizer,
+)
+from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.hifigan import (
+    HiFiGANMultiScaleDiscriminator,
+)
 from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.loss import (
     DiscriminatorAdversarialLoss,
     FeatureMatchLoss,
     GeneratorAdversarialLoss,
 )
-from espnet3.systems.speechlm.src.vendor.torch_utils.device_funcs import force_gatherable
+from espnet3.systems.speechlm.src.vendor.torch_utils.device_funcs import (
+    force_gatherable,
+)
 
 
 class SoundStream(AbsGANCodec):

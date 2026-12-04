@@ -103,11 +103,17 @@ def test_worker_writes_complete_text_and_audio(tmp_path, registered):
             "espnet3.systems.speechlm.src.bin.inference._all_job_types",
             {"speechlm": template},
         ),
-        patch("espnet3.systems.speechlm.src.bin.inference.load_checkpoint", return_value=model),
         patch(
-            "espnet3.systems.speechlm.src.bin.inference.to_device", side_effect=lambda x, *a, **k: x
+            "espnet3.systems.speechlm.src.bin.inference.load_checkpoint",
+            return_value=model,
         ),
-        patch("espnet3.systems.speechlm.src.bin.inference.DataIteratorFactory") as factory,
+        patch(
+            "espnet3.systems.speechlm.src.bin.inference.to_device",
+            side_effect=lambda x, *a, **k: x,
+        ),
+        patch(
+            "espnet3.systems.speechlm.src.bin.inference.DataIteratorFactory"
+        ) as factory,
         patch("torch.cuda.set_device"),
         patch("torch.cuda.manual_seed"),
         patch("torch.cuda.manual_seed_all"),

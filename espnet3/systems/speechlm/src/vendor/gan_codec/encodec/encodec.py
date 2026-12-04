@@ -8,7 +8,9 @@ import torch
 from espnet3.systems.speechlm.src.vendor.gan_codec.shared.discriminator.msstft_discriminator import (
     MultiScaleSTFTDiscriminator,
 )
-from espnet3.systems.speechlm.src.vendor.gan_codec.soundstream.soundstream import SoundStream
+from espnet3.systems.speechlm.src.vendor.gan_codec.soundstream.soundstream import (
+    SoundStream,
+)
 
 
 class Encodec(SoundStream):

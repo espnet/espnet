@@ -20,7 +20,10 @@ from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet import 
     get_extra_padding_for_conv1d,
     get_norm_module,
 )
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet_2d import SConv2d, get_activation
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet_2d import (
+    SConv2d,
+    get_activation,
+)
 
 
 def unpad2d(x: torch.Tensor, paddings: Tuple[Tuple[int, int], Tuple[int, int]]):

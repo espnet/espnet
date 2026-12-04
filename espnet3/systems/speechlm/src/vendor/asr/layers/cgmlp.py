@@ -11,8 +11,12 @@ import torch
 from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.conformer.convolution import (
     mask_padded_frames,
 )
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import get_activation
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.layer_norm import LayerNorm
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    get_activation,
+)
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.layer_norm import (
+    LayerNorm,
+)
 
 
 class ConvolutionalSpatialGatingUnit(torch.nn.Module):

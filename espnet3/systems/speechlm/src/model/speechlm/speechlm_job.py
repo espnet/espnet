@@ -23,8 +23,12 @@ from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import (
     ContinuousAudioIO,
     DiscreteAudioIO,
 )
-from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import HuggingFaceTextIO
-from espnet3.systems.speechlm.src.model.speechlm.task_conf_speechlm import SPEECHLM_TASK_CONFIGS
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import (
+    HuggingFaceTextIO,
+)
+from espnet3.systems.speechlm.src.model.speechlm.task_conf_speechlm import (
+    SPEECHLM_TASK_CONFIGS,
+)
 from espnet3.systems.speechlm.src.utils.data import pad_list
 
 _multimodal_ios = {

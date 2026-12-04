@@ -1,6 +1,9 @@
-"""Tests for espnet2/speechlm/model/speechlm/task_conf_speechlm.py."""
+"""Tests for ESPnet SpeechLM/model/speechlm/task_conf_speechlm.py."""
 
-from espnet3.systems.speechlm.src.dataloader.task_conf import SUPPORTED_ENTRIES, TASK_CONFIGS
+from espnet3.systems.speechlm.src.dataloader.task_conf import (
+    SUPPORTED_ENTRIES,
+    TASK_CONFIGS,
+)
 from espnet3.systems.speechlm.src.model.speechlm.task_conf_speechlm import (
     SPEECHLM_TASK_CONFIGS,
     VALID_ROLES,

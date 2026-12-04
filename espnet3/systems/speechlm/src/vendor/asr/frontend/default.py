@@ -10,8 +10,12 @@ from typeguard import typechecked
 from espnet3.systems.speechlm.src.vendor.asr.frontend.abs_frontend import AbsFrontend
 from espnet3.systems.speechlm.src.vendor.layers.log_mel import LogMel
 from espnet3.systems.speechlm.src.vendor.layers.stft import Stft
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.frontends.frontend import Frontend
-from espnet3.systems.speechlm.src.vendor.utils.get_default_kwargs import get_default_kwargs
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.frontends.frontend import (
+    Frontend,
+)
+from espnet3.systems.speechlm.src.vendor.utils.get_default_kwargs import (
+    get_default_kwargs,
+)
 
 
 class DefaultFrontend(AbsFrontend):

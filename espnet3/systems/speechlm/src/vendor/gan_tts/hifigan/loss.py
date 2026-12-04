@@ -12,7 +12,9 @@ from typing import List, Optional, Tuple, Union
 import torch
 import torch.nn.functional as F
 
-from espnet3.systems.speechlm.src.vendor.tts.feats_extract.log_mel_fbank import LogMelFbank
+from espnet3.systems.speechlm.src.vendor.tts.feats_extract.log_mel_fbank import (
+    LogMelFbank,
+)
 
 
 class GeneratorAdversarialLoss(torch.nn.Module):

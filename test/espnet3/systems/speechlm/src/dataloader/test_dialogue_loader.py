@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/dataloader/multimodal_loader/dialogue_loader.py."""
+"""Tests for ESPnet SpeechLM/dataloader/multimodal_loader/dialogue_loader.py."""
 
 import json
 from unittest.mock import patch

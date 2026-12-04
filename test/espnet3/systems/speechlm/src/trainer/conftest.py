@@ -1,4 +1,4 @@
-"""Dependency shims for espnet2/speechlm/trainer tests.
+"""Dependency shims for ESPnet SpeechLM/trainer tests.
 
 Where possible we import the real package. Two categories need shims:
 

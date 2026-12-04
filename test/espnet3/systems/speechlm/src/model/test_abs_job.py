@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/model/abs_job.py — AbsJobTemplate."""
+"""Tests for ESPnet SpeechLM/model/abs_job.py — AbsJobTemplate."""
 
 import pytest
 

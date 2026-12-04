@@ -6,7 +6,9 @@ from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.layers.log_mel import LogMel
 from espnet3.systems.speechlm.src.vendor.layers.stft import Stft
-from espnet3.systems.speechlm.src.vendor.tts.feats_extract.abs_feats_extract import AbsFeatsExtract
+from espnet3.systems.speechlm.src.vendor.tts.feats_extract.abs_feats_extract import (
+    AbsFeatsExtract,
+)
 
 
 class LogMelFbank(AbsFeatsExtract):

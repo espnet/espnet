@@ -6,8 +6,13 @@ from torch.nn import functional as F
 from torch_complex.tensor import ComplexTensor
 
 from espnet3.systems.speechlm.src.vendor.enh.layers.complex_utils import is_complex
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.rnn.encoders import RNN, RNNP
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    make_pad_mask,
+)
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.rnn.encoders import (
+    RNN,
+    RNNP,
+)
 
 
 class MaskEstimator(torch.nn.Module):

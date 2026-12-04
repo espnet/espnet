@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/bin/prepare_length_stats.py worker function."""
+"""Tests for ESPnet SpeechLM/bin/prepare_length_stats.py worker function."""
 
 import json
 from unittest.mock import MagicMock, patch

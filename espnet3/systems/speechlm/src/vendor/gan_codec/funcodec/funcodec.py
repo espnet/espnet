@@ -16,14 +16,24 @@ import torchaudio
 from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.gan_codec.abs_gan_codec import AbsGANCodec
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.decoder.seanet import SEANetDecoder  # noqa
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.decoder.seanet_2d import SEANetDecoder2d
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.decoder.seanet import (  # noqa
+    SEANetDecoder,
+)
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.decoder.seanet_2d import (
+    SEANetDecoder2d,
+)
 from espnet3.systems.speechlm.src.vendor.gan_codec.shared.discriminator.stft_discriminator import (
     ComplexSTFTDiscriminator,
 )
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet_2d import SEANetEncoder2d
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.loss.freq_loss import MultiScaleMelSpectrogramLoss
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.quantizer.residual_vq import ResidualVectorQuantizer
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.seanet_2d import (
+    SEANetEncoder2d,
+)
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.loss.freq_loss import (
+    MultiScaleMelSpectrogramLoss,
+)
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.quantizer.residual_vq import (
+    ResidualVectorQuantizer,
+)
 from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.hifigan import (
     HiFiGANMultiPeriodDiscriminator,
     HiFiGANMultiScaleDiscriminator,
@@ -33,7 +43,9 @@ from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.loss import (
     FeatureMatchLoss,
     GeneratorAdversarialLoss,
 )
-from espnet3.systems.speechlm.src.vendor.torch_utils.device_funcs import force_gatherable
+from espnet3.systems.speechlm.src.vendor.torch_utils.device_funcs import (
+    force_gatherable,
+)
 
 
 class FunCodec(AbsGANCodec):

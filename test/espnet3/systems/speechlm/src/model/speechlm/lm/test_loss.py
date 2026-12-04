@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/model/speechlm/lm/loss.py.
+"""Tests for ESPnet SpeechLM/model/speechlm/lm/loss.py.
 
 ``fused_cross_entropy_loss`` delegates numerical work to
 ``LigerFusedLinearCrossEntropyFunction.apply``. The real Liger kernel
@@ -7,7 +7,7 @@ the positional args it was invoked with. Tests assert the *flow*:
 shift-by-one, pre-masking, stream-0 vs multimodal branching, DTensor
 handling, and stats keys — not numerical loss values.
 
-The whole file is skipped (via the ``test/espnet2/speechlm/model/``
+The whole file is skipped (via the ``test/ESPnet SpeechLM/model/``
 ``conftest.py``'s ``collect_ignore_glob``) when
 ``liger_kernel.ops.fused_linear_cross_entropy`` is not importable.
 """

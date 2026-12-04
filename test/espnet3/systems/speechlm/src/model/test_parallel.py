@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/model/speechlm/lm/parallel.py.
+"""Tests for ESPnet SpeechLM/model/speechlm/lm/parallel.py.
 
 Tests ``ParallelHFModel`` / ``build_parallel_hf_class`` / ``ParallelLLM``
 with mock HuggingFace architectures. Patches transformers so tests work
@@ -97,7 +97,9 @@ def _patch_transformers_and_liger(monkeypatch):
     """
     import transformers
 
-    from espnet3.systems.speechlm.src.model.speechlm.lm import parallel as parallel_module
+    from espnet3.systems.speechlm.src.model.speechlm.lm import (
+        parallel as parallel_module,
+    )
 
     # Transformers can replace its lazy root module while loading real models.
     # Patch the same module object that this test uses for MockModel overrides.

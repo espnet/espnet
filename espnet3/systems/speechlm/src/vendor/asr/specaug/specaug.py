@@ -3,7 +3,10 @@
 from typing import Optional, Sequence, Union
 
 from espnet3.systems.speechlm.src.vendor.asr.specaug.abs_specaug import AbsSpecAug
-from espnet3.systems.speechlm.src.vendor.layers.mask_along_axis import MaskAlongAxis, MaskAlongAxisVariableMaxWidth
+from espnet3.systems.speechlm.src.vendor.layers.mask_along_axis import (
+    MaskAlongAxis,
+    MaskAlongAxisVariableMaxWidth,
+)
 from espnet3.systems.speechlm.src.vendor.layers.time_warp import TimeWarp
 
 

@@ -11,12 +11,18 @@ from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.asr.encoder.abs_encoder import AbsEncoder
 from espnet3.systems.speechlm.src.vendor.asr.frontend.abs_frontend import AbsFrontend
-from espnet3.systems.speechlm.src.vendor.asr.preencoder.abs_preencoder import AbsPreEncoder
+from espnet3.systems.speechlm.src.vendor.asr.preencoder.abs_preencoder import (
+    AbsPreEncoder,
+)
 from espnet3.systems.speechlm.src.vendor.asr.specaug.abs_specaug import AbsSpecAug
 from espnet3.systems.speechlm.src.vendor.layers.abs_normalize import AbsNormalize
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    make_pad_mask,
+)
 from espnet3.systems.speechlm.src.vendor.ssl.loss.abs_loss import AbsSSLLoss
-from espnet3.systems.speechlm.src.vendor.torch_utils.device_funcs import force_gatherable
+from espnet3.systems.speechlm.src.vendor.torch_utils.device_funcs import (
+    force_gatherable,
+)
 from espnet3.systems.speechlm.src.vendor.train.abs_espnet_model import AbsESPnetModel
 
 

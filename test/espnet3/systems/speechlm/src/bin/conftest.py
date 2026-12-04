@@ -1,4 +1,4 @@
-"""Pytest configuration for espnet2/speechlm/bin tests.
+"""Pytest configuration for ESPnet SpeechLM/bin tests.
 
 Imports and runs the sibling conftests' stub installation functions so
 `espnet3.systems.speechlm.src.bin.train` can be imported on CI without any of its

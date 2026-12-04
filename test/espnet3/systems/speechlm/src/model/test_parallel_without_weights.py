@@ -83,7 +83,9 @@ def tiny_qwen3(tmp_path):
 
 
 def _build(path, load_pretrained, monkeypatch, **options):
-    from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import build_parallel_hf_class
+    from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import (
+        build_parallel_hf_class,
+    )
 
     cls = build_parallel_hf_class(path)
     if not load_pretrained:
@@ -215,7 +217,9 @@ def test_auto_dtype_is_the_one_from_pretrained_picks(
     options = {"dtype": None, **dtype_option}
     if options["dtype"] is None:
         options.pop("dtype")
-    from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import build_parallel_hf_class
+    from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import (
+        build_parallel_hf_class,
+    )
 
     cls = build_parallel_hf_class(tiny_qwen3)
     monkeypatch.setattr(

@@ -245,28 +245,47 @@ class DiscreteAudioIO(AbsIO):
             self.ssl_frame_per_second = None
 
         elif ssl_choice == "ESPnet":
-            if ssl_hf_model_tag != "espnet/xeus":
+            if (
+                ssl_hf_model_tag != "espnet/xeus"
+                and not Path(ssl_hf_model_tag).exists()
+            ):
                 raise NotImplementedError(
                     f"Currently only support XEUS model ('espnet/xeus'), "
                     f"got '{ssl_hf_model_tag}'"
                 )
 
-            # Download and extract model from ESPnet model zoo
-            from espnet_model_zoo.downloader import ModelDownloader
+            # Resolve the published files directly. The legacy model-zoo
+            # downloader imports the package that owns this compatibility path.
+            ssl_dir = Path(ssl_hf_model_tag)
+            if not ssl_dir.exists():
+                from huggingface_hub import snapshot_download
 
-            model_downloader = ModelDownloader()
-            ssl_metadata = model_downloader.download_and_unpack(ssl_hf_model_tag)
-
-            # Extract paths from metadata
-            ssl_dir = Path(ssl_metadata["ssl_train_config"]).parent
-            ssl_model_path = ssl_dir / "xeus_checkpoint_old.pth"
-            ssl_kmeans_path = ssl_dir / "km_opus_lm.mdl"
+                ssl_dir = Path(snapshot_download(ssl_hf_model_tag))
+            configs = sorted(ssl_dir.rglob("config.yaml"))
+            checkpoints = sorted(ssl_dir.rglob("*.pth"))
+            kmeans = sorted(ssl_dir.rglob("*.mdl"))
+            ssl_train_config = next(
+                (p for p in configs if p.parent.name == "model"), None
+            )
+            ssl_model_path = next(
+                (p for p in checkpoints if "xeus_checkpoint_old" in p.name), None
+            )
+            ssl_kmeans_path = next((p for p in kmeans if "km_opus_lm" in p.name), None)
+            if (
+                ssl_train_config is None
+                or ssl_model_path is None
+                or ssl_kmeans_path is None
+            ):
+                raise FileNotFoundError(
+                    f"{ssl_hf_model_tag} must contain model/config.yaml, "
+                    "xeus_checkpoint_old.pth, and km_opus_lm.mdl"
+                )
 
             # Load SSL model
             from espnet3.systems.speechlm.src.ssl import SSLTask
 
             self.ssl_model, _ = SSLTask.build_model_from_file(
-                None,
+                ssl_train_config,
                 ssl_model_path,
                 self.device,
             )

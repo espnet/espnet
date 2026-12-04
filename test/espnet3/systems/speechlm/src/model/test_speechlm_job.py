@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/model/speechlm/speechlm_job.py.
+"""Tests for ESPnet SpeechLM/model/speechlm/speechlm_job.py.
 
 Tests SpeechLMJobTemplate and SpeechLMPreprocessor with mock IO classes
 that implement the AbsIO interface without heavy dependencies.
@@ -175,9 +175,12 @@ def _make_config(
 def job_template():
     """Build a SpeechLMJobTemplate with mocked multimodal IOs."""
     with patch(
-        "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios", MOCK_IOS
+        "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
+        MOCK_IOS,
     ):
-        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+            SpeechLMJobTemplate,
+        )
 
         return SpeechLMJobTemplate(_make_config(), is_train=True)
 
@@ -192,9 +195,12 @@ def preprocessor(job_template):
 def preprocessor_all_loss(job_template):
     """Preprocessor with loss_region='all'."""
     with patch(
-        "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios", MOCK_IOS
+        "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
+        MOCK_IOS,
     ):
-        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+            SpeechLMJobTemplate,
+        )
 
         config = _make_config(loss_region="all")
         jt = SpeechLMJobTemplate(config, is_train=True)
@@ -290,7 +296,9 @@ class TestSpeechLMJobTemplate:
         assert len(vocab) == len(set(vocab))
 
     def test_build_preprocessor_returns_preprocessor(self, job_template):
-        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMPreprocessor
+        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+            SpeechLMPreprocessor,
+        )
 
         preprocessor = job_template.build_preprocessor()
         assert isinstance(preprocessor, SpeechLMPreprocessor)
@@ -310,7 +318,9 @@ class TestSpeechLMJobTemplate:
 
     def test_preprocessor_no_discrete_raises(self):
         """SpeechLMPreprocessor requires at least one discrete IO."""
-        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMPreprocessor
+        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+            SpeechLMPreprocessor,
+        )
 
         with pytest.raises(ValueError, match="at least one discrete multimodal IO"):
             SpeechLMPreprocessor(
@@ -440,7 +450,9 @@ class TestApplyChatTemplate:
             "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
             MOCK_IOS,
         ):
-            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+                SpeechLMJobTemplate,
+            )
 
             config = _make_config()
             jt = SpeechLMJobTemplate(config, is_train=False)
@@ -582,7 +594,9 @@ class TestCollateFn:
             "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
             MOCK_IOS,
         ):
-            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+                SpeechLMJobTemplate,
+            )
 
             config = _make_config(batchfy_method="pack")
             jt = SpeechLMJobTemplate(config, is_train=True)
@@ -600,7 +614,9 @@ class TestCollateFn:
             "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
             MOCK_IOS,
         ):
-            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+                SpeechLMJobTemplate,
+            )
 
             config = _make_config(batchfy_method="pack")
             jt = SpeechLMJobTemplate(config, is_train=True)
@@ -619,7 +635,9 @@ class TestCollateFn:
             "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
             MOCK_IOS,
         ):
-            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+                SpeechLMJobTemplate,
+            )
 
             config = _make_config(batchfy_method="pack", batch_size=100)
             jt = SpeechLMJobTemplate(config, is_train=True)
@@ -727,9 +745,12 @@ class TestApplyCfg:
 class TestRecordedTokenLayout:
     def _build(self, config):
         with patch(
-            "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios", MOCK_IOS
+            "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
+            MOCK_IOS,
         ):
-            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+            from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+                SpeechLMJobTemplate,
+            )
 
             return SpeechLMJobTemplate(config, is_train=True)
 
@@ -811,7 +832,9 @@ def test_continuous_audio_skips_weights_only_when_asked(options, expected):
     The inference entry points pass it, because they load a checkpoint
     strictly over the whole model, encoder included, right after.
     """
-    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import ContinuousAudioIO
+    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import (
+        ContinuousAudioIO,
+    )
 
     seen = {}
 
@@ -827,7 +850,9 @@ def test_continuous_audio_skips_weights_only_when_asked(options, expected):
         "espnet3.systems.speechlm.src.model.speechlm.speechlm_job._multimodal_ios",
         {**MOCK_IOS, "continuous_audio": RecordingIO},
     ):
-        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+        from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+            SpeechLMJobTemplate,
+        )
 
         SpeechLMJobTemplate(config, **options)
 

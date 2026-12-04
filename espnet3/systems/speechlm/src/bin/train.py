@@ -284,7 +284,9 @@ def main():
     # The parallel_dims object is passed to the trainer to avoid double init.
     parallel_dims = None
     if trainer_type == "titan":
-        from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import init_parallel_dims
+        from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import (
+            init_parallel_dims,
+        )
 
         titan_config = train_config.get("trainer", {}).get("titan_config", {})
         parallel_dims, _, _ = init_parallel_dims(titan_config)
@@ -388,13 +390,17 @@ def main():
     )
 
     if trainer_type == "deepspeed":
-        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import (
+            DeepSpeedTrainer,
+        )
 
         trainer = DeepSpeedTrainer(**trainer_kwargs)
     elif trainer_type == "titan":
         trainer_kwargs["parallel_dims"] = parallel_dims
         if parallel_dims is not None and parallel_dims.pp_enabled:
-            from espnet3.systems.speechlm.src.trainer.titan_trainer_pp import TitanPPTrainer
+            from espnet3.systems.speechlm.src.trainer.titan_trainer_pp import (
+                TitanPPTrainer,
+            )
 
             trainer = TitanPPTrainer(**trainer_kwargs)
         else:

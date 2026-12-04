@@ -7,8 +7,13 @@ import torch
 import torch.nn.functional as F
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
-from espnet3.systems.speechlm.src.vendor.legacy.nets.e2e_asr_common import get_vgg2l_odim
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import make_pad_mask, to_device
+from espnet3.systems.speechlm.src.vendor.legacy.nets.e2e_asr_common import (
+    get_vgg2l_odim,
+)
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    make_pad_mask,
+    to_device,
+)
 
 
 class RNNP(torch.nn.Module):

@@ -5,8 +5,12 @@ from torch_complex.tensor import ComplexTensor
 from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.enh.layers.complex_utils import to_complex
-from espnet3.systems.speechlm.src.vendor.layers.inversible_interface import InversibleInterface
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
+from espnet3.systems.speechlm.src.vendor.layers.inversible_interface import (
+    InversibleInterface,
+)
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    make_pad_mask,
+)
 
 
 class Stft(torch.nn.Module, InversibleInterface):

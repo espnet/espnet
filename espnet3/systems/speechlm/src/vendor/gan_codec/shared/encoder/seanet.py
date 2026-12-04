@@ -20,7 +20,9 @@ from torch.nn import functional as F
 from torch.nn.utils import spectral_norm
 from torch.nn.utils.parametrizations import weight_norm
 
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.snake_activation import Snake1d
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.encoder.snake_activation import (
+    Snake1d,
+)
 
 CONV_NORMALIZATIONS = frozenset(
     [

@@ -23,7 +23,10 @@ from espnet3.systems.speechlm.src.vendor.asr.layers.fastformer import FastSelfAt
 from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.conformer.convolution import (
     mask_padded_frames,
 )
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import get_activation, make_pad_mask
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    get_activation,
+    make_pad_mask,
+)
 from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.attention import (
     LegacyRelPositionMultiHeadedAttention,
     MultiHeadedAttention,
@@ -36,11 +39,15 @@ from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer
     RelPositionalEncoding,
     ScaledPositionalEncoding,
 )
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.layer_norm import LayerNorm
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.layer_norm import (
+    LayerNorm,
+)
 from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.positionwise_feed_forward import (
     PositionwiseFeedForward,
 )
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.repeat import repeat
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.repeat import (
+    repeat,
+)
 from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.subsampling import (
     Conv1dSubsampling1,
     Conv1dSubsampling2,

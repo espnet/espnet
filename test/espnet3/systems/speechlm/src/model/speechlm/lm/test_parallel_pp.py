@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/model/speechlm/lm/parallel_pp.py.
+"""Tests for ESPnet SpeechLM/model/speechlm/lm/parallel_pp.py.
 
 Only pure-Python helpers are covered here: ``_prune_to_stage`` and
 ``_merge_router_logits``, plus a sanity check on
@@ -12,7 +12,7 @@ The heavy paths — ``from_pretrained``, ``_empty_init``, ``forward``
 meta-device materialization. They are intentionally left to integration
 testing on a multi-GPU host.
 
-The whole file is skipped (via the ``test/espnet2/speechlm/model/``
+The whole file is skipped (via the ``test/ESPnet SpeechLM/model/``
 ``conftest.py``'s ``collect_ignore_glob``) when
 ``liger_kernel.ops.fused_linear_cross_entropy`` is not importable
 (transitive via ``parallel.py`` → ``loss.py``).
@@ -72,7 +72,9 @@ def _patch_transformers(monkeypatch):
     """
     import transformers
 
-    from espnet3.systems.speechlm.src.model.speechlm.lm import parallel as parallel_module
+    from espnet3.systems.speechlm.src.model.speechlm.lm import (
+        parallel as parallel_module,
+    )
 
     # Real model imports can replace Transformers' lazy root module.
     monkeypatch.setattr(parallel_module, "transformers", transformers)
@@ -332,7 +334,9 @@ class TestForwardSingleStage:
 # ---------------------------------------------------------------------------
 # Mock IOs + vocab_meta helper (used by TestForwardSingleStage)
 # ---------------------------------------------------------------------------
-from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import AbsIO  # noqa
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import (  # noqa
+    AbsIO,
+)
 
 
 class _MockDiscreteIO(AbsIO):

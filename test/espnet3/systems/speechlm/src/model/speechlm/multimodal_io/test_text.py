@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import torch
 
-from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import HuggingFaceTextIO
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import (
+    HuggingFaceTextIO,
+)
 
 
 class _MockTokenizer:

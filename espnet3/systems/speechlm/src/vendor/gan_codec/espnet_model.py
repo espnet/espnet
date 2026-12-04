@@ -9,7 +9,9 @@ import torch
 from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.gan_codec.abs_gan_codec import AbsGANCodec
-from espnet3.systems.speechlm.src.vendor.train.abs_gan_espnet_model import AbsGANESPnetModel
+from espnet3.systems.speechlm.src.vendor.train.abs_gan_espnet_model import (
+    AbsGANESPnetModel,
+)
 
 
 class ESPnetGANCodecModel(AbsGANESPnetModel):

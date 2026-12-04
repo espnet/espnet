@@ -11,8 +11,13 @@ import humanfriendly
 import torch
 from typeguard import typechecked
 
-from espnet3.systems.speechlm.src.vendor.asr.preencoder.abs_preencoder import AbsPreEncoder
-from espnet3.systems.speechlm.src.vendor.layers.sinc_conv import LogCompression, SincConv
+from espnet3.systems.speechlm.src.vendor.asr.preencoder.abs_preencoder import (
+    AbsPreEncoder,
+)
+from espnet3.systems.speechlm.src.vendor.layers.sinc_conv import (
+    LogCompression,
+    SincConv,
+)
 
 
 class LightweightSincConvs(AbsPreEncoder):

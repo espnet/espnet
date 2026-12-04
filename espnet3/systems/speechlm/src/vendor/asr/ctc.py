@@ -51,7 +51,9 @@ class CTC(torch.nn.Module):
             self.ctc_loss = torch.nn.CTCLoss(reduction="none")
 
         elif self.ctc_type == "gtnctc":
-            from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.gtn_ctc import GTNCTCLossFunction
+            from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.gtn_ctc import (
+                GTNCTCLossFunction,
+            )
 
             self.ctc_loss = GTNCTCLossFunction.apply
 
@@ -61,7 +63,9 @@ class CTC(torch.nn.Module):
             except ImportError:
                 raise ImportError("You should install K2 to use Bayes Risk CTC")
 
-            from espnet3.systems.speechlm.src.vendor.asr.bayes_risk_ctc import BayesRiskCTC
+            from espnet3.systems.speechlm.src.vendor.asr.bayes_risk_ctc import (
+                BayesRiskCTC,
+            )
 
             self.ctc_loss = BayesRiskCTC(
                 brctc_risk_strategy, brctc_group_strategy, brctc_risk_factor

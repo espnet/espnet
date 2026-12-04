@@ -6,7 +6,9 @@ import typing as tp
 import torch
 from torch import autograd
 
-from espnet3.systems.speechlm.src.vendor.torch_utils.recursive_op import recursive_average
+from espnet3.systems.speechlm.src.vendor.torch_utils.recursive_op import (
+    recursive_average,
+)
 
 
 class EMA(object):

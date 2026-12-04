@@ -6,7 +6,9 @@ import torch.distributed.checkpoint as dcp
 
 pytest.importorskip("liger_kernel.ops.fused_linear_cross_entropy")
 
-from espnet3.systems.speechlm.src.bin.export_checkpoint import export_checkpoint  # noqa: E402
+from espnet3.systems.speechlm.src.bin.export_checkpoint import (  # noqa: E402
+    export_checkpoint,
+)
 from espnet3.systems.speechlm.src.bin.inference import load_checkpoint  # noqa: E402
 
 

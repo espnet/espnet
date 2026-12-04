@@ -13,7 +13,9 @@ import torchaudio
 from einops import rearrange
 from torch import nn
 
-from espnet3.systems.speechlm.src.vendor.gan_codec.shared.discriminator.msstft_conv import NormConv2d
+from espnet3.systems.speechlm.src.vendor.gan_codec.shared.discriminator.msstft_conv import (
+    NormConv2d,
+)
 
 
 def get_2d_padding(

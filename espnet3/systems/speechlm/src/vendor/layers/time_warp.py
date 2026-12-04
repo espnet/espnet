@@ -2,7 +2,9 @@
 
 import torch
 
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import pad_list
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    pad_list,
+)
 
 DEFAULT_TIME_WARP_MODE = "bicubic"
 

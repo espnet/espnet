@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/dataloader/multimodal_loader/audio_loader.py.
+"""Tests for ESPnet SpeechLM/dataloader/multimodal_loader/audio_loader.py.
 
 All tests use pytest.importorskip — they skip in CI but run when
 real dependencies (omniio, duckdb, lhotse) are installed.

@@ -2,7 +2,9 @@
 
 import json
 
-from espnet3.systems.speechlm.src.dataloader.multimodal_loader.text_loader import TextReader
+from espnet3.systems.speechlm.src.dataloader.multimodal_loader.text_loader import (
+    TextReader,
+)
 
 # ---------- TextReader (plain format) ----------
 

@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/trainer/titan_trainer_pp.py.
+"""Tests for ESPnet SpeechLM/trainer/titan_trainer_pp.py.
 
 CPU-only coverage of TitanPPTrainer methods that don't require a live
 process group or pipeline schedule. Heavy paths (__init__, train,

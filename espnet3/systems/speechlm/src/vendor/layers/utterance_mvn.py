@@ -4,7 +4,9 @@ import torch
 from typeguard import typechecked
 
 from espnet3.systems.speechlm.src.vendor.layers.abs_normalize import AbsNormalize
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.nets_utils import (
+    make_pad_mask,
+)
 
 
 class UtteranceMVN(AbsNormalize):

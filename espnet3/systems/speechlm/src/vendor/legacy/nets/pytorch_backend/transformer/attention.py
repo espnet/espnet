@@ -13,7 +13,9 @@ import sys
 import torch
 from torch import nn
 
-from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.layer_norm import LayerNorm
+from espnet3.systems.speechlm.src.vendor.legacy.nets.pytorch_backend.transformer.layer_norm import (
+    LayerNorm,
+)
 
 try:
     from flash_attn import flash_attn_func, flash_attn_varlen_func

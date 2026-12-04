@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/dataloader/task_conf.py — self-consistent validation."""
+"""Tests for ESPnet SpeechLM/dataloader/task_conf.py — self-consistent validation."""
 
 from espnet3.systems.speechlm.src.dataloader.task_conf import (
     SUPPORTED_ENTRIES,

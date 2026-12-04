@@ -15,7 +15,9 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.residual_block import ResidualBlock
+from espnet3.systems.speechlm.src.vendor.gan_tts.hifigan.residual_block import (
+    ResidualBlock,
+)
 
 
 class HiFiGANGenerator(torch.nn.Module):

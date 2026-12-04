@@ -1,4 +1,4 @@
-"""Tests for espnet2/speechlm/dataloader/dataset.py."""
+"""Tests for ESPnet SpeechLM/dataloader/dataset.py."""
 
 import json
 import os
