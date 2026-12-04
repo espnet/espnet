@@ -11,14 +11,8 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass both `--training_config` and `--inference_config`
-# - `run.py` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - if `inference_dir` is omitted, `conf/<name>.yaml` becomes `${exp_dir}/<name>`
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
+# The parent training node supplies recipe_dir, data_dir, and exp_dir.
+# The config filename distinguishes sibling inference runs.
 inference_dir: ${exp_dir}/${self_name:}
 
 # Each entry of `dataset.test` is a trial list. `name` becomes the output
