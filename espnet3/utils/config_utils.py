@@ -631,6 +631,11 @@ def convert_to_dict(value: Any, *, resolve: bool = True) -> Any:
         {'depth': 18}
         >>> convert_to_dict({"depth": 18})
         {'depth': 18}
+        >>> convert_to_dict(
+        ...     OmegaConf.create({"parent": "exp", "path": "${parent}/data"}),
+        ...     resolve=True,
+        ... )
+        {'parent': 'exp', 'path': 'exp/data'}
         >>> convert_to_dict(OmegaConf.create({"path": "${parent}/data"}), resolve=False)
         {'path': '${parent}/data'}
 
