@@ -218,27 +218,64 @@ def _write_bundle_config(
     dest.write_text(OmegaConf.to_yaml(cfg), encoding="utf-8")
 
 
+def _result_file(value) -> Path:
+    """Normalize a selected metrics directory or metrics.json path."""
+    path = Path(value)
+    return path if path.name == "metrics.json" else path / "metrics.json"
+
+
+def _resolve_result_paths(
+    publication_config: DictConfig | None,
+    metrics_config: DictConfig | None,
+    inference_config: DictConfig | None,
+) -> list[Path]:
+    """Return selected result files, primary first.
+
+    Publication may explicitly select several metrics leaves with
+    pack_model.results. Each entry is either a metrics run directory or a
+    metrics.json path. The first result is the primary leaderboard result.
+
+    Without an explicit selection, preserve the single-result behavior by
+    looking at metrics_dir first and inference_dir only as a legacy fallback.
+    """
+    pack_cfg = (
+        getattr(publication_config, "pack_model", None)
+        if publication_config is not None
+        else None
+    )
+    selected = getattr(pack_cfg, "results", None) if pack_cfg is not None else None
+    if selected:
+        paths = [_result_file(value) for value in selected]
+        missing = [str(path) for path in paths if not path.is_file()]
+        if missing:
+            raise RuntimeError(
+                "Selected publication result(s) do not exist: " + ", ".join(missing)
+            )
+        return paths
+
+    for cfg in (metrics_config, publication_config, inference_config):
+        if cfg is None:
+            continue
+        for key in ("metrics_dir", "inference_dir"):
+            directory = getattr(cfg, key, None)
+            if not directory:
+                continue
+            path = Path(directory) / "metrics.json"
+            if path.is_file():
+                return [path]
+    return []
+
+
 def _resolve_results(
     publication_config: DictConfig | None,
     metrics_config: DictConfig | None,
     inference_config: DictConfig | None,
 ) -> Path | None:
-    """Return metrics.json under inference_dir.
-
-    Called by ``pack_model`` to locate evaluation results before writing the
-    README. Checks ``inference_dir / "metrics.json"`` on each provided config
-    in priority order (publication → metrics → inference) and returns the
-    first existing file.
-
-    """
-    for cfg in (publication_config, metrics_config, inference_config):
-        inference_dir = getattr(cfg, "inference_dir", None) if cfg else None
-        if not inference_dir:
-            continue
-        metrics_path = Path(inference_dir) / "metrics.json"
-        if metrics_path.exists():
-            return metrics_path
-    return None
+    """Backward-compatible primary result lookup."""
+    paths = _resolve_result_paths(
+        publication_config, metrics_config, inference_config
+    )
+    return paths[0] if paths else None
 
 
 def _build_results_table(results_path: Path | None) -> str:
@@ -693,12 +730,31 @@ def pack_model(
         _write_bundle_config(config, dest, recipe_root, copied_sources, out_dir)
         yaml_files[meta_key] = dest.relative_to(out_dir).as_posix()
 
-    # Copy metrics.json if found under inference_dir
-    results_path = _resolve_results(
+    # Publication is a selection over metrics leaves, not another linear child.
+    # Keep the primary result at the bundle root for leaderboard compatibility;
+    # retain any additional selected results under results/.
+    result_paths = _resolve_result_paths(
         publication_config, metrics_config, inference_config
     )
-    if results_path and results_path.exists():
-        shutil.copy2(results_path, out_dir / results_path.name)
+    results_path = result_paths[0] if result_paths else None
+    if results_path is not None:
+        primary_dest = out_dir / "metrics.json"
+        shutil.copy2(results_path, primary_dest)
+        files["metrics"] = primary_dest.relative_to(out_dir).as_posix()
+
+        used_names = set()
+        for index, extra in enumerate(result_paths[1:], start=1):
+            base = re.sub(r"[^A-Za-z0-9_.-]+", "_", extra.parent.name) or "metrics"
+            label = base
+            suffix = 2
+            while label in used_names:
+                label = f"{base}_{suffix}"
+                suffix += 1
+            used_names.add(label)
+            dest = out_dir / "results" / f"{index:02d}_{label}" / "metrics.json"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(extra, dest)
+            files[f"metrics_{index}"] = dest.relative_to(out_dir).as_posix()
 
     # Render and write README.md from the template copied in above
     if template_path is not None:
