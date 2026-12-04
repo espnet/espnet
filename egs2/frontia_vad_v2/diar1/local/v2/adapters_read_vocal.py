@@ -1016,7 +1016,7 @@ def cv_sps_text(transcription: str) -> str:
     return " ".join(re.sub(r"\[[^\]]*\]", " ", transcription or "").split())
 
 
-@corpus("commonvoice", "commonvoice", "read", "A", "CC0-1.0")
+@corpus("commonvoice", "commonvoice_27_0", "read", "A", "CC0-1.0")
 def commonvoice(root, writers, shard: int, nshards: int):
     """Common Voice Scripted Speech 27.0 and Spontaneous Speech 5.0 (MDC tarballs).
 
@@ -1030,8 +1030,12 @@ def commonvoice(root, writers, shard: int, nshards: int):
     [noise]-style tags removed. Both are split into train/dev by speaker
     (client_id). Archives up to 20 GB go to one shard each; larger ones
     (English, ...) are shared by all shards, item by item.
+    The archives are those of <corpora>/commonvoice_27_0 (the directory was
+    commonvoice until 2026-11-24) and those of
+    <corpora>/commonvoice_spontaneous_5_0 that it does not hold already (by
+    file name).
     """
-    tars = archives(root, ("*.tar.gz", "*.tgz", "*.tar"))
+    tars = cv_archives(root)
     small = [t for t in tars if t.stat().st_size <= CV_ITEM_SHARD_BYTES]
     for tar in tars:
         by_item = tar not in small
@@ -1040,6 +1044,20 @@ def commonvoice(root, writers, shard: int, nshards: int):
         prepare_cv_archive(
             tar, writers, shard if by_item else 0, nshards if by_item else 1
         )
+
+
+def cv_archives(root) -> list:
+    """Common Voice archives of root and of its sibling commonvoice_spontaneous_5_0.
+
+    An archive of the sibling whose file name root holds as well is read once.
+    """
+    pats = ("*.tar.gz", "*.tgz", "*.tar")
+    tars = archives(root, pats)
+    sps = Path(root).parent / "commonvoice_spontaneous_5_0"
+    if sps.is_dir():
+        have = {t.name for t in tars}
+        tars += [t for t in archives(sps, pats) if t.name not in have]
+    return sorted(tars, key=lambda t: t.name)
 
 
 def _cv_check_listed(tar, meta_name: str, clip: str, unlisted: set):

@@ -10,12 +10,29 @@ import adapters_conversation  # noqa: F401
 import adapters_farfield_read  # noqa: F401
 import adapters_nonspeech  # noqa: F401
 import adapters_parliament  # noqa: F401
+import adapters_round5  # noqa: F401
 import adapters_read_vocal  # noqa: F401
 import adapters_synthetic  # noqa: F401
 from registry import ADAPTERS, DOMAINS  # noqa: F401
 
 # Registered but left out of the training data (Shinji, 2026-11-09).
+# Readers of the round 2-4 downloads (2026-12): out of the training data until
+# their provenance verdict (data-provenance-check, ALLOW) is given (Shinji 2026-12-03).
+AWAITING_PROVENANCE = "no provenance verdict yet (2026-12-03 rule)"
 NOT_USED = {
+    **{
+        c: AWAITING_PROVENANCE
+        for c in (
+            "ruv",
+            "manatts",
+            "clartts",
+            "tatoeba_audio",
+            "raddromur",
+            "speechocean762",
+            "mc_speech",
+            "spjallromur",
+        )
+    },
     "harpervalleybank": "segment times come from a machine pipeline",
     "dral": "2.6 s speech-only fragments, no boundaries to learn",
     "perit_duplex": "no transcripts or timings",
