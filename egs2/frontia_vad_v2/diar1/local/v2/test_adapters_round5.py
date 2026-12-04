@@ -295,3 +295,27 @@ def test_spjallromur_clips(tmp_path):
     w = run("spjallromur", tmp_path)
     got = [(x["text"], round(x["seconds"], 1)) for x in w.added()]
     assert got == [("Hæ, heyrirðu", 0.9), ("já", 0.3)]
+
+
+def test_raw_sample_cells_and_stereo_become_mono(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    d = tmp_path / "ARCHIVES" / "dataset"
+    d.mkdir(parents=True)
+    samples = (np.random.default_rng(1).standard_normal(8000) * 0.1).tolist()
+    rows = [
+        {
+            "file name": "a_1",
+            "transcript": "سلام",
+            "CER": 0.0,
+            "audio": samples,
+            "samplerate": 16000,
+        }
+    ]
+    pq.write_table(pa.Table.from_pylist(rows), d / "dataset_part_001.parquet")
+    w = run("manatts", tmp_path)
+    assert [round(x["seconds"], 2) for x in w.added()] == [0.5]
+    stereo = np.stack([np.ones(100), np.zeros(100)], 1).astype(np.float32)
+    x, rate = r5._decode_cell(FakeWriter(), "s", (stereo, 16000))
+    assert x.shape == (100,) and float(x[0]) == 0.5

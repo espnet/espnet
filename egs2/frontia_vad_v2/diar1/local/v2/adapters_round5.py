@@ -32,30 +32,38 @@ def _parquet_rows(path: Path, columns: List[str]):
 
 
 def _audio_of(row: dict, column: str = "audio"):
-    """Bytes or (samples, rate) of a Hugging Face audio cell."""
+    """Bytes or (samples, rate) of a Hugging Face audio cell.
+
+    The cell is encoded audio (bytes, or a dict with "bytes"), or samples: a
+    dict with "array", or a plain list of samples whose rate is the row's
+    sampling_rate or samplerate column.
+    """
+    import numpy as np
+
     a = row.get(column)
+    rate = row.get("sampling_rate") or row.get("samplerate")
     if isinstance(a, dict):
         if a.get("bytes"):
             return a["bytes"]
         if a.get("array") is not None:
-            import numpy as np
-
-            rate = (
-                a.get("sampling_rate")
-                or row.get("sampling_rate")
-                or row.get("samplerate")
-            )
+            rate = a.get("sampling_rate") or rate
             return np.asarray(a["array"], dtype=np.float32), int(rate)
     if isinstance(a, (bytes, bytearray)):
         return bytes(a)
-    raise ValueError(f"no audio in column {column}")
+    if isinstance(a, (list, tuple, np.ndarray)) and len(a) and rate:
+        return np.asarray(a, dtype=np.float32), int(rate)
+    raise ValueError(f"no audio in column {column}: {type(a).__name__}")
+
+
+def _mono(x):
+    """The mean of the channels of samples x (samples first), as one channel."""
+    return x if x.ndim == 1 else x.mean(axis=1)
 
 
 def _decode_cell(w, source: str, cell):
-    """(signal, rate) of _audio_of(), or (None, None) with a skip entry."""
-    if isinstance(cell, tuple):
-        return cell
-    return _decode(w, source, cell)
+    """Mono (signal, rate) of _audio_of(), or (None, None) with a skip entry."""
+    x, rate = cell if isinstance(cell, tuple) else _decode(w, source, cell)
+    return (None, None) if x is None else (_mono(x), rate)
 
 
 # ---------------------------------------------------------------- RÚV
@@ -84,7 +92,7 @@ def ruv(root, writers, shard: int, nshards: int):
         if name not in z.entries:
             w.skip(source, "not in the archive")
             continue
-        x, rate = _decode(w, source, z.read(name))
+        x, rate = _decode_cell(w, source, z.read(name))
         if x is not None:
             _add_text(w, Path(utt).stem, x, rate, r["text"], "<isl>", source, "isl")
 
@@ -185,7 +193,7 @@ def tatoeba_audio(root, writers, shard: int, nshards: int):
         if not path.exists():
             w.skip(rel, "missing")
             continue
-        x, rate = _decode(w, rel, path)
+        x, rate = _decode_cell(w, rel, path)
         if x is not None:
             lang = t["lang"]
             _add_text(w, Path(rel).stem, x, rate, t["text"], f"<{lang}>", rel, lang)
@@ -226,7 +234,7 @@ def raddromur(root, writers, shard: int, nshards: int, max_mafia: float = 0.5):
             if fn not in names:
                 w.skip(source, "not in the archive")
                 continue
-            x, rate = _decode(w, source, z.read(names[fn]))
+            x, rate = _decode_cell(w, source, z.read(names[fn]))
             if x is not None:
                 _add_text(
                     w,
@@ -284,7 +292,7 @@ def speechocean762(root, writers, shard: int, nshards: int):
             continue  # a test utterance
         w = writers[split_by_hash(spk.get(u, u))]
         source = f"speechocean762.tar.gz:{name}"
-        x, rate = _decode(w, source, data)
+        x, rate = _decode_cell(w, source, data)
         if x is not None:
             _add_text(w, u, x, rate, t.lower(), "<eng>", source, "eng")
 
@@ -326,7 +334,7 @@ def mc_speech(root, writers, shard: int, nshards: int):
         if t is None:
             w.skip(source, "no transcript")
             continue
-        x, rate = _decode(w, source, data)
+        x, rate = _decode_cell(w, source, data)
         if x is not None:
             _add_text(w, u, x, rate, t, "<pol>", source, "pol")
 
@@ -386,7 +394,7 @@ def spjallromur(root, writers, shard: int, nshards: int, max_gap: float = 1.0):
             except KeyError:
                 w.skip(source, "no json")
                 continue
-            x, rate = _decode(w, source, z.read(name))
+            x, rate = _decode_cell(w, source, z.read(name))
             if x is None:
                 continue
             for a, b, t in spjall_clips(words, max_gap):
