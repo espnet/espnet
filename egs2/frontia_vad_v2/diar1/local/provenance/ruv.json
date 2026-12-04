@@ -1,0 +1,105 @@
+{
+ "checked": "2026-12-04",
+ "input": "http://hdl.handle.net/20.500.12537/193",
+ "host": "manual",
+ "doi": "",
+ "access": "open",
+ "upstream_mentions": [
+  "RÚV radio (Spegillinn, morning/evening news, Morgunútvarpið, Morgunvaktin, Samfélagið) and TV (Kastljós), broadcast Jan 2020-Aug 2021",
+  "This data set is published by RÚV, transcribed by Creditinfo and aligned at Reykjavik University with the help of Tiro's automatic speech recognizer.",
+  "record dc.publisher: Reykjavík University; The Icelandic National Broadcasting Service - Ríkisútvarpið (RÚV); Creditinfo Fjölmiðlavaktin ehf."
+ ],
+ "content_mentions": [
+  "193 h (README statistics say 281 h / 221,766 utterances; record says 40,746 utterances), 1,360 speakers; news, commentary, conversational speech",
+  "speaker_information.tsv carries speaker names"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [],
+ "text_files_read": [
+  "README.txt",
+  "license.txt"
+ ],
+ "file_urls": [
+  "https://repository.clarin.is/repository/rest/bitstreams/676/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/677/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/678/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/679/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/680/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/681/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/682/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/683/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/684/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/685/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/686/retrieve"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "CC BY 4.0 in record dc.rights, description and README.txt. RÚV is co-publisher (dc.publisher) and a RÚV staff member is co-author, so the broadcast rights holder released the audio itself. Transcripts by Creditinfo (co-publisher); Tiro ASR used only for word timestamps in alignment. Conditions: credit authors, RÚV, Creditinfo, title, handle, CC BY 4.0. Do not use speaker_information.tsv names. license.txt (686) is only the depositor's distribution licence.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "traced_upstream": [
+  "RÚV radio/TV 2020-21 -> published by RÚV itself (dc.publisher, README: 'This data set is published by RÚV') -> CC BY 4.0, hdl 20.500.12537/193",
+  "transcripts: Creditinfo Fjölmiðlavaktin (co-publisher) -> CC BY 4.0; alignment: RU method + Tiro ASR timestamps (Tiro's terms not read; ASR output used for timing only)"
+ ],
+ "pages_opened": [
+  "http://hdl.handle.net/20.500.12537/193",
+  "https://repository.clarin.is/repository/rest/bitstreams/683/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/686/retrieve",
+  "https://repository.clarin.is/repository/rest/items/243?expand=metadata,bitstreams"
+ ],
+ "record": "http://hdl.handle.net/20.500.12537/193",
+ "title": "Icelandic broadcast speech (RÚV), CLARIN-IS 20.500.12537/193",
+ "creators": [
+  "Pálsson, Ragnar",
+  "Sigurðardóttir, Helga Svala",
+  "Þórhallsdóttir, Ragnheiður",
+  "Borsky, Michal",
+  "Þorsteinsdóttir, Helga Lára",
+  "Helgadóttir, Inga Rún",
+  "Guðnason, Jón",
+  "Daníelsson, Hilmar",
+  "Fong, Judy Y.",
+  "Gunnarsson, Þorsteinn Daði"
+ ],
+ "date": "2022-02-17",
+ "licence_statements": [
+  {
+   "where": "record dc.rights",
+   "text": "Creative Commons - Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/",
+   "cls": "permissive"
+  },
+  {
+   "where": "record dc.description",
+   "text": "This work is licensed under the Creative Commons Attribution 4.0 International License.",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.txt (bitstream 683)",
+   "text": "This dataset is licensed under Creative Commons - Attribution 4.0 International (CC BY 4.0)",
+   "cls": "permissive"
+  },
+  {
+   "where": "file license.txt (bitstream 686)",
+   "text": "license.txt bitstream 686: CLARIN.IS NON-EXCLUSIVE DISTRIBUTION LICENSE (depositor to repository; depositor represents it holds or obtained unrestricted permission for third-party material). Not a user licence.",
+   "cls": "unknown"
+  }
+ ],
+ "keys": [
+  "hdl:20.500.12537/193",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/676/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/677/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/678/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/679/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/680/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/681/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/682/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/683/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/684/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/685/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/686/"
+ ],
+ "licence_classes": [
+  "permissive",
+  "unknown"
+ ],
+ "conflict": false,
+ "no_licence": false
+}
