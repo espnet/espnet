@@ -25,8 +25,13 @@ def add_stage_flags(
     """Add one CLI directory option for every declared stage log directory."""
     for flag_name, canonical_key in generate_stage_flag_mapping(system_stages).items():
         effective = f"{prefix}_{flag_name}" if prefix else flag_name
+        dashed = f"--{effective.replace('_', '-')}"
+        underscored = f"--{effective.replace('.', '_')}"
+        option_strings = [dashed]
+        if underscored != dashed:
+            option_strings.append(underscored)
         parser.add_argument(
-            f"--{effective.replace('_', '-')}",
+            *option_strings,
             dest=_sanitize_dest_key(canonical_key),
             type=str,
             default=None,
