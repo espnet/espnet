@@ -9,6 +9,8 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, List, Sequence
 
+from omegaconf import OmegaConf
+
 from espnet3.contract.stages import stage_log_dir
 from espnet3.utils.stage_configs import snapshot_config
 from espnet3.utils.logging_utils import (
@@ -56,20 +58,31 @@ def _get_stage_log_mode(system: Any) -> str:
 
 
 def _is_explicit_training_resume(stage: str, config: Any) -> bool:
-    """Return True only when the user explicitly requested checkpoint resume."""
+    """Return True only when checkpoint resume is explicit."""
     if stage != "train" or config is None:
         return False
-    try:
-        fit = config.get("fit")
-    except AttributeError:
-        fit = getattr(config, "fit", None)
+    fit = config.get("fit") if hasattr(config, "get") else getattr(config, "fit", None)
     if not fit:
         return False
-    try:
-        ckpt_path = fit.get("ckpt_path")
-    except AttributeError:
-        ckpt_path = getattr(fit, "ckpt_path", None)
+    ckpt_path = (
+        fit.get("ckpt_path")
+        if hasattr(fit, "get")
+        else getattr(fit, "ckpt_path", None)
+    )
     return bool(ckpt_path)
+
+
+def _same_saved_config(snapshot: Path, config: Any) -> bool:
+    """Return whether an incomplete node is being retried unchanged."""
+    if config is None:
+        return False
+    try:
+        saved = OmegaConf.load(snapshot)
+        return OmegaConf.to_container(saved, resolve=True) == OmegaConf.to_container(
+            config, resolve=True
+        )
+    except Exception:
+        return False
 
 
 def _guard_existing_stage_node(
@@ -77,38 +90,58 @@ def _guard_existing_stage_node(
     stage: str,
     log_dir: Path | None,
     config: Any,
-    args: argparse.Namespace | None,
     rank: int,
 ) -> None:
-    """Refuse accidental reuse of an existing stage-instance directory."""
+    """Protect completed experiment nodes from any overwrite.
+
+    A completed node is immutable. An incomplete node may be retried only with
+    the same resolved config, except training may explicitly add fit.ckpt_path
+    to resume from a checkpoint.
+    """
     if rank != 0 or log_dir is None:
         return
 
-    marker = Path(log_dir) / f"{stage}.yaml"
-    if not marker.exists():
+    directory = Path(log_dir)
+    snapshot = directory / f"{stage}.yaml"
+    completed = directory / f"{stage}.done"
+
+    if completed.exists():
+        raise RuntimeError(
+            f"Refusing to modify completed stage node: {directory}. "
+            "Create a new branch/directory for a new experiment."
+        )
+
+    if not snapshot.exists():
         return
 
-    if bool(getattr(args, "allow_stage_overwrite", False) if args else False):
-        logger.warning(
-            "Explicitly overwriting existing %s stage node at %s",
-            stage,
-            log_dir,
-        )
+    if _same_saved_config(snapshot, config):
+        logger.info("Retrying incomplete %s stage node at %s", stage, directory)
         return
 
     if _is_explicit_training_resume(stage, config):
         logger.info(
-            "Reusing existing training node at %s because fit.ckpt_path is set",
-            log_dir,
+            "Resuming incomplete training node at %s because fit.ckpt_path is set",
+            directory,
         )
         return
 
     raise RuntimeError(
-        f"Refusing to overwrite existing stage node: {marker}. "
-        "Choose a new stage directory/config name. If overwriting is really "
-        "intended, pass --allow-stage-overwrite. For training continuation, "
-        "set fit.ckpt_path explicitly so the run is treated as a resume."
+        f"Refusing to reuse incomplete stage node with a different config: {directory}. "
+        "Create a new branch/directory. Training continuation is allowed only "
+        "with an explicit fit.ckpt_path."
     )
+
+
+def _mark_stage_complete(stage: str, log_dir: Path | None, rank: int) -> None:
+    """Atomically mark a stage node complete after successful execution."""
+    if rank != 0 or log_dir is None:
+        return
+    directory = Path(log_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{stage}.done"
+    tmp = directory / f".{stage}.done.tmp"
+    tmp.write_text(f"{time.time()}\n", encoding="utf-8")
+    os.replace(tmp, target)
 
 
 def resolve_stages(
@@ -177,7 +210,6 @@ def run_stages(
                 stage=stage,
                 log_dir=Path(log_dir) if log_dir else None,
                 config=config,
-                args=args,
                 rank=rank,
             )
 
@@ -237,5 +269,10 @@ def run_stages(
                 log.exception("Stage '%s' failed after %.2fs", stage, elapsed)
                 raise
             else:
+                _mark_stage_complete(
+                    stage,
+                    Path(log_dir) if log_dir else None,
+                    rank,
+                )
                 elapsed = time.perf_counter() - start
                 log.info("=== [DONE] stage: %s (%.2fs) ===", stage, elapsed)
