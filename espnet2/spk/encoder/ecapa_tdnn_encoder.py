@@ -1,9 +1,7 @@
 # Copyright 2023 Jee-weon Jung
 # Apache 2.0
 
-"""
-ECAPA-TDNN Encoder
-"""
+"""ECAPA-TDNN Encoder"""
 
 from typing import Optional, Sequence
 

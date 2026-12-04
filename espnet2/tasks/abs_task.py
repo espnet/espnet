@@ -24,6 +24,7 @@ from torch.utils.data import DataLoader
 from typeguard import typechecked
 
 from espnet2 import __version__
+from espnet2.fileio.read_text import read_2columns_text
 from espnet2.iterators.abs_iter_factory import AbsIterFactory
 from espnet2.iterators.category_chunk_iter_factory import CategoryChunkIterFactory
 from espnet2.iterators.category_iter_factory import CategoryIterFactory
@@ -41,6 +42,7 @@ from espnet2.samplers.build_batch_sampler import (
     build_batch_sampler,
     build_category_batch_sampler,
 )
+from espnet2.samplers.category_power_chunk_sampler import CategoryPowerChunkSampler
 from espnet2.samplers.unsorted_batch_sampler import UnsortedBatchSampler
 from espnet2.schedulers.cosine_anneal_warmup_restart import (
     CosineAnnealingWarmupRestarts,
@@ -52,6 +54,7 @@ from espnet2.schedulers.tristage_lr import TristageLR
 from espnet2.schedulers.warmup_lr import WarmupLR
 from espnet2.schedulers.warmup_reducelronplateau import WarmupReduceLROnPlateau
 from espnet2.schedulers.warmup_step_lr import WarmupStepLR
+from espnet2.torch_utils.compile_modules import compile_modules
 from espnet2.torch_utils.initialize import INITIALIZATIONS
 from espnet2.torch_utils.load_pretrained_model import load_pretrained_model
 from espnet2.torch_utils.model_summary import model_summary
@@ -84,6 +87,7 @@ from espnet2.utils.build_dataclass import build_dataclass
 from espnet2.utils.get_default_kwargs import get_default_kwargs
 from espnet2.utils.nested_dict_action import NestedDictAction
 from espnet2.utils.types import (
+    float_or_none,
     humanfriendly_parse_size_or_none,
     int_or_none,
     str2bool,
@@ -205,6 +209,24 @@ class IteratorOptions:
     train: bool
 
 
+def random_access_chunks(
+    uid: str, length: int, W: int, S: int, keep_short: bool
+) -> List[Tuple[str, int, int]]:
+    """The chunks (uid, start, end) of --chunk_random_access for one sequence.
+
+    [i*S, i*S + W) for i = 0 .. (length - W) // S, then [length - W, length)
+    when the grid does not end at the sequence's end, so that every sample is in
+    a chunk. A sequence shorter than W gives [0, length) with keep_short, and no
+    chunk without it; an empty sequence gives none.
+    """
+    if length < W:
+        return [(uid, 0, length)] if keep_short and length > 0 else []
+    chunks = [(uid, start, start + W) for start in range(0, length - W + 1, S)]
+    if chunks[-1][1] != length - W:
+        chunks.append((uid, length - W, length))
+    return chunks
+
+
 def _drop_init_this_version_removed(args: argparse.Namespace) -> None:
     """Ignore an initialization this version no longer has, when loading.
 
@@ -253,6 +275,65 @@ class AbsTask(ABC):
     @abstractmethod
     def add_task_arguments(cls, parser: argparse.ArgumentParser):
         pass
+
+    @classmethod
+    def add_augmentation_arguments(
+        cls,
+        parser: argparse.ArgumentParser,
+        short_noise_thres: bool = True,
+    ):
+        """Add the on-the-fly RIR and noise augmentation options.
+
+        Adds --rir_scp, --rir_apply_prob, --noise_scp, --noise_apply_prob,
+        --noise_db_range and, if short_noise_thres is True, --short_noise_thres
+        to the "Data augmentation related" group. A task calls this from its
+        add_task_arguments and passes the values to its preprocessor in
+        build_preprocess_fn.
+
+        Args:
+            parser: The parser of the task.
+            short_noise_thres: Whether to add --short_noise_thres.
+        """
+        group = parser.add_argument_group("Data augmentation related")
+        group.add_argument(
+            "--rir_scp",
+            type=str_or_none,
+            default=None,
+            help="The file path of rir scp file.",
+        )
+        group.add_argument(
+            "--rir_apply_prob",
+            type=float,
+            default=1.0,
+            help="The probability for applying RIR convolution.",
+        )
+        group.add_argument(
+            "--noise_scp",
+            type=str_or_none,
+            default=None,
+            help="The file path of noise scp file.",
+        )
+        group.add_argument(
+            "--noise_apply_prob",
+            type=float,
+            default=1.0,
+            help="The probability for adding noise.",
+        )
+        group.add_argument(
+            "--noise_db_range",
+            type=str,
+            default="13_15",
+            help="The range of signal-to-noise ratio (SNR) in decibels, "
+            "e.g. 13_15 samples the SNR uniformly from [13, 15].",
+        )
+        if short_noise_thres:
+            group.add_argument(
+                "--short_noise_thres",
+                type=float,
+                default=0.5,
+                help="If len(noise) / len(speech) is smaller than this threshold "
+                "during dynamic mixing, a warning will be displayed.",
+            )
 
     @classmethod
     @abstractmethod
@@ -404,6 +485,8 @@ class AbsTask(ABC):
             default=3,
             help="The number images to plot the outputs from attention. "
             "This option makes sense only when attention-based model. "
+            "Layers with fused attention (use_sdpa, use_flash_attn) run the "
+            "explicit attention for the plot. "
             "We can also disable the attention plot by setting it 0",
         )
 
@@ -660,6 +743,22 @@ class AbsTask(ABC):
             type=str2bool,
             default=False,
             help="Enable Automatic Mixed Precision. This feature requires pytorch>=1.6",
+        )
+        group.add_argument(
+            "--torch_compile_modules",
+            type=str,
+            nargs="*",
+            default=[],
+            help="Submodules of the model to compile with torch.compile for "
+            "training, as dotted paths, e.g. 'frontend encoder decoder'. Each one "
+            "is compiled in place, so the state dict does not change.",
+        )
+        group.add_argument(
+            "--torch_compile_conf",
+            action=NestedDictAction,
+            default=dict(),
+            help="Keyword arguments of torch.compile for --torch_compile_modules, "
+            "e.g. mode=max-autotune.",
         )
         group.add_argument(
             "--log_interval",
@@ -994,6 +1093,54 @@ class AbsTask(ABC):
             help="Maximum number of samples per chunk for all sampling rates",
         )
         group.add_argument(
+            "--chunk_left_context",
+            type=int,
+            default=0,
+            help="Number of samples (at --chunk_default_fs if given) that the "
+            "chunks of --chunk_left_context_keys get in front of the chunk, with "
+            "zeros before the start of the sequence; the other keys (e.g. the "
+            "labels) keep the chunk. For a model that removes them after using "
+            "them as history (e.g. the context of --wav_augment_conf). 0: none.",
+        )
+        group.add_argument(
+            "--chunk_left_context_keys",
+            type=str,
+            nargs="+",
+            default=["speech"],
+            help="Keys whose chunks get --chunk_left_context.",
+        )
+        group.add_argument(
+            "--chunk_random_access",
+            type=str2bool,
+            default=False,
+            help="With --iterator_type chunk: read each chunk on its own from the data "
+            "instead of splitting whole loaded sequences. A sequence of L samples "
+            "(first shape file) gives the chunks [i*S, i*S+W), W = --chunk_length (a "
+            "single length), S = int(W * --chunk_shift_ratio), for i = 0 .. (L - W) //"
+            " S, and [L - W, L) when that grid does not end at L, so that the end of "
+            "every sequence is read. A sequence shorter than W gives the one chunk [0,"
+            " L), padded in its mini-batch and masked by its length, with "
+            "--chunk_discard_short_samples false; with true (the default) it gives "
+            "none. Loaders with read_span (Omni-IO, RTTM) read only the chunk. The "
+            "chunks, ordered by sequence id, form mini-batches as --batch_type "
+            "unsorted does, and the mini-batches are shuffled each epoch as the "
+            "sequence iterator shuffles them. --chunk_left_context C: the chunks of "
+            "--chunk_left_context_keys are read as [i*S - C, i*S + W), zeros before "
+            "the start of the sequence. Chunks have one fixed length, so "
+            "--chunk_default_fs is not supported.",
+        )
+        group.add_argument(
+            "--chunk_upsampling_factor",
+            type=float_or_none,
+            default=None,
+            help="With --chunk_random_access, training only: draw the chunks of "
+            "each epoch per category (utt2category next to the first data file, "
+            "one category per sequence). An epoch keeps the number of chunks N; "
+            "category c with n_c chunks gets about N * n_c^b / sum_c' n_c'^b of "
+            "them, b = this factor in [0, 1]: 1 keeps every chunk once, 0 gives "
+            "every category the same share. None: every chunk once.",
+        )
+        group.add_argument(
             "--chunk_discard_short_samples",
             type=str2bool,
             default=True,
@@ -1052,8 +1199,8 @@ class AbsTask(ABC):
             type=int,
             default=32,
             help="The maximum number of file descriptors to be kept "
-            "as opened for ark files. "
-            "This feature is only valid when data type is 'kaldi_ark'.",
+            "as opened for ark files or Omni-IO bin files. "
+            "This feature is only valid when data type is 'kaldi_ark' or 'omniio'.",
         )
         group.add_argument(
             "--allow_multi_rates",
@@ -1463,6 +1610,12 @@ class AbsTask(ABC):
             if getattr(args, "use_adapter", False):
                 create_adapter(model, args.adapter, args.adapter_conf)
 
+            # Compile the chosen submodules for training (not for collect_stats)
+            if getattr(args, "torch_compile_modules", None) and not args.collect_stats:
+                compile_modules(
+                    model, args.torch_compile_modules, args.torch_compile_conf
+                )
+
             # 3. Build optimizer
             optimizers = cls.build_optimizers(args, model=model)
 
@@ -1819,6 +1972,16 @@ class AbsTask(ABC):
         else:
             iterator_type = args.iterator_type
 
+        if (
+            iter_options.train
+            and iterator_type != "chunk"
+            and getattr(args, "chunk_upsampling_factor", None) is not None
+        ):
+            raise ValueError(
+                "--chunk_upsampling_factor needs --iterator_type chunk and "
+                "--chunk_random_access true"
+            )
+
         if iterator_type == "sequence":
             return cls.build_sequence_iter_factory(
                 args=args,
@@ -2130,6 +2293,145 @@ class AbsTask(ABC):
                 pin_memory=args.ngpu > 0,
             )
 
+    @staticmethod
+    def _category_power_chunk_sampler(
+        chunks, upsampling_factor: float, seed: int, iter_options, mode: str
+    ):
+        """CategoryPowerChunkSampler over the chunks (--chunk_upsampling_factor)."""
+        utt2category_file = (
+            Path(iter_options.data_path_and_name_and_type[0][0]).parent / "utt2category"
+        )
+        if not utt2category_file.exists():
+            raise RuntimeError(
+                f"--chunk_upsampling_factor needs {utt2category_file}: {mode}"
+            )
+        if iter_options.distributed:
+            rank = torch.distributed.get_rank()
+            world_size = torch.distributed.get_world_size()
+        else:
+            rank, world_size = 0, 1
+        sampler = CategoryPowerChunkSampler(
+            chunks=chunks,
+            utt2category=read_2columns_text(utt2category_file),
+            batch_size=iter_options.batch_size,
+            upsampling_factor=upsampling_factor,
+            num_batches=iter_options.num_batches,
+            seed=seed,
+            rank=rank,
+            world_size=world_size,
+        )
+        for category, (n, m) in sampler.category_counts().items():
+            logging.info(f"[{mode}] category {category}: {n} chunks, {m} per epoch")
+        logging.info(
+            f"[{mode}] {len(chunks)} chunks drawn per epoch with upsampling factor "
+            f"{upsampling_factor}, {len(sampler)} mini-batches"
+        )
+        return sampler
+
+    @classmethod
+    @typechecked
+    def build_random_access_chunk_iter_factory(
+        cls,
+        args: argparse.Namespace,
+        iter_options: IteratorOptions,
+        mode: str,
+    ) -> AbsIterFactory:
+        """Chunks read on their own from the data (--chunk_random_access).
+
+        See the help of --chunk_random_access. Each chunk is the dataset item
+        (sequence id, start, end), so only the chunk is read from loaders with
+        read_span; the mini-batches are those of UnsortedBatchSampler over the
+        chunks, and the sequence iterator shuffles them each epoch.
+        """
+        if len(iter_options.shape_files) == 0:
+            raise RuntimeError("--chunk_random_access needs a shape file (lengths)")
+        try:
+            W = int(args.chunk_length)
+        except ValueError:
+            raise ValueError(
+                f"--chunk_random_access needs one --chunk_length: {args.chunk_length}"
+            )
+        S = int(W * args.chunk_shift_ratio)
+        if W <= 0 or S <= 0:
+            raise ValueError(f"chunk length {W} and shift {S} must be positive")
+        if args.chunk_default_fs is not None:
+            raise ValueError(
+                "--chunk_random_access reads chunks of one fixed length: "
+                "--chunk_default_fs is not supported"
+            )
+        C = getattr(args, "chunk_left_context", 0)
+        if C < 0:
+            raise ValueError(f"--chunk_left_context must be >= 0: {C}")
+        lengths = {
+            k: int(v.split(",")[0])
+            for k, v in read_2columns_text(iter_options.shape_files[0]).items()
+        }
+        keep_short = not getattr(args, "chunk_discard_short_samples", True)
+        chunks = [
+            chunk
+            for uid in sorted(lengths)
+            for chunk in random_access_chunks(uid, lengths[uid], W, S, keep_short)
+        ]
+        if len(chunks) == 0:
+            raise RuntimeError(f"no sequence is {W} samples or longer: {mode}")
+        beta = getattr(args, "chunk_upsampling_factor", None)
+        if beta is not None and iter_options.train:
+            batches = cls._category_power_chunk_sampler(
+                chunks, beta, args.seed, iter_options, mode
+            )
+        else:
+            # the split of UnsortedBatchSampler (drop_last=False)
+            N = max(len(chunks) // iter_options.batch_size, 1)
+            batches = [
+                chunks[i * len(chunks) // N : (i + 1) * len(chunks) // N]
+                for i in range(N)
+            ]
+            if iter_options.num_batches is not None:
+                batches = batches[: iter_options.num_batches]
+            if iter_options.distributed:
+                world_size = torch.distributed.get_world_size()
+                rank = torch.distributed.get_rank()
+                for batch in batches:
+                    if len(batch) < world_size:
+                        raise RuntimeError(
+                            f"The batch-size must be equal or more than world_size: "
+                            f"{len(batch)} < {world_size}"
+                        )
+                batches = [batch[rank::world_size] for batch in batches]
+            logging.info(
+                f"[{mode}] {len(chunks)} chunks of {W} samples (shift {S}) from "
+                f"{len(lengths)} sequences, {len(batches)} mini-batches"
+            )
+
+        dataset = ESPnetDataset(
+            iter_options.data_path_and_name_and_type,
+            float_dtype=args.train_dtype,
+            preprocess=iter_options.preprocess_fn,
+            max_cache_size=iter_options.max_cache_size,
+            max_cache_fd=iter_options.max_cache_fd,
+            allow_multi_rates=iter_options.allow_multi_rates,
+        )
+        cls.check_task_requirements(
+            dataset, args.allow_variable_data_keys, train=iter_options.train
+        )
+        if C > 0:
+            dataset.span_left_context = C
+            dataset.span_left_context_keys = set(
+                getattr(args, "chunk_left_context_keys", ["speech"])
+            )
+        logging.info(f"[{mode}] dataset:\n{dataset}")
+        return SequenceIterFactory(
+            dataset=dataset,
+            batches=batches,
+            seed=args.seed,
+            num_iters_per_epoch=iter_options.num_iters_per_epoch,
+            shuffle=iter_options.train,
+            shuffle_within_batch=args.shuffle_within_batch,
+            num_workers=args.num_workers,
+            collate_fn=iter_options.collate_fn,
+            pin_memory=args.ngpu > 0,
+        )
+
     @classmethod
     @typechecked
     def build_chunk_iter_factory(
@@ -2138,6 +2440,15 @@ class AbsTask(ABC):
         iter_options: IteratorOptions,
         mode: str,
     ) -> AbsIterFactory:
+        if getattr(args, "chunk_random_access", False):
+            return cls.build_random_access_chunk_iter_factory(args, iter_options, mode)
+        if (
+            iter_options.train
+            and getattr(args, "chunk_upsampling_factor", None) is not None
+        ):
+            raise ValueError(
+                "--chunk_upsampling_factor needs --chunk_random_access true"
+            )
 
         dataset = ESPnetDataset(
             iter_options.data_path_and_name_and_type,
@@ -2205,6 +2516,8 @@ class AbsTask(ABC):
             default_fs=args.chunk_default_fs,
             chunk_max_abs_length=args.chunk_max_abs_length,
             discard_short_samples=args.chunk_discard_short_samples,
+            left_context=getattr(args, "chunk_left_context", 0),
+            left_context_keys=getattr(args, "chunk_left_context_keys", ["speech"]),
         )
 
     @classmethod

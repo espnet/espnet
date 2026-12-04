@@ -16,6 +16,7 @@ from espnet3.contract.stages import (
     check_stage_contract,
     resolve_config_roles,
 )
+from espnet3.parallel.parallel import set_parallel
 from espnet3.publication.demo.packing import pack_demo as _pack_demo
 from espnet3.publication.demo.packing import upload_demo as _upload_demo
 from espnet3.systems.base.inference import infer
@@ -262,6 +263,12 @@ class BaseSystem:
         recipe_dir = getattr(config, "recipe_dir", None)
         create_dataset_config = getattr(config, "create_dataset", OmegaConf.create({}))
         default_builder_kwargs = dict(create_dataset_config)
+
+        # A builder may fan its conversion work out over the cluster, so the
+        # stage sets parallelism up the way remove_long_short and collect_stats
+        # already do. Without this the global default of one worker applies.
+        if config.get("parallel"):
+            set_parallel(config.parallel)
 
         prepared_any = False
 

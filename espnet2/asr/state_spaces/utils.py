@@ -114,7 +114,6 @@ def instantiate(registry, config, *args, partial=False, wrap=None, **kwargs):
 
 
 def get_class(registry, _name_):
-    breakpoint()
     return hydra.utils.get_class(path=registry[_name_])
 
 

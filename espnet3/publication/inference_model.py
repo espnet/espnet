@@ -102,27 +102,6 @@ def _check_bundled_module_conflicts(
         )
 
 
-def _model_loading_config(config: DictConfig) -> DictConfig:
-    """Select code-bearing runtime settings for the built-in provider.
-
-    Stage inheritance also carries training hooks and dataset constructors.
-    The built-in provider only instantiates model; publication additionally
-    loads the runner, contract imports and legacy output adapter. Inherited
-    training settings are not executed by this path. Custom providers receive
-    the full config and may use other fields, so retain the full trust check
-    for them.
-    """
-    provider = config.get("provider")
-    provider_target = provider.get("_target_") if provider else None
-    if provider_target not in (
-        None,
-        "espnet3.systems.base.inference_provider.InferenceProvider",
-    ):
-        return config
-    keys = ("model", "provider", "runner", "contract", "output_fn", "model_kwargs")
-    return OmegaConf.create({key: config[key] for key in keys if key in config})
-
-
 def _uses_bundled_code(
     config: DictConfig,
     bundled_modules: set[str],
@@ -236,6 +215,35 @@ def _disallowed_targets(config: DictConfig) -> list[str]:
         elif not inspect.isclass(obj):
             disallowed.add(f"{target} (resolves to {origin}, which is not a class)")
     return sorted(disallowed)
+
+
+def _validate_untrusted_config(config: DictConfig, bundled_modules: set[str]) -> None:
+    """Reject inference configurations that require trusting executable code."""
+    contract = getattr(config, "contract", None)
+    if contract and contract.get("imports", []):
+        raise ValueError("contract.imports requires trust_user_code=True")
+    if _uses_bundled_code(config, bundled_modules):
+        raise ValueError(
+            "This inference config references bundled user code. "
+            "Set trust_user_code=True to allow imports from the published bundle."
+        )
+    disallowed = _disallowed_targets(config)
+    if disallowed:
+        raise ValueError(
+            "This inference config instantiates targets outside the "
+            "namespaces a published bundle may build from: "
+            + ", ".join(disallowed)
+            + ". Hydra executes every `_target_`, so loading this "
+            "bundle would run them. Set trust_user_code=True only if "
+            "you trust the publisher of this bundle."
+        )
+    output_fn = getattr(config, "output_fn", None)
+    if output_fn:
+        raise ValueError(
+            f"This inference config sets output_fn={output_fn!r}, which "
+            "is imported and run as user code. Set trust_user_code=True "
+            "only if you trust the publisher of this bundle."
+        )
 
 
 def _apply_model_overrides(config, overrides):
@@ -448,19 +456,10 @@ class InferenceModel:
         contract_imports = (
             list(contract_config.get("imports", [])) if contract_config else []
         )
-        if contract_imports and not trust_user_code:
-            raise ValueError("contract.imports requires trust_user_code=True")
+        if not trust_user_code:
+            _validate_untrusted_config(inference_config, bundled_modules)
 
-        if (
-            _uses_bundled_code(_model_loading_config(inference_config), bundled_modules)
-            or contract_imports
-        ):
-            if not trust_user_code:
-                raise ValueError(
-                    "This inference config references bundled user code. "
-                    "Set trust_user_code=True to allow imports from the "
-                    "published bundle."
-                )
+        if _uses_bundled_code(inference_config, bundled_modules) or contract_imports:
             _check_bundled_module_conflicts(bundled_modules, bundle_root)
             bundle_root_str = str(bundle_root)
             if bundle_root_str not in sys.path:
@@ -470,30 +469,6 @@ class InferenceModel:
                 bundle_root=bundle_root,
             )
             _apply_model_overrides(inference_config, model_overrides)
-
-        # Bundled-code checks do not catch a target that names an installed
-        # callable. Hydra would still import and execute that target, including
-        # recursively nested targets in its arguments.
-        if not trust_user_code:
-            disallowed = _disallowed_targets(_model_loading_config(inference_config))
-            if disallowed:
-                raise ValueError(
-                    "This inference config instantiates targets outside the "
-                    "namespaces a published bundle may build from: "
-                    + ", ".join(disallowed)
-                    + ". Hydra executes every `_target_`, so loading this "
-                    "bundle would run them. Set trust_user_code=True only if "
-                    "you trust the publisher of this bundle."
-                )
-            # ``output_fn`` is imported and called outside Hydra, so the
-            # ``_target_`` check above does not cover it.
-            output_fn = getattr(inference_config, "output_fn", None)
-            if output_fn:
-                raise ValueError(
-                    f"This inference config sets output_fn={output_fn!r}, which "
-                    "is imported and run as user code. Set trust_user_code=True "
-                    "only if you trust the publisher of this bundle."
-                )
 
         if device is not None:
             # Work on a copy: callers may reuse the config, and ``auto`` means
