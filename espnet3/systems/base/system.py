@@ -11,6 +11,7 @@ from espnet3.components.data.dataset_module import (
     load_dataset_module,
     parse_dataset_reference_config,
 )
+from espnet3.parallel.parallel import set_parallel
 from espnet3.contract.stages import (
     StageSpec,
     check_stage_contract,
@@ -264,6 +265,11 @@ class BaseSystem:
             raise RuntimeError(message)
         return value
 
+    @staticmethod
+    def _get_required_config(config, key: str, error_message: str):
+        """Backward-compatible required-config helper used by system subclasses."""
+        return BaseSystem._require(config, key, error_message)
+
     # ---------------------------------------------------------
     # Stage stubs (override in subclasses if needed)
     # ---------------------------------------------------------
@@ -284,6 +290,9 @@ class BaseSystem:
         recipe_dir = getattr(config, "recipe_dir", None)
         create_dataset_config = getattr(config, "create_dataset", OmegaConf.create({}))
         default_builder_kwargs = dict(create_dataset_config)
+
+        if config.get("parallel"):
+            set_parallel(config.parallel)
 
         prepared_any = False
 
