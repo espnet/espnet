@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Tuple
 import yaml
 from torch.utils.data import Dataset
 
-from espnet2.speechlm.dataloader.multimodal_loader import ALL_DATA_LOADERS
+from espnet3.systems.speechlm.src.dataloader.multimodal_loader import ALL_DATA_LOADERS
 
 logger = logging.getLogger(__name__)
 

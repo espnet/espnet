@@ -17,7 +17,7 @@ import torch.distributed as dist
 import torch.nn as nn
 from transformers import AutoConfig, AutoModelForCausalLM
 
-from espnet2.speechlm.model.speechlm.lm.parallel import (
+from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import (
     build_parallel_hf_class,
     configure_moe_model,
 )

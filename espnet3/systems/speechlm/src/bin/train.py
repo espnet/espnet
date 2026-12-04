@@ -17,8 +17,8 @@ import torch
 import wandb
 import yaml
 
-from espnet2.speechlm.dataloader.iterator import DataIteratorFactory
-from espnet2.speechlm.model import _all_job_types
+from espnet3.systems.speechlm.src.dataloader.iterator import DataIteratorFactory
+from espnet3.systems.speechlm.src.model import _all_job_types
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -284,7 +284,7 @@ def main():
     # The parallel_dims object is passed to the trainer to avoid double init.
     parallel_dims = None
     if trainer_type == "titan":
-        from espnet2.speechlm.model.speechlm.parallel_utils import init_parallel_dims
+        from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import init_parallel_dims
 
         titan_config = train_config.get("trainer", {}).get("titan_config", {})
         parallel_dims, _, _ = init_parallel_dims(titan_config)
@@ -388,17 +388,17 @@ def main():
     )
 
     if trainer_type == "deepspeed":
-        from espnet2.speechlm.trainer.deepspeed_trainer import DeepSpeedTrainer
+        from espnet3.systems.speechlm.src.trainer.deepspeed_trainer import DeepSpeedTrainer
 
         trainer = DeepSpeedTrainer(**trainer_kwargs)
     elif trainer_type == "titan":
         trainer_kwargs["parallel_dims"] = parallel_dims
         if parallel_dims is not None and parallel_dims.pp_enabled:
-            from espnet2.speechlm.trainer.titan_trainer_pp import TitanPPTrainer
+            from espnet3.systems.speechlm.src.trainer.titan_trainer_pp import TitanPPTrainer
 
             trainer = TitanPPTrainer(**trainer_kwargs)
         else:
-            from espnet2.speechlm.trainer.titan_trainer import TitanTrainer
+            from espnet3.systems.speechlm.src.trainer.titan_trainer import TitanTrainer
 
             trainer = TitanTrainer(**trainer_kwargs)
     else:

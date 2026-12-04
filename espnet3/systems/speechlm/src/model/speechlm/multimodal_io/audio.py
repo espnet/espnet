@@ -13,7 +13,7 @@ import numpy as np
 import torch
 import torchaudio
 
-from espnet2.speechlm.model.speechlm.multimodal_io.abs_io import AbsIO
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import AbsIO
 
 
 # NOTE(Jinchuan): derived from egs2/TEMPLATE/asr1/pyscripts/feats/dump_km_label.py
@@ -157,7 +157,7 @@ class DiscreteAudioIO(AbsIO):
         elif codec_choice == "ESPnet":
             # Load ESPnet codec model
             if codec_hf_model_tag is not None:
-                from espnet2.bin.gan_codec_inference import AudioCoding
+                from espnet3.systems.speechlm.src.codecs import AudioCoding
 
                 model = AudioCoding.from_pretrained(
                     codec_hf_model_tag, device=str(self.device)
@@ -263,7 +263,7 @@ class DiscreteAudioIO(AbsIO):
             ssl_kmeans_path = ssl_dir / "km_opus_lm.mdl"
 
             # Load SSL model
-            from espnet2.tasks.ssl import SSLTask
+            from espnet3.systems.speechlm.src.ssl import SSLTask
 
             self.ssl_model, _ = SSLTask.build_model_from_file(
                 None,

@@ -9,7 +9,7 @@ import transformers
 from transformers import AutoConfig
 from transformers.cache_utils import DynamicCache
 
-from espnet2.speechlm.model.speechlm.lm.loss import (
+from espnet3.systems.speechlm.src.model.speechlm.lm.loss import (
     fused_cross_entropy_loss,
     memory_efficient_load_balancing_loss,
 )

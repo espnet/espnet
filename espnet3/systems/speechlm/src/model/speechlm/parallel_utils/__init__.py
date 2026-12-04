@@ -8,7 +8,7 @@ model architectures. Each strategy applies FSDP2 wrapping optimized for
 that model structure.
 
 Usage:
-    from espnet2.speechlm.model.speechlm.parallel_utils import (
+    from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import (
         init_parallel_dims,
         parallel_strategies,
     )
@@ -21,13 +21,13 @@ Usage:
     model = parallelize_fn(model, parallel_dims, titan_config)
 """
 
-from espnet2.speechlm.model.speechlm.parallel_utils.parallel_dims import (
+from espnet3.systems.speechlm.src.model.speechlm.parallel_utils.parallel_dims import (
     init_parallel_dims,
 )
-from espnet2.speechlm.model.speechlm.parallel_utils.pipeline import (
+from espnet3.systems.speechlm.src.model.speechlm.parallel_utils.pipeline import (
     build_pipeline,
 )
-from espnet2.speechlm.model.speechlm.parallel_utils.qwen3 import (
+from espnet3.systems.speechlm.src.model.speechlm.parallel_utils.qwen3 import (
     parallelize_qwen3_hf,
 )
 

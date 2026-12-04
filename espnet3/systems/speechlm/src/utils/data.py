@@ -88,7 +88,7 @@ def pad_list(
 
 
 # NOTE(Jinchuan): copy from the existing code:
-# espnet2.torch_utils.device_funcs: to_device
+# ESPnet2.torch_utils.device_funcs: to_device
 def to_device(data, device=None, dtype=None, non_blocking=False, copy=False):
     """Change the device of object recursively"""
     if isinstance(data, dict):

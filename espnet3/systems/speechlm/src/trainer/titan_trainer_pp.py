@@ -33,9 +33,9 @@ from torch.distributed.checkpoint.state_dict import (
 )
 from torchtitan.distributed import utils as dist_utils
 
-from espnet2.speechlm.model.speechlm.parallel_utils import build_pipeline
-from espnet2.speechlm.trainer.titan_trainer import TitanTrainer
-from espnet2.speechlm.utils.data import to_device
+from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import build_pipeline
+from espnet3.systems.speechlm.src.trainer.titan_trainer import TitanTrainer
+from espnet3.systems.speechlm.src.utils.data import to_device
 
 logger = logging.getLogger(__name__)
 

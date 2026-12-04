@@ -14,8 +14,8 @@ import torch
 import torch.nn as nn
 import wandb
 
-from espnet2.speechlm.utils.data import to_device
-from espnet2.speechlm.utils.model_summary import model_summary
+from espnet3.systems.speechlm.src.utils.data import to_device
+from espnet3.systems.speechlm.src.utils.model_summary import model_summary
 
 logger = logging.getLogger(__name__)
 

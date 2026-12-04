@@ -3,7 +3,7 @@
 
 """Task configuration definitions specific to SpeechLM model."""
 
-from espnet2.speechlm.dataloader.task_conf import (
+from espnet3.systems.speechlm.src.dataloader.task_conf import (
     SUPPORTED_ENTRIES,
     TASK_CONFIGS,
 )

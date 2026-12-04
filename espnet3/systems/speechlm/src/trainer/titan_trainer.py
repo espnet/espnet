@@ -31,13 +31,13 @@ from torch.distributed.checkpoint.state_dict import (
 )
 from torchtitan.distributed import utils as dist_utils
 
-from espnet2.speechlm.model.speechlm.parallel_utils import (
+from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import (
     init_parallel_dims,
     parallel_strategies,
 )
-from espnet2.speechlm.utils.data import to_device
-from espnet2.speechlm.utils.model_summary import model_summary
-from espnet2.torch_utils.safe_torch_load import safe_torch_load
+from espnet3.systems.speechlm.src.utils.data import to_device
+from espnet3.systems.speechlm.src.utils.model_summary import model_summary
+from espnet3.systems.speechlm.src.utils.safe_torch_load import safe_torch_load
 
 logger = logging.getLogger(__name__)
 

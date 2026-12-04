@@ -21,7 +21,7 @@ from typing import (
 import numpy as np
 import soundfile as sf
 
-from espnet2.speechlm.dataloader.multimodal_loader.text_loader import OmniIOTextReader
+from espnet3.systems.speechlm.src.dataloader.multimodal_loader.text_loader import OmniIOTextReader
 
 VALID_ROLES = {"user", "assistant", "system"}
 VALID_MODALITIES = {"text", "audio", "image", "video", "toolcall"}

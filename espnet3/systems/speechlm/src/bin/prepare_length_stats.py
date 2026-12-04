@@ -13,8 +13,8 @@ from typing import Dict, Tuple
 
 import yaml
 
-from espnet2.speechlm.dataloader.iterator import DataIteratorFactory
-from espnet2.speechlm.model import _all_job_types
+from espnet3.systems.speechlm.src.dataloader.iterator import DataIteratorFactory
+from espnet3.systems.speechlm.src.model import _all_job_types
 
 
 def get_parser() -> argparse.ArgumentParser:

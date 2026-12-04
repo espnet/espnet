@@ -11,21 +11,21 @@ from typing import Any, Callable, Dict
 import numpy as np
 import torch
 
-from espnet2.speechlm.model.abs_job import AbsJobTemplate
+from espnet3.systems.speechlm.src.model.abs_job import AbsJobTemplate
 
 # Main speechlm model
-from espnet2.speechlm.model.speechlm.lm.parallel import ParallelHFModel
-from espnet2.speechlm.model.speechlm.lm.parallel_pp import ParallelPPHFModel
+from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import ParallelHFModel
+from espnet3.systems.speechlm.src.model.speechlm.lm.parallel_pp import ParallelPPHFModel
 
 # Multimodal IOs
-from espnet2.speechlm.model.speechlm.multimodal_io.abs_io import AbsIO
-from espnet2.speechlm.model.speechlm.multimodal_io.audio import (
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import AbsIO
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import (
     ContinuousAudioIO,
     DiscreteAudioIO,
 )
-from espnet2.speechlm.model.speechlm.multimodal_io.text import HuggingFaceTextIO
-from espnet2.speechlm.model.speechlm.task_conf_speechlm import SPEECHLM_TASK_CONFIGS
-from espnet2.speechlm.utils.data import pad_list
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import HuggingFaceTextIO
+from espnet3.systems.speechlm.src.model.speechlm.task_conf_speechlm import SPEECHLM_TASK_CONFIGS
+from espnet3.systems.speechlm.src.utils.data import pad_list
 
 _multimodal_ios = {
     "text": HuggingFaceTextIO,

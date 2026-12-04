@@ -17,13 +17,13 @@ import torch
 import torch.multiprocessing as mp
 import yaml
 
-from espnet2.speechlm.dataloader.iterator import (
+from espnet3.systems.speechlm.src.dataloader.iterator import (
     DataIteratorFactory,
     _parse_data_specifier,
 )
-from espnet2.speechlm.model import _all_job_types
-from espnet2.speechlm.utils.data import to_device
-from espnet2.torch_utils.safe_torch_load import safe_torch_load
+from espnet3.systems.speechlm.src.model import _all_job_types
+from espnet3.systems.speechlm.src.utils.data import to_device
+from espnet3.systems.speechlm.src.utils.safe_torch_load import safe_torch_load
 
 
 def get_parser() -> argparse.ArgumentParser:
