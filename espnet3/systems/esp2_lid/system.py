@@ -26,8 +26,8 @@ class ESP2LIDSystem(BaseSystem):
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
         StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
-        StageSpec(name="upload_model", config="publication"),
+        StageSpec(\n            name="pack_model",\n            config=("training", "publication"),\n            log_dir="pack_model.out_dir",\n        ),
+        StageSpec(\n            name="upload_model",\n            config="publication",\n            log_dir="pack_model.out_dir",\n        ),
     )
 
     def collect_stats(self, *args, **kwargs):
