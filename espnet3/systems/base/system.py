@@ -227,10 +227,12 @@ class BaseSystem:
             self.metrics_config = self.stage_configs.get("measure") or configs.get(
                 "metrics"
             )
-            self.publication_config = self.stage_configs.get("pack_model") or configs.get(
-                "publication"
+            self.publication_config = self.stage_configs.get(
+                "pack_model"
+            ) or configs.get("publication")
+            self.demo_config = self.stage_configs.get("pack_demo") or configs.get(
+                "demo"
             )
-            self.demo_config = self.stage_configs.get("pack_demo") or configs.get("demo")
         self._resolved_stage_mode = not legacy_direct
 
         logger.info(
