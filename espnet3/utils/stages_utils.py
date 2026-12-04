@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterable, List, Sequence
 
 from espnet3.contract.stages import stage_log_dir
+from espnet3.utils.stage_configs import snapshot_config
 from espnet3.utils.logging_utils import (
     log_stage,
     log_stage_metadata,
@@ -113,6 +114,19 @@ def run_stages(
                 continue
 
             log_dir = stage_log_dir(system, stage)
+            rank = _get_process_rank()
+
+            # The full resolved config lives in the same directory as this
+            # concrete stage instance. This directory is the provenance node;
+            # there is intentionally no separate exp_dir/config registry.
+            config = getattr(system, "stage_configs", {}).get(stage)
+            if config is not None:
+                snapshot_config(
+                    log_dir=log_dir,
+                    stage=stage,
+                    resolved=config,
+                    is_rank0=(rank == 0),
+                )
 
             # stage_log_mode controls per-rank logging: "rank0" or "per_rank".
             # rank0 avoids multi-process rotation races;
@@ -124,7 +138,6 @@ def run_stages(
             # rank but the winner of the `os.replace` race die with
             # FileNotFoundError.
             stage_log_mode = _get_stage_log_mode(system)
-            rank = _get_process_rank()
             if stage_log_mode not in {"rank0", "per_rank"}:
                 log.error(
                     "Unknown stage_log_mode=%r (expected 'rank0' or 'per_rank'); "
