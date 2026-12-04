@@ -158,6 +158,7 @@ def resolve_stage_configs(
     for spec in specs:
         if own[spec.name] is not None:
             context.update(OmegaConf.to_container(own[spec.name], resolve=False))
+    explicit_context_keys = set(context)
     context_config = OmegaConf.create(context)
     _apply_overrides(context_config, overrides)
 
@@ -190,7 +191,7 @@ def resolve_stage_configs(
                 # start from any leaf directory.
                 child_context = OmegaConf.to_container(loaded[spec.name], resolve=False)
                 for key, value in child_context.items():
-                    if key not in overrides:
+                    if key not in overrides and key not in explicit_context_keys:
                         OmegaConf.update(context_config, key, value, merge=False)
 
     # Validate only real parent links. Full snapshots may contain directory
