@@ -10,8 +10,9 @@
 # of it. It only sets generic paths and system settings, because one recipe
 # directory can have several model configs that do not fit together.
 #
-# There is no tokenizer block and no `train_tokenizer` stage, because an S2T
-# model uses the vocabulary of its pretrained checkpoint.
+# There is no tokenizer block. A recipe that fine-tunes a checkpoint uses the
+# vocabulary of that checkpoint, and the `train_tokenizer` stage does nothing.
+# A recipe that trains its own vocabulary, such as OWSM, adds the block below.
 
 ##########################################################
 #                  SYSTEM AND PATH SETTING               #
@@ -64,6 +65,29 @@ dataset:
   preprocessor:
 
 ##########################################################
+#                   TOKENIZER SETTING                    #
+##########################################################
+# Optional. `train_tokenizer` trains one SentencePiece model on the text that
+# `text_builder` returns:
+#
+# tokenizer:
+#   vocab_size: 50000
+#   model_type: bpe
+#   save_path: ${data_dir}/bpe_50000
+#   # The special symbols, as a list, a file, or a callable. SentencePiece
+#   # keeps them whole; without them it splits <eng> into '<','e','n','g','>'.
+#   nlsyms: {_target_: ...}
+#   # A callable returning a path or an iterable of strings.
+#   text_builder: {_target_: ...}
+#   # Lines kept by a seeded reservoir sample while the text streams. null
+#   # keeps every line.
+#   sample_size: null
+#   sample_seed: 0
+#   # Streams whose `<stream>_shape` gets the vocabulary size appended, so a
+#   # numel batch_bins budget sees the decoder logits, e.g. [text, text_prev].
+#   vocab_scaled_shapes: []
+
+##########################################################
 #                      MODEL SETTING                     #
 ##########################################################
 # Passed to `get_espnet_model(task, model_conf)`, so the model part of an
@@ -107,16 +131,13 @@ parallel:
 #                   DATALOADER SETTING                   #
 ##########################################################
 # A recipe normally overrides only the batch settings under `batches`.
+# With `iter_factory: null`, every other key of `train` / `valid` goes to
+# `torch.utils.data.DataLoader` instead.
 dataloader:
   collate_fn:
     _target_: espnet2.train.collate_fn.CommonCollateFn
     int_pad_value: -1
   train:
-    # `total_shards` is the total number of dataset shards.
-    # `dist_world_size` is the distributed world size used to rotate shards.
-    # Keep `dist_world_size` equal to the runtime world size.
-    total_shards: 1
-    dist_world_size: 1
     iter_factory:
       _target_: espnet2.iterators.sequence_iter_factory.SequenceIterFactory
       shuffle: true
@@ -129,9 +150,6 @@ dataloader:
         batch_bins: 4000000
 
   valid:
-    # Use the same sharding settings as `train`.
-    total_shards: 1
-    dist_world_size: 1
     iter_factory:
       _target_: espnet2.iterators.sequence_iter_factory.SequenceIterFactory
       shuffle: false
