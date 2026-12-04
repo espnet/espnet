@@ -193,31 +193,50 @@ def resolve_stage_configs(
                     if key not in overrides:
                         OmegaConf.update(context_config, key, value, merge=False)
 
-    # Refuse to combine saved nodes from different training lineages.
-    exp_dirs = {}
-    for stage, snapshot in loaded.items():
-        value = snapshot.get("exp_dir")
-        if value:
-            exp_dirs[stage] = Path(value).resolve()
-    if len(set(exp_dirs.values())) > 1:
-        details = ", ".join(f"{stage}={path}" for stage, path in exp_dirs.items())
-        raise ConfigError(
-            "conflicting saved stage instances from different training runs: " + details
-        )
+    # Validate only real parent links. Full snapshots may contain directory
+    # keys for later stages because several stages share one config role; those
+    # downstream hints are not provenance and must not prevent branching.
+    spec_index = {spec.name: index for index, spec in enumerate(specs)}
+    directory_owner = {
+        spec.log_dir: spec for spec in specs if spec.log_dir is not None
+    }
 
-    # If a saved child node is selected explicitly, its recorded parent
-    # directories are provenance. Reject a conflicting parent-directory CLI
-    # override rather than silently relinking the node.
     for stage, snapshot in loaded.items():
-        own_spec = next(spec for spec in specs if spec.name == stage)
+        child_index = spec_index[stage]
+
+        # If both a child and one of its saved ancestors are loaded, the
+        # child's recorded parent directory must point at that exact ancestor.
+        for key, parent_spec in directory_owner.items():
+            parent_index = spec_index[parent_spec.name]
+            if parent_index >= child_index:
+                continue
+            saved_parent = OmegaConf.select(snapshot, key)
+            parent_path = loaded_paths.get(parent_spec.name)
+            if saved_parent and parent_path is not None:
+                expected = parent_path.parent
+                if Path(str(saved_parent)).resolve() != expected.resolve():
+                    raise ConfigError(
+                        f"saved stage {stage!r} at {loaded_paths[stage]} records "
+                        f"parent {key}={saved_parent!r}, but the selected "
+                        f"{parent_spec.name!r} node is {expected}"
+                    )
+
+        # CLI overrides for ancestor directories are provenance. An override
+        # for a later-stage directory is a new child branch and is allowed.
+        own_spec = specs[child_index]
         for key, value in overrides.items():
-            if key == own_spec.log_dir:
+            parent_spec = directory_owner.get(key)
+            if parent_spec is None:
+                continue
+            parent_index = spec_index[parent_spec.name]
+            if parent_index >= child_index or key == own_spec.log_dir:
                 continue
             saved = OmegaConf.select(snapshot, key)
             if saved and Path(str(saved)).resolve() != Path(str(value)).resolve():
                 raise ConfigError(
                     f"saved stage {stage!r} at {loaded_paths[stage]} records "
-                    f"{key}={saved!r}, but the command line selects {value!r}"
+                    f"parent {key}={saved!r}, but the command line selects "
+                    f"{value!r}"
                 )
 
     for spec in specs:
