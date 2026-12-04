@@ -19,7 +19,6 @@ from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import InterpolationResolutionError, MissingMandatoryValue
 
 from espnet3.contract.stages import resolve_config_roles, resolve_stage_log_dir
-from espnet3.utils.config_utils import convert_to_dict
 from espnet3.utils.run_utils import ConfigError, resolve_loaded_configs
 from espnet3.utils.stage_cli import build_stage_flag_parser
 
@@ -94,7 +93,7 @@ def _apply_overrides(config: DictConfig, overrides: Mapping[str, str]) -> None:
 def _resolve(stage: str, config: DictConfig, directory_help: str) -> None:
     """Resolve one effective config and report missing directory context clearly."""
     try:
-        resolve_loaded_configs({stage: config})
+        resolve_loaded_configs(config)
     except ConfigError as exc:
         raise ConfigError(
             f"{stage} config cannot be resolved. Set its parent directory/config "
