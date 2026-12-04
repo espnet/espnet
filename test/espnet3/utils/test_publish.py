@@ -570,6 +570,50 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     assert 'result = model({"speech": "speech.wav"})' in readme
 
 
+def test_pack_model_keeps_primary_and_additional_selected_results(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+
+    first = exp_dir / "infer_a" / "wer"
+    second = exp_dir / "infer_b" / "wer"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    first_payload = {"WER": {"test": {"WER": 1.0}}}
+    second_payload = {"WER": {"test": {"WER": 2.0}}}
+    (first / "metrics.json").write_text(
+        json.dumps(first_payload), encoding="utf-8"
+    )
+    (second / "metrics.json").write_text(
+        json.dumps(second_payload), encoding="utf-8"
+    )
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(tmp_path / "model_pack"),
+                "results": [str(first), str(second)],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert json.loads((result / "metrics.json").read_text(encoding="utf-8")) == (
+        first_payload
+    )
+    additional = result / "results" / "01_wer" / "metrics.json"
+    assert json.loads(additional.read_text(encoding="utf-8")) == second_payload
+
+
 def test_pack_model_excludes_recursive_log_and_tensorboard_patterns(tmp_path):
     recipe_dir = tmp_path / "recipe"
     exp_dir = recipe_dir / "exp" / "run"
