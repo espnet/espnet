@@ -30,8 +30,8 @@ Typical publication runs need:
 
 Optional but useful:
 
-- `inference_config`, `metrics_config` — bundled into `conf/` and used to find
-  `metrics.json` for the README results table
+- `inference_config`, `metrics_config` — bundled into `conf/` when selected
+- `pack_model.results` — ordered metrics leaves to publish; first is primary
 - `pack_model.include`, `pack_model.exclude` — extra copy/exclusion control
 - `pack_model.files`, `pack_model.yaml_files` — explicit named artifacts
 
@@ -39,9 +39,9 @@ Optional but useful:
 
 | Section | Description |
 | --- | --- |
-| `exp_tag`, `exp_dir`, `inference_dir`, `data_dir` | path scaffold, usually inherited from `training_config`/`inference_config` |
 | `pack_model.out_dir` | output bundle directory |
 | `pack_model.allow_overwrite` | allow reusing an existing `out_dir` |
+| `pack_model.results` | ordered metrics run directories or metrics.json files |
 | `pack_model.include`, `exclude` | extra copy and exclusion control (applied only to the bulk copy step) |
 | `pack_model.files`, `yaml_files` | explicit named artifacts copied into the bundle and registered in `meta.yaml` |
 | `pack_model.readme`, `readme_context` | README template and extra template values |
@@ -52,11 +52,9 @@ Optional but useful:
 
 | Key | Default value |
 | --- | --- |
-| `exp_tag` | `${self_name:}` |
-| `exp_dir` | `exp/${exp_tag}` |
-| `inference_dir` | `${exp_dir}/inference` |
 | `pack_model.out_dir` | `${exp_dir}/model_pack` |
 | `pack_model.allow_overwrite` | `false` |
+| `pack_model.results` | `[]` |
 | `pack_model.include_model_detail` | `false` |
 | `pack_model.readme` | `${config_path:../src/hf_model_readme.md}` |
 | `pack_model.include` | `[src, dataset]` in TEMPLATE |
@@ -78,10 +76,18 @@ python run.py \
   --publication_config conf/publication.yaml
 ```
 
-`run.py` propagates `training_config.exp_tag`/`exp_dir` into `publication_config`,
-and `inference_config.inference_dir` into `publication_config.inference_dir`
-before the stage runs, so run `infer` and `measure` first if you want the
-bundle to include evaluation results.
+Experiment identity comes from the selected training directory and its saved
+snapshot. Results are selected explicitly from the directory tree. For example:
+
+```yaml
+pack_model:
+  results:
+    - exp/training_a/inference_beam10/metrics_wer
+    - exp/training_a/inference_beam20/metrics_wer
+```
+
+The first entry becomes bundle-root `metrics.json`; additional entries are
+copied under `results/`.
 
 ### Upload only
 
@@ -146,13 +152,13 @@ ${exp_dir}/model_pack/
   yaml_files/
   meta.yaml
   README.md
-  metrics.json        # if found under inference_dir
+  metrics.json        # primary selected result
+  results/             # optional additional selected results
 ```
 
-`conf/*.yaml` only includes the configs actually passed to `run.py`.
-`metrics.json` is copied from `inference_dir` (checked in order:
-`publication_config.inference_dir`, then `metrics_config.inference_dir`, then
-`inference_config.inference_dir`) when it exists.
+`conf/*.yaml` contains the selected stage configs available to `pack_model`.
+When `pack_model.results` is set, those metric leaves are copied in order. If it
+is empty, the selected metrics config is used as the single-result fallback.
 
 ### `include` and `exclude`
 
