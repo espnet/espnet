@@ -24,12 +24,13 @@ num_nodes: 1
 # recipe.
 task: espnet3.systems.esp2_s2t.task.S2TTask
 
-# Path scaffold relative to the recipe root.
+# Directory-tree experiment scaffold. data_dir is the parent data node;
+# each training config creates an independent child under it.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-stats_dir: ${recipe_dir}/exp/stats
+exp_dir: ${data_dir}/exp/${exp_tag}
+stats_dir: ${exp_dir}/stats
 
 # Directory of the prepared data of a recipe. A recipe with its corpus in
 # another directory overrides this.
