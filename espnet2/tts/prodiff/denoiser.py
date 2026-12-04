@@ -3,7 +3,7 @@
 # Copyright 2022 Hitachi LTD. (Nelson Yalta)
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 import math
-from typing import Optional, Union
+from typing import Optional, Tuple
 
 import numpy as np
 import torch
@@ -124,7 +124,7 @@ class ResidualBlock(nn.Module):
 
     def forward(
         self, x: torch.Tensor, condition: torch.Tensor, step: torch.Tensor
-    ) -> Union[torch.Tensor, torch.Tensor]:
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Calculate forward propagation.
 
         Args:
@@ -133,7 +133,7 @@ class ResidualBlock(nn.Module):
             step (torch.Tensor): Number of diffusion step.
 
         Returns:
-            Union[torch.Tensor, torch.Tensor]: Output tensor.
+            Tuple[torch.Tensor, torch.Tensor]: Output tensor.
 
         """
         step = self.diff_proj(step).unsqueeze(-1)

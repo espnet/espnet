@@ -109,7 +109,7 @@ def main():
                 if versions is not None and version not in versions:
                     print(
                         f"Warning! {name}={version} is not suppoted. "
-                        "Supported versions are {versions}"
+                        f"Supported versions are {versions}"
                     )
             else:
                 print(f"[x] {name}")

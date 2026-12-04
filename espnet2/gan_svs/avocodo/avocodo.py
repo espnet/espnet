@@ -7,6 +7,7 @@ This code is modified from https://github.com/ncsoft/avocodo.
 
 """
 
+import copy
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -783,6 +784,7 @@ class AvocodoDiscriminatorPlus(torch.nn.Module):
             "strides": [1, 2, 1, 2, 1, 2, 1],
         },
     ):
+        multi_freq_disc_params = copy.deepcopy(multi_freq_disc_params)
         super().__init__()
 
         self.pqmf_lv2 = PQMF(*pqmf_config["lv2"])

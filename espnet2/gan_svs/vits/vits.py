@@ -4,6 +4,7 @@
 
 """VITS/VISinger module for GAN-SVS task."""
 
+import copy
 from typing import Any, Dict, Optional
 
 import torch
@@ -307,6 +308,8 @@ class VITS(AbsGANSVS):
             cache_generator_outputs (bool): Whether to cache generator outputs.
 
         """
+        generator_params = copy.deepcopy(generator_params)
+        discriminator_params = copy.deepcopy(discriminator_params)
         super().__init__()
 
         # define modules
