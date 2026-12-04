@@ -1,8 +1,6 @@
 # Default LID inference settings.
-recipe_dir: .
-exp_tag: null
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
+# The parent training node supplies recipe_dir, data_dir, and exp_dir.
+# The config filename distinguishes sibling inference runs.
 inference_dir: ${exp_dir}/${self_name:}
 dataset:
   _target_: espnet3.components.data.data_organizer.DataOrganizer
