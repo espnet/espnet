@@ -214,6 +214,78 @@ def test_launch_inference_only_stage_runs_without_training_config(
     assert system.calls == ["infer"]
 
 
+class _HookedSystem(_RecordingSystem):
+    """A system that overrides both launcher hooks."""
+
+    stages = _RecordingSystem.stages
+    prepared: list = []
+
+    @classmethod
+    def _resolve_stages(cls, requested):
+        # `all` (and the CLI default, every declared stage) runs `infer` only.
+        if "all" in requested or set(requested) == {"train", "infer"}:
+            return ["infer"]
+        return super()._resolve_stages(requested)
+
+    @classmethod
+    def _prepare_configs(cls, configs, log):
+        cls.prepared.append(dict(configs))
+        training, inference = configs["training"], configs["inference"]
+        if training is not None and inference is not None and "seed" in training:
+            inference.seed = training.seed
+
+
+def test_base_system_resolve_stages_keeps_declared_order():
+    assert _RecordingSystem._resolve_stages(["infer", "train"]) == ["train", "infer"]
+    assert _RecordingSystem._resolve_stages(["all"]) == ["train", "infer"]
+
+
+def test_launch_uses_the_system_stage_resolution(stub_config_loading, tmp_path):
+    """Roles are checked for the resolved stages, not for the requested ones."""
+    _HookedSystem.instances.clear()
+    launch(
+        _HookedSystem,
+        argv=["--stages", "all", "--inference_config", str(tmp_path / "i.yaml")],
+    )
+    assert _HookedSystem.instances[-1].calls == ["infer"]
+
+
+def test_launch_prepares_configs_before_resolving_them(monkeypatch, tmp_path):
+    import espnet3.systems.launch as launch_module
+
+    loaded = {
+        "training.yaml": OmegaConf.create({"exp_dir": str(tmp_path), "seed": 7}),
+        "inference.yaml": OmegaConf.create(
+            {"exp_dir": str(tmp_path), "seed": "???", "tag": "seed${seed}"}
+        ),
+    }
+    monkeypatch.setattr(
+        launch_module,
+        "load_and_merge_config",
+        lambda path, config_name, **kwargs: loaded[config_name] if path else None,
+    )
+    monkeypatch.setattr(
+        launch_module, "configure_logging", lambda *a, **k: logging.getLogger("test")
+    )
+    _HookedSystem.instances.clear()
+    _HookedSystem.prepared.clear()
+    launch(
+        _HookedSystem,
+        argv=[
+            "--stages",
+            "train",
+            "--training_config",
+            str(tmp_path / "t.yaml"),
+            "--inference_config",
+            str(tmp_path / "i.yaml"),
+            "--dry_run",
+        ],
+    )
+    assert list(_HookedSystem.prepared[-1]) == ["training", "inference"]
+    # `tag` interpolates a value that only the hook provides.
+    assert loaded["inference.yaml"].tag == "seed7"
+
+
 # ---------------------------------------------------------------------------
 # Regression: recipe run.py must guard launch() with `if __name__ == "__main__"`
 # ---------------------------------------------------------------------------
