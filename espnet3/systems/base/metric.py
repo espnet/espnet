@@ -262,7 +262,9 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
             check_metric_output(metric, metric_result)
             results[get_class_path(metric)].update({test_name: metric_result})
 
-    metrics_dir = Path(metrics_config.metrics_dir)
+    metrics_dir = Path(
+        getattr(metrics_config, "metrics_dir", None) or metrics_config.inference_dir
+    )
     metrics_dir.mkdir(parents=True, exist_ok=True)
     out_path = metrics_dir / "metrics.json"
     with open(out_path, "w", encoding="utf-8") as f:
