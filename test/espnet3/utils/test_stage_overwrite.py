@@ -1,48 +1,65 @@
-from argparse import Namespace
-
 import pytest
 from omegaconf import OmegaConf
 
-from espnet3.utils.stages_utils import _guard_existing_stage_node
+from espnet3.utils.stages_utils import (
+    _guard_existing_stage_node,
+    _mark_stage_complete,
+)
 
 
-def _args(allow=False):
-    return Namespace(allow_stage_overwrite=allow)
+def _write_snapshot(node, stage, config):
+    node.mkdir(parents=True, exist_ok=True)
+    (node / f"{stage}.yaml").write_text(
+        OmegaConf.to_yaml(config, resolve=True),
+        encoding="utf-8",
+    )
 
 
-def test_existing_inference_node_is_protected_by_default(tmp_path):
+def test_completed_inference_node_is_immutable(tmp_path):
     node = tmp_path / "infer"
-    node.mkdir()
-    (node / "infer.yaml").write_text("inference_dir: infer\n", encoding="utf-8")
+    config = OmegaConf.create({"inference_dir": str(node)})
+    _write_snapshot(node, "infer", config)
+    (node / "infer.done").write_text("done\n", encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match="Refusing to overwrite"):
+    with pytest.raises(RuntimeError, match="completed stage node"):
         _guard_existing_stage_node(
             stage="infer",
             log_dir=node,
-            config=OmegaConf.create({"inference_dir": str(node)}),
-            args=_args(),
+            config=config,
             rank=0,
         )
 
 
-def test_explicit_overwrite_flag_allows_existing_stage_node(tmp_path):
+def test_incomplete_node_can_retry_only_with_same_config(tmp_path):
     node = tmp_path / "infer"
-    node.mkdir()
-    (node / "infer.yaml").write_text("inference_dir: infer\n", encoding="utf-8")
+    config = OmegaConf.create(
+        {"inference_dir": str(node), "model": {"beam_size": 10}}
+    )
+    _write_snapshot(node, "infer", config)
 
     _guard_existing_stage_node(
         stage="infer",
         log_dir=node,
-        config=OmegaConf.create({"inference_dir": str(node)}),
-        args=_args(allow=True),
+        config=config,
         rank=0,
     )
 
+    changed = OmegaConf.create(
+        {"inference_dir": str(node), "model": {"beam_size": 20}}
+    )
+    with pytest.raises(RuntimeError, match="different config"):
+        _guard_existing_stage_node(
+            stage="infer",
+            log_dir=node,
+            config=changed,
+            rank=0,
+        )
 
-def test_training_resume_reuses_existing_node_only_with_ckpt_path(tmp_path):
+
+def test_incomplete_training_can_resume_with_ckpt_path(tmp_path):
     node = tmp_path / "train"
-    node.mkdir()
-    (node / "train.yaml").write_text("exp_dir: train\n", encoding="utf-8")
+    original = OmegaConf.create({"exp_dir": str(node), "fit": {}})
+    _write_snapshot(node, "train", original)
 
     resume = OmegaConf.create(
         {
@@ -54,36 +71,47 @@ def test_training_resume_reuses_existing_node_only_with_ckpt_path(tmp_path):
         stage="train",
         log_dir=node,
         config=resume,
-        args=_args(),
         rank=0,
     )
 
 
-def test_training_restart_into_existing_node_is_rejected(tmp_path):
+def test_completed_training_cannot_be_reopened_even_with_ckpt_path(tmp_path):
     node = tmp_path / "train"
-    node.mkdir()
-    (node / "train.yaml").write_text("exp_dir: train\n", encoding="utf-8")
+    original = OmegaConf.create({"exp_dir": str(node), "fit": {}})
+    _write_snapshot(node, "train", original)
+    (node / "train.done").write_text("done\n", encoding="utf-8")
 
-    fresh = OmegaConf.create({"exp_dir": str(node), "fit": {}})
-    with pytest.raises(RuntimeError, match="fit.ckpt_path"):
+    resume = OmegaConf.create(
+        {
+            "exp_dir": str(node),
+            "fit": {"ckpt_path": str(node / "last.ckpt")},
+        }
+    )
+    with pytest.raises(RuntimeError, match="completed stage node"):
         _guard_existing_stage_node(
             stage="train",
             log_dir=node,
-            config=fresh,
-            args=_args(),
+            config=resume,
             rank=0,
         )
 
 
-def test_nonzero_rank_does_not_treat_rank0_snapshot_as_preexisting_run(tmp_path):
+def test_completion_marker_is_written_only_after_success(tmp_path):
+    node = tmp_path / "measure"
+    _mark_stage_complete("measure", node, rank=0)
+
+    assert (node / "measure.done").is_file()
+
+
+def test_nonzero_rank_does_not_treat_rank0_marker_as_preexisting_run(tmp_path):
     node = tmp_path / "train"
-    node.mkdir()
-    (node / "train.yaml").write_text("exp_dir: train\n", encoding="utf-8")
+    config = OmegaConf.create({"exp_dir": str(node)})
+    _write_snapshot(node, "train", config)
+    (node / "train.done").write_text("done\n", encoding="utf-8")
 
     _guard_existing_stage_node(
         stage="train",
         log_dir=node,
-        config=OmegaConf.create({"exp_dir": str(node)}),
-        args=_args(),
+        config=config,
         rank=1,
     )
