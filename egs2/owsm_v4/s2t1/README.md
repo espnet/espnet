@@ -98,7 +98,7 @@ OPENASR_SETS="openasr_ami_cleaned openasr_earnings22_chunked openasr_gigaspeech_
     --inference_nj 8
 ```
 
-Stage 13 runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, session-level merge for `openasr_earnings22_chunked`, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`.
+Stage 13 runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER on the 7 `openasr_*` test sets (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, session-level merge for `openasr_earnings22_chunked`, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`. Because `openasr_earnings22_chunked` has full-session references rather than per-chunk references (`utt2session` / `session_text`), stage 13 skips per-utterance `sclite` (`RESULTS.md`) for it; check `RESULTS_open_asr.md` for its session-merged WER.
 
 ### H200 Benchmark Results (`float32`, WER % / RTFx)
 
