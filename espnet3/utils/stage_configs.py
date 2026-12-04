@@ -161,7 +161,9 @@ def resolve_stage_configs(
     context_config = OmegaConf.create(context)
     _apply_overrides(context_config, overrides)
 
-    for _ in range(2):
+    # Iterate because a child snapshot may reveal its parent's directory.
+    # Example: measure.yaml -> inference_dir -> infer.yaml -> exp_dir -> train.yaml.
+    for _ in range(len(specs) + 1):
         running = {}
         for spec in specs:
             source = loaded.get(spec.name)
@@ -183,6 +185,45 @@ def resolve_stage_configs(
                 loaded[spec.name] = _load_snapshot(path, spec.name)
                 loaded_paths[spec.name] = path
                 visited.add((spec.name, directory))
+                # A full child snapshot carries the directories of its parents.
+                # Feed those hints into the next discovery pass so replay can
+                # start from any leaf directory.
+                child_context = OmegaConf.to_container(
+                    loaded[spec.name], resolve=False
+                )
+                for key, value in child_context.items():
+                    if key not in overrides:
+                        OmegaConf.update(
+                            context_config, key, value, merge=False
+                        )
+
+    # Refuse to combine saved nodes from different training lineages.
+    exp_dirs = {}
+    for stage, snapshot in loaded.items():
+        value = snapshot.get("exp_dir")
+        if value:
+            exp_dirs[stage] = Path(value).resolve()
+    if len(set(exp_dirs.values())) > 1:
+        details = ", ".join(f"{stage}={path}" for stage, path in exp_dirs.items())
+        raise ConfigError(
+            "conflicting saved stage instances from different training runs: "
+            + details
+        )
+
+    # If a saved child node is selected explicitly, its recorded parent
+    # directories are provenance. Reject a conflicting parent-directory CLI
+    # override rather than silently relinking the node.
+    for stage, snapshot in loaded.items():
+        own_spec = next(spec for spec in specs if spec.name == stage)
+        for key, value in overrides.items():
+            if key == own_spec.log_dir:
+                continue
+            saved = OmegaConf.select(snapshot, key)
+            if saved and Path(str(saved)).resolve() != Path(str(value)).resolve():
+                raise ConfigError(
+                    f"saved stage {stage!r} at {loaded_paths[stage]} records "
+                    f"{key}={saved!r}, but the command line selects {value!r}"
+                )
 
     for spec in specs:
         if spec.name in requested:
