@@ -23,7 +23,6 @@ from espnet3.systems.base.metric import measure
 from espnet3.systems.base.training import collect_stats, train
 from espnet3.utils.publication_utils import pack_model as _pack_model
 from espnet3.utils.publication_utils import upload_model as _upload_model
-from espnet3.utils.run_utils import ConfigError
 from espnet3.utils.stage_configs import build_stage_configs
 
 logger = logging.getLogger(__name__)
@@ -429,12 +428,10 @@ class BaseSystem:
             "measure: the stage config has no inference_dir; pass the parent "
             "--inference-dir or an inference config.",
         )
-        self._require(
-            config,
-            "metrics_dir",
-            "measure: the stage config has no metrics_dir; set it in metrics.yaml "
-            "or pass --metrics-dir.",
-        )
+        if not config.get("metrics_dir"):
+            # Legacy direct callers may still provide only inference_dir.
+            # New recipe configs always create a child metrics_dir.
+            config.metrics_dir = str(Path(config.inference_dir) / "metrics")
         logger.info(
             "Metrics start | inference_dir=%s metrics_dir=%s",
             config.inference_dir,
