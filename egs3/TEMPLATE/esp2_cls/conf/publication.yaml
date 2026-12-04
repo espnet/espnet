@@ -7,26 +7,15 @@
 #
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.
-# - `measure` writes `metrics.json` under `${inference_dir}`.
-# - If `${inference_dir}` contains that `metrics.json`, `pack_model` bundles it
+# - `measure` writes `metrics.json` under its `${metrics_dir}` child node.
+# - If a metrics config is supplied, `pack_model` bundles its result
 #   and uses it when rendering the README.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass both `--training_config` and `--publication_config`
-# - `run.py` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `pack_model` also receives `inference_config` and `metrics_config` when
-#   they were provided to `run.py`
-#
-# Override `inference_dir` only when publication should read results from a
-# different inference output directory.
-exp_tag: ${self_name:}
-exp_dir: exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 
 ##########################################################
 #                   PACK MODEL SETTING                   #
@@ -55,7 +44,10 @@ data_dir: ${recipe_dir}/data
 pack_model:
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # Optional publication selection. Entries are metrics run directories or
+  # metrics.json files. The first is copied to bundle-root metrics.json for
+  # leaderboard compatibility; additional results go under results/.
+  results: []
   # Always include static model summary metrics in the README.
   # Set this true to also include `repr(model)`.
   include_model_detail: false
