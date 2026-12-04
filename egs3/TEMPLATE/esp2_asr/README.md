@@ -46,29 +46,45 @@ ESPnet3 represents experiment lineage directly in the filesystem. Each concrete
 stage instance stores its resolved config in its own output directory:
 
 ```text
-exp/training_a/
-  train.yaml
-  inference_beam10/
-    infer.yaml
-    metrics_wer/
-      measure.yaml
-      metrics.json
-  inference_beam20/
-    infer.yaml
-    metrics_wer/
-      measure.yaml
-      metrics.json
+data/data_v1/
+  create_dataset.yaml
+  exp/
+    training_a/
+      train.yaml
+      inference_beam10/
+        infer.yaml
+        metrics_wer/
+          measure.yaml
+          metrics.json
+      inference_beam20/
+        infer.yaml
+        metrics_wer/
+          measure.yaml
+          metrics.json
 ```
 
 The directory path is the provenance. There is no separate canonical
 `exp_dir/config/infer.yaml` that is replaced when another inference trial is
 run.
 
-Run training normally:
+A data variation is selected by its `data_dir`. Training variants become
+children of that data node because the TEMPLATE defines
+`exp_dir: ${data_dir}/exp/${exp_tag}`.
 
 ```bash
-python run.py --stages create_dataset train_tokenizer collect_stats train \
+# Materialize/select data variation 1.
+python run.py --stages create_dataset \
+  --data-dir data/data_v1 \
   --training_config conf/training_a.yaml
+
+# Two independent training children of the same data node.
+python run.py --stages train \
+  --data-dir data/data_v1 \
+  --training_config conf/training_a.yaml
+
+python run.py --stages train \
+  --data-dir data/data_v1 \
+  --training_config conf/training_b.yaml
 ```
 
 Create independent inference children by selecting the parent training
@@ -77,11 +93,11 @@ name:
 
 ```bash
 python run.py --stages infer \
-  --exp_dir exp/training_a \
+  --exp_dir data/data_v1/exp/training_a \
   --inference_config conf/inference_beam10.yaml
 
 python run.py --stages infer \
-  --exp_dir exp/training_a \
+  --exp_dir data/data_v1/exp/training_a \
   --inference_config conf/inference_beam20.yaml
 ```
 
@@ -90,7 +106,7 @@ inference directory:
 
 ```bash
 python run.py --stages measure \
-  --inference_dir exp/training_a/inference_beam10 \
+  --inference_dir data/data_v1/exp/training_a/inference_beam10 \
   --metrics_config conf/metrics_wer.yaml
 ```
 
@@ -99,7 +115,7 @@ so the resolver can recover the inference and training ancestors:
 
 ```bash
 python run.py --stages measure \
-  --metrics_dir exp/training_a/inference_beam10/metrics_wer
+  --metrics_dir data/data_v1/exp/training_a/inference_beam10/metrics_wer
 ```
 
 Publication is a selection over completed leaves rather than an implicit final
@@ -109,8 +125,8 @@ child of the most recent inference. Put the selected metrics directories in
 ```yaml
 pack_model:
   results:
-    - exp/training_a/inference_beam10/metrics_wer
-    - exp/training_a/inference_beam20/metrics_wer
+    - data/data_v1/exp/training_a/inference_beam10/metrics_wer
+    - data/data_v1/exp/training_a/inference_beam20/metrics_wer
 ```
 
 The first selected result is copied to bundle-root `metrics.json` for
