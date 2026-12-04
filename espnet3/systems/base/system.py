@@ -373,6 +373,10 @@ class BaseSystem:
     def infer(self, *args, **kwargs):
         """Run inference on the configured datasets.
 
+        Returns:
+            None. Decoded hypotheses and artifacts are written under
+            ``config.inference_dir``.
+
         Examples:
             ```python
             system = ASRSystem(
@@ -395,6 +399,10 @@ class BaseSystem:
 
     def measure(self, *args, **kwargs):
         """Compute evaluation metrics from hypothesis/reference outputs.
+
+        Returns:
+            dict: Nested metric results keyed by metric class path and test set
+            name.
 
         Examples:
             ```python
@@ -423,6 +431,9 @@ class BaseSystem:
     # ---------------------------------------------------------
     def pack_model(self, *args, **kwargs):
         """Pack model artifacts into an espnet3 bundle.
+
+        Returns:
+            Path: Path to the packed model bundle directory.
 
         Examples:
             ```python
