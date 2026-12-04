@@ -7,7 +7,13 @@ import pytest
 import soundfile
 import torch
 
-from espnet2.bin.s2t_inference import Speech2Text, get_parser, inference, main
+from espnet2.bin.s2t_inference import (
+    Speech2Text,
+    _join_segment_texts,
+    get_parser,
+    inference,
+    main,
+)
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.s2t import S2TTask
 from espnet2.tasks.s2t_ctc import S2TTask as S2TCTCTask
@@ -950,5 +956,21 @@ def test_inference_ctc_only_decodes_every_utterance_whole(
     )
     assert sorted(text) == sorted(speeches)
     for key, speech in speeches.items():
-        expected = " ".join(t for _, _, t in reference.decode_long(speech))
+        expected = _join_segment_texts([t for _, _, t in reference.decode_long(speech)])
         assert text[key] == expected
+
+
+@pytest.mark.parametrize(
+    "segments, expected",
+    [
+        (["hello world", "how are you"], "hello world how are you"),
+        (["私は大学に", "行きました"], "私は大学に行きました"),
+        (["你好", "世界"], "你好世界"),
+        (["", "hello", "", "world"], "hello world"),
+        (["hello ", "world"], "hello world"),
+        (["single"], "single"),
+        ([], ""),
+    ],
+)
+def test_join_segment_texts(segments, expected):
+    assert _join_segment_texts(segments) == expected

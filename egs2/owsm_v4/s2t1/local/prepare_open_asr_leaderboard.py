@@ -8,8 +8,14 @@ Open ASR Leaderboard and writes standard ESPnet s2t1 Kaldi directories under
 
 Audio columns are kept undecoded in ``datasets`` and read with ``soundfile``
 (resampled to 16 kHz mono with ``librosa``) to avoid ``torchcodec`` build
-mismatches. For chunked datasets with session-level references
-(``Earnings22-Cleaned-AA-chunked``), each chunk is written as an utterance and
+mismatches.
+
+For chunked datasets with session-level references
+(``ArtificialAnalysis/Earnings22-Cleaned-AA-chunked``), the chunk metadata has
+no ``audio`` or transcript column: audio files are fetched from ``audio/*`` in
+the chunked repository via ``huggingface_hub.snapshot_download`` and parent
+session transcripts are loaded from ``ArtificialAnalysis/Earnings22-Cleaned-AA``
+(matching ``parent_id`` to ``id``). Each chunk is written as an utterance and
 ``utt2session`` / ``session_text`` are written alongside it so ``local/score.sh``
 merges chunk hypotheses per session before computing corpus WER.
 """
@@ -18,7 +24,7 @@ import argparse
 import io
 import re
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Union
 
 import librosa
 import numpy as np
@@ -53,15 +59,29 @@ DATASETS: List[Tuple[str, str, str, str, bool]] = [
     ),
 ]
 
+# Chunked datasets store audio files separately from metadata and hold full
+# session transcripts in a parent dataset repo: repo -> (parent_repo, audio_subdir)
+CHUNKED_PARENTS: Dict[str, Tuple[str, str]] = {
+    "ArtificialAnalysis/Earnings22-Cleaned-AA-chunked": (
+        "ArtificialAnalysis/Earnings22-Cleaned-AA",
+        "audio",
+    ),
+}
+
 
 def sanitize_id(text: str) -> str:
     """Replace characters unsafe in Kaldi utterance/speaker IDs."""
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", str(text)).strip("_") or "utt"
 
 
-def read_audio_16k(audio: dict) -> np.ndarray:
-    """Decode an undecoded Hugging Face Audio dict into a 16 kHz mono float32 array."""
-    src = io.BytesIO(audio["bytes"]) if audio.get("bytes") else audio["path"]
+def read_audio_16k(audio: Union[dict, str, Path]) -> np.ndarray:
+    """Read an undecoded Hugging Face Audio dict or path as 16 kHz mono float32."""
+    if isinstance(audio, dict):
+        src: Union[io.BytesIO, str, Path] = (
+            io.BytesIO(audio["bytes"]) if audio.get("bytes") else audio["path"]
+        )
+    else:
+        src = audio
     wav, sr = soundfile.read(src, dtype="float32", always_2d=True)
     wav = wav.mean(axis=1)
     if sr != 16000:
@@ -71,66 +91,105 @@ def read_audio_16k(audio: dict) -> np.ndarray:
 
 def get_text_field(row: dict) -> str:
     """Extract the reference transcript string from a leaderboard dataset row."""
-    for key in ("text", "transcription", "sentence", "normalized_text"):
+    for key in ("text", "sentence", "normalized_text", "transcript", "transcription"):
         val = row.get(key)
         if isinstance(val, str):
             return " ".join(val.split())
     return ""
 
 
-def prepare_dataset(
+def is_target_text_in_range(ref: str, normalizer=None) -> bool:
+    """Match Open ASR Leaderboard filtering (drop empty / ignored segments)."""
+    text = normalizer(ref) if normalizer is not None else ref
+    stripped = text.strip()
+    return stripped != "" and stripped != "ignore time segment in scoring"
+
+
+def prepare_chunked_dataset(
     name: str,
     repo: str,
-    config: str,
     split: str,
-    is_chunked: bool,
     output_dir: Path,
     audio_dir: Path,
     normalizer=None,
 ) -> None:
-    """Prepare one Open ASR Leaderboard dataset in Kaldi format."""
-    from datasets import Audio, load_dataset
+    """Prepare a chunked dataset whose audio and parent transcripts live separately."""
+    from datasets import load_dataset
+    from huggingface_hub import snapshot_download
+
+    if repo not in CHUNKED_PARENTS:
+        raise ValueError(f"No parent dataset configured for chunked repo: {repo}")
+    parent_repo, audio_subdir = CHUNKED_PARENTS[repo]
+
+    parent_ds = load_dataset(parent_repo, split=split)
+    parent_text = {row["id"]: get_text_field(row) for row in parent_ds}
+
+    ds = load_dataset(repo, split=split)
+    missing = sorted(set(ds["parent_id"]) - set(parent_text))
+    if missing:
+        raise ValueError(
+            f"No transcript found in {parent_repo} for parent id(s) {missing}."
+        )
+
+    audio_root = Path(
+        snapshot_download(
+            repo_id=repo,
+            repo_type="dataset",
+            allow_patterns=[f"{audio_subdir}/*"],
+        )
+    )
 
     data_dir = output_dir / f"openasr_{name}"
     wav_dir = audio_dir / f"openasr_{name}"
     data_dir.mkdir(parents=True, exist_ok=True)
     wav_dir.mkdir(parents=True, exist_ok=True)
 
-    load_kwargs = {"split": split}
-    if config:
-        ds = load_dataset(repo, config, **load_kwargs)
-    else:
-        ds = load_dataset(repo, **load_kwargs)
-    ds = ds.cast_column("audio", Audio(decode=False))
-
     entries: List[Tuple[str, Path, str]] = []
     utt2session: List[Tuple[str, str, int]] = []
     session_text: Dict[str, str] = {}
 
     for idx, row in enumerate(ds):
-        ref = get_text_field(row)
-        if not ref:
-            continue
-        if normalizer is not None and not normalizer(ref).strip():
+        parent_id = row["parent_id"]
+        ref = parent_text[parent_id]
+        if not is_target_text_in_range(ref, normalizer=normalizer):
             continue
 
-        if is_chunked:
-            session_id = sanitize_id(
-                row.get("file_id", row.get("session_id", f"session_{idx}"))
+        session_id = sanitize_id(parent_id)
+        chunk_idx = int(row["chunk_index"])
+        utt_id = f"{session_id}_{chunk_idx:05d}"
+
+        src_audio = audio_root / audio_subdir / row["file_name"]
+        if not src_audio.is_file():
+            raise FileNotFoundError(
+                f"Expected chunk audio at {src_audio} for row {idx} ({utt_id})"
             )
-            chunk_idx = int(row.get("chunk_index", row.get("chunk_id", idx)))
-            utt_id = f"{session_id}_{chunk_idx:05d}"
-            utt2session.append((utt_id, session_id, chunk_idx))
-            session_text.setdefault(session_id, ref)
-        else:
-            utt_id = f"{name}_{idx:06d}"
 
         wav_path = (wav_dir / f"{utt_id}.flac").resolve()
         if not wav_path.is_file():
-            wav = read_audio_16k(row["audio"])
+            wav = read_audio_16k(src_audio)
             soundfile.write(str(wav_path), wav, 16000, format="FLAC")
-        entries.append((utt_id, wav_path, ref))
 
+        entries.append((utt_id, wav_path, ref))
+        utt2session.append((utt_id, session_id, chunk_idx))
+        session_text.setdefault(session_id, ref)
+
+    write_kaldi_dir(
+        data_dir, entries, utt2session=utt2session, session_text=session_text
+    )
+    print(
+        f"Prepared {data_dir}: {len(entries)} chunks across"
+        f" {len(session_text)} sessions",
+        flush=True,
+    )
+
+
+def write_kaldi_dir(
+    data_dir: Path,
+    entries: List[Tuple[str, Path, str]],
+    utt2session: List[Tuple[str, str, int]] = None,
+    session_text: Dict[str, str] = None,
+) -> None:
+    """Write standard ESPnet s2t1 Kaldi files (plus optional session metadata)."""
     entries.sort(key=lambda x: x[0])
 
     with (
@@ -149,7 +208,7 @@ def prepare_dataset(
             f_u2s.write(f"{utt_id} {utt_id}\n")
             f_s2u.write(f"{utt_id} {utt_id}\n")
 
-    if is_chunked:
+    if utt2session is not None and session_text is not None:
         utt2session.sort(key=lambda x: (x[1], x[2], x[0]))
         with (data_dir / "utt2session").open("w", encoding="utf-8") as f_u2sess:
             for utt_id, session_id, chunk_idx in utt2session:
@@ -158,6 +217,57 @@ def prepare_dataset(
             for session_id in sorted(session_text):
                 f_stext.write(f"{session_id} {session_text[session_id]}\n")
 
+
+def prepare_dataset(
+    name: str,
+    repo: str,
+    config: str,
+    split: str,
+    is_chunked: bool,
+    output_dir: Path,
+    audio_dir: Path,
+    normalizer=None,
+) -> None:
+    """Prepare one Open ASR Leaderboard dataset in Kaldi format."""
+    if is_chunked:
+        prepare_chunked_dataset(
+            name=name,
+            repo=repo,
+            split=split,
+            output_dir=output_dir,
+            audio_dir=audio_dir,
+            normalizer=normalizer,
+        )
+        return
+
+    from datasets import Audio, load_dataset
+
+    data_dir = output_dir / f"openasr_{name}"
+    wav_dir = audio_dir / f"openasr_{name}"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    wav_dir.mkdir(parents=True, exist_ok=True)
+
+    load_kwargs = {"split": split}
+    if config:
+        ds = load_dataset(repo, config, **load_kwargs)
+    else:
+        ds = load_dataset(repo, **load_kwargs)
+    ds = ds.cast_column("audio", Audio(decode=False))
+
+    entries: List[Tuple[str, Path, str]] = []
+    for idx, row in enumerate(ds):
+        ref = get_text_field(row)
+        if not is_target_text_in_range(ref, normalizer=normalizer):
+            continue
+
+        utt_id = f"{name}_{idx:06d}"
+        wav_path = (wav_dir / f"{utt_id}.flac").resolve()
+        if not wav_path.is_file():
+            wav = read_audio_16k(row["audio"])
+            soundfile.write(str(wav_path), wav, 16000, format="FLAC")
+        entries.append((utt_id, wav_path, ref))
+
+    write_kaldi_dir(data_dir, entries)
     print(f"Prepared {data_dir}: {len(entries)} utterances", flush=True)
 
 

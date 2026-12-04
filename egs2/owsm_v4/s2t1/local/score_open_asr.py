@@ -140,6 +140,15 @@ def main() -> None:
     parser.add_argument("--exp", type=Path, required=True, help="the s2t_exp directory")
     parser.add_argument("--data_feats", type=Path, default=Path("dump/raw"))
     parser.add_argument("--data_dir", type=Path, default=Path("data"))
+    parser.add_argument(
+        "--sets",
+        nargs="+",
+        default=list(OPENASR_PUBLIC_SETS),
+        help=(
+            "Decoded test set names to score with EnglishTextNormalizer"
+            " (default: the 7 public Open ASR Leaderboard sets)"
+        ),
+    )
     args = parser.parse_args()
 
     try:
@@ -153,9 +162,12 @@ def main() -> None:
         return
 
     normalizer = EnglishTextNormalizer()
+    target_sets = set(args.sets)
     tables = {}
     for hyp_file in sorted(args.exp.glob("*/*/text_nospecial")):
         set_dir = hyp_file.parent
+        if set_dir.name not in target_sets:
+            continue
         ref_file = args.data_feats / set_dir.name / "text"
         if not ref_file.is_file():
             continue
