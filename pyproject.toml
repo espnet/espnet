@@ -227,8 +227,18 @@ st = [
   "sacrebleu>=2.0.0",
 ]
 
+# espnet2/s2t and espnet3/systems/esp2_s2t (OWSM and Whisper-style S2T),
+# plus the egs3 recipes built on them. Whisper models also need ESPnet's own
+# whisper package, which tools/installers/install_whisper.sh installs.
 s2t = [
   "editdistance",
+  # egs3 recipes read their splits as Lhotse CutSets.
+  "lhotse",
+  # espnet3/systems/esp2_s2t/metrics: cpWER over speaker permutations, and DER.
+  # meeteval is published only as source code, and its C++ extension does not
+  # compile with MSVC, so it is not installed on Windows.
+  "meeteval; sys_platform != 'win32'",
+  "pyannote.metrics",
 ]
 
 spk = [
