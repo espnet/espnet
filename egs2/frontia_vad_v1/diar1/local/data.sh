@@ -62,8 +62,11 @@ unpacked() {
         rm -rf "downloads/.unpacking_${name}"
         mkdir -p "downloads/.unpacking_${name}"
         log "Unpacking ${members} from ${archive} into downloads/" >&2
-        tar xzf "${archive}" -C "downloads/.unpacking_${name}" --wildcards "${members}"
-        mv "downloads/.unpacking_${name}/${name}" "downloads/${name}"
+        # this runs inside $(...), where bash does not apply set -e: check each step
+        tar xzf "${archive}" -C "downloads/.unpacking_${name}" --wildcards "${members}" \
+            || { log "Unpacking ${archive} failed" >&2; exit 1; }
+        mv "downloads/.unpacking_${name}/${name}" "downloads/${name}" \
+            || { log "Moving the unpacked ${name} into downloads/ failed" >&2; exit 1; }
         rm -rf "downloads/.unpacking_${name}"
     fi
     echo "downloads/${name}"
@@ -196,7 +199,12 @@ if [ -n "${MUSAN}" ] || [ -n "${CHIME3_BACKGROUND}" ]; then
         > data/noise.scp
     log "data/noise.scp: $(wc -l < data/noise.scp) noise files"
 else
-    log "MUSAN and CHIME3_BACKGROUND unset in db.sh: no data/noise.scp"
+    # conf/train.yaml reads data/noise.scp; training would fail at its start.
+    log "Error: MUSAN and CHIME3_BACKGROUND are both unset in db.sh, so there is"
+    log "no data/noise.scp for conf/train.yaml (noise_scp). Set either in db.sh,"
+    log "or remove noise_scp, noise_apply_prob and noise_db_range from the"
+    log "training config to train without noise augmentation."
+    exit 1
 fi
 
 log "Successfully finished. [elapsed=${SECONDS}s]"

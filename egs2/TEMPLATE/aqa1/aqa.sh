@@ -41,6 +41,7 @@ gpu_inference=false  # Whether to perform gpu decoding.
 dumpdir=dump         # Directory to dump features.
 expdir=exp           # Directory to save experiments.
 python=python3       # Specify python to execute espnet commands.
+split_by_length=true # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 
 # Data preparation related
 local_data_opts="" # Options to be passed to local/data.sh.
@@ -98,6 +99,7 @@ text_fold_length=150     # fold_length for reference text.
 
 # Upload model related
 hf_repo=
+hf_license=
 
 help_message=$(cat << EOF
 Usage: $0 --train-set "<train_set_name>" --valid-set "<valid_set_name>" --test_sets "<test_set_names>"
@@ -117,6 +119,7 @@ Common options (all configuration variables above can be set with --name value):
     --local_data_opts            Arguments for local/data.sh
     --dumpdir / --expdir         Data/experiment roots (${dumpdir}/${expdir})
     --python                    Python interpreter (${python})
+    --split_by_length           Split collect-stats and inference jobs by length (${split_by_length})
     --ngpu / --num_nodes         Training GPUs/nodes (${ngpu}/${num_nodes})
     --nj / --inference_nj        Statistics/inference jobs (${nj}/${inference_nj})
     --gpu_inference              Use a GPU for inference (${gpu_inference})
@@ -137,6 +140,7 @@ Common options (all configuration variables above can be set with --name value):
     --download_model            Model Zoo tag for inference
     --sys_info                  Utterance-to-system mapping for system scoring
     --hf_repo                   Hugging Face repository for upload
+    --hf_license                Hugging Face license identifier for the model card
 See the configuration section at the top of this script for tokenization options
 and their defaults (nbpe, bpemode, bpe_nlsyms, cleaner, nlsyms_txt, etc.).
 EOF
@@ -475,7 +479,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         key_file="${_valid_dir}/${_scp}"
         split_scps=""
@@ -483,7 +488,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         log "Generate '${aqa_stats_dir}/run.sh'. You can resume the process from stage 6 using this script"
         mkdir -p "${aqa_stats_dir}"; echo "${run_args} --stage 6 \"\$@\"; exit \$?" > "${aqa_stats_dir}/run.sh"; chmod +x "${aqa_stats_dir}/run.sh"
@@ -676,7 +682,8 @@ if ! "${skip_eval}"; then
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
             # shellcheck disable=SC2086
-            utils/split_scp.pl "${key_file}" ${split_scps}
+            scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+                "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
             log "Decoding started... log: '${_logdir}/aqa_inference.*.log'"
 
@@ -702,7 +709,7 @@ if ! "${skip_eval}"; then
             # shellcheck disable=SC2068
             for n in $(seq "${_nj}"); do
                 cat "${_logdir}"/output.${n}/metric.scp || exit 1
-            done > "${_dir}/metric.scp"
+            done | LC_ALL=C sort -k1 > "${_dir}/metric.scp"
         done
     fi
 
@@ -767,6 +774,9 @@ if [ ${stage} -le 11 ] && [ ${stop_stage} -ge 11 ] && ! "${skip_upload}"; then
     log "Stage 11: Uploading to hugging face: ${hf_repo}"
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#132-espnet2-recipes" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
 
     if [ -e "${packed_model}" ]; then

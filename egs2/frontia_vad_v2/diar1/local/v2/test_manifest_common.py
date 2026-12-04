@@ -32,6 +32,9 @@ from manifest_common import licence_accepted, licence_id  # noqa: E402
         ("http://creativecommons.org/licenses/by-nc-nd/3.0/", "CC-BY-NC-ND-3.0"),
         ("http://creativecommons.org/publicdomain/mark/1.0/", "PDM-1.0"),
         ("CC BY-SA 4.0", "CC-BY-SA-4.0"),
+        ("Creative Commons Attribution No Derivatives 4.0", "CC-BY-ND-4.0"),
+        ("Creative Commons Attribution Non Commercial", "CC-BY-NC"),
+        ("Creative Commons Attribution NonCommercial-ShareAlike", "CC-BY-NC-SA"),
         ("© 2026 Luis und Steffen", ""),
     ],
 )
@@ -50,6 +53,10 @@ def test_licence_id(text, want):
         ("CC-BY-SA-4.0", False),
         ("CC-BY-NC-4.0", False),
         ("CC-BY-ND-4.0", False),
+        ("CC-BY-SA", False),
+        ("CC-BY-NC", False),
+        ("CC-BY-ND", False),
+        ("CC-BY-NC-SA", False),
         ("", False),
     ],
 )

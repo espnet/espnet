@@ -455,7 +455,8 @@ def edges(hyp, ref):
     """Onset/offset deltas (label - reference) and uncovered reference speech.
 
     Deltas of the reference segments that labels overlap, and the share of
-    reference speech no label overlaps.
+    reference speech no label overlaps. Deltas are "N/A" when no label
+    overlaps any reference segment.
     """
     on, off, uncovered, total = [], [], 0.0, 0.0
     for rid, rsegs in ref.items():
@@ -470,6 +471,8 @@ def edges(hyp, ref):
             off.append(ov[-1][1] - re_)
 
     def pct(v):
+        if not v:
+            return "N/A"
         return " / ".join(f"{np.percentile(v, q) * 1000:+.0f}" for q in (10, 50, 90))
 
     return pct(on), pct(off), 100 * uncovered / total

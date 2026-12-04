@@ -1042,6 +1042,14 @@ def commonvoice(root, writers, shard: int, nshards: int):
         )
 
 
+def _cv_check_listed(tar, meta_name: str, clip: str, unlisted: set):
+    """Raise if `clip` was passed over as unlisted before `meta_name` listed it."""
+    if clip in unlisted:
+        raise RuntimeError(
+            f"{tar.name}: clip {clip} read before {meta_name}, which lists it"
+        )
+
+
 def prepare_cv_archive(tar, writers, shard: int, nshards: int):
     """One Common Voice archive (Scripted or Spontaneous); see commonvoice()."""
     state = {"locale": None, "meta": False}
@@ -1055,6 +1063,9 @@ def prepare_cv_archive(tar, writers, shard: int, nshards: int):
         return m.group(1) if m else None
 
     test_clips = set()  # Scripted: the clips of test.tsv, kept out of training
+    # clips written, and clips not written because no metadata row listed them:
+    # metadata read after either is an archive member order this reader rejects
+    written, unlisted = set(), set()
 
     def is_meta(name):
         return (
@@ -1069,6 +1080,10 @@ def prepare_cv_archive(tar, writers, shard: int, nshards: int):
             for r in tsv_rows(data):
                 if r.get("path"):
                     clip = r["path"].rsplit("/", 1)[-1]
+                    if clip in written:
+                        raise RuntimeError(
+                            f"{tar.name}: test clip {clip} written before {name}"
+                        )
                     test_clips.add(clip)
                     rows.pop(clip, None)
             return
@@ -1081,10 +1096,12 @@ def prepare_cv_archive(tar, writers, shard: int, nshards: int):
                     continue
                 text = cv_sps_text(r.get("transcription"))
                 if text:
+                    _cv_check_listed(tar, name, r["audio_file"], unlisted)
                     rows[r["audio_file"]] = (r["client_id"], text)
             elif r.get("path") and r.get("sentence"):
                 clip = r["path"].rsplit("/", 1)[-1]
                 if clip not in test_clips:
+                    _cv_check_listed(tar, name, clip, unlisted)
                     rows[clip] = (r["client_id"], r["sentence"])
 
     class Unsupported(Exception):
@@ -1102,9 +1119,13 @@ def prepare_cv_archive(tar, writers, shard: int, nshards: int):
             return None
         if not state["meta"]:
             return PENDING
-        return clip if clip in rows else None
+        if clip not in rows:
+            unlisted.add(clip)
+            return None
+        return clip
 
     def process(name, clip, read):
+        written.add(clip)
         client, text = rows[clip]
         code = CV_LANGS[state["locale"]]
         kind = "sps" if "/audios/" in name else "scs"

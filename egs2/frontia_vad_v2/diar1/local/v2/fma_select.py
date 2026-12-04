@@ -13,8 +13,9 @@ A track is accepted when its licence is CC BY (1.0-4.0), CC0 or the Public Domai
 Domain / Sound Recording Common Law Protection" (the composition is public domain, the
 recording is not), and none of its copyright notes names a more restrictive licence (NC,
 ND, SA, Sampling+): e.g. WFMU tracks labelled CC BY 4.0 whose copyright reads "by-nc-sa
-3.0 US" are dropped. NC, ND, SA, Sampling+, the Free Art License and unknown licences are
-dropped. Singing is speech: may_have_vocals = 0 only for genre_top "Instrumental", a
+3.0 US" are dropped. A track with no raw_tracks.csv row is dropped (its copyright notes
+cannot be checked). NC, ND, SA, Sampling+, the Free Art License and unknown licences
+are dropped. Singing is speech: may_have_vocals = 0 only for genre_top "Instrumental", a
 track tag naming instrumental music, or the uploader's instrumental flag.
 
 With --full_zip_url, the size and CRC32 of each accepted track in fma_full.zip are read
@@ -69,6 +70,9 @@ COMMON_LAW = re.compile(r"common law", re.I)
 
 
 def decide(t, raw):
+    if not raw:
+        # no raw_tracks.csv row: its copyright notes cannot be checked
+        return 0, "no raw_tracks.csv row", ""
     lic = t.get("track.license", "")
     cls = licence_class(lic)
     if cls not in ("BY", "PD/CC0"):
@@ -111,17 +115,19 @@ def main():
             info = {i.filename: (i.file_size, i.CRC) for i in z.infolist()}
         print(f"fma_full.zip: {len(info)} members in its central directory")
     raws = raw_tracks(a.meta_zip)
-    n = acc = 0
+    n = acc = joined = 0
     hours = acc_h = acc_bytes = 0.0
     reasons = {}
     with a.out.open("w") as f:
         f.write(
             "track_id\tmember\taccepted\treason\tlicence\tlicence_class\tlicence_url\t"
-            "copyright_c\tcopyright_p\tgenre_top\tmay_have_vocals\tduration_s\tsize_bytes\t"
+            "copyright_c\tcopyright_p\tgenre_top\tmay_have_vocals\tduration_s\t"
+            "size_bytes\t"
             "crc32\tartist\ttitle\turl\n"
         )
         for t in tracks(a.meta_zip):
             raw = raws.get(t["track_id"], {})
+            joined += bool(raw)
             ok, why, cls = decide(t, raw)
             m = member(t["track_id"])
             size, crc = info.get(m, ("", ""))
@@ -166,8 +172,7 @@ def main():
         print(f"  {v:7d}  {k}")
     if not n or not hours:
         raise SystemExit("no track with a duration: tracks.csv was not read correctly")
-    joined = sum(1 for k in raws)
-    print(f"raw_tracks.csv: {joined} rows joined by track_id")
+    print(f"raw_tracks.csv: {joined} of {len(raws)} rows joined to a track by track_id")
     if not joined:
         raise SystemExit(
             "raw_tracks.csv gave no rows: copyright notes cannot be checked"

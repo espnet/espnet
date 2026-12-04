@@ -40,6 +40,7 @@ gpu_inference=false  # Whether to perform gpu decoding.
 dumpdir=dump         # Directory to dump features.
 expdir=exp           # Directory to save experiments.
 python=python3       # Specify python to execute espnet commands.
+split_by_length=true # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 
 # Data preparation related
 local_data_opts="" # Options to be passed to local/data.sh.
@@ -87,6 +88,7 @@ audio_fold_length=256000 # fold_length for audio data.
 
 # Upload model related
 hf_repo=
+hf_license=
 
 help_message=$(cat << EOF
 Usage: $0 --train-set "<train_set_name>" --valid-set "<valid_set_name>" --test_sets "<test_set_names>" --srctexts "<srctexts>"
@@ -107,6 +109,7 @@ Options:
     --dumpdir        # Directory to dump features (default="${dumpdir}").
     --expdir         # Directory to save experiments (default="${expdir}").
     --python         # Specify python to execute espnet commands (default="${python}").
+    --split_by_length # Split collect-stats and inference jobs by total utt2num_samples, not line count (default="${split_by_length}").
 
     # Data prep related
     --local_data_opts # Options to be passed to local/data.sh (default="${local_data_opts}").
@@ -154,6 +157,7 @@ Options:
 
     # Upload model related
     ---hf_repo          # Huggingface model tag for huggingface model upload
+    --hf_license        # Hugging Face license identifier for the model card (default="${hf_license}").
 EOF
 )
 
@@ -335,7 +339,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         key_file="${_valid_dir}/${_scp}"
         split_scps=""
@@ -343,7 +348,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${codec_stats_dir}/run.sh'. You can resume the process from stage 4 using this script"
@@ -498,7 +504,8 @@ if ! "${skip_eval}"; then
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
             # shellcheck disable=SC2086
-            utils/split_scp.pl "${key_file}" ${split_scps}
+            scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+                "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
             # 2. Submit decoding jobs
             log "Decoding started... log: '${_logdir}/codec_inference.*.log'"
@@ -624,6 +631,9 @@ if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ] && ! "${skip_upload}"; then
     log "Stage 9: Uploading to hugging face: ${hf_repo}"
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
 
     # Upload model to hugging face

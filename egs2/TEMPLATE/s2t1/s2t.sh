@@ -41,6 +41,7 @@ gpu_inference=false     # Whether to perform gpu decoding.
 dumpdir=dump            # Directory to dump features.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands.
+split_by_length=true    # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 s2t_ctc=false           # Whether to use s2t (default) or s2t_ctc for S2T Task
 
 # Data preparation related
@@ -111,6 +112,7 @@ num_inf=    # Number of inferences output by the model
 
 # Upload model related
 hf_repo=
+hf_license=
 
 # Decoding related
 use_streaming=false # Whether to use streaming decoding
@@ -162,6 +164,8 @@ Options:
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --eval_valid_set     # Run decoding for the validation set (default="${eval_valid_set}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
@@ -171,6 +175,7 @@ Options:
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
+    --split_by_length    # Split collect-stats and inference jobs by total utt2num_samples, not line count (default="${split_by_length}").
     --s2t_ctc            # Whether to use s2t or s2t_ctc for S2T Task (default="${s2t_ctc}").
 
     # Data preparation related
@@ -1204,7 +1209,8 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
         split_scps+=" ${_logdir}/train.${n}.scp"
     done
     # shellcheck disable=SC2086
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     key_file="${_s2t_valid_dir}/${_scp}"
     split_scps=""
@@ -1212,7 +1218,8 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
         split_scps+=" ${_logdir}/valid.${n}.scp"
     done
     # shellcheck disable=SC2086
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     # 2. Generate run.sh
     log "Generate '${s2t_stats_dir}/run.sh'. You can resume the process from stage 10 using this script"
@@ -1549,7 +1556,8 @@ if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ] && ! [[ " ${skip_stages} " =~
             split_scps+=" ${_logdir}/keys.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         # 2. Submit decoding jobs
         log "Decoding started... log: '${_logdir}/s2t_inference.*.log'"
@@ -1700,6 +1708,9 @@ fi
 if [ ${stage} -le 15 ] && [ ${stop_stage} -ge 15 ] && ! [[ " ${skip_stages} " =~ [[:space:]]15[[:space:]] ]]; then
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
     log "Stage 15: Upload model to HuggingFace: ${hf_repo}"
 

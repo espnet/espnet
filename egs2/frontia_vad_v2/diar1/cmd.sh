@@ -28,7 +28,7 @@
 
 
 # Select the backend used by run.sh from "local", "stdout", "sge", "slurm", or "ssh"
-cmd_backend=${CMD_BACKEND:-local}  # or set CMD_BACKEND in the environment
+cmd_backend='local'
 
 # Local machine, without any Job scheduling system
 if [ "${cmd_backend}" = local ]; then
@@ -66,12 +66,10 @@ elif [ "${cmd_backend}" = sge ]; then
 # "qsub" (Torque/PBS.)
 elif [ "${cmd_backend}" = pbs ]; then
     # The default setting is written in conf/pbs.conf.
-    # Stages are split into many small array tasks; at most 64 CPU tasks and 8 GPU
-    # tasks of an array run at once (PBS Professional max_run_subjobs).
 
-    export train_cmd="pbs.pl --max-jobs-run 64"
-    export cuda_cmd="pbs.pl --max-jobs-run 8"
-    export decode_cmd="pbs.pl --max-jobs-run 64"
+    export train_cmd="pbs.pl"
+    export cuda_cmd="pbs.pl"
+    export decode_cmd="pbs.pl"
 
 
 # "sbatch" (Slurm)
@@ -82,10 +80,9 @@ elif [ "${cmd_backend}" = slurm ]; then
     # You can use "--gpu * " by default for slurm and it is interpreted as "--gres gpu:*"
     # The devices are allocated exclusively using "${CUDA_VISIBLE_DEVICES}".
 
-    # At most 64 CPU tasks and 8 GPU tasks of an array run at once (array %N).
-    export train_cmd="slurm.pl --max-jobs-run 64"
-    export cuda_cmd="slurm.pl --max-jobs-run 8"
-    export decode_cmd="slurm.pl --max-jobs-run 64"
+    export train_cmd="slurm.pl"
+    export cuda_cmd="slurm.pl"
+    export decode_cmd="slurm.pl"
 
 elif [ "${cmd_backend}" = ssh ]; then
     # You have to create ".queue/machines" to specify the host to execute jobs.

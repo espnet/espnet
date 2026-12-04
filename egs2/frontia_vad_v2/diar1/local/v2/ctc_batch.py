@@ -377,30 +377,34 @@ def align_batched(
         poster = threading.Thread(target=post, args=(pool,))
         poster.start()
         pending, queued = [], 0
-        while True:
-            t0 = time.perf_counter()
-            item = inq.get()
-            spent["read_wait"] += time.perf_counter() - t0
-            if item is None:
-                break
-            rid, words, lang_sym, audio, error = item
-            if error is not None:
-                results[rid] = (None, None, error)
-                continue
-            rate, x = audio
-            if rate != aligner.fs:
-                results[rid] = (None, None, f"rate {rate} is not {aligner.fs}")
-                continue
-            bufs, covered = geometry.buffers(np.asarray(x, dtype=np.float32))
-            lang_id = aligner.token_list.index(lang_sym)
-            pending.append((rid, words, lang_id, bufs, covered))
-            queued += len(bufs)
-            if queued >= per_batch:
-                flush(pending)
-                pending, queued = [], 0
-        flush(pending)
-        postq.put(None)
-        poster.join()
+        try:
+            while True:
+                t0 = time.perf_counter()
+                item = inq.get()
+                spent["read_wait"] += time.perf_counter() - t0
+                if item is None:
+                    break
+                rid, words, lang_sym, audio, error = item
+                if error is not None:
+                    results[rid] = (None, None, error)
+                    continue
+                rate, x = audio
+                if rate != aligner.fs:
+                    results[rid] = (None, None, f"rate {rate} is not {aligner.fs}")
+                    continue
+                bufs, covered = geometry.buffers(np.asarray(x, dtype=np.float32))
+                lang_id = aligner.token_list.index(lang_sym)
+                pending.append((rid, words, lang_id, bufs, covered))
+                queued += len(bufs)
+                if queued >= per_batch:
+                    flush(pending)
+                    pending, queued = [], 0
+            flush(pending)
+        finally:
+            # also when encoding raises: the poster drains the queued batches
+            # and stops, so the process can exit with the error
+            postq.put(None)
+            poster.join()
         t0 = time.perf_counter()
         for f in futures:
             rid, segments, tokens, error, dp = f.result()

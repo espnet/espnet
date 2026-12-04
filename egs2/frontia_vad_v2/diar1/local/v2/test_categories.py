@@ -366,3 +366,27 @@ def test_alignment_tags_go_into_categories(tmp_path):
         ("vocal/laughter", 1, 16000),
     ]
     assert cat.check(d, cat.load_map(MAPS / "v2x.yaml"))
+
+
+@pytest.mark.parametrize("rate", [8000, 44100, 48000])
+def test_clip_category_spans_the_resampled_clip(tmp_path, rate):
+    # the class of a whole clip ends at the clip's end whatever its input rate
+    d = tmp_path / str(rate)
+    w = VadDumpWriter(d, "toy", "meeting", "H", "CC0")
+    x = np.random.default_rng(0).standard_normal(3 * rate) * 0.01
+    w.add("cough", x, rate, negative_type="cough")
+    w.close()
+    segs, lengths = cat.read_categories(d / "categories_rttm")
+    assert [(s.start, s.end, s.category) for s in segs] == [(0, 3 * FS, "vocal/cough")]
+
+
+def test_pack_member_labels_stay_in_the_member(tmp_path):
+    # an annotation past a packed clip's end must not reach into the next clip
+    d = tmp_path / "p"
+    w = VadDumpWriter(d, "toy", "meeting", "H", "CC0", pack_seconds=30)
+    w.add("a", noise(10), FS, speech=[(9.0, 11.0)])
+    w.add("b", noise(10, 1), FS, negative_type="cough")
+    w.close()
+    segs, _ = cat.read_categories(d / "categories_rttm")
+    speech = [(s.start, s.end) for s in segs if s.category.startswith("speech/")]
+    assert speech == [(9 * FS, 10 * FS)]

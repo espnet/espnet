@@ -38,6 +38,7 @@ inference_nj=4      # The number of parallel jobs in decoding.
 gpu_inference=false  # Whether to perform gpu decoding.
 expdir=exp           # Directory to save experiments.
 python=python3       # Specify python to execute espnet commands
+split_by_length=true # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 use_lightning=false     # Whether to use pytorch lightning trainer for training.
 
 # Data preparation related
@@ -71,6 +72,7 @@ inference_tag=    # Suffix to the inference dir for cls model inference
 output_all_probabilities=true
 
 hf_repo=        # Huggingface repo name
+hf_license=    # Huggingface license identifier for the model card
 
 # [Task dependent] Set the datadir name created by local/data.sh
 train_set=       # Name of training set.
@@ -97,6 +99,7 @@ Options:
     --dumpdir        # Directory to dump features (default="${dumpdir}").
     --expdir         # Directory to save experiments (default="${expdir}").
     --python         # Specify python to execute espnet commands (default="${python}").
+    --split_by_length # Split collect-stats and inference jobs by total utt2num_samples, not line count (default="${split_by_length}").
     --use_lightning # Whether to use pytorch lightning trainer for training (default="${use_lightning}").
     # Data preparation related
     --local_data_opts # The options given to local/data.sh (default="${local_data_opts}").
@@ -124,6 +127,7 @@ Options:
     --output_all_probabilities # Output all probabilities in the inference stage (default="${output_all_probabilities}").
     # Huggingface related
     --hf_repo        # Huggingface repo name (default="${hf_repo}").
+    --hf_license     # Hugging Face license identifier for the model card (default="${hf_license}").
     # [Task dependent] Set the datadir name created by local/data.sh
     --train_set               # Name of training set (required).
     --valid_set               # Name of development set (required).
@@ -314,7 +318,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         key_file="${_cls_valid_dir}/${_scp}"
         split_scps=""
@@ -322,7 +327,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${cls_stats_dir}/run.sh'. You can resume the process from stage 4 using this script"
@@ -509,7 +515,8 @@ if ! "${skip_eval}"; then
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
             # shellcheck disable=SC2086
-            utils/split_scp.pl "${key_file}" ${split_scps}
+            scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+                "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
             # 2. Submit inference jobs
             log "cls inference started... log: '${_logdir}/cls_inference.*.log'"
@@ -580,6 +587,9 @@ if ! "${skip_upload}"; then
         log "Stage 10: Upload to huggingface"
         [ -z "${hf_repo}" ] && \
             log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+        exit 1
+        [ -z "${hf_license}" ] && \
+            log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
         exit 1
         if [ ! -f "${packed_model}" ]; then
             log "ERROR: ${packed_model} does not exist. Please run previous stage first."

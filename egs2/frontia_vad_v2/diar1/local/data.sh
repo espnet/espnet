@@ -117,9 +117,12 @@ if adapters.ADAPTERS[c].directory})))")
 
 if [ ${stage} -le 0 ] && [ ${stop_stage} -ge 0 ]; then
     log "Stage 0: download into ${VAD_CORPORA}: ${directories}"
-    # libriheavy holds the transcripts of librilight
+    # libriheavy holds the transcripts of librilight; fuss reads the FSD50K labels
+    # (FSD50K.ground_truth.zip of fsd50k)
     extra=""
     [[ ",${directories}," == *",librilight,"* ]] && extra=",libriheavy"
+    [[ ",${directories}," == *",fuss,"* && ",${directories}," != *",fsd50k,"* ]] &&
+        extra+=",fsd50k"
     python3 ${v2}/download.py --root "${VAD_CORPORA}" \
         --corpora "${directories}${extra}" --jobs ${download_jobs}
 fi
@@ -130,8 +133,18 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
     # every MUSAN file; v2's list is stage 2's, with the per-file licence filter,
     # so the v1 list is put back or removed here (run after stage 2, it replaced
     # the filtered list for the v2-v2.2 trainings)
-    [ -e data/noise.scp ] && mv data/noise.scp data/noise.scp.stage2
-    local/data_v1.sh --corpora "${v1_train},${v1_test}" --splits train,dev,eval
+    # data/noise.scp.stage2 already there: an earlier stage 1 failed before putting it
+    # back, and data/noise.scp is that run's v1 list
+    if [ -e data/noise.scp.stage2 ]; then
+        rm -f data/noise.scp
+    elif [ -e data/noise.scp ]; then
+        mv data/noise.scp data/noise.scp.stage2
+    fi
+    if ! local/data_v1.sh --corpora "${v1_train},${v1_test}" --splits train,dev,eval; then
+        rm -f data/noise.scp
+        [ -e data/noise.scp.stage2 ] && mv data/noise.scp.stage2 data/noise.scp
+        exit 1
+    fi
     rm -f data/noise.scp
     [ -e data/noise.scp.stage2 ] && mv data/noise.scp.stage2 data/noise.scp
     declare -A licence=(

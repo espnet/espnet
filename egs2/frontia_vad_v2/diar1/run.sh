@@ -5,14 +5,14 @@
 #
 #   ./run.sh                    data preparation (local/data.sh), then diar.sh
 #   ./run.sh --stage 4          training and evaluation only
-#   CMD_BACKEND=pbs ./run.sh --stage 4 --stop_stage 4 --nj 512 --split_by_length true \
+# On a cluster (cmd_backend and the caps on running tasks set in cmd.sh; README):
+#   ./run.sh --stage 4 --stop_stage 4 --nj 512 --split_by_length true \
 #       --stats_args "--batch_size 1 --num_workers 28"
-#                               statistics on a cluster: many small tasks (cmd.sh,
-#                               conf/pbs.conf with a cap on running tasks; README)
-#   CMD_BACKEND=pbs local/data.sh --stage 3 --stop_stage 4 --prep_tasks 256 --align_tasks 64
-#                               data preparation on a cluster (corpus and GPU tasks)
-#   CMD_BACKEND=pbs ./run.sh --stage 6 --inference_nj 64 --split_by_length true --diar_tag ...
-#                               inference and scoring of the test sets on a cluster
+#                               statistics: many small tasks
+#   local/data.sh --stage 3 --stop_stage 4 --prep_tasks 256 --align_tasks 64
+#                               data preparation (corpus and GPU tasks)
+#   ./run.sh --stage 6 --inference_nj 64 --split_by_length true --diar_tag ...
+#                               inference and scoring of the test sets
 #                               (at most 8 GPU tasks at once: --inference_max_jobs_run 8)
 #   ./run.sh --stage 5 --stop_stage 5 --ngpu 4 \
 #       --diar_config conf/tuning/train_dualmode_v2_lr1e-3.yaml \
@@ -60,7 +60,7 @@ diar_opts=(
     --diar_config conf/train.yaml
     --diar_tag train
     --inference_config conf/decode.yaml
-    --inference_max_jobs_run 8   # GPU inference tasks at once (also cuda_cmd's cap in cmd.sh)
+    --inference_max_jobs_run 8   # GPU inference tasks at once
     --skip_dumped true
 )
 
@@ -69,7 +69,7 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
 fi
 if [ ${stage} -le 2 ] && [ ${stop_stage} -ge 2 ]; then
     # dumps the test sets; train and dev are marked done by local/data.sh
-    ./diar.sh "${diar_opts[@]}" --stage 2 --stop_stage 2
+    ./diar.sh "${diar_opts[@]}" ${diar_extra[@]+"${diar_extra[@]}"} --stage 2 --stop_stage 2
 fi
 if [ ${stop_stage} -ge 4 ]; then
     # statistics (4), training (5), inference and scoring (6-8) of diar.sh

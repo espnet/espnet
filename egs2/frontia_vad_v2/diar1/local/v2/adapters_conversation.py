@@ -760,6 +760,8 @@ def openyap(root, writers, shard: int, nshards: int):
     """
     root = Path(root)
     tops = sorted(p for p in root.iterdir() if p.is_dir()) or [root]
+    if (root / "conversations").is_dir() or (root / "parts").is_dir():
+        tops = [root] + tops  # root holds them directly, not under a wrapper dir
     i = -1
     seen = set()
     for top in tops:

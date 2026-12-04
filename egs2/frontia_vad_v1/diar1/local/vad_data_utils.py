@@ -71,8 +71,8 @@ def write_vad_dir(
         out_dir: Output data directory.
         recordings: rec-id -> wav.scp entry (a path or a command ending in "|").
         speech: rec-id -> merged speech intervals in seconds. Recordings with
-            no speech at all are skipped: diar.sh would give them a label with
-            zero speakers.
+            no speech left at the 10 ms resolution of segments are skipped:
+            diar.sh would give them a label with zero speakers.
         utterances: rec-id -> the annotated utterances (start, end, has_words,
             tags) behind its speech; with it, segment_tags gives each segment
             speech/utterance (an overlapping utterance has words) or
@@ -81,7 +81,16 @@ def write_vad_dir(
             written to categories (clipped to nothing; times as given).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    kept = sorted(r for r in recordings if speech.get(r))
+    # Each interval at the 10 ms resolution of segments, in centiseconds; the
+    # same values give the segment id and the written times. An interval empty
+    # at that resolution is dropped, and a recording left with none is skipped.
+    centis = {}
+    for rec in recordings:
+        rounded = [(round(s * 100), round(e * 100)) for s, e in speech.get(rec, [])]
+        rounded = [(s, e) for s, e in rounded if e > s]
+        if rounded:
+            centis[rec] = rounded
+    kept = sorted(centis)
     with (
         (out_dir / "wav.scp").open("w") as wav,
         (out_dir / "segments").open("w") as seg,
@@ -90,15 +99,15 @@ def write_vad_dir(
         tag_lines = []
         for rec in kept:
             wav.write(f"{rec} {recordings[rec]}\n")
-            for start, end in speech[rec]:
-                if round(end * 100) <= round(start * 100):
-                    continue  # empty at the 10 ms resolution of segments
+            for start, end in centis[rec]:
                 # rec-id prefix keeps utt2spk and spk2utt in the same sort order
-                utt = f"{rec}-{round(start * 100):08d}-{round(end * 100):08d}"
-                seg.write(f"{utt} {rec} {start:.2f} {end:.2f}\n")
+                utt = f"{rec}-{start:08d}-{end:08d}"
+                seg.write(f"{utt} {rec} {start / 100:.2f} {end / 100:.2f}\n")
                 u2s.write(f"{utt} {rec}\n")
                 if utterances is not None:
-                    cat, tags = segment_category(utterances.get(rec, []), start, end)
+                    cat, tags = segment_category(
+                        utterances.get(rec, []), start / 100, end / 100
+                    )
                     tag_lines.append(f"{utt} {cat} {tags}\n")
     if utterances is not None:
         (out_dir / "segment_tags").write_text("".join(tag_lines))
@@ -221,6 +230,39 @@ def readable_audio_info(path: Path, skipped: List[str]) -> Optional[Tuple[float,
         skipped.append(str(path))
         return None
     return duration, channels
+
+
+def check_expected_files(
+    root: Path, meetings: List[str], listing: Path, allow_missing: bool
+):
+    """Stop if a file that `listing` gives for one of `meetings` is not under `root`.
+
+    `listing` has one path per line, relative to `root` and starting with the
+    meeting (lines starting with # are comments): the audio files of a complete
+    copy of the corpus. A copy that is still being downloaded lacks some of
+    them, and the data prepared from it would silently lose those channels.
+    With `allow_missing`, the missing files are only logged.
+    """
+    wanted = set(meetings)
+    expected = [
+        line.strip()
+        for line in listing.read_text().splitlines()
+        if line.strip() and not line.startswith("#") and line.split("/")[0] in wanted
+    ]
+    missing = [p for p in expected if not (root / p).exists()]
+    if not missing:
+        logging.info(
+            "all %d audio files listed in %s are present", len(expected), listing
+        )
+        return
+    message = (
+        f"{len(missing)} of {len(expected)} audio files listed in {listing} are "
+        f"missing under {root} (an incomplete download?), e.g. "
+        f"{', '.join(missing[:5])}"
+    )
+    if not allow_missing:
+        raise SystemExit(message + "; pass --allow_missing to prepare the data anyway")
+    logging.warning(message)
 
 
 def write_skipped(out_dir: Path, skipped: List[str]):

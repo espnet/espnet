@@ -32,7 +32,7 @@ mkdir -p "${out}/log"
 md_opt=()
 [ -n "${model_dir}" ] && md_opt=(--model_dir "${model_dir}")
 for m in ${models}; do
-    gpu=$(cd local/baselines && "${python}" -c "from models import MODELS; print(int(MODELS['${m}'].gpu))")
+    gpu=$("${python}" -c "import sys; sys.path.insert(0, 'local/baselines'); from models import MODELS; print(int(MODELS['${m}'].gpu))")
     if [ "${gpu}" = 1 ]; then
         ${cuda_cmd} --max-jobs-run "${max_gpu}" --gpu 1 JOB=1:"${gpu_nj}" "${out}/log/${m}.JOB.log" \
             "${python}" local/baselines/run.py --model "${m}" --out "${out}" \

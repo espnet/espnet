@@ -174,7 +174,7 @@ def test_licence_class_ignores_titles(text, cls):
 
 # music/jamendo/LICENSE, the block of music-jamendo-0047 .. 0055 (id lines with
 # trailing spaces as in the file); its title line was taken as the licence before
-JAMENDO_BLOCK = """==============================================================================
+JAMENDO_BLOCK = "=" * 78 + """
 music-jamendo-0048
 Andromeda
 music-jamendo-0049
@@ -224,3 +224,19 @@ def test_maptask_labels_fail_the_audit():
     out = la.clip_licences(None, "maptask", "", "CC BY 4.0", ["q1ec1.mix.wav"])
     assert [c for _, _, c in out] == ["NC"]
     assert "NC" not in la.OK
+
+
+def test_musan_block_with_only_a_restrictive_url_keeps_it(tmp_path):
+    # a block whose licence is given only by its URL must not take the directory's
+    # permissive licence
+    lic = tmp_path / "LICENSE"
+    lic.write_text(
+        "CC BY 3.0\nhttp://creativecommons.org/licenses/by/3.0/\n"
+        + "=" * 78
+        + "\nmusic-x-0001\nSome Title\n"
+        "http://creativecommons.org/licenses/by-nc-sa/3.0/\n"
+        + "=" * 78
+        + "\nmusic-x-0002\nOther Title\n"
+    )
+    ok = _musan_licences(lic, ["music-x-0001", "music-x-0002"])
+    assert ok == {"music-x-0001": False, "music-x-0002": True}

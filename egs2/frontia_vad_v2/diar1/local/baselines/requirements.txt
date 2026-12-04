@@ -7,4 +7,5 @@ soundfile==0.14.0
 huggingface_hub==2.4.0
 silero-vad==6.2.3
 webrtcvad==2.0.10
+setuptools<82  # webrtcvad imports pkg_resources, removed in setuptools 82
 nemo_toolkit[asr]==3.0.0

@@ -640,13 +640,14 @@ def musan_licence_table(lic_file: Path, stems: Iterable[str]) -> Dict[str, tuple
     """(licence line, URL) of each file of a MUSAN directory, from its LICENSE file.
 
     The block format of _musan_licences. Every line of a block other than its file
-    ids and URLs is classified (licence_class); the block's licence is its most
-    restrictive classified line (LICENCE_RANK), so a title or an artist line can
-    neither replace nor relax the licence line. A block that lists file ids but has
-    no classified line takes the licence (and URL) of the block without file ids,
-    the one for the whole directory (music/rfm: "CC BY 3.0" before the id blocks).
-    A LICENSE without file ids covers the whole directory. An id in no block gets
-    ("", "").
+    ids is classified (licence_class), licence URLs included; the block's licence
+    is its most restrictive classified line (LICENCE_RANK), so a title, an artist
+    line or a URL can neither replace nor relax a more restrictive licence line,
+    and a block whose only licence is an NC/ND/SA URL keeps it. A block that lists
+    file ids but has no classified line takes the licence (and URL) of the block
+    without file ids, the one for the whole directory (music/rfm: "CC BY 3.0" before
+    the id blocks). A LICENSE without file ids covers the whole directory. An id in
+    no block gets ("", "").
     """
     text = lic_file.read_text(errors="replace") if lic_file.exists() else ""
     id_re = r"(?:music|noise|speech)-[\w-]*?\d{3,}"
@@ -656,9 +657,7 @@ def musan_licence_table(lic_file: Path, stems: Iterable[str]) -> Dict[str, tuple
         rest = [
             ln.strip()
             for ln in block.splitlines()
-            if ln.strip()
-            and not re.fullmatch(id_re, ln.strip())
-            and not ln.strip().startswith(("http://", "https://"))
+            if ln.strip() and not re.fullmatch(id_re, ln.strip())
         ]
         classified = [
             (LICENCE_RANK[c], ln)
@@ -1068,18 +1067,18 @@ def fsdnoisy18k(root, writers, shard: int, nshards: int, verified_only=True):
     )
     lic_col = find_column(lic_rows[0], "licen") if lic_rows else None
     id_col = find_column(lic_rows[0], "fname", "file", "id") if lic_rows else None
-    lic = (
-        {r[id_col].rsplit(".", 1)[0]: r[lic_col] for r in lic_rows}
-        if lic_col and id_col
-        else {}
-    )
+    if not (lic_col and id_col):
+        raise RuntimeError(
+            f"{doc}: LICENSE-INDIVIDUAL-CLIPS.csv has no file id or licence column"
+        )
+    lic = {r[id_col].rsplit(".", 1)[0]: r[lic_col] for r in lic_rows}
     items = []
     for part in ("train", "test"):
         for r in read_csv(read_zip_member(meta, f"FSDnoisy18k.meta/{part}.csv")):
             stem = r["fname"].rsplit(".", 1)[0]
             if part == "train" and verified_only and r["manually_verified"] != "1":
                 continue
-            if lic and not licence_ok(lic.get(stem, "")):
+            if not licence_ok(lic.get(stem, "")):
                 continue
             member = f"FSDnoisy18k.audio_{part}/{r['fname']}"
             items.append((f"{part}_{stem}", member, split_by_hash(stem), r["label"]))

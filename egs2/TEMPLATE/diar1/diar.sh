@@ -20,6 +20,15 @@ min() {
   done
   echo "${a}"
 }
+# split_key_file KEY_FILE OUT...: split KEY_FILE into the OUT files.
+# With --split_by_length true, the parts have about equal total length
+# (utt2num_samples next to KEY_FILE); without that file, equal line counts.
+split_key_file() {
+    local key_file=$1
+    shift
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" "$@"
+}
 SECONDS=0
 
 # General configuration
@@ -36,6 +45,7 @@ num_nodes=1             # The number of nodes
 nj=32                   # The number of parallel jobs.
 dumpdir=dump            # Directory to dump features.
 inference_nj=32         # The number of parallel jobs in decoding.
+split_by_length=true    # Split stage 4 and inference jobs by total utt2num_samples instead of line count.
 gpu_inference=false     # Whether to perform gpu decoding.
 inference_max_jobs_run= # Stage 6: most inference jobs at once (--max-jobs-run; run.pl allows one per GPU with --gpu; pbs.pl ignores it).
 expdir=exp              # Directory to save experiments.
@@ -56,6 +66,8 @@ diar_tag=    # Suffix to the result dir for diar model training.
 diar_config= # Config for diar model training.
 diar_args=   # Arguments for diar model training, e.g., "--max_epoch 10".
              # Note that it will overwrite args in diar config.
+stats_args=  # Arguments for stage 4 (collect stats) only, after --diar_args,
+             # e.g., "--batch_size 1" for long recordings.
 feats_normalize=global_mvn # Normalizaton layer type.
 num_spk=2    # Number of speakers in the input audio
 
@@ -67,11 +79,13 @@ download_model=   # Download a model from Model Zoo and use it for diarization.
 
 # Upload model related
 hf_repo=
+hf_license=
 
 # scoring related
 collar=0         # collar for der scoring
 frame_shift=128  # frame shift to convert frame-level label into real time
                  # this should be aligned with frontend feature extraction
+local_score_opts= # The options given to local/score.sh.
 
 # [Task dependent] Set the datadir name created by local/data.sh
 train_set=       # Name of training set.
@@ -96,10 +110,15 @@ Options:
                          # delete a dump directory to dump it again after changing data/ (default="${skip_dumped}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes
     --nj                 # The number of parallel jobs (default="${nj}").
     --inference_nj       # The number of parallel jobs in inference (default="${inference_nj}").
+    --split_by_length    # Give each stage 4 and inference job about the same total audio length
+                         # (utt2num_samples), not the same number of lines; without utt2num_samples,
+                         # the same number of lines (default="${split_by_length}").
     --gpu_inference      # Whether to use gpu for inference (default="${gpu_inference}").
     --inference_max_jobs_run # Stage 6: most inference jobs at once; passed as --max-jobs-run to run.pl,
                          # queue.pl and slurm.pl, ignored by pbs.pl (default="${inference_max_jobs_run}").
@@ -123,6 +142,8 @@ Options:
     --diar_config     # Config for diarization model training (default="${diar_config}").
     --diar_args       # Arguments for diarization model training, e.g., "--max_epoch 10" (default="${diar_args}").
                       # Note that it will overwrite args in diar config.
+    --stats_args      # Arguments for stage 4 (collect stats) only, given after --diar_args,
+                      # e.g., "--batch_size 1" for long recordings (default="${stats_args}").
     --feats_normalize # Normalizaton layer type (default="${feats_normalize}").
     --num_spk         # Number of speakers in the input audio (default="${num_spk}")
 
@@ -135,6 +156,8 @@ Options:
     # Scoring related
     --collar      # collar for der scoring
     --frame_shift # frame shift to convert frame-level label into real time
+    --local_score_opts # The options given to local/score.sh, which replaces the default
+                       # scoring of stage 7 when the recipe has it (default="${local_score_opts}").
 
     # [Task dependent] Set the datadir name created by local/data.sh
     --train_set               # Name of training set (required).
@@ -359,7 +382,7 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        split_key_file "${key_file}" ${split_scps}
 
         key_file="${_diar_valid_dir}/${_scp}"
         split_scps=""
@@ -367,7 +390,7 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        split_key_file "${key_file}" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${diar_stats_dir}/run.sh'. You can resume the process from stage 4 using this script"
@@ -391,7 +414,7 @@ if ! "${skip_train}"; then
                 --train_shape_file "${_logdir}/train.JOB.scp" \
                 --valid_shape_file "${_logdir}/valid.JOB.scp" \
                 --output_dir "${_logdir}/stats.JOB" \
-                ${_opts} ${diar_args} || { cat $(grep -l -i error "${_logdir}"/stats.*.log) ; exit 1; }
+                ${_opts} ${diar_args} ${stats_args} || { cat $(grep -l -i error "${_logdir}"/stats.*.log) ; exit 1; }
 
         # 4. Aggregate shape files
         _opts=
@@ -564,7 +587,7 @@ if ! "${skip_eval}"; then
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
             # shellcheck disable=SC2086
-            utils/split_scp.pl "${key_file}" ${split_scps}
+            split_key_file "${key_file}" ${split_scps}
 
             # 2. Submit inference jobs
             log "Diarization started... log: '${_logdir}/diar_inference.*.log'"
@@ -596,16 +619,23 @@ if ! "${skip_eval}"; then
         log "Stage 7: Scoring"
         _cmd=${decode_cmd}
 
-        for dset in "${valid_set}" ${test_sets}; do
-            _data="${data_feats}/${dset}"
-            _inf_dir="${diar_exp}/diarized_${dset}"
-            _dir="${diar_exp}/diarized_${dset}/scoring"
-            mkdir -p "${_dir}"
+        if [ -f local/score.sh ]; then
+            # The recipe's own scoring replaces the default below.
+            # shellcheck disable=SC2086
+            local/score.sh ${local_score_opts} "${diar_exp}" "${data_feats}" \
+                "${valid_set}" ${test_sets}
+        else
+            for dset in "${valid_set}" ${test_sets}; do
+                _data="${data_feats}/${dset}"
+                _inf_dir="${diar_exp}/diarized_${dset}"
+                _dir="${diar_exp}/diarized_${dset}/scoring"
+                mkdir -p "${_dir}"
 
-            scripts/utils/score_der.sh \
-                --collar ${collar} --fs ${fs} --frame_shift ${frame_shift} \
-                ${_dir} ${_inf_dir}/diarize.scp ${_data}/rttm
-        done
+                scripts/utils/score_der.sh \
+                    --collar ${collar} --fs ${fs} --frame_shift ${frame_shift} \
+                    ${_dir} ${_inf_dir}/diarize.scp ${_data}/rttm
+            done
+        fi
 
         # Show results in Markdown syntax
         scripts/utils/show_diar_result.sh "${diar_exp}" > "${diar_exp}"/RESULTS.md
@@ -649,6 +679,9 @@ if ! "${skip_upload_hf}"; then
     if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ]; then
         [ -z "${hf_repo}" ] && \
             log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace" && \
+            exit 1
+        [ -z "${hf_license}" ] && \
+            log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
             exit 1
         log "Stage 9: Upload model to HuggingFace: ${hf_repo}"
 

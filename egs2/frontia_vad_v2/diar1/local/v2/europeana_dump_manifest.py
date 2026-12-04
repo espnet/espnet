@@ -138,11 +138,18 @@ def main():
                 if not chosen:
                     excluded["audio record not selected"] += 1
                     continue
-                rights = re.findall(r'<edm:rights rdf:resource="([^"]+)"', xml)
-                lid = licence_id(" ".join(sorted(set(rights))))
-                if not licence_accepted(lid):
+                # every rights statement of the record (the aggregation's and each
+                # web resource's, which may override it) must be accepted on its
+                # own; the table gets an attribution licence before CC0/PD
+                rights = sorted(
+                    set(re.findall(r'<edm:rights rdf:resource="([^"]+)"', xml))
+                )
+                ids = {r: licence_id(r) for r in rights}
+                if not rights or not all(licence_accepted(i) for i in ids.values()):
                     excluded[f"licence {rights or 'none'}"] += 1
                     continue
+                url_of = sorted(rights, key=lambda r: not ids[r].startswith("CC-BY"))[0]
+                lid = ids[url_of]
                 kept[lid] += 1
                 for url, ext, size, ms in files:
                     stem = url.rstrip("/").rsplit("/", 1)[-1]
@@ -152,7 +159,7 @@ def main():
                         (
                             rel,
                             lid,
-                            rights[0],
+                            url_of,
                             "; ".join(texts(xml, "dc:contributor")),
                             f"https://www.europeana.eu/item/{a.dataset}/{rec}",
                         )

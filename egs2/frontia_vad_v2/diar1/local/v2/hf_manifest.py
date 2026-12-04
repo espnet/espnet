@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write a download manifest (local/v2/downloads/<corpus>.tsv) from a Hugging Face dataset.
+"""Download manifest (local/v2/downloads/<corpus>.tsv) of a Hugging Face dataset.
 
     python3 local/v2/hf_manifest.py <corpus> <repo id> [--include REGEX] \
         [--licences cc-by-4.0,cc0-1.0,...] [--out local/v2/downloads]
@@ -15,15 +15,38 @@ import argparse
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ACCEPTED = "cc-by-4.0,cc-by-3.0,cc-by-2.0,cc0-1.0,mit,apache-2.0,odc-by,cdla-permissive-1.0,cdla-permissive-2.0"
+ACCEPTED = (
+    "cc-by-4.0,cc-by-3.0,cc-by-2.0,cc0-1.0,mit,apache-2.0,odc-by,"
+    "cdla-permissive-1.0,cdla-permissive-2.0"
+)
 
 
 def get(url):
     with urllib.request.urlopen(url, timeout=60) as r:
         return json.load(r)
+
+
+def get_pages(url):
+    """The entries of every page of a paginated Hub listing.
+
+    The Hub gives the next page's URL in the Link header (rel="next"). A next
+    URL with another path than url (e.g. not pinned to the same commit) stops the
+    script.
+    """
+    path = urllib.parse.urlsplit(url).path
+    entries = []
+    while url:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            entries += json.load(r)
+            nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
+        url = nxt.group(1) if nxt else None
+        if url and urllib.parse.urlsplit(url).path != path:
+            sys.exit(f"next page {url} leaves the listing {path}")
+    return entries
 
 
 def main():
@@ -42,7 +65,8 @@ def main():
     licence = licence[0] if isinstance(licence, list) else licence
     sha = info["sha"]
     print(
-        f"{a.corpus}: {a.repo} @ {sha[:10]}, licence {licence!r}, gated {info.get('gated')}, private {info.get('private')}"
+        f"{a.corpus}: {a.repo} @ {sha[:10]}, licence {licence!r}, "
+        f"gated {info.get('gated')}, private {info.get('private')}"
     )
     if info.get("gated") or info.get("private"):
         print(f"{a.corpus}: gated or private; no manifest written", file=sys.stderr)
@@ -53,7 +77,7 @@ def main():
             file=sys.stderr,
         )
         sys.exit(1)
-    tree = get(
+    tree = get_pages(
         f"https://huggingface.co/api/datasets/{a.repo}/tree/{sha}?recursive=true"
     )
     rows, total = [], 0

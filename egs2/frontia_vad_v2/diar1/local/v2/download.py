@@ -14,7 +14,8 @@ when the server gives none, the file counts only after wget succeeds. An empty
 file is always BAD, and a downloaded .zip must pass a CRC test of every member.
 Every file is reported as OK or BAD; the exit status is 1 if any file is BAD. The
 checksum is verified after a download; a file already there is checked by
-size only.
+size only. A downloaded file that fails the checksum or the zip test is deleted,
+so a rerun fetches it again.
 
 Corpora that need an account or an agreement have no manifest: see the
 README (Common Voice: local/v2/download_commonvoice.py; OpenYAP: the
@@ -147,13 +148,17 @@ def fetch(row, root: Path) -> str:
             with zipfile.ZipFile(dest) as z:
                 bad = z.testzip()
         except zipfile.BadZipFile as e:
-            return f"BAD zip {dest}: {e}"
+            dest.unlink()
+            return f"BAD zip {dest} (deleted): {e}"
         if bad is not None:
-            return f"BAD zip {dest}: CRC error in {bad}"
+            dest.unlink()
+            return f"BAD zip {dest} (deleted): CRC error in {bad}"
     algo, _, want = check.partition(":")
-    # a file that was already there was checked when it was downloaded
+    # a file that was already there passed this check when it was downloaded: a file
+    # that fails it is deleted, so it never reaches a rerun as complete
     if not present and algo in ("md5", "sha256") and digest(dest, algo) != want:
-        return f"BAD {algo} {dest}"
+        dest.unlink()
+        return f"BAD {algo} {dest} (deleted)"
     if unpack:
         done = dest.with_name(dest.name + ".unpacked")
         if not done.exists():

@@ -7,8 +7,10 @@ dataset's terms are not accepted yet: it is logged as NOTACCEPTED and
 skipped. HTTP 429 means today's quota is used up: sleep until the reset
 (Retry-After header, else 00:05 UTC). The download URL of a dataset is reused
 while a transfer resumes, so a resume does not count as a new download. Each
-archive is checked against the catalogue sha256. Runs until all datasets are
-done; a rerun skips completed archives.
+archive is checked against the catalogue sha256; an archive that fails it is
+deleted. Each dataset gets six transfer attempts (quota waits do not count). The
+exit status is 1 if an accepted dataset is still incomplete or failed its
+sha256; a rerun skips completed archives.
 
     python3 local/v2/download_commonvoice.py ${VAD_CORPORA}/commonvoice/ARCHIVES
 
@@ -105,13 +107,15 @@ def main():
     log(
         f"{len(items)} datasets, {sum(int(d['sizeBytes']) for d in items) / 1e9:.1f} GB"
     )
+    failed = []
     for d in items:
         dest = os.path.join(out, d["filename"])
         size = int(d["sizeBytes"])
         if os.path.exists(dest) and os.path.getsize(dest) == size:
             continue  # complete (sha256 checked when it was downloaded)
-        url = None
-        for attempt in range(6):
+        url, attempts, accepted = None, 0, True
+        # six transfer attempts; waits for the daily quota (HTTP 429) do not count
+        while attempts < 6:
             if url is None:
                 try:
                     url = download_url(d["id"], key)
@@ -119,6 +123,7 @@ def main():
                     if e.code == 403:
                         page = f"https://mozilladatacollective.com/datasets/{d['id']}"
                         log(f"NOTACCEPTED {d['name']} {page}")
+                        accepted = False
                         break
                     if e.code == 429:
                         wait = seconds_to_reset(e)
@@ -126,9 +131,11 @@ def main():
                         log(f"quota used up; sleeping {h}h{m:02d}m before {d['name']}")
                         time.sleep(wait)
                         continue
+                    attempts += 1
                     log(f"HTTP {e.code} for {d['name']}; retry in 5 min")
                     time.sleep(300)
                     continue
+            attempts += 1
             subprocess.run(
                 ["wget", "-q", "-c", "--tries=5", "--waitretry=30", "-O", dest, url],
                 check=False,
@@ -136,13 +143,25 @@ def main():
             if os.path.exists(dest) and os.path.getsize(dest) == size:
                 break
             url = None  # URL may have expired: ask for a new one
+        if not accepted:
+            continue
         if not (os.path.exists(dest) and os.path.getsize(dest) == size):
             if os.path.exists(dest) and os.path.getsize(dest) == 0:
                 os.remove(dest)
+            log(f"INCOMPLETE {d['name']} after {attempts} attempts")
+            failed.append(d["name"])
             continue
         have = sha256(dest)
-        log(f"{'OK' if have == d['checksum'] else 'BAD'} sha256 {size} {d['name']}")
-    log("done")
+        if have != d["checksum"]:
+            # deleted, so a rerun downloads it again instead of taking it as complete
+            os.remove(dest)
+            log(f"BAD sha256 {size} {d['name']} (deleted)")
+            failed.append(d["name"])
+            continue
+        log(f"OK sha256 {size} {d['name']}")
+    log(f"done, {len(failed)} incomplete or BAD")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

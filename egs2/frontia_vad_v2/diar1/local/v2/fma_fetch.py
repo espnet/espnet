@@ -13,6 +13,7 @@ track: track_id, member, shard, size_bytes, crc32.
 """
 
 import argparse
+import collections
 import csv
 import io
 import sys
@@ -58,6 +59,16 @@ def main():
         data = z.read(info)  # raises BadZipFile on a CRC mismatch
         return r, info, data
 
+    def fetched(ex):
+        """Results of fetch() in row order, at most 2 * --threads tracks in memory."""
+        pending = collections.deque()
+        for r in rows:
+            pending.append(ex.submit(fetch, r))
+            if len(pending) >= 2 * a.threads:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+
     shard, size, tar = 0, 0, None
     limit = a.shard_gb * 1e9
     with (
@@ -65,7 +76,7 @@ def main():
         ThreadPoolExecutor(a.threads) as ex,
     ):
         listing.write("track_id\tmember\tshard\tsize_bytes\tcrc32\n")
-        for i, (r, info, data) in enumerate(ex.map(fetch, rows)):
+        for i, (r, info, data) in enumerate(fetched(ex)):
             if tar is None or size >= limit:
                 if tar is not None:
                     tar.close()
