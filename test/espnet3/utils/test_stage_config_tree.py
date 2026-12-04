@@ -1,0 +1,173 @@
+import logging
+from pathlib import Path
+
+from omegaconf import OmegaConf
+
+from espnet3.contract.stages import StageSpec
+from espnet3.utils.stage_configs import resolve_stage_configs, snapshot_config
+
+
+class _TreeSystem:
+    stages = (
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+    )
+
+
+def _training(exp_dir: Path, value: str = "original"):
+    return OmegaConf.create(
+        {
+            "exp_dir": str(exp_dir),
+            "recipe_dir": ".",
+            "training_value": value,
+        }
+    )
+
+
+def _inference(name: str):
+    return OmegaConf.create(
+        {
+            "inference_dir": f"${{exp_dir}}/{name}",
+            "inference_value": name,
+        }
+    )
+
+
+def _metrics(name: str):
+    return OmegaConf.create(
+        {
+            "metrics_dir": f"${{inference_dir}}/{name}",
+            "metrics_value": name,
+        }
+    )
+
+
+def test_sibling_inference_runs_keep_independent_snapshots(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    siblings = []
+    for name in ("infer_a", "infer_b"):
+        configs, _, _ = resolve_stage_configs(
+            _TreeSystem,
+            ["infer"],
+            {"training": None, "inference": _inference(name), "metrics": None},
+            {"exp_dir": str(train_dir)},
+        )
+        inference_dir = Path(configs["infer"].inference_dir)
+        snapshot_config(inference_dir, "infer", configs["infer"])
+        siblings.append(inference_dir)
+
+    assert siblings == [train_dir / "infer_a", train_dir / "infer_b"]
+    assert (siblings[0] / "infer.yaml").is_file()
+    assert (siblings[1] / "infer.yaml").is_file()
+    assert not (train_dir / "config").exists()
+
+
+def test_metrics_run_is_child_of_selected_inference(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    infer_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"training": None, "inference": _inference("beam10"), "metrics": None},
+        {"exp_dir": str(train_dir)},
+    )
+    inference_dir = Path(infer_cfgs["infer"].inference_dir)
+    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+
+    metric_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": _metrics("wer")},
+        {"inference_dir": str(inference_dir)},
+    )
+    metrics_dir = Path(metric_cfgs["measure"].metrics_dir)
+    snapshot_config(metrics_dir, "measure", metric_cfgs["measure"])
+
+    assert metrics_dir == inference_dir / "wer"
+    assert (metrics_dir / "measure.yaml").is_file()
+
+
+def test_replay_from_metrics_leaf_recovers_inference_and_training(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    infer_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"training": None, "inference": _inference("beam20"), "metrics": None},
+        {"exp_dir": str(train_dir)},
+    )
+    inference_dir = Path(infer_cfgs["infer"].inference_dir)
+    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+
+    metric_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": _metrics("wer")},
+        {"inference_dir": str(inference_dir)},
+    )
+    metrics_dir = Path(metric_cfgs["measure"].metrics_dir)
+    snapshot_config(metrics_dir, "measure", metric_cfgs["measure"])
+
+    replay, own_keys, available = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": None},
+        {"metrics_dir": str(metrics_dir)},
+    )
+
+    assert replay["train"].exp_dir == str(train_dir)
+    assert replay["infer"].inference_dir == str(inference_dir)
+    assert replay["measure"].metrics_dir == str(metrics_dir)
+    assert {"train", "infer", "measure"} <= available
+    assert own_keys["infer"]
+    assert own_keys["measure"]
+
+
+def test_saved_predecessor_wins_with_difference_warning(tmp_path, caplog):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    with caplog.at_level(logging.WARNING):
+        configs, _, _ = resolve_stage_configs(
+            _TreeSystem,
+            ["infer"],
+            {
+                "training": _training(train_dir, value="changed"),
+                "inference": _inference("infer"),
+                "metrics": None,
+            },
+            {"exp_dir": str(train_dir)},
+        )
+
+    assert configs["infer"].training_value == "original"
+    assert "Differing top-level keys" in caplog.text
+    assert "training_value" in caplog.text
