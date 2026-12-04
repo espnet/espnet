@@ -16,6 +16,7 @@ from espnet3.utils.publication_utils import (
     _infer_creator,
     _infer_recipe_name,
     _render_readme,
+    _resolve_result_paths,
     _resolve_results,
     _rewrite_paths_for_bundle,
 )
@@ -95,6 +96,33 @@ def test_resolve_results_returns_none_when_no_inference_dir():
     cfg = OmegaConf.create({"other_key": "value"})
 
     assert _resolve_results(cfg, None, None) is None
+
+
+def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path):
+    first = tmp_path / "infer_a" / "wer"
+    second = tmp_path / "infer_b" / "wer"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    (first / "metrics.json").write_text("{}", encoding="utf-8")
+    (second / "metrics.json").write_text("{}", encoding="utf-8")
+    publication = OmegaConf.create(
+        {"pack_model": {"results": [str(first), str(second)]}}
+    )
+
+    assert _resolve_result_paths(publication, None, None) == [
+        first / "metrics.json",
+        second / "metrics.json",
+    ]
+    assert _resolve_results(publication, None, None) == first / "metrics.json"
+
+
+def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
+    publication = OmegaConf.create(
+        {"pack_model": {"results": [str(tmp_path / "missing")]}}
+    )
+
+    with pytest.raises(RuntimeError, match="do not exist"):
+        _resolve_result_paths(publication, None, None)
 
 
 def test_resolve_results_prioritises_publication_over_metrics(tmp_path):
