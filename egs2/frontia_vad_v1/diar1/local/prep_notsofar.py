@@ -17,6 +17,8 @@ from vad_data_utils import (
     merge_intervals,
     readable_audio_info,
     wav_scp_entry,
+    tag_only_categories,
+    transcript_info,
     write_skipped,
     write_vad_dir,
 )
@@ -49,15 +51,30 @@ def main():
             f"no {SPLIT_DIRS[args.split]}/*/MTG/MTG_* under {args.notsofar_root}"
         )
     recordings, speech, skipped = {}, {}, []
+    utterances, categories = {}, {}
     for mtg in meetings:
         gt = mtg / "gt_transcription.json"
         if not gt.exists():
             logging.warning("%s has no gt_transcription.json, skipped", mtg)
             continue
+        utts = json.loads(gt.read_text(encoding="utf-8"))
         merged = merge_intervals(
-            (float(u["start_time"]), float(u["end_time"]))
-            for u in json.loads(gt.read_text(encoding="utf-8"))
+            (float(u["start_time"]), float(u["end_time"])) for u in utts
         )
+        # the tags of each utterance (<FILLlaugh/>, <BA/>, ...) for the category
+        # labels; an utterance without words is speech/blank in segment_tags,
+        # and a timed sound if it has a sound tag
+        mtg_utts, mtg_cats = [], []
+        for u in utts:
+            a, b = float(u["start_time"]), float(u["end_time"])
+            text = next((u[k] for k in ("text", "transcript", "words") if k in u), None)
+            if not isinstance(text, str):  # no transcript field: words assumed
+                words, tags = True, []
+            else:
+                words, tags = transcript_info(text)
+            mtg_utts.append((a, b, words, tags))
+            if not words:
+                mtg_cats += tag_only_categories(a, b, tags)
         for wav in sorted(mtg.glob("*/*.wav")):
             info = readable_audio_info(wav, skipped)
             if info is None:
@@ -69,8 +86,9 @@ def main():
             rec = f"notsofar_{mtg.name}_{wav.parent.name}_{wav.stem}"
             recordings[rec] = wav_scp_entry(wav)
             speech[rec] = clip_intervals(merged, duration)
+            utterances[rec], categories[rec] = mtg_utts, mtg_cats
 
-    n = write_vad_dir(args.out_dir, recordings, speech)
+    n = write_vad_dir(args.out_dir, recordings, speech, utterances, categories)
     write_skipped(args.out_dir, skipped)
     logging.info(
         "%s: %d meetings, %d recordings -> %s",
