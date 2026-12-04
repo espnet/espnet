@@ -12,8 +12,7 @@
 # directory its `create_token_list` stage writes to.
 #
 # Pass `--inference_config` to `pack_model`: the bundle is loaded back through
-# the `conf/inference.yaml` written from it. If `${inference_dir}` holds the
-# `metrics.json` written by `measure`, `pack_model` bundles it and renders it
+# the `conf/inference.yaml` written from it. Selected metric leaves are bundled and the primary result is rendered
 # into the README.
 
 # Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
