@@ -170,6 +170,7 @@ class BaseSystem:
             top, then resolved. No two stages share one config object, so
             one stage popping or overwriting a key never affects another.
         """
+        legacy_direct = configs is None and resolved_configs is None
         if configs is None:
             configs = {
                 "training": training_config,
@@ -208,22 +209,29 @@ class BaseSystem:
             self.stage_configs = stage_configs
             self.own_keys = own_keys
 
-        # Backward-compatible role attributes. They point to the effective
-        # config of the corresponding concrete stage instance, so existing
-        # system subclasses keep working while the resolver is stage-specific.
-        self.training_config = self.stage_configs.get("train") or configs.get(
-            "training"
-        )
-        self.inference_config = self.stage_configs.get("infer") or configs.get(
-            "inference"
-        )
-        self.metrics_config = self.stage_configs.get("measure") or configs.get(
-            "metrics"
-        )
-        self.publication_config = self.stage_configs.get("pack_model") or configs.get(
-            "publication"
-        )
-        self.demo_config = self.stage_configs.get("pack_demo") or configs.get("demo")
+        # launch() supplies resolved stage configs. Direct Python construction
+        # keeps the legacy role objects unchanged for API compatibility.
+        if legacy_direct:
+            self.training_config = training_config
+            self.inference_config = inference_config
+            self.metrics_config = metrics_config
+            self.publication_config = publication_config
+            self.demo_config = demo_config
+        else:
+            self.training_config = self.stage_configs.get("train") or configs.get(
+                "training"
+            )
+            self.inference_config = self.stage_configs.get("infer") or configs.get(
+                "inference"
+            )
+            self.metrics_config = self.stage_configs.get("measure") or configs.get(
+                "metrics"
+            )
+            self.publication_config = self.stage_configs.get("pack_model") or configs.get(
+                "publication"
+            )
+            self.demo_config = self.stage_configs.get("pack_demo") or configs.get("demo")
+        self._resolved_stage_mode = not legacy_direct
 
         logger.info(
             "Initialized %s exp_dir=%s stages=%s",
@@ -287,7 +295,7 @@ class BaseSystem:
             >>> system.create_dataset()
         """
         self._reject_stage_args("create_dataset", args, kwargs)
-        config = self.stage_configs["create_dataset"]
+        config = self.training_config
         logger.info(
             "%s.create_dataset(): starting dataset creation process",
             self.__class__.__name__,
@@ -368,7 +376,7 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("collect_stats", args, kwargs)
-        config = self.stage_configs["collect_stats"]
+        config = self.training_config
         logger.info(
             "Collecting stats | exp_dir=%s stats_dir=%s",
             getattr(config, "exp_dir", None),
@@ -389,7 +397,7 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("train", args, kwargs)
-        config = self.stage_configs["train"]
+        config = self.training_config
         model_target = None
         if hasattr(config, "model") and isinstance(config.model, DictConfig):
             model_target = config.model.get("_target_")
@@ -413,7 +421,7 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("infer", args, kwargs)
-        config = self.stage_configs["infer"]
+        config = self.inference_config
         self._require(
             config,
             "inference_dir",
@@ -436,7 +444,7 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("measure", args, kwargs)
-        config = self.stage_configs["measure"]
+        config = self.metrics_config
         self._require(
             config,
             "inference_dir",
@@ -452,7 +460,7 @@ class BaseSystem:
             config.inference_dir,
             config.metrics_dir,
         )
-        result = measure(config, inference_config=self.stage_configs.get("infer"))
+        result = measure(config, inference_config=self.inference_config)
         logger.info("results: %s", result)
         return result
 
@@ -476,6 +484,14 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("pack_model", args, kwargs)
+
+        if not self._resolved_stage_mode:
+            return _pack_model(
+                training_config=self.training_config,
+                publication_config=self.publication_config,
+                inference_config=self.inference_config,
+                metrics_config=self.metrics_config,
+            )
 
         def own_stage_config(stage):
             config = self.stage_configs.get(stage)
