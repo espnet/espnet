@@ -100,3 +100,23 @@ language model; this recipe uses none):
 |Triphone + LDA + MLLT + SAT + fMLLR + MMI/fMMI|30.87|
 |Triphone + LDA + MLLT + SGMM|27.36|
 |**This recipe (no LM)**|**31.5**|
+
+## XEUS + E-Branchformer (frozen XEUS front end)
+
+- Config: [conf/tuning/train_asr_xeus.yaml](conf/tuning/train_asr_xeus.yaml)
+- Model: https://huggingface.co/Bensolobo/sw_openslr25_asr_xeus
+- No language model. Trained for 40 epochs on one GPU (NCSA Delta).
+
+### WER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|sw_dev|634|5877|81.4|15.6|3.0|3.0|21.5|74.9|
+|sw_test|1991|17700|79.1|17.2|3.7|2.1|23.0|79.6|
+
+### CER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|sw_dev|634|37237|95.6|1.7|2.7|2.5|6.9|74.9|
+|sw_test|1991|111615|94.6|2.1|3.3|1.8|7.2|79.6|
