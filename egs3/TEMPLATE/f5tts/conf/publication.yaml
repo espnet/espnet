@@ -16,11 +16,8 @@
 # `metrics.json` written by `measure`, `pack_model` bundles it and renders it
 # into the README.
 
-recipe_dir: .
-exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 
 # `pack_model` copies `${exp_dir}` (minus `exclude`) and each path in
 # `include`, then writes the configs into `conf/` with paths rewritten to the
@@ -37,7 +34,10 @@ data_dir: ${recipe_dir}/data
 pack_model:
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # Optional publication selection. Entries are metrics run directories or
+  # metrics.json files. The first is copied to bundle-root metrics.json for
+  # leaderboard compatibility; additional results go under results/.
+  results: []
   # Always include static model summary metrics in the README.
   # Set this true to also include `repr(model)`.
   include_model_detail: false
