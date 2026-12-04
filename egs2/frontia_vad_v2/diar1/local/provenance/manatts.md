@@ -61,7 +61,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC0 1.0 in HF card metadata and prose, GitHub README, and the NAACL 2025 paper ('published under the CC-0 1.0 license with the consent of its owners'). Conflict to report: naslemana.com footer says '© All Rights Reserved'; the magazine's grant is documented only by the dataset authors (paper, card), no statement from Nasl-e-Mana seen. Card adds an ethical-use notice (no impersonation/fraud), satisfiable. Not gated (HF API gated=false, rev 698f7f7).
 - traced upstream:
   - Nasl-e-Mana magazine audio (single female narrator) -> magazine owners consented to CC0 per NAACL 2025 paper sec. 3 / acknowledgements -> ManaTTS CC0; site footer '© All Rights Reserved' (generic notice) unresolved

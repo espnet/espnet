@@ -55,7 +55,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 on the original distributor page (OpenSLR 101); GitHub README: free for commercial and non-commercial purposes (the sheet's NC flag is a regex false positive on that sentence). GitHub repo has no LICENSE file; the OpenSLR statement governs. Speechocean's own recordings of Mandarin-L1 speakers; half are children and consent terms are not stated anywhere read. Credit Zhang et al. Interspeech 2021, CC BY 4.0.
 - traced upstream:
   - speechocean762 -> recordings made by Speechocean (paper authors' company), not derived from other media -> CC BY 4.0, https://www.openslr.org/101/

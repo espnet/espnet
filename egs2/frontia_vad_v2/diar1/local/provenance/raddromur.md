@@ -37,7 +37,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 in record, README.txt and HF card, plus the HF card's clause 'you agree to not attempt to determine the identity of speakers' (custom clause; per the caller the PI accepted it on 2026-11-26, not re-verified here). Conditions: no speaker identification; credit LVL/RU, title, handle, CC BY 4.0. Caveat: RÚV podcasts are covered by RÚV's participation (RÚV co-author Helga Lára Þorsteinsdóttir, thanks to Aron Berg from RÚV); for Neðanmáls and the independent Leikfangavélin the only evidence is the depositor's warranty in license.txt and 'special thanks to the podcasters' — no podcaster licence seen. Scripts and MAFIA/NeMo ASR were used only to make transcripts; VAD uses timings.
 - traced upstream:
   - Rokkland, Á tónsviðinu, Í ljósi sögunnar -> RÚV-hosted podcasts; RÚV staff co-author -> CC BY 4.0

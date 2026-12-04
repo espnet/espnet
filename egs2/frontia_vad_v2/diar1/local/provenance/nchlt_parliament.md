@@ -32,7 +32,7 @@
 
 - verdict: UNCLEAR
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 3.0 ZA in SADiLaR record (CSIR Meraka), but the South African Parliament's terms for its session audio could not be read (parliament.gov.za refused connection; search snippet of its disclaimer: rights not expressly granted are reserved) and the record gives no statement of Parliament's permission. Record is internally inconsistent: dc.source says 'smartphone-collected ... text prompts from .gov.za' while dc.description says Parliament audio aligned with Hansard. Resolves to ALLOW if Parliament's reuse terms or a CSIR/Parliament agreement are found.
 - traced upstream:
   - NCHLT Speech II -> National Parliament of South Africa session audio + Hansard -> Parliament terms NOT VERIFIED (parliament.gov.za/disclaimer unreachable)

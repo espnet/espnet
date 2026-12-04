@@ -34,7 +34,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: Mixed licence per LICENSE: EP audio and official transcripts under EP legal notice (commercial reuse allowed, acknowledge source, cite URL of complete item for partial reproduction); MLLP's own data (filtered/verbatimized transcripts made with their ASR, splits) CC BY 4.0; DCEP/Europarl v10 LM text not used for VAD. NC flag is a regex false positive. Conditions: credit European Parliament with item URLs, credit MLLP authors, CC BY 4.0 for their annotations.
 - traced upstream:
   - Europarl-ASR -> EP plenary audio + official transcriptions (EP website) -> EP legal notice: reuse authorised incl. commercial with source acknowledgement

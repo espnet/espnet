@@ -46,7 +46,7 @@
 
 - verdict: UNCLEAR
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 on HF card (rev c8a0ee1); paper sec. 7 claims the source recordings and transcripts are public government documents with no copyright restrictions. Slovak Copyright Act 185/2015 s.5(e) does exclude speeches in public-affairs discussions from copyright, but the National Council's rights as maker of the audiovisual recordings (tv.nrsr.sk) are not addressed and no NR SR terms of use were found. Transcript timing from WhisperX (Whisper, MIT). Resolves to ALLOW if NR SR reuse terms for MediaPortál recordings are found.
 - traced upstream:
   - SloPalSpeech -> Slovak National Council plenary recordings (tv.nrsr.sk) + transcripts (nrsr.sk/dl) -> speeches free under s.5(e) Act 185/2015; recording-maker rights / NR SR terms NOT VERIFIED

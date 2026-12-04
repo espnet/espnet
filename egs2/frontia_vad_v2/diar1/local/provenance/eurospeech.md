@@ -82,7 +82,7 @@
 
 - verdict: UNCLEAR
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: Card licence 'other'; terms vary per parliament and maintainers do not guarantee them. Norway subset: Stortinget says recordings may be used freely with credit, not in advertising (card says NLOD 2.0 instead: discrepancy, both attribution-only for our use) -> eligible for ALLOW if norway/ is listed alone. Italy subset: card points to senato.it with a CC BY 4.0 reference, but senato.it legal notice returned HTTP 403 and was not read -> unverified. Estonia (CC BY-SA, YouTube) and other countries are out of scope and must not be used. asr_transcript made with Whisper Turbo (MIT). Proposal: split into a Norway-only ALLOW and keep Italy UNCLEAR until senato.it terms are read.
 - traced upstream:
   - norway/ -> Stortinget plenary/hearing recordings -> stortinget.no Nett-TV: 'Opptakene kan benyttes fritt mot kreditering', no advertising use

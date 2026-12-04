@@ -33,7 +33,7 @@
 
 - verdict: DOWNLOAD_ONLY
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 in Zenodo licence field, but the audio is 15 TV news debates from two Indian English news channels; the record does not name the channels or state that they licensed the audio, so the depositors' CC BY cannot be relied on for the broadcast. Per PROMPT.md, TV audio without the rights holder's licence is EXCLUDE for training; proposed DOWNLOAD_ONLY because the data is already on disk (download broadly, filter at use). Never in training lists.
 - traced upstream:
   - IBND -> 15 TV debates from two Indian English news channels (Zenodo description) -> broadcaster rights NOT STATED

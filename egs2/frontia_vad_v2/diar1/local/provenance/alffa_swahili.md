@@ -33,7 +33,7 @@
 
 - verdict: DOWNLOAD_ONLY
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: MIT on OpenSLR 25 and the ALFFA_PUBLIC repo, but the audio is Swahili broadcast news taken from the internet ('emission_swahili' radio files) and no broadcaster is named or shown to have licensed it; the MIT grant by the project cannot cover third-party broadcast rights. Keep (already downloaded) but do not train. Transcripts from automatic pre-transcription + collaborative correction. Could become ALLOW only if the SLTU 2012 paper names a broadcaster that permitted reuse.
 - traced upstream:
   - ALFFA Swahili -> broadcast news from internet radio (ASR/SWAHILI/README file names; Kaldi egs/swahili README snippet) -> broadcaster and rights NOT STATED; Gelas et al. 2012 not read (hal.science bot wall)

@@ -32,7 +32,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: Only recordings whose per-file licence in sentences_with_audio is CC BY 4.0 or CC0 1.0 (corpora README: 41,407 + 632 kept). Recordings with an empty licence field (no reuse outside Tatoeba), NC/SA/ND or other licences are excluded at list-building. Conditions: ship per-file attribution (username + attribution URL + licence); sentence text CC BY 2.0 FR. The prefix key also covers non-cleared files, so training lists must filter on tatoeba_audio.licences.tsv. The local TSV was not re-read here.
 - traced upstream:
   - Tatoeba audio -> volunteer recordings, licence chosen per contributor (tatoeba.org/en/downloads, terms_of_use) -> filter to CC BY 4.0 / CC0 1.0

@@ -33,7 +33,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 in record dc.rights and in the spjallromur-mix README. Own crowd recordings by Reykjavik University over a WebRTC platform; transcripts manual + forced alignment. Note: bitstream 1703 (and the downloaded spjallromur_2026-10.zip, 1701) belong to handle 20.500.12537/403, not 20.500.12537/379 as the corpora README says; update the README. Participant consent terms not read. Credit authors, title, handle, CC BY 4.0.
 - traced upstream:
   - RU WebRTC recordings 2020-21 (own collection) -> CC BY 4.0, hdl 20.500.12537/403

@@ -29,7 +29,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC0 1.0 on OpenSLR 142. Single-speaker recordings made 2021-22 for the author's master's thesis; texts stated to be public domain (source not named). No archive README read.
 - traced upstream:
   - MC Speech -> author's own recordings of public-domain texts (OpenSLR 142 page) -> CC0 1.0

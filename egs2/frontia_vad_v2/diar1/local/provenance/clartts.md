@@ -42,7 +42,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 in HF card (rev 2f6e820). Audio is LibriVox book 4667 (al-Mawardi, Kitab Adab al-Dunya w'al-Din, read by Youssef Safiljil): LibriVox recordings are public domain; the 11th-century text is public domain. Transcripts made manually by three annotators. Credit MBZUAI authors, Interspeech 2023 paper, CC BY 4.0; LibriVox intro/outro segments were removed by the authors.
 - traced upstream:
   - ClArTTS -> LibriVox audiobook id 4667 (Interspeech 2023 paper sec. 3; librivox.org API) -> LibriVox: all recordings public domain (librivox.org/pages/public-domain) -> text by al-Mawardi (d. 1058): public domain

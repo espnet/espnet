@@ -32,7 +32,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 3.0 Unported in record dc.rights (attribution only). Recordings obtained directly from Alþingi (clarin.is page), transcripts revised from Alþingi's own text records by the Árni Magnússon Institute. Caveat: no Alþingi licence or reuse statement was found (althingi.is terms not located); the grant rests on the depositor's warranty in license.txt 696. Credit authors, title, handle, CC BY 3.0.
 - traced upstream:
   - Alþingi plenary recordings -> supplied directly by Alþingi to the Árni Magnússon Institute (clarin.is/gogn/althingisumraedur) -> CC BY 3.0; Alþingi's own terms NOT VERIFIED

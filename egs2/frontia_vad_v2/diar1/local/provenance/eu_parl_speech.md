@@ -33,7 +33,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 in CLARIN-PL dc.rights. Upstream EP audio and interpretations: EP legal notice allows commercial and non-commercial reuse with source acknowledged; partial reproduction must cite the URL of the complete item (the sheet's NC flag is a regex false positive on 'non-commercial or commercial'). Conditions: credit 'European Parliament' as source with item URLs, plus PINC authors, handle, CC BY 4.0. Unverified: origin of the PLA_pl/PLA_en sessions.
 - traced upstream:
   - PINC corpus -> European Parliament plenary speeches and EP interpreters' renditions -> EP legal notice: reuse authorised incl. commercial, acknowledge source, cite URL for partial reproduction (europarl.europa.eu/legal-notice)

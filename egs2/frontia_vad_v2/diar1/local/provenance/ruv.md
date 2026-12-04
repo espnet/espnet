@@ -35,7 +35,7 @@
 
 - verdict: ALLOW
 - decided by: Claude (proposal, not yet decided)
-- redistribution: (not decided) () 
+- redistribution: (not decided) ()
 - reason: CC BY 4.0 in record dc.rights, description and README.txt. RÚV is co-publisher (dc.publisher) and a RÚV staff member is co-author, so the broadcast rights holder released the audio itself. Transcripts by Creditinfo (co-publisher); Tiro ASR used only for word timestamps in alignment. Conditions: credit authors, RÚV, Creditinfo, title, handle, CC BY 4.0. Do not use speaker_information.tsv names. license.txt (686) is only the depositor's distribution licence.
 - traced upstream:
   - RÚV radio/TV 2020-21 -> published by RÚV itself (dc.publisher, README: 'This data set is published by RÚV') -> CC BY 4.0, hdl 20.500.12537/193
