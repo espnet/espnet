@@ -6,10 +6,8 @@
 #
 # Shared default merged under every F5-TTS recipe's inference config.
 
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
+# The parent training node supplies recipe_dir, data_dir, and exp_dir.
+# The config filename distinguishes sibling inference runs.
 inference_dir: ${exp_dir}/${self_name:}
 
 # `_recursive_: false` hands `DataOrganizer` the split entries and the
