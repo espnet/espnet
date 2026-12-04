@@ -37,7 +37,7 @@ def _resolve_test_sets(metrics_config: DictConfig) -> list[str]:
     if not test_sets:
         raise ValueError(
             "No test sets found. Specify `metrics_config.dataset.test` or place "
-            f"test-set subdirectories under inference_dir: {inference_dir}"
+            f"test-set subdirectories under metrics_dir: {inference_dir}"
         )
     logger.info(
         "Resolved test sets from inference_dir: %s",
@@ -262,7 +262,9 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
             check_metric_output(metric, metric_result)
             results[get_class_path(metric)].update({test_name: metric_result})
 
-    out_path = Path(metrics_config.inference_dir) / "metrics.json"
+    metrics_dir = Path(metrics_config.metrics_dir)
+    metrics_dir.mkdir(parents=True, exist_ok=True)
+    out_path = metrics_dir / "metrics.json"
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
 
