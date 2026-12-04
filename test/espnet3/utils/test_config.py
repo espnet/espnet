@@ -881,6 +881,17 @@ def test_convert_to_dict_deferred_conversion_keeps_plain_values_unchanged():
     assert convert_to_dict(value, resolve=False) is value
 
 
+def test_convert_to_dict_resolves_interpolations_when_resolve_is_true():
+    config = OmegaConf.create({"parent": "exp", "path": "${parent}/data"})
+    assert convert_to_dict(config, resolve=True) == {
+        "parent": "exp",
+        "path": "exp/data",
+    }
+    unresolved = OmegaConf.create({"path": "${parent}/data"})
+    with pytest.raises(InterpolationKeyError):
+        convert_to_dict(unresolved, resolve=True)
+
+
 def test_resolve_cloned_recipe_name_uses_recipe_directory(tmp_path):
     assert _resolve_cloned_recipe_name(tmp_path / "my_asr" / "conf") == "my_asr"
 
