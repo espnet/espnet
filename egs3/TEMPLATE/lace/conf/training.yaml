@@ -29,13 +29,13 @@ num_nodes: 1
 # `model._target_` (espnet3.systems.lace.src.models.lace.LACE), and
 # `LACESystem.train` refuses a config that sets `task`.
 
-# Path scaffold relative to the recipe root.
+# Directory-tree experiment scaffold. data_dir is the parent data node;
+# each training config creates an independent child under it.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+exp_dir: ${data_dir}/exp/${exp_tag}
 stats_dir: ${exp_dir}/stats
-inference_dir: ${exp_dir}/inference
 
 ##########################################################
 #                 DATASET CREATION SETTING               #
