@@ -44,6 +44,17 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
         action="store_true",
         help="Write requirements.txt alongside each stage log.",
     )
+    parser.add_argument(
+        "--allow_stage_overwrite",
+        "--allow-stage-overwrite",
+        action="store_true",
+        help=(
+            "Explicitly allow reusing an existing stage-instance directory. "
+            "By default ESPnet3 refuses to run a stage when <stage>.yaml "
+            "already exists there. Training resume is the exception when "
+            "fit.ckpt_path is explicitly set."
+        ),
+    )
     return add_stage_flags(parser, system_cls.stages)
 
 
