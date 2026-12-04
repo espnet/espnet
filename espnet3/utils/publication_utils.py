@@ -243,8 +243,13 @@ def _resolve_result_paths(
         if publication_config is not None
         else None
     )
-    selected = getattr(pack_cfg, "results", None) if pack_cfg is not None else None
-    if selected:
+    # New publication configs make result selection explicit. An empty
+    # results list means "publish no evaluation result"; it must not silently
+    # fall back to whichever metrics config happened to be loaded last.
+    if pack_cfg is not None and "results" in pack_cfg:
+        selected = pack_cfg.results
+        if not selected:
+            return []
         paths = [_result_file(value) for value in selected]
         missing = [str(path) for path in paths if not path.is_file()]
         if missing:
@@ -253,6 +258,8 @@ def _resolve_result_paths(
             )
         return paths
 
+    # Backward compatibility for publication configs created before the
+    # explicit pack_model.results selector existed.
     for cfg in (publication_config, metrics_config, inference_config):
         if cfg is None:
             continue
