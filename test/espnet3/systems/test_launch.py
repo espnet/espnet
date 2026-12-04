@@ -8,7 +8,8 @@ from unittest.mock import patch
 import pytest
 from omegaconf import OmegaConf
 
-from espnet3.contract.stages import StageContractError, StageSpec, roles
+from espnet3.contract.stages import StageSpec, roles
+from espnet3.utils.run_utils import ConfigError
 from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.launch import build_parser, default_conf_package, launch
 
@@ -85,13 +86,6 @@ def stub_config_loading(monkeypatch):
     monkeypatch.setattr(
         launch_module, "configure_logging", lambda *a, **k: logging.getLogger("test")
     )
-    monkeypatch.setattr(
-        launch_module, "apply_training_experiment_context", lambda *a, **k: None
-    )
-    monkeypatch.setattr(
-        launch_module, "validate_experiment_context", lambda *a, **k: None
-    )
-    monkeypatch.setattr(launch_module, "resolve_loaded_configs", lambda *a, **k: None)
     return captured
 
 
@@ -122,8 +116,8 @@ def test_build_parser_rejects_unknown_stage_name():
         parser.parse_args(["--stages", "decode"])
 
 
-def test_launch_requires_config_for_requested_stage(stub_config_loading):
-    with pytest.raises(StageContractError, match="train runs on the training config"):
+def test_launch_requires_config_or_saved_stage_directory(stub_config_loading):
+    with pytest.raises(ConfigError, match="No supplied or saved config"):
         launch(_RecordingSystem, argv=["--stages", "train"])
 
 
