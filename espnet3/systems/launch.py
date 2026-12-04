@@ -123,10 +123,7 @@ def launch(
         "resolved_configs": (stage_configs, own_keys),
     }
     parameters = inspect.signature(system_cls).parameters
-    if not (
-        "configs" in parameters
-        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
-    ):
+    if "configs" not in parameters:
         constructor_args = {
             f"{role}_config": configs[role] for role in system_roles if configs[role]
         }
