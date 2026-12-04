@@ -73,9 +73,9 @@
 # `reference_speech`, `reference_text` (the model's inputs), `utt_id`
 # and `ref_wav_path`.
 
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
 
 dataset:
 
