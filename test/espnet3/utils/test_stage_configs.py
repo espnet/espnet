@@ -21,6 +21,39 @@ class _System:
     )
 
 
+def test_resolve_warns_for_overridden_settings(tmp_path, caplog):
+    from espnet3.utils.stage_configs import resolve_stage_configs
+
+    class System:
+        stages = (
+            StageSpec(name="train", config="training", log_dir="exp_dir"),
+            StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        )
+
+    OmegaConf.save(
+        OmegaConf.create(
+            {"exp_dir": str(tmp_path), "dataset_dir": "old", "model": {"a": 1}}
+        ),
+        tmp_path / "train.yaml",
+    )
+    configs = {
+        "training": OmegaConf.create(
+            {"exp_dir": str(tmp_path), "dataset_dir": "new", "model": {"a": 1}}
+        ),
+        "inference": OmegaConf.create({"inference_dir": "infer", "model": {"b": 2}}),
+    }
+    with caplog.at_level(logging.WARNING):
+        result, _, _ = resolve_stage_configs(
+            System, ["infer"], configs, {"inference_dir": "other"}
+        )
+    assert result["infer"].model == {"b": 2}
+    assert result["infer"].dataset_dir == "old"
+    assert result["infer"].inference_dir == "other"
+    assert "instead of supplied settings for: dataset_dir" in caplog.text
+    assert "overrides preceding stage settings: model" in caplog.text
+    assert "CLI directory 'inference_dir' overrides" in caplog.text
+
+
 def test_inherit_with_no_exp_dir_returns_own_alone():
     own = OmegaConf.create({"inference_dir": "./infer"})
 

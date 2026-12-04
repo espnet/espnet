@@ -543,8 +543,8 @@ def resolve_stage_configs(
 ) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
     """Resolve stage configs and persistence keys without writing snapshots.
 
-    Use stage-order whole-key merging; explicit configs replace their own
-    snapshots, CLI directories win, and missing predecessors only warn.
+    Use stage-order whole-key merging; requested stages use explicit configs,
+    preceding stages prefer snapshots, and CLI directories win.
 
     Args:
         system_cls: System defining stage order, roles and directory keys.
@@ -707,6 +707,62 @@ def resolve_stage_configs(
                     f"stage {prior.name!r} disagree on directory "
                     f"{prior.log_dir!r} ({right!r} vs {left!r})"
                 )
+
+    # Report overrides once, after snapshot discovery has settled.
+    previous = {}
+    for spec in specs:
+        supplied = own[spec.name]
+        snapshot = loaded.get(spec.name)
+        if spec.name not in requested and snapshot is not None and supplied is not None:
+            supplied_values = convert_to_dict(supplied, resolve=False)
+            saved_values = convert_to_dict(snapshot, resolve=False)
+            differing = sorted(
+                key
+                for key in supplied_values
+                if key not in saved_values or supplied_values[key] != saved_values[key]
+            )
+            if differing:
+                logger.warning(
+                    "Stage %r uses saved config %s instead of supplied settings for: %s",
+                    spec.name,
+                    loaded_paths[spec.name],
+                    ", ".join(differing),
+                )
+        contribution = (
+            snapshot
+            if spec.name not in requested and snapshot is not None
+            else supplied
+        )
+        if contribution is None:
+            contribution = snapshot
+        if contribution is not None:
+            payload = convert_to_dict(contribution, resolve=False)
+            changed = sorted(
+                key
+                for key in payload
+                if key in previous and payload[key] != previous[key]
+            )
+            if changed and spec.name in requested:
+                logger.warning(
+                    "Stage %r overrides preceding stage settings: %s",
+                    spec.name,
+                    ", ".join(changed),
+                )
+            previous.update(payload)
+        if spec.name in requested:
+            for key, value in overrides.items():
+                try:
+                    existing = OmegaConf.select(
+                        OmegaConf.create(previous), key, default=None
+                    )
+                except (InterpolationResolutionError, MissingMandatoryValue):
+                    existing = None
+                if existing is not None and str(existing) != value:
+                    logger.warning(
+                        "Stage %r: CLI directory %r overrides the config value.",
+                        spec.name,
+                        key,
+                    )
 
     stage_configs, own_keys, available = assemble()
     for spec in specs:
