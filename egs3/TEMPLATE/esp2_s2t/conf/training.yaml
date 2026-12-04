@@ -83,6 +83,8 @@ dataset:
 #   # keeps every line.
 #   sample_size: null
 #   sample_seed: 0
+#   # Needed once the sampled text passes 2^31 characters.
+#   train_extremely_large_corpus: false
 #   # Streams whose `<stream>_shape` gets the vocabulary size appended, so a
 #   # numel batch_bins budget sees the decoder logits, e.g. [text, text_prev].
 #   vocab_scaled_shapes: []

@@ -383,6 +383,9 @@ class ESP2S2TSystem(BaseSystem):
             shuffle_input_sentence=bool(
                 getattr(tokenizer_config, "shuffle_input_sentence", True)
             ),
+            train_extremely_large_corpus=bool(
+                getattr(tokenizer_config, "train_extremely_large_corpus", False)
+            ),
         )
         logger.info(
             "Tokenizer training completed in %.2fs", time.perf_counter() - start

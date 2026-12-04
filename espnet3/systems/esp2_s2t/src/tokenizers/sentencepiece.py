@@ -92,6 +92,7 @@ def train_sentencepiece(
     user_defined_symbols: list = [],
     input_sentence_size: int = 100000000,
     shuffle_input_sentence: bool = True,
+    train_extremely_large_corpus: bool = False,
 ):
     """Train a SentencePiece model.
 
@@ -119,6 +120,10 @@ def train_sentencepiece(
             reads. Defaults to 100000000.
         shuffle_input_sentence (bool, optional): Sample those sentences at
             random rather than taking the first ones. Defaults to True.
+        train_extremely_large_corpus (bool, optional): Index the unigram
+            trainer's suffix array with 64-bit nodes, which a corpus of
+            more than 2^31 characters needs. Costs roughly twice the
+            memory for that array. Defaults to False.
 
     Raises:
         FileNotFoundError: If the specified `dump_text_path` does not exist.
@@ -145,6 +150,9 @@ def train_sentencepiece(
     # input_sentence_size: without it SentencePiece keeps the *first* N
     # sentences, which for a mixture written corpus by corpus is a prefix of
     # whichever corpus came first rather than a sample of the whole.
+    # Without train_extremely_large_corpus the unigram trainer indexes its
+    # suffix array with a signed 32-bit type, so a corpus over 2^31
+    # characters aborts rather than degrading.
     # Written straight into save_path. With a bare prefix SentencePiece emits
     # <model_type>.model into the *current directory* and relies on the move
     # below, so two trainings sharing a cwd overwrite each other and a failed
@@ -159,6 +167,7 @@ def train_sentencepiece(
         user_defined_symbols=user_defined_symbols,
         input_sentence_size=input_sentence_size,
         shuffle_input_sentence=shuffle_input_sentence,
+        train_extremely_large_corpus=train_extremely_large_corpus,
     )
     # create vocab file
     with open(os.path.join(save_path, f"{model_type}.vocab"), "r") as f:

@@ -245,6 +245,37 @@ def test_symbols_survive_tokenization(tmp_path):
         assert symbol in pieces, (symbol, pieces)
 
 
+@pytest.mark.parametrize("flag", [True, False])
+def test_train_extremely_large_corpus_reaches_sentencepiece(tmp_path, flag):
+    """The full mixture needs 64-bit suffix-array nodes; the flag is the switch."""
+    spm_pb2 = pytest.importorskip("sentencepiece.sentencepiece_model_pb2")
+
+    # unigram cannot reach bpe's vocabulary on a corpus this small.
+    config = _config(
+        tmp_path,
+        vocab_size=60,
+        model_type="unigram",
+        train_extremely_large_corpus=flag,
+    )
+    train_file = tmp_path / "data" / "train_tokenizer" / "train.txt"
+    train_file.parent.mkdir(parents=True)
+    train_file.write_text(
+        "\n".join(
+            f"<eng><asr><0.00> the quick brown fox number {i} jumps over lazy "
+            f"dogs again and again<1.00>"
+            for i in range(200)
+        ),
+        encoding="utf-8",
+    )
+
+    ESP2S2TSystem(training_config=config).train_tokenizer()
+
+    proto = spm_pb2.ModelProto()
+    model = Path(config.tokenizer.save_path) / "unigram.model"
+    proto.ParseFromString(model.read_bytes())
+    assert proto.trainer_spec.train_extremely_large_corpus is flag
+
+
 def _stats_config(tmp_path, **tokenizer):
     config = _config(tmp_path, **tokenizer)
     config.stats_dir = str(tmp_path / "stats")
