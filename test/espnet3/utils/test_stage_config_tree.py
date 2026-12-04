@@ -171,3 +171,66 @@ def test_saved_predecessor_wins_with_difference_warning(tmp_path, caplog):
     assert configs["infer"].training_value == "original"
     assert "Differing top-level keys" in caplog.text
     assert "training_value" in caplog.text
+
+
+class _DataTreeSystem:
+    stages = (
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+    )
+
+
+def _data_training(data_dir: Path, train_name: str):
+    return OmegaConf.create(
+        {
+            "recipe_dir": ".",
+            "data_dir": str(data_dir),
+            "exp_dir": f"${{data_dir}}/exp/{train_name}",
+            "training_value": train_name,
+        }
+    )
+
+
+def test_data_node_can_have_multiple_training_children(tmp_path):
+    data_dir = tmp_path / "data_v1"
+
+    # Materialize one data variation. Its full snapshot happens to contain the
+    # exp_dir of the config that created it, but that is a downstream hint,
+    # not part of the data node's identity.
+    data_cfgs, _, _ = resolve_stage_configs(
+        _DataTreeSystem,
+        ["create_dataset"],
+        {
+            "training": _data_training(data_dir, "bootstrap"),
+            "inference": None,
+            "metrics": None,
+        },
+        {},
+    )
+    snapshot_config(data_dir, "create_dataset", data_cfgs["create_dataset"])
+
+    children = []
+    for train_name in ("train_v1", "train_v2"):
+        configs, _, _ = resolve_stage_configs(
+            _DataTreeSystem,
+            ["train"],
+            {
+                "training": _data_training(data_dir, train_name),
+                "inference": None,
+                "metrics": None,
+            },
+            {"data_dir": str(data_dir)},
+        )
+        train_dir = Path(configs["train"].exp_dir)
+        snapshot_config(train_dir, "train", configs["train"])
+        children.append(train_dir)
+
+    assert children == [
+        data_dir / "exp" / "train_v1",
+        data_dir / "exp" / "train_v2",
+    ]
+    assert (data_dir / "create_dataset.yaml").is_file()
+    assert (children[0] / "train.yaml").is_file()
+    assert (children[1] / "train.yaml").is_file()
