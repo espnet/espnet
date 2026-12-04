@@ -198,9 +198,7 @@ def resolve_stage_configs(
     # keys for later stages because several stages share one config role; those
     # downstream hints are not provenance and must not prevent branching.
     spec_index = {spec.name: index for index, spec in enumerate(specs)}
-    directory_owner = {
-        spec.log_dir: spec for spec in specs if spec.log_dir is not None
-    }
+    directory_owner = {spec.log_dir: spec for spec in specs if spec.log_dir is not None}
 
     for stage, snapshot in loaded.items():
         child_index = spec_index[stage]

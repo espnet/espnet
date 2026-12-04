@@ -581,12 +581,8 @@ def test_pack_model_keeps_primary_and_additional_selected_results(tmp_path):
     second.mkdir(parents=True)
     first_payload = {"WER": {"test": {"WER": 1.0}}}
     second_payload = {"WER": {"test": {"WER": 2.0}}}
-    (first / "metrics.json").write_text(
-        json.dumps(first_payload), encoding="utf-8"
-    )
-    (second / "metrics.json").write_text(
-        json.dumps(second_payload), encoding="utf-8"
-    )
+    (first / "metrics.json").write_text(json.dumps(first_payload), encoding="utf-8")
+    (second / "metrics.json").write_text(json.dumps(second_payload), encoding="utf-8")
 
     publication_config = OmegaConf.create(
         {
