@@ -55,6 +55,62 @@ def _get_stage_log_mode(system: Any) -> str:
     return str(mode).lower()
 
 
+def _is_explicit_training_resume(stage: str, config: Any) -> bool:
+    """Return True only when the user explicitly requested checkpoint resume."""
+    if stage != "train" or config is None:
+        return False
+    try:
+        fit = config.get("fit")
+    except AttributeError:
+        fit = getattr(config, "fit", None)
+    if not fit:
+        return False
+    try:
+        ckpt_path = fit.get("ckpt_path")
+    except AttributeError:
+        ckpt_path = getattr(fit, "ckpt_path", None)
+    return bool(ckpt_path)
+
+
+def _guard_existing_stage_node(
+    *,
+    stage: str,
+    log_dir: Path | None,
+    config: Any,
+    args: argparse.Namespace | None,
+    rank: int,
+) -> None:
+    """Refuse accidental reuse of an existing stage-instance directory."""
+    if rank != 0 or log_dir is None:
+        return
+
+    marker = Path(log_dir) / f"{stage}.yaml"
+    if not marker.exists():
+        return
+
+    if bool(getattr(args, "allow_stage_overwrite", False) if args else False):
+        logger.warning(
+            "Explicitly overwriting existing %s stage node at %s",
+            stage,
+            log_dir,
+        )
+        return
+
+    if _is_explicit_training_resume(stage, config):
+        logger.info(
+            "Reusing existing training node at %s because fit.ckpt_path is set",
+            log_dir,
+        )
+        return
+
+    raise RuntimeError(
+        f"Refusing to overwrite existing stage node: {marker}. "
+        "Choose a new stage directory/config name. If overwriting is really "
+        "intended, pass --allow-stage-overwrite. For training continuation, "
+        "set fit.ckpt_path explicitly so the run is treated as a resume."
+    )
+
+
 def resolve_stages(
     requested: Sequence[str],
     stages: Sequence[str],
@@ -115,11 +171,19 @@ def run_stages(
 
             log_dir = stage_log_dir(system, stage)
             rank = _get_process_rank()
+            config = getattr(system, "stage_configs", {}).get(stage)
+
+            _guard_existing_stage_node(
+                stage=stage,
+                log_dir=Path(log_dir) if log_dir else None,
+                config=config,
+                args=args,
+                rank=rank,
+            )
 
             # The full resolved config lives in the same directory as this
             # concrete stage instance. This directory is the provenance node;
             # there is intentionally no separate exp_dir/config registry.
-            config = getattr(system, "stage_configs", {}).get(stage)
             if config is not None:
                 snapshot_config(
                     log_dir=log_dir,
