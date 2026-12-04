@@ -104,7 +104,7 @@ language model; this recipe uses none):
 ## XEUS + E-Branchformer (frozen XEUS front end)
 
 - Config: [conf/tuning/train_asr_xeus.yaml](conf/tuning/train_asr_xeus.yaml)
-- Model: https://huggingface.co/Bensolobo/sw_openslr25_asr_xeus
+- Model: https://huggingface.co/CarnegieMellonU/sw_openslr25_asr_xeus
 - No language model. Trained for 40 epochs on one GPU (NCSA Delta).
 
 ### WER
