@@ -50,7 +50,9 @@ def build_stage_flag_parser(
     prefix: str = "",
 ) -> argparse.ArgumentParser:
     """Return a parser containing the stage-directory options."""
-    parser = argparse.ArgumentParser(description="Configure stage-instance directories.")
+    parser = argparse.ArgumentParser(
+        description="Configure stage-instance directories."
+    )
     return add_stage_flags(parser, system_stages, prefix=prefix)
 
 

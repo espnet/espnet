@@ -211,11 +211,17 @@ class BaseSystem:
         # Backward-compatible role attributes. They point to the effective
         # config of the corresponding concrete stage instance, so existing
         # system subclasses keep working while the resolver is stage-specific.
-        self.training_config = self.stage_configs.get("train") or configs.get("training")
-        self.inference_config = self.stage_configs.get("infer") or configs.get("inference")
-        self.metrics_config = self.stage_configs.get("measure") or configs.get("metrics")
-        self.publication_config = (
-            self.stage_configs.get("pack_model") or configs.get("publication")
+        self.training_config = self.stage_configs.get("train") or configs.get(
+            "training"
+        )
+        self.inference_config = self.stage_configs.get("infer") or configs.get(
+            "inference"
+        )
+        self.metrics_config = self.stage_configs.get("measure") or configs.get(
+            "metrics"
+        )
+        self.publication_config = self.stage_configs.get("pack_model") or configs.get(
+            "publication"
         )
         self.demo_config = self.stage_configs.get("pack_demo") or configs.get("demo")
 
@@ -470,6 +476,7 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("pack_model", args, kwargs)
+
         def own_stage_config(stage):
             config = self.stage_configs.get(stage)
             return config if config is not None and self.own_keys.get(stage) else None

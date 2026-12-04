@@ -109,7 +109,9 @@ def launch(
         role_flags = ", ".join(f"--{role}_config" for role in system_roles)
         dir_flags = ", ".join(
             "--" + key.replace(".", "-").replace("_", "-")
-            for key in sorted(set(generate_stage_flag_mapping(system_cls.stages).values()))
+            for key in sorted(
+                set(generate_stage_flag_mapping(system_cls.stages).values())
+            )
         )
         raise ConfigError(
             f"No supplied or saved config can resolve stages {stages_to_run}. "

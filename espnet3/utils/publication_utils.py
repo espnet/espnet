@@ -272,9 +272,7 @@ def _resolve_results(
     inference_config: DictConfig | None,
 ) -> Path | None:
     """Backward-compatible primary result lookup."""
-    paths = _resolve_result_paths(
-        publication_config, metrics_config, inference_config
-    )
+    paths = _resolve_result_paths(publication_config, metrics_config, inference_config)
     return paths[0] if paths else None
 
 

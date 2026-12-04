@@ -188,14 +188,10 @@ def resolve_stage_configs(
                 # A full child snapshot carries the directories of its parents.
                 # Feed those hints into the next discovery pass so replay can
                 # start from any leaf directory.
-                child_context = OmegaConf.to_container(
-                    loaded[spec.name], resolve=False
-                )
+                child_context = OmegaConf.to_container(loaded[spec.name], resolve=False)
                 for key, value in child_context.items():
                     if key not in overrides:
-                        OmegaConf.update(
-                            context_config, key, value, merge=False
-                        )
+                        OmegaConf.update(context_config, key, value, merge=False)
 
     # Refuse to combine saved nodes from different training lineages.
     exp_dirs = {}
@@ -206,8 +202,7 @@ def resolve_stage_configs(
     if len(set(exp_dirs.values())) > 1:
         details = ", ".join(f"{stage}={path}" for stage, path in exp_dirs.items())
         raise ConfigError(
-            "conflicting saved stage instances from different training runs: "
-            + details
+            "conflicting saved stage instances from different training runs: " + details
         )
 
     # If a saved child node is selected explicitly, its recorded parent
