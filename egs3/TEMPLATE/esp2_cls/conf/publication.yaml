@@ -39,8 +39,8 @@
 #
 #   5. `meta.yaml` is written at the bundle root.
 #
-# `inference_dir` inside this block is used only to find the `metrics.json`
-# written by the `measure` stage for the bundled README and result summary.
+# Evaluation results are selected explicitly with `pack_model.results`.
+# The first selected metrics leaf is the primary README/leaderboard result.
 pack_model:
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
