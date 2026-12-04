@@ -253,7 +253,7 @@ def _resolve_result_paths(
             )
         return paths
 
-    for cfg in (metrics_config, publication_config, inference_config):
+    for cfg in (publication_config, metrics_config, inference_config):
         if cfg is None:
             continue
         for key in ("metrics_dir", "inference_dir"):
