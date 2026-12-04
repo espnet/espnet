@@ -1201,9 +1201,10 @@ class Speech2Text:
         either side that is encoded and then dropped, so the frames kept from
         each buffer were never at its edge.
 
-        Long-form best-path decoding is an argmax over what this returns, and
-        a forced alignment (espnet2.bin.align) is a Viterbi path through it:
-        one buffering, read two ways.
+        Forced alignment (espnet2.bin.align) runs a Viterbi path through what
+        this returns; long-form best-path decoding (`_decode_long_ctc`) shares
+        the same buffering (`_buffered_log_probs`) and also keeps the requested
+        outer context on both ends so boundary words are not dropped.
 
         The training buffer and context durations must cover whole encoder
         frames; otherwise a ValueError is raised instead of accumulating drift.
@@ -1212,10 +1213,10 @@ class Speech2Text:
         is conditioned on them. A model without a CTC head, such as an
         encoder-decoder model trained with ctc_weight 0, raises a ValueError.
         """
-        probs, lead, wanted = self._buffered_log_probs(
+        probs, start, end = self._buffered_log_probs(
             speech, batch_size, context_len_in_secs, lang_sym, task_sym
         )
-        return probs[lead : lead + wanted].cpu().numpy()
+        return probs[start:end].cpu().numpy()
 
     def _buffered_log_probs(
         self,
@@ -1225,13 +1226,14 @@ class Speech2Text:
         lang_sym: Optional[str],
         task_sym: Optional[str],
     ) -> Tuple[torch.Tensor, int, int]:
-        """Every CTC frame of the buffered recording, outer context included.
+        """CTC frames of the buffered recording, including requested outer context.
 
-        Returns the frames, the number of leading frames that belong to the
-        context before the recording (row `lead` is audio frame 0), and the
-        number of frames the recording covers. Between two buffers only the
-        middle chunks are kept; the first buffer's leading context and the
-        last buffer's trailing part have no neighbour and are kept whole.
+        Returns `(probs, start, end)` where `probs[:start]` is the leading
+        outer context before the recording, `probs[start:end]` is the recording
+        itself (row `start + i` is audio frame `i`), and `probs[end:]` is the
+        requested trailing outer context (at most `context_frames` frames; any
+        extra zero padding added to fill the final buffer is discarded).
+        Between two adjacent buffers only the middle chunks are kept.
         """
         if getattr(self.s2t_model, "ctc", None) is None:
             raise ValueError(
@@ -1287,9 +1289,13 @@ class Speech2Text:
             last_trailing = frames[-1, context_frames + chunk_frames :].clone()
         if last_trailing is not None:
             parts.append(last_trailing)
-        probs = torch.cat(parts, dim=0)
         wanted = int(round(len(speech) / self.sample_rate * self.frames_per_sec))
-        return probs, context_frames, wanted
+        start = context_frames
+        end = start + wanted
+        # Keep only left context + recording + requested right context, dropping
+        # any extra zero padding used to fill the final buffer.
+        probs = torch.cat(parts, dim=0)[: end + context_frames]
+        return probs, start, end
 
     def _decode_long_ctc(
         self,
@@ -1301,11 +1307,12 @@ class Speech2Text:
     ) -> str:
         """Best-path decoding of a long recording: an argmax over the frames.
 
-        The argmax runs over every frame, the outer context included, not
-        only over the frames `ctc_log_probs` assigns to the recording: CTC
-        need not emit a label inside the frames of its sound, and a label
-        emitted in the context before the first word or after the last one
-        is still a word of the recording.
+        The argmax runs over the recording and its requested leading/trailing
+        outer context (excluding extra buffer-filling zero padding), not only
+        over the frames `ctc_log_probs` assigns to the recording: CTC need not
+        emit a label inside the frames of its sound, and a label emitted in the
+        context before the first word or after the last one is still a word of
+        the recording.
         """
         probs, _, _ = self._buffered_log_probs(
             speech, batch_size, context_len_in_secs, lang_sym, task_sym
