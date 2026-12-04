@@ -13,15 +13,8 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass both `--training_config` and `--inference_config`
-# - `launch()` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `${self_name:}` resolves to the stem of the config file passed to
-#   `--inference_config`
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
+# The parent training node supplies recipe_dir, data_dir, and exp_dir.
+# The config filename distinguishes sibling inference runs.
 inference_dir: ${exp_dir}/${self_name:}
 
 # Test split definitions are required for inference.
