@@ -32,9 +32,7 @@ def test_completed_inference_node_is_immutable(tmp_path):
 
 def test_incomplete_node_can_retry_only_with_same_config(tmp_path):
     node = tmp_path / "infer"
-    config = OmegaConf.create(
-        {"inference_dir": str(node), "model": {"beam_size": 10}}
-    )
+    config = OmegaConf.create({"inference_dir": str(node), "model": {"beam_size": 10}})
     _write_snapshot(node, "infer", config)
 
     _guard_existing_stage_node(
@@ -44,9 +42,7 @@ def test_incomplete_node_can_retry_only_with_same_config(tmp_path):
         rank=0,
     )
 
-    changed = OmegaConf.create(
-        {"inference_dir": str(node), "model": {"beam_size": 20}}
-    )
+    changed = OmegaConf.create({"inference_dir": str(node), "model": {"beam_size": 20}})
     with pytest.raises(RuntimeError, match="different config"):
         _guard_existing_stage_node(
             stage="infer",

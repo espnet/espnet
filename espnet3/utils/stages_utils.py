@@ -65,9 +65,7 @@ def _is_explicit_training_resume(stage: str, config: Any) -> bool:
     if not fit:
         return False
     ckpt_path = (
-        fit.get("ckpt_path")
-        if hasattr(fit, "get")
-        else getattr(fit, "ckpt_path", None)
+        fit.get("ckpt_path") if hasattr(fit, "get") else getattr(fit, "ckpt_path", None)
     )
     return bool(ckpt_path)
 
