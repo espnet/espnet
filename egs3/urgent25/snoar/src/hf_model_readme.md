@@ -51,7 +51,8 @@ espnet3 snoar adapt my_recordings/ -o my_enhancer/ --seed ${hf_repo}
 from espnet3.publication import InferenceModel
 
 model = InferenceModel.from_pretrained(${usage_model_args})
-enhanced = model({"speech": (16000, waveform)})["enhanced"].array
+result = model({"speech": "noisy.wav"})  # a path, a (rate, samples) pair, or an array
+enhanced = result["enhanced"]  # audio.array at audio.rate
 ```
 
 Input is resampled to 16 kHz mono. Recordings longer than 20 s are processed
