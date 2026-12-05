@@ -156,20 +156,15 @@ class BaseSystem:
                 not from a separate constructor argument.
             exp_dir: The experiment directory to identify training runs under
                 and read saved stage snapshots from. When `None`, derived
-                from the first given config whose own `exp_dir` resolves
-                by itself (see `_exp_dir_from`); if none does, raises.
-            resolved_configs: Optional (stage_configs, own_keys) pair from
-                launch, matching build_stage_configs()'s return structure.
-                Avoids resolving a second time without CLI context.
+                from resolved stage configs or from the first supplied config
+                whose own `exp_dir` resolves by itself.
+            resolved_configs: Optional `(stage_configs, own_keys)` pair from
+                `launch`. Avoids resolving a second time without CLI context.
             stages_to_run: The stages this run actually requests. Only
                 these (and the earlier stages they inherit from) have
                 their config built and resolved; a later stage's missing
                 identity never stops construction. `None` builds every
                 declared stage.
-
-        Raises:
-            ConfigError: `exp_dir` is not given and no config in
-                `configs` has a self-resolving `exp_dir`.
 
         Notes:
             Each stage's config is its own `DictConfig` object - the
@@ -190,7 +185,24 @@ class BaseSystem:
         else:
             configs = dict(configs)
 
-        if resolved_configs is not None:
+        if resolved_configs is None:
+            resolved_exp_dir = (
+                Path(exp_dir)
+                if exp_dir is not None
+                else _exp_dir_from(type(self), configs)
+            )
+            requested = (
+                list(stages_to_run)
+                if stages_to_run is not None
+                else [stage.name for stage in type(self).stages]
+            )
+            stage_configs, own_keys, _ = resolve_stage_configs(
+                type(self),
+                requested,
+                configs,
+                {"exp_dir": str(resolved_exp_dir)} if resolved_exp_dir else {},
+            )
+        else:
             stage_configs, own_keys = resolved_configs
             resolved_exp_dir = Path(exp_dir) if exp_dir is not None else None
             if resolved_exp_dir is None:
@@ -202,34 +214,13 @@ class BaseSystem:
                     if value:
                         resolved_exp_dir = Path(value)
                         break
-            if resolved_exp_dir is None:
-                resolved_exp_dir = _exp_dir_from(type(self), configs)
-        else:
-            resolved_exp_dir = (
-                Path(exp_dir)
-                if exp_dir is not None
-                else _exp_dir_from(type(self), configs)
-            )
+
         self.exp_dir = resolved_exp_dir
         if self.exp_dir is not None:
             self.exp_dir.mkdir(parents=True, exist_ok=True)
         self._default_log_dir = self.exp_dir or (Path.cwd() / "logs")
-
-        if resolved_configs is None:
-            requested = (
-                list(stages_to_run)
-                if stages_to_run is not None
-                else [stage.name for stage in type(self).stages]
-            )
-            self.stage_configs, self.own_keys, _ = resolve_stage_configs(
-                type(self),
-                requested,
-                configs,
-                {"exp_dir": str(self.exp_dir)} if self.exp_dir is not None else {},
-            )
-        else:
-            self.stage_configs = stage_configs
-            self.own_keys = own_keys
+        self.stage_configs = stage_configs
+        self.own_keys = own_keys
 
         # launch() supplies resolved stage configs. Direct Python construction
         # keeps the legacy role objects unchanged for API compatibility.
