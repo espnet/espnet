@@ -13,13 +13,6 @@ from espnet3.components.data.dataset_module import (
 )
 from espnet3.contract.stages import StageSpec, check_stage_contract
 from espnet3.parallel.parallel import set_parallel
-from espnet3.publication.demo.packing import pack_demo as _pack_demo
-from espnet3.publication.demo.packing import upload_demo as _upload_demo
-from espnet3.systems.base.inference import infer
-from espnet3.systems.base.metric import measure
-from espnet3.systems.base.training import collect_stats, train
-from espnet3.utils.publication_utils import pack_model as _pack_model
-from espnet3.utils.publication_utils import upload_model as _upload_model
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +242,8 @@ class BaseSystem:
             getattr(self.training_config, "exp_dir", None),
             getattr(self.training_config, "stats_dir", None),
         )
+        from espnet3.systems.base.training import collect_stats
+
         return collect_stats(self.training_config)
 
     def train(self, *args, **kwargs):
@@ -264,6 +259,8 @@ class BaseSystem:
             getattr(self.training_config, "exp_dir", None),
             model_target or "<unknown>",
         )
+        from espnet3.systems.base.training import train
+
         return train(self.training_config)
 
     def infer(self, *args, **kwargs):
@@ -273,6 +270,8 @@ class BaseSystem:
             "Inference start | inference_dir=%s",
             getattr(self.inference_config, "inference_dir", None),
         )
+        from espnet3.systems.base.inference import infer
+
         return infer(self.inference_config)
 
     def measure(self, *args, **kwargs):
@@ -282,6 +281,8 @@ class BaseSystem:
             "Metrics start | metrics_config=%s",
             self.metrics_config is not None,
         )
+        from espnet3.systems.base.metric import measure
+
         result = measure(self.metrics_config, inference_config=self.inference_config)
         logger.info("results: %s", result)
         return result
@@ -292,7 +293,9 @@ class BaseSystem:
     def pack_model(self, *args, **kwargs):
         """Pack model artifacts into an espnet3 bundle."""
         self._reject_stage_args("pack_model", args, kwargs)
-        return _pack_model(
+        from espnet3.utils.publication_utils import pack_model
+
+        return pack_model(
             training_config=self.training_config,
             publication_config=self.publication_config,
             inference_config=self.inference_config,
@@ -302,17 +305,23 @@ class BaseSystem:
     def upload_model(self, *args, **kwargs):
         """Upload model bundle to HuggingFace."""
         self._reject_stage_args("upload_model", args, kwargs)
-        return _upload_model(self)
+        from espnet3.utils.publication_utils import upload_model
+
+        return upload_model(self)
 
     def pack_demo(self, *args, **kwargs):
         """Pack demo assets into a runnable demo directory."""
         self._reject_stage_args("pack_demo", args, kwargs)
-        return _pack_demo(self)
+        from espnet3.publication.demo.packing import pack_demo
+
+        return pack_demo(self)
 
     def upload_demo(self, *args, **kwargs):
         """Upload demo bundle to HuggingFace."""
         self._reject_stage_args("upload_demo", args, kwargs)
-        return _upload_demo(self)
+        from espnet3.publication.demo.packing import upload_demo
+
+        return upload_demo(self)
 
 
 # __init_subclass__ only fires for subclasses; check BaseSystem's own

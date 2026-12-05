@@ -12,7 +12,6 @@ import numpy as np
 import torch
 from omegaconf import ListConfig
 
-from espnet2.torch_utils.device_funcs import is_out_of_memory_error
 from espnet3.contract.inference import (
     prepare_inference_inputs,
     resolve_inference_contract,
@@ -23,6 +22,20 @@ from espnet3.parallel.base_runner import BaseRunner, concatenate_shard_files
 from espnet3.parallel.env_provider import EnvironmentProvider
 from espnet3.utils.scp_utils import check_utt_id
 from espnet3.utils.writer_utils import write_artifact
+
+
+def is_out_of_memory_error(exc: BaseException) -> bool:
+    """Return whether an exception or its cause reports accelerator OOM."""
+    oom_cls = getattr(torch, "OutOfMemoryError", torch.cuda.OutOfMemoryError)
+    seen = 0
+    while exc is not None and seen < 8:
+        if isinstance(exc, oom_cls):
+            return True
+        if isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower():
+            return True
+        exc = exc.__cause__
+        seen += 1
+    return False
 
 
 def _normalize_key_list(keys) -> List[str]:

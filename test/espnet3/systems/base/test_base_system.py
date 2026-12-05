@@ -85,12 +85,14 @@ def test_base_system_invokes_helpers(tmp_path, monkeypatch):
         calls["upload_demo"] = system
         return "upload_demo"
 
-    monkeypatch.setattr(sysmod, "collect_stats", fake_collect)
-    monkeypatch.setattr(sysmod, "train", fake_train)
-    monkeypatch.setattr(sysmod, "infer", fake_infer)
-    monkeypatch.setattr(sysmod, "measure", fake_metric)
-    monkeypatch.setattr(sysmod, "_pack_demo", fake_pack_demo)
-    monkeypatch.setattr(sysmod, "_upload_demo", fake_upload_demo)
+    monkeypatch.setattr("espnet3.systems.base.training.collect_stats", fake_collect)
+    monkeypatch.setattr("espnet3.systems.base.training.train", fake_train)
+    monkeypatch.setattr("espnet3.systems.base.inference.infer", fake_infer)
+    monkeypatch.setattr("espnet3.systems.base.metric.measure", fake_metric)
+    monkeypatch.setattr("espnet3.publication.demo.packing.pack_demo", fake_pack_demo)
+    monkeypatch.setattr(
+        "espnet3.publication.demo.packing.upload_demo", fake_upload_demo
+    )
 
     system = BaseSystem(
         training_config=train_cfg,
