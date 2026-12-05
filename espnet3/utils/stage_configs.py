@@ -50,7 +50,8 @@ def _in_scope_specs(system_cls: type, requested_stages: Iterable[str]) -> tuple:
     unknown = [stage for stage in requested if stage not in names]
     if unknown:
         raise ConfigError(
-            f"{system_cls.__name__} has no stage(s) {unknown}; declared stages are {names}"
+            f"{system_cls.__name__} has no stage(s) {unknown}; "
+            f"declared stages are {names}"
         )
     last = max(names.index(stage) for stage in requested)
     return system_cls.stages[: last + 1]
