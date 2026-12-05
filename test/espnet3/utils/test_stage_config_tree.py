@@ -190,10 +190,12 @@ def test_leaf_replay_ignores_stale_downstream_hint_from_data_snapshot(tmp_path):
     )
     snapshot_config(metrics_dir, "measure", metrics_snapshot)
 
+    stale_training = _training(stale_train_dir, value="supplied-stale")
+    stale_training.data_dir = str(data_dir)
     replay, _, _ = resolve_stage_configs(
         _DataTreeSystem,
         ["measure"],
-        {"training": None, "inference": None, "metrics": None},
+        {"training": stale_training, "inference": None, "metrics": None},
         {"metrics_dir": str(metrics_dir)},
     )
 
