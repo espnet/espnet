@@ -515,6 +515,7 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
             "pack_model": {
                 "out_dir": str(out_dir),
                 "exclude": ["inference"],
+                "results": [str(inference_dir)],
                 "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
                 "readme_context": {
                     "task": "asr",
@@ -543,6 +544,39 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     assert "Metrics were not bundled." not in readme
     assert 'InferenceModel.from_pretrained("espnet/test-repo")' in readme
     assert 'result = model({"speech": "speech.wav"})' in readme
+
+
+def test_pack_model_validates_results_before_overwriting_existing_bundle(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+    out_dir = tmp_path / "model_pack"
+    out_dir.mkdir()
+    sentinel = out_dir / "keep.txt"
+    sentinel.write_text("existing bundle\n", encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(out_dir),
+                "allow_overwrite": True,
+                "results": [str(exp_dir / "missing_metrics")],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    with pytest.raises(RuntimeError, match="do not exist"):
+        publish.pack_model(
+            training_config=system.training_config,
+            publication_config=system.publication_config,
+        )
+
+    assert sentinel.read_text(encoding="utf-8") == "existing bundle\n"
 
 
 def test_pack_model_excludes_publication_metadata_under_exp_dir(tmp_path):
