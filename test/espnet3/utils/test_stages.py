@@ -14,12 +14,6 @@ from espnet3.utils import stages_utils
 from espnet3.utils.stages_utils import _RANK_ENV_KEYS, resolve_stages, run_stages
 
 
-@pytest.fixture
-def no_bake(monkeypatch):
-    """Fixture to disable baking during tests."""
-    monkeypatch.setattr(stages_utils, "bake", lambda *a, **k: None)
-
-
 class DummySystem:
     """A dummy system for testing stage execution."""
 
@@ -65,7 +59,7 @@ def test_get_process_rank_reads_rank_from_environment(monkeypatch):
     assert stages_utils._get_process_rank() == 7
 
 
-def test_run_stages_dry_run_skips_execution(caplog, no_bake):
+def test_run_stages_dry_run_skips_execution(caplog):
     """Test that a dry run skips actual stage execution."""
     system = DummySystem()
     with caplog.at_level(logging.INFO):
@@ -86,7 +80,7 @@ def test_run_stages_missing_method_raises():
         run_stages(DummySystem(), ["stage_c"])
 
 
-def test_run_stages_reraises_typeerror(no_bake, tmp_path):
+def test_run_stages_reraises_typeerror(tmp_path):
     """Internal TypeErrors must surface as-is, not as a CLI-arguments message.
 
     collect_stats can raise TypeError (e.g. unhashable dict in collation). The
@@ -107,7 +101,7 @@ def test_run_stages_reraises_typeerror(no_bake, tmp_path):
         run_stages(system, ["stage_a"])
 
 
-def test_run_stages_reraises_exception(monkeypatch, tmp_path, no_bake):
+def test_run_stages_reraises_exception(monkeypatch, tmp_path):
     """Test that exceptions in stages are re-raised."""
 
     class CrashSystem(BaseSystem):
@@ -129,7 +123,7 @@ def test_run_stages_reraises_exception(monkeypatch, tmp_path, no_bake):
         run_stages(system, ["stage_a"])
 
 
-def test_run_stages_writes_stage_logs(tmp_path, no_bake):
+def test_run_stages_writes_stage_logs(tmp_path):
     """Test that stage logs are correctly written."""
 
     class LoggingSystem:
@@ -175,7 +169,7 @@ def test_run_stages_writes_stage_logs(tmp_path, no_bake):
     assert "stage: stage_a" not in stage_b_text
 
 
-def test_run_stages_train_uses_per_rank_log_filename(monkeypatch, tmp_path, no_bake):
+def test_run_stages_train_uses_per_rank_log_filename(monkeypatch, tmp_path):
     """Test that training stages use rank-specific log filenames."""
     seen = {}
 
@@ -248,52 +242,11 @@ def test_run_stages_writes_full_config_snapshot(tmp_path, monkeypatch):
     )
     run_stages(system, ["train"])
 
-    snapshot_path = tmp_path / "train.yaml"
+    snapshot_path = tmp_path / "train_resolved.yaml"
     assert snapshot_path.is_file()
     content = snapshot_path.read_text(encoding="utf-8")
     assert "seed: 42" in content
     assert "model: dummy" in content
-
-
-def test_run_stages_bakes_each_stage_config_before_running(monkeypatch):
-    """Test that each stage is baked before running."""
-    calls = []
-
-    def fake_bake(exp_dir, stage, config, *, own_keys):
-        calls.append((stage, own_keys))
-
-    monkeypatch.setattr(stages_utils, "bake", fake_bake)
-    monkeypatch.setattr(stages_utils, "_get_process_rank", lambda: 0)
-
-    system = DummySystem()
-    run_stages(system, ["stage_a", "stage_b"])
-
-    assert calls == [("stage_a", ()), ("stage_b", ())]
-    assert system.calls == ["a", "b"]
-
-
-def test_run_stages_dry_run_and_other_ranks_do_not_bake(monkeypatch):
-    """Test that dry runs and other ranks do not trigger baking."""
-    calls = []
-
-    def fake_bake(exp_dir, stage, config, *, own_keys):
-        calls.append((stage, own_keys))
-
-    monkeypatch.setattr(stages_utils, "bake", fake_bake)
-
-    system = DummySystem()
-    # dry run -> calls == [] and system.calls == []
-    monkeypatch.setattr(stages_utils, "_get_process_rank", lambda: 0)
-    run_stages(system, ["stage_a", "stage_b"], args=argparse.Namespace(dry_run=True))
-    assert calls == []
-    assert system.calls == []
-
-    # then rank 2 (_get_process_rank -> 2),
-    # real run -> calls == [], system.calls == ["a", "b"]
-    monkeypatch.setattr(stages_utils, "_get_process_rank", lambda: 2)
-    run_stages(system, ["stage_a", "stage_b"])
-    assert calls == []
-    assert system.calls == ["a", "b"]
 
 
 def test_run_stages_train_unknown_log_mode_falls_back_to_rank0(
@@ -355,8 +308,11 @@ def test_run_stages_non_train_stage_follows_rank0_log_mode(
         )
 
         def __init__(self):
-            self._default_log_dir = tmp_path
-            self.training_config = argparse.Namespace(stage_log_mode="rank0")
+            self.exp_dir = tmp_path
+            self.stage_configs = {
+                "create_dataset": OmegaConf.create({"stage_log_mode": "rank0"}),
+                "train": OmegaConf.create({"stage_log_mode": "rank0"}),
+            }
 
         def create_dataset(self):
             seen["called"] = True

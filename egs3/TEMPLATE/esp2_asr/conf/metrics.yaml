@@ -1,11 +1,11 @@
+metrics_dir: ${inference_dir}/${self_name:}
+
 ##########################################################
 #                 METRIC SCORING SETTING                 #
 ##########################################################
 # Quick usage:
-#   python run.py --stages measure --metrics_config conf/metrics.yaml
-# Or, to reuse the identity (and inference_dir) baked by a previous
-# training/infer run, without passing any config explicitly:
-#   python run.py --stages measure --exp_dir exp/train_asr_transformer
+#   python run.py --stages measure --inference_dir <inference_dir> \
+#       --metrics_config conf/metrics.yaml
 #
 # Assumptions:
 # - `infer` has already produced `<test_name>/*.scp` files: one per output of
@@ -27,10 +27,9 @@
 #   config; `inference_dir` is inherited from the `infer` stage's own
 #   config, so `measure` reads the same directory used by `infer`
 #
-# Standalone `measure` is also supported with `--exp_dir`: it inherits
-# `train`'s and `infer`'s baked configs from `<exp_dir>/config/`, so no
-# `--training_config`/`--inference_config` is needed. Add `inference_dir`
-# below only when you want to score a different inference output directory.
+# For a standalone `measure`, pass `--inference_dir` to select an earlier
+# inference run. Its `infer_resolved.yaml` snapshot supplies the inherited settings.
+# Pass `--metrics_config` to select the metrics for this run.
 
 # A `dataset:<column>` input that is not a scalar (a reference waveform for
 # an audio metric, say) is written as an artifact under

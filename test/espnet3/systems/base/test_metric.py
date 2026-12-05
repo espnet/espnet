@@ -296,7 +296,7 @@ def test_resolve_test_sets_ignores_config_history_directory(tmp_path):
     # Confirm .config_history/ exists and contains a history file
     history_dir = inference_dir / ".config_history"
     assert history_dir.is_dir()
-    hist_files = list(history_dir.glob("train.*.yaml"))
+    hist_files = list(history_dir.glob("train_resolved.*.yaml"))
     assert len(hist_files) >= 1
 
     metrics_cfg = OmegaConf.create(

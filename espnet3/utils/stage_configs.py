@@ -422,14 +422,19 @@ def resolve_stage_configs(
             path = Path(directory) / _snapshot_filename(spec.name)
             if not path.is_file():
                 # If the user explicitly pointed a CLI directory flag at a
-                # preceding stage's log_dir and did not supply that stage's
-                # config on the CLI, fail early with an actionable message
-                # instead of silently ignoring the missing snapshot.
+                # preceding stage's log_dir (distinct from any requested
+                # stage's own log_dir) and did not supply that stage's config
+                # on the CLI, fail early with an actionable message instead of
+                # silently ignoring the missing snapshot.
+                requested_log_dirs = {
+                    s.log_dir for s in specs if s.name in requested and s.log_dir
+                }
                 if (
                     spec.name not in requested
                     and own[spec.name] is None
                     and spec.log_dir
                     and spec.log_dir in overrides
+                    and spec.log_dir not in requested_log_dirs
                 ):
                     roles = resolve_config_roles(spec.config)
                     role_flags = ", ".join(f"--{role}_config" for role in roles)
@@ -470,7 +475,8 @@ def resolve_stage_configs(
             )
             if differing:
                 logger.warning(
-                    "Stage %r uses saved config %s instead of supplied settings for: %s",
+                    "Stage %r uses saved config %s instead of supplied "
+                    "settings for: %s",
                     spec.name,
                     loaded_paths[spec.name],
                     ", ".join(differing),

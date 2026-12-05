@@ -315,11 +315,18 @@ def test_log_stage_metadata_logs_configs(monkeypatch):
     config = OmegaConf.create({"exp_dir": "./exp/train", "infer_dir": "./exp/infer"})
 
     try:
-        elog.log_stage_metadata(logger, stage="infer", config=config, args=args)
+        elog.log_stage_metadata(
+            logger,
+            stage="infer",
+            config=config,
+            args=args,
+            config_path=Path("./exp/infer/infer_resolved.yaml"),
+        )
         out = stream.getvalue()
         assert "RUN META" in out
-        assert "conf/training.yaml" in out
-        assert "conf/inference.yaml" in out
+        assert "infer_resolved.yaml" in out
+        assert "conf/training.yaml" not in out
+        assert "conf/inference.yaml" not in out
         assert "ENV META" in out
         assert "infer config content:" in out
         assert "infer_dir: ./exp/infer" in out
@@ -347,7 +354,7 @@ def test_log_stage_metadata_without_args_logs_no_config_paths(monkeypatch):
     try:
         elog.log_stage_metadata(logger, stage="train", config=config, args=None)
         out = stream.getvalue()
-        assert "RUN META {}" in out
+        assert "RUN META None" in out
         assert "train config content:" in out
     finally:
         handler.close()

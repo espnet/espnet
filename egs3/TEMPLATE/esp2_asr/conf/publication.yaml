@@ -18,7 +18,7 @@
 # - pass both `--training_config` and `--publication_config`
 # - `recipe_dir`, `exp_tag` and `exp_dir` are inherited from the training
 #   config; `inference_dir` is inherited from the `infer` stage's own
-#   config or from the `infer.yaml` snapshot in the selected inference
+#   config or from the `infer_resolved.yaml` snapshot in the selected inference
 #   directory when `--inference_dir` is supplied.
 #
 # Override `inference_dir` only when publication should read results from a

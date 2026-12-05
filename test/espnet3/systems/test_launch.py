@@ -200,7 +200,8 @@ def test_launch_allows_a_missing_config_when_exp_dir_is_given(
     directory = tmp_path / "exp" / "my_run"
     directory.mkdir(parents=True)
     OmegaConf.save(
-        OmegaConf.create({"exp_dir": str(directory)}), directory / "train.yaml"
+        OmegaConf.create({"exp_dir": str(directory)}),
+        directory / "train_resolved.yaml",
     )
     _RecordingSystem.instances.clear()
 
@@ -381,7 +382,7 @@ def test_launch_forwards_exp_dir_cli_value_despite_role_log_dir_mismatch(
 
     def fake_merge(system_cls, stages, configs_by_role, cli_dir_overrides, **kwargs):
         captured["cli_dir_overrides"] = dict(cli_dir_overrides)
-        return ({"train": OmegaConf.create({})}, {"train": ()}, {"train"})
+        return ({"train": OmegaConf.create({})}, {"train"})
 
     with patch(
         "espnet3.systems.launch.resolve_stage_configs",
@@ -405,7 +406,7 @@ def test_launch_resolved_stage_configs_reach_the_system(tmp_path, stub_config_lo
 
     with patch(
         "espnet3.systems.launch.resolve_stage_configs",
-        return_value=({"train": sentinel}, {"train": tuple(sentinel)}, {"train"}),
+        return_value=({"train": sentinel}, {"train"}),
     ):
         launch(
             _RecordingSystem,
@@ -498,7 +499,7 @@ class _PrerequisiteConfigSystem(BaseSystem):
 def test_train_reads_preceding_snapshot_without_running_or_saving_it(tmp_path, caplog):
     exp = tmp_path / "exp"
     exp.mkdir()
-    saved = exp / "train_tokenizer.yaml"
+    saved = exp / "train_tokenizer_resolved.yaml"
     original = f"exp_dir: {exp}\ntokenizer:\n  model: existing.model\n"
     saved.write_text(original)
     config = tmp_path / "training.yaml"
@@ -521,10 +522,9 @@ def test_train_reads_preceding_snapshot_without_running_or_saving_it(tmp_path, c
     system = _PrerequisiteConfigSystem.instances[-1]
     assert system.calls == ["existing.model"]
     assert saved.read_text() == original
-    assert not (exp / "collect_stats.yaml").exists()
+    assert not (exp / "collect_stats_resolved.yaml").exists()
     assert not (exp / "config" / "train_tokenizer.yaml").exists()
     assert not (exp / "config" / "collect_stats.yaml").exists()
-    assert (exp / "train.yaml").is_file()
-    assert (exp / "config" / "train.yaml").is_file()
+    assert (exp / "train_resolved.yaml").is_file()
     assert "collect_stats" in caplog.text
     assert "no saved or supplied config" in caplog.text
