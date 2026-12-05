@@ -99,7 +99,6 @@ def _merge_top_level(target: dict, payload: Mapping) -> None:
         target[key] = value
 
 
-
 def _set_dotted(target: dict, key: str, value) -> None:
     """Set a dotted key in a nested plain dict."""
     current = target
@@ -107,6 +106,7 @@ def _set_dotted(target: dict, key: str, value) -> None:
     for part in parts[:-1]:
         current = current.setdefault(part, {})
     current[parts[-1]] = value
+
 
 def _apply_overrides(config: DictConfig, overrides: Mapping[str, str]) -> None:
     """Apply canonical directory CLI overrides as strings."""
