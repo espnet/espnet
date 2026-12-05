@@ -40,4 +40,4 @@ provider:
   _target_: espnet3.systems.base.inference_provider.InferenceProvider
 runner:
   _target_: espnet3.systems.esp2_lid.src.inference_runner.ESP2LIDInferenceRunner
-stats_dir: ${recipe_dir}/exp/stats
+stats_dir: ${exp_dir}/stats
