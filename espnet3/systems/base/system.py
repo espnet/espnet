@@ -190,20 +190,26 @@ class BaseSystem:
         else:
             configs = dict(configs)
 
-        resolved_exp_dir = (
-            Path(exp_dir) if exp_dir is not None else _exp_dir_from(type(self), configs)
-        )
         if resolved_configs is not None:
             stage_configs, own_keys = resolved_configs
-        if resolved_exp_dir is None and resolved_configs is not None:
-            for config in stage_configs.values():
-                try:
-                    value = config.get("exp_dir")
-                except (InterpolationResolutionError, MissingMandatoryValue):
-                    continue
-                if value:
-                    resolved_exp_dir = Path(value)
-                    break
+            resolved_exp_dir = Path(exp_dir) if exp_dir is not None else None
+            if resolved_exp_dir is None:
+                for config in stage_configs.values():
+                    try:
+                        value = config.get("exp_dir")
+                    except (InterpolationResolutionError, MissingMandatoryValue):
+                        continue
+                    if value:
+                        resolved_exp_dir = Path(value)
+                        break
+            if resolved_exp_dir is None:
+                resolved_exp_dir = _exp_dir_from(type(self), configs)
+        else:
+            resolved_exp_dir = (
+                Path(exp_dir)
+                if exp_dir is not None
+                else _exp_dir_from(type(self), configs)
+            )
         self.exp_dir = resolved_exp_dir
         if self.exp_dir is not None:
             self.exp_dir.mkdir(parents=True, exist_ok=True)
@@ -386,7 +392,11 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("collect_stats", args, kwargs)
-        config = self.training_config
+        config = (
+            self.stage_configs.get("collect_stats")
+            if self._resolved_stage_mode
+            else self.training_config
+        )
         logger.info(
             "Collecting stats | exp_dir=%s stats_dir=%s",
             getattr(config, "exp_dir", None),
