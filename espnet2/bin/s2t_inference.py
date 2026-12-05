@@ -1201,9 +1201,10 @@ class Speech2Text:
         either side that is encoded and then dropped, so the frames kept from
         each buffer were never at its edge.
 
-        Long-form best-path decoding is an argmax over what this returns, and
-        a forced alignment (espnet2.bin.align) is a Viterbi path through it:
-        one buffering, read two ways.
+        Forced alignment (espnet2.bin.align) runs a Viterbi path through what
+        this returns; long-form best-path decoding (`_decode_long_ctc`) shares
+        the same buffering (`_buffered_log_probs`) and also keeps the requested
+        outer context on both ends so boundary words are not dropped.
 
         The training buffer and context durations must cover whole encoder
         frames; otherwise a ValueError is raised instead of accumulating drift.
@@ -1211,6 +1212,28 @@ class Speech2Text:
         `lang_sym` and `task_sym` only matter to an OWSM-CTC model, whose encoder
         is conditioned on them. A model without a CTC head, such as an
         encoder-decoder model trained with ctc_weight 0, raises a ValueError.
+        """
+        probs, start, end = self._buffered_log_probs(
+            speech, batch_size, context_len_in_secs, lang_sym, task_sym
+        )
+        return probs[start:end].cpu().numpy()
+
+    def _buffered_log_probs(
+        self,
+        speech: Union[str, Path, torch.Tensor, np.ndarray],
+        batch_size: int,
+        context_len_in_secs: Optional[float],
+        lang_sym: Optional[str],
+        task_sym: Optional[str],
+    ) -> Tuple[torch.Tensor, int, int]:
+        """CTC frames of the buffered recording, including requested outer context.
+
+        Returns `(probs, start, end)` where `probs[:start]` is the leading
+        outer context before the recording, `probs[start:end]` is the recording
+        itself (row `start + i` is audio frame `i`), and `probs[end:]` is the
+        requested trailing outer context (at most `context_frames` frames; any
+        extra zero padding added to fill the final buffer is discarded).
+        Between two adjacent buffers only the middle chunks are kept.
         """
         if getattr(self.s2t_model, "ctc", None) is None:
             raise ValueError(
@@ -1241,7 +1264,8 @@ class Speech2Text:
 
         batched = torch.tensor(np.array(buffers)).to(getattr(torch, self.dtype))
 
-        kept = []
+        parts = []
+        last_trailing = None
         for idx in range(0, batched.size(0), batch_size):
             window = batched[idx : idx + batch_size]
             # the "not available" id itself: a tokenizer may split the string
@@ -1249,19 +1273,29 @@ class Speech2Text:
                 window, [self.s2t_model.na], lang_sym, task_sym, audio_frames=True
             )
             frames = self.s2t_model.ctc.log_softmax(enc)
+            if frames.size(1) < context_frames + chunk_frames:
+                raise ValueError("context is too short for the encoder's edge loss")
+            if idx == 0:
+                parts.append(frames[0, :context_frames].clone())
             # A buffer is context + chunk + context. Keep exactly its middle
             # chunk_frames, starting at context_frames. The convolutional
             # frontend need not return buffer_frames audio positions, so an
             # end-based slice would shift time at every buffer join.
-            if frames.size(1) < context_frames + chunk_frames:
-                raise ValueError("context is too short for the encoder's edge loss")
-            kept.append(frames[:, context_frames : context_frames + chunk_frames])
-
-        # (buffers, frames, vocab) back into one run of frames, cut to the
-        # frames the recording itself covers rather than the padding
-        probs = torch.cat([k.reshape(-1, k.size(-1)) for k in kept])
+            parts.append(
+                frames[:, context_frames : context_frames + chunk_frames]
+                .reshape(-1, frames.size(-1))
+                .clone()
+            )
+            last_trailing = frames[-1, context_frames + chunk_frames :].clone()
+        if last_trailing is not None:
+            parts.append(last_trailing)
         wanted = int(round(len(speech) / self.sample_rate * self.frames_per_sec))
-        return probs[:wanted].cpu().numpy()
+        start = context_frames
+        end = start + wanted
+        # Keep only left context + recording + requested right context, dropping
+        # any extra zero padding used to fill the final buffer.
+        probs = torch.cat(parts, dim=0)[: end + context_frames]
+        return probs, start, end
 
     def _decode_long_ctc(
         self,
@@ -1271,15 +1305,19 @@ class Speech2Text:
         lang_sym: Optional[str] = None,
         task_sym: Optional[str] = None,
     ) -> str:
-        """Best-path decoding of a long recording: an argmax over the frames."""
-        probs = self.ctc_log_probs(
-            speech,
-            batch_size=batch_size,
-            context_len_in_secs=context_len_in_secs,
-            lang_sym=lang_sym,
-            task_sym=task_sym,
+        """Best-path decoding of a long recording: an argmax over the frames.
+
+        The argmax runs over the recording and its requested leading/trailing
+        outer context (excluding extra buffer-filling zero padding), not only
+        over the frames `ctc_log_probs` assigns to the recording: CTC need not
+        emit a label inside the frames of its sound, and a label emitted in the
+        context before the first word or after the last one is still a word of
+        the recording.
+        """
+        probs, _, _ = self._buffered_log_probs(
+            speech, batch_size, context_len_in_secs, lang_sym, task_sym
         )
-        frames = torch.tensor(probs).argmax(dim=-1)
+        frames = probs.argmax(dim=-1).cpu()
         merged = torch.unique_consecutive(frames).tolist()
         token_int = [x for x in merged if x != self.s2t_model.blank_id]
         token = self.converter.ids2tokens(token_int)
