@@ -332,9 +332,16 @@ def test_malromur_names_and_urls_only():
     assert not malromur_prompt_ok("")
 
 
-def test_zeroth_korean_out_of_training():
-    assert "zeroth_korean" in adapters.NOT_USED
-    assert "zeroth_korean" not in adapters.training_corpora()
+def test_download_only_corpora_out_of_training(tmp_path):
+    import json
+
+    for name in ("zeroth_korean", "aishell3"):
+        assert name in adapters.NOT_USED
+        # an ALLOW sheet does not bring a NOT_USED corpus back
+        (tmp_path / f"{name}.json").write_text(
+            json.dumps({"verdict": "ALLOW", "decided_by": "Shinji Watanabe"})
+        )
+        assert name not in adapters.training_corpora(tmp_path)
 
 
 def test_new_corpus_needs_a_shinji_allow_sheet(tmp_path, monkeypatch):

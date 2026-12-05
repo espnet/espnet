@@ -45,6 +45,7 @@ NOT_USED = {
     "holoassist": "on hold until the event timing is checked on 3 videos",
     "egomusic": "singing without timed vocal labels",
     "zeroth_korean": "provenance DOWNLOAD_ONLY (Shinji 2026-12-05)",
+    "aishell3": "news prompts not identifiable; DOWNLOAD_ONLY (Shinji 2026-12-05)",
 }
 
 # Corpora with few groups (speakers) whose short clips are packed: their packs
