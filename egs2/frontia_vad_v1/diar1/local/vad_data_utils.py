@@ -27,7 +27,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "v2"))
+# categories.py is in frontia_vad_v2/diar1/local/v2 (this file is shared with that
+# recipe by a symlink; resolve() gives the frontia_vad_v1 location)
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[3] / "frontia_vad_v2/diar1/local/v2")
+)
 from categories import vocal_label_category  # noqa: E402
 
 Interval = Tuple[float, float]
