@@ -457,10 +457,14 @@ def resolve_stage_configs(
             contribution = snapshot
         if contribution is not None:
             payload = convert_to_dict(contribution, resolve=False)
+            # A key with no value inherits rather than overrides, so it is
+            # not worth warning about (see _inherit_into).
             changed = sorted(
                 key
-                for key in payload
-                if key in previous and payload[key] != previous[key]
+                for key, value in payload.items()
+                if key in previous
+                and value != previous[key]
+                and not (value is None and previous[key] is not None)
             )
             if changed and spec.name in requested:
                 logger.warning(
@@ -468,7 +472,7 @@ def resolve_stage_configs(
                     spec.name,
                     ", ".join(changed),
                 )
-            previous.update(payload)
+            _inherit_into(previous, payload)
         if spec.name in requested:
             for key, value in overrides.items():
                 try:
