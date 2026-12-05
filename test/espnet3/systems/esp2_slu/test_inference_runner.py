@@ -4,10 +4,7 @@ import numpy as np
 import pytest
 
 from espnet3.contract.kinds.audio import Audio
-from espnet3.systems.esp2_slu.src.inference_runner import (
-    FirstPassTranscriptRunner,
-    SLUInferenceRunner,
-)
+from espnet3.systems.esp2_slu.src.inference_runner import SLUInferenceRunner
 
 
 def _result(text):
@@ -55,29 +52,13 @@ def test_slu_runner_refuses_a_batch():
         SLUInferenceRunner.format_output([_result("a")], batched=True)
 
 
-def test_first_pass_runner_keeps_the_hypothesis_whole():
-    """Splitting an ASR hypothesis would discard its first word."""
-    out = FirstPassTranscriptRunner.format_output(
-        _result("read the news"), batched=False
-    )
-
-    assert out["hyp_transcript"] == "read the news"
-    assert out["hyp_intent"] == ""
-
-
-def test_first_pass_runner_handles_a_batch():
-    out = FirstPassTranscriptRunner.format_output(
-        [_result("one"), _result("two")], batched=True
-    )
-
-    assert [item["hyp_transcript"] for item in out] == ["one", "two"]
-
-
-def test_runners_hand_the_backend_a_plain_array():
+def test_runner_hands_the_backend_a_plain_array():
     audio = Audio(np.zeros(8000, dtype=np.float32), 16000)
 
-    for runner in (SLUInferenceRunner, FirstPassTranscriptRunner):
-        prepared = runner.prepare_model_inputs({"speech": audio, "transcript": "hi"})
-        assert isinstance(prepared["speech"], np.ndarray)
-        assert prepared["speech"].shape == (8000,)
-        assert prepared["transcript"] == "hi"
+    prepared = SLUInferenceRunner.prepare_model_inputs(
+        {"speech": audio, "transcript": "hi"}
+    )
+
+    assert isinstance(prepared["speech"], np.ndarray)
+    assert prepared["speech"].shape == (8000,)
+    assert prepared["transcript"] == "hi"

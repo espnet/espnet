@@ -55,7 +55,7 @@ To start a second pass from a first pass's encoder -- the `--pretrained_model` f
 
 `SLUInferenceRunner` is the default: it splits the decoded sequence into the intent and the transcript, so the intent label is not charged as a word error. The backend decodes one utterance at a time, so these modes need `batch_size: null`.
 
-A first pass is an ordinary ASR model whose hypothesis is words from its first token, and splitting it would throw the first word away. Decode it with `espnet3.systems.esp2_slu.src.inference_runner.FirstPassTranscriptRunner`, which keeps the hypothesis whole and writes an empty `hyp_intent`.
+A first pass of this system is decoded with the same runner: it is trained on `<intent> <transcript>` like the two-pass models, so its hypothesis carries an intent label too, and the transcript it hands the second pass is the hypothesis with that label removed.
 
 ## Metrics
 

@@ -71,6 +71,10 @@ pack_model:
     - inference_*
     - last.ckpt
     - "**/step*.ckpt"
+    # Per-epoch checkpoints are training artifacts, and `save_top_k` keeps
+    # several. The bundle carries the averaged checkpoint the inference
+    # config names, so without this a pack grows by one copy per epoch kept.
+    - "**/epoch*.ckpt"
     - "**/*.log"
     - "**/tensorboard/**"
     - "**/wandb/**"

@@ -152,9 +152,11 @@ intent accuracy only.
 | devel | 86.02 | 17.40 | 11.89 |
 | test | 85.08 | 17.51 | 11.67 |
 
-`conf/inference.yaml` and `conf/inference_transcripts.yaml` decode this model,
-so they swap in `FirstPassTranscriptRunner`: an ASR hypothesis is words from
-its first token, and the SLU runner would strip that word as an intent label.
+`conf/inference.yaml` and `conf/inference_transcripts.yaml` both decode this
+model with the default `SLUInferenceRunner`. The first pass is trained on
+`<intent> <transcript>` like the two-pass models, so its hypothesis carries an
+intent label as well, and the transcript `conf/inference_transcripts.yaml`
+hands the second pass is that hypothesis with the label removed.
 
 ### Conformer deliberation, reference transcript
 

@@ -26,11 +26,17 @@ ${description}
 ${model_summary_section}
 ${model_detail_section}
 
-## Inference
+## Usage
 
-Use the original recipe's inference configuration to build its backend and
-run the `infer` stage. This archive contains the checkpoint and configuration
-artifacts; model construction and result formatting are defined by the recipe.
+```python
+from espnet3.publication import InferenceModel
+
+model = InferenceModel.from_pretrained(${usage_model_args})
+result = model({"speech": "speech.wav"})
+print(result["hyp_intent"], result["hyp_transcript"])
+```
+
+## Inference
 
 The model predicts the intent label as the first token of the decoded
 sequence and the transcript after it, so one hypothesis carries both.
@@ -39,9 +45,10 @@ the raw `hyp` against a reference transcript would charge the intent label as
 a word error.
 
 A two-pass configuration also reads a `transcript` input, which its
-post-decoder encodes. Decode it with the inference config it was trained
-against: a model trained on first-pass hypotheses scored against reference
-transcripts is being measured under a condition it never saw.
+post-decoder encodes. Pass it alongside the audio, and decode with the
+inference config the model was trained against: a model trained on first-pass
+hypotheses but scored against reference transcripts is being measured under a
+condition it never saw.
 
 ## Packaging
 
