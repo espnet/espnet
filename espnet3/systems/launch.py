@@ -11,8 +11,8 @@ from espnet3.contract.stages import generate_stage_flag_mapping, roles, stage_na
 from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.logging_utils import configure_logging
 from espnet3.utils.run_utils import ConfigError
-from espnet3.utils.stage_configs import resolve_stage_configs
 from espnet3.utils.stage_cli import add_stage_flags
+from espnet3.utils.stage_configs import resolve_stage_configs
 from espnet3.utils.stages_utils import resolve_stages, run_stages
 
 
