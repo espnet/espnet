@@ -811,7 +811,7 @@ def test_pack_model_drops_readme_lines_for_missing_context(
     assert "language:" not in readme
     assert "license:" not in readme
     assert "Metrics were not bundled." in readme
-    assert "Run the `measure` stage before `pack_model`" in readme
+    assert "Select a completed metrics leaf in `pack_model.results`" in readme
     assert "README will not include a rendered results table" in caplog.text
 
 
