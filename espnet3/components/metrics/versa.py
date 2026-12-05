@@ -330,6 +330,13 @@ class VersaMetric(BaseMetric):
     ) -> Dict[str, float]:
         """Score one test set with versa and return averaged metrics.
 
+        This is the one case documented in `.agents/espnet3/components/AGENTS.md`
+        that does need its own ``__call__``: :meth:`compute` itself invokes
+        the external ``versa`` scorer, which writes its own result files
+        under ``output_dir`` while scoring runs, not afterward the way
+        ``write_artifacts`` assumes. ``compute`` therefore needs the eval
+        directory set (:attr:`_eval_dir`) before it runs, not after.
+
         The rows are read from the `infer` stage's SCP files with their own
         utterance ids, so ``result.json`` is keyed as the test set is; this
         is why the files are read here rather than through :meth:`update`,
