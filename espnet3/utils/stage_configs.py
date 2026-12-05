@@ -175,6 +175,20 @@ def snapshot_config(
         raise
 
 
+def _inherit_into(target: dict, payload: Mapping) -> None:
+    """Merge one stage's own keys over the settings it inherits.
+
+    A recipe writes a key with no value to say the stage takes whatever the
+    preceding stages settled on: `inference.yaml` carries `exp_tag:` so that
+    `${exp_dir}` names the training run it decodes, not `exp/None`. A key
+    with a value still replaces the inherited one.
+    """
+    for key, value in payload.items():
+        if value is None and target.get(key) is not None:
+            continue
+        target[key] = value
+
+
 def _resolve_config(stage, config, directory_keys, directory_help):
     """Resolve a stage, rejecting empty directory dependencies before expansion.
 
@@ -327,7 +341,7 @@ def resolve_stage_configs(
             if contribution is not None:
                 payload = convert_to_dict(contribution, resolve=False)
                 available.add(spec.name)
-                running.update(payload)
+                _inherit_into(running, payload)
             current = OmegaConf.create(running)
             for key, value in overrides.items():
                 OmegaConf.update(current, key, value, merge=False)

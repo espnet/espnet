@@ -12,14 +12,11 @@ from omegaconf import DictConfig, OmegaConf
 from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.utils import publication_utils as publish
-from espnet3.utils.publication_utils import (
-    _build_results_table,
-    _infer_creator,
-    _infer_recipe_name,
-    _render_readme,
-    _resolve_results,
-    _rewrite_paths_for_bundle,
-)
+from espnet3.utils.publication_utils import (_build_results_table,
+                                             _infer_creator,
+                                             _infer_recipe_name,
+                                             _render_readme, _resolve_results,
+                                             _rewrite_paths_for_bundle)
 
 
 def _make_system(
@@ -72,7 +69,7 @@ def test_resolve_results_returns_none_when_all_configs_none():
 def test_resolve_results_finds_metrics_in_publication_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     result = _resolve_results(cfg, None, None)
 
@@ -82,7 +79,7 @@ def test_resolve_results_finds_metrics_in_publication_config(tmp_path):
 def test_resolve_results_finds_metrics_in_metrics_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     result = _resolve_results(None, cfg, None)
 
@@ -92,20 +89,20 @@ def test_resolve_results_finds_metrics_in_metrics_config(tmp_path):
 def test_resolve_results_finds_metrics_in_inference_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     result = _resolve_results(None, None, cfg)
 
     assert result == metrics_path
 
 
-def test_resolve_results_returns_none_when_inference_dir_has_no_metrics(tmp_path):
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+def test_resolve_results_returns_none_when_metrics_dir_has_no_metrics(tmp_path):
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     assert _resolve_results(cfg, None, None) is None
 
 
-def test_resolve_results_returns_none_when_no_inference_dir():
+def test_resolve_results_returns_none_when_no_metrics_dir():
     cfg = OmegaConf.create({"other_key": "value"})
 
     assert _resolve_results(cfg, None, None) is None
@@ -120,8 +117,8 @@ def test_resolve_results_prioritises_publication_over_metrics(tmp_path):
     met_metrics = met_dir / "metrics.json"
     pub_metrics.write_text("{}", encoding="utf-8")
     met_metrics.write_text("{}", encoding="utf-8")
-    pub_cfg = OmegaConf.create({"inference_dir": str(pub_dir)})
-    met_cfg = OmegaConf.create({"inference_dir": str(met_dir)})
+    pub_cfg = OmegaConf.create({"metrics_dir": str(pub_dir)})
+    met_cfg = OmegaConf.create({"metrics_dir": str(met_dir)})
 
     result = _resolve_results(pub_cfg, met_cfg, None)
 
@@ -513,15 +510,16 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     exp_dir = recipe_dir / "exp"
     exp_dir.mkdir()
     inference_dir = exp_dir / "inference"
-    inference_dir.mkdir()
+    metrics_dir = inference_dir / "metrics"
+    metrics_dir.mkdir(parents=True)
     (inference_dir / "hyp.scp").write_text("utt1 foo\n", encoding="utf-8")
-    (inference_dir / "metrics.json").write_text(
+    (metrics_dir / "metrics.json").write_text(
         json.dumps({"WER": {"test": {"WER": 5.0}}}), encoding="utf-8"
     )
     out_dir = tmp_path / "model_pack"
     publication_config = OmegaConf.create(
         {
-            "inference_dir": str(inference_dir),
+            "metrics_dir": str(metrics_dir),
             "upload_model": {"hf_repo": "espnet/test-repo"},
             "pack_model": {
                 "out_dir": str(out_dir),

@@ -400,3 +400,48 @@ def test_missing_preceding_snapshot_raises_actionable_error(tmp_path):
             {"metrics": OmegaConf.create({"metrics_dir": "${inference_dir}/metrics"})},
             {"inference_dir": str(missing_infer_dir)},
         )
+
+
+def test_an_empty_key_keeps_the_value_the_earlier_stage_settled_on(tmp_path):
+    """`exp_tag:` with no value means "whatever training chose", not None.
+
+    Every recipe's inference config carries the path scaffold so it can be
+    read on its own, and leaves `exp_tag` empty. Replacing the inherited tag
+    with None would decode into `exp/None` instead of the training run.
+    """
+    configs = {
+        "training": OmegaConf.create(
+            {
+                "recipe_dir": str(tmp_path),
+                "exp_tag": "training",
+                "exp_dir": "${recipe_dir}/exp/${exp_tag}",
+            }
+        ),
+        "inference": OmegaConf.create(
+            {
+                "recipe_dir": str(tmp_path),
+                "exp_tag": None,
+                "exp_dir": "${recipe_dir}/exp/${exp_tag}",
+                "inference_dir": "${exp_dir}/decode",
+            }
+        ),
+    }
+
+    stage_configs = build_stage_configs(_System, configs, exp_dir=None)
+
+    assert stage_configs["infer"].exp_tag == "training"
+    assert stage_configs["infer"].inference_dir == f"{tmp_path}/exp/training/decode"
+
+
+def test_a_stage_still_overrides_an_inherited_key_it_gives_a_value(tmp_path):
+    configs = {
+        "training": OmegaConf.create(
+            {"recipe_dir": str(tmp_path), "exp_tag": "training"}
+        ),
+        "inference": OmegaConf.create({"exp_tag": "decode_only"}),
+    }
+
+    stage_configs = build_stage_configs(_System, configs, exp_dir=tmp_path)
+
+    assert stage_configs["train"].exp_tag == "training"
+    assert stage_configs["infer"].exp_tag == "decode_only"

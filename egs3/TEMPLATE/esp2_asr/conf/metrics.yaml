@@ -28,6 +28,13 @@
 # For a standalone `measure`, pass `--inference_dir` to select an earlier
 # inference run. Its `infer_resolved.yaml` snapshot supplies the inherited settings.
 # Pass `--metrics_config` to select the metrics for this run.
+# `inference_dir` is left empty so that `measure` scores the inference run
+# it follows; a value here would point it somewhere else.
+recipe_dir: .
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir:
 metrics_dir: ${inference_dir}/${self_name:}
 
 # A `dataset:<column>` input that is not a scalar (a reference waveform for

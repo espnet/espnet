@@ -19,6 +19,10 @@
 #   `--inference_config`
 # - if `inference_dir` is omitted, `conf/<name>.yaml` becomes `${exp_dir}/<name>`
 # Override `inference_dir` only when you want a different output location.
+recipe_dir: .
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 
 # If inference needs access to manifests under the same dataset root as
