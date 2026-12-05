@@ -6,9 +6,9 @@ pack_model:
   meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  # Optional publication selection. Entries are metrics run directories or
-  # metrics.json files. The first is copied to bundle-root metrics.json for
-  # leaderboard compatibility; additional results go under results/.
+  # User-selected result leaves. [] publishes no evaluation result.
+  # The first selected result becomes bundle-root metrics.json; additional
+  # results are retained under results/.
   results: []
   include_model_detail: false
   readme: ${config_path:../src/hf_model_readme.md}
