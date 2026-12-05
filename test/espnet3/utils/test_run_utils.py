@@ -266,7 +266,7 @@ def test_resolve_loaded_configs_ignores_none_entries() -> None:
 def test_resolve_loaded_configs_raises_on_missing_interpolation() -> None:
     inference = OmegaConf.create({"inference_dir": "${exp_dir}/inference"})
 
-    with pytest.raises(InterpolationKeyError):
+    with pytest.raises(ConfigError, match="Failed to resolve config"):
         resolve_loaded_configs(inference)
 
 
