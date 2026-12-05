@@ -2,7 +2,7 @@
 #                    TRAINING SETTING                    #
 ##########################################################
 # Port of the egs2 SPGISpeech ASR recipe:
-#   egs2/spgispeech/asr1/conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml
+#   egs2/spgispeech/asr1/conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml
 #   egs2/spgispeech/asr1/run.sh
 #
 # Everything egs2 spread over run.sh (--ngpu/--nbpe/--token_type/--feats_type,
@@ -26,7 +26,7 @@
 #
 # Quick usage:
 #   python run.py --stages train_tokenizer \
-#       --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml
+#       --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml
 #   python run.py --stages collect_stats --training_config conf/tuning/...yaml
 #   python run.py --stages train         --training_config conf/tuning/...yaml
 #
