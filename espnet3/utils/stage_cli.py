@@ -19,14 +19,11 @@ def _sanitize_dest_key(key: str) -> str:
 def add_stage_flags(
     parser: argparse.ArgumentParser,
     system_stages: tuple["StageSpec", ...],
-    *,
-    prefix: str = "",
 ) -> argparse.ArgumentParser:
     """Add one CLI directory option for every declared stage log directory."""
     for flag_name, canonical_key in generate_stage_flag_mapping(system_stages).items():
-        effective = f"{prefix}_{flag_name}" if prefix else flag_name
-        dashed = f"--{effective.replace('_', '-')}"
-        underscored = f"--{effective.replace('.', '_')}"
+        dashed = f"--{flag_name.replace('_', '-')}"
+        underscored = f"--{flag_name.replace('.', '_')}"
         option_strings = [dashed]
         if underscored != dashed:
             option_strings.append(underscored)
@@ -46,14 +43,12 @@ def add_stage_flags(
 
 def build_stage_flag_parser(
     system_stages: tuple["StageSpec", ...],
-    *,
-    prefix: str = "",
 ) -> argparse.ArgumentParser:
     """Return a parser containing the stage-directory options."""
     parser = argparse.ArgumentParser(
         description="Configure stage-instance directories."
     )
-    return add_stage_flags(parser, system_stages, prefix=prefix)
+    return add_stage_flags(parser, system_stages)
 
 
 __all__ = ["add_stage_flags", "build_stage_flag_parser"]
