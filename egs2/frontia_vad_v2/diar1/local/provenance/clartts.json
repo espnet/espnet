@@ -1,0 +1,107 @@
+{
+ "checked": "2026-12-04",
+ "input": "https://huggingface.co/datasets/MBZUAI/ClArTTS",
+ "host": "huggingface",
+ "record": "https://huggingface.co/datasets/MBZUAI/ClArTTS",
+ "doi": "",
+ "title": "MBZUAI/ClArTTS",
+ "creators": [
+  "MBZUAI"
+ ],
+ "date": "2025-10-01T11:28:43.000Z",
+ "access": "open",
+ "licence_statements": [
+  {
+   "where": "dataset card metadata",
+   "text": "cc-by-4.0",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "license: cc-by-4.0",
+   "cls": "permissive"
+  },
+  {
+   "where": "LibriVox public-domain page (upstream)",
+   "text": "all our recordings are public domain (definitely in the USA); anyone can use all our recordings however they wish (even to sell them)",
+   "cls": "permissive"
+  }
+ ],
+ "licence_classes": [
+  "permissive"
+ ],
+ "conflict": false,
+ "no_licence": false,
+ "upstream_mentions": [
+  "text-to-audio",
+  "We present a speech corpus for Classical Arabic Text-to-Speech (ClArTTS) to support the development of end-to-end TTS systems for Arabic.",
+  "The speech is extracted from a LibriVox audiobook, which is then processed, segmented, and manually transcribed and annotated.",
+  "Interspeech 2023 paper: book Kitab Adab al-Dunya w'al-Din by Abu al-Hasan al-Mawardi (972-1058 AD), LibriVox catalogue id 4667, read by Youssef Safiljil; text source ar.wikisource",
+  "transcripts: manual, three annotators, two validation rounds (paper sec. 3)"
+ ],
+ "content_mentions": [
+  "text-to-speech",
+  "We present a speech corpus for Classical Arabic Text-to-Speech (ClArTTS) to support the development of end-to-end TTS systems for Arabic.",
+  "The speech is extracted from a LibriVox audiobook, which is then processed, segmented, and manually transcribed and annotated.",
+  "The final ClArTTS corpus contains about 12 hours of speech from a single male speaker sampled at 40100 kHz.",
+  "Paper:** [ClARTTS: An Open-Source Classical Arabic Text-to-Speech Corpus](https://www.isca-archive.org/interspeech_2023/kulkarni23_interspeech.pdf)",
+  "title={ClArTTS: An Open-Source Classical Arabic Text-to-Speech Corpus},",
+  "booktitle={2023 INTERSPEECH },",
+  "doi={10.21437/Interspeech.2023-2224}"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [],
+ "text_files_read": [
+  "README.md"
+ ],
+ "keys": [
+  "hf:mbzuai/clartts"
+ ],
+ "file_urls": [
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/.gitattributes",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/README.md",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/test-00000-of-00001.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00000-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00001-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00002-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00003-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00004-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00005-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00006-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00007-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00008-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00009-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00010-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00011-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00012-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00013-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00014-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00015-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00016-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00017-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00018-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00019-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00020-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00021-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00022-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00023-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00024-of-00026.parquet",
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS/resolve/main/data/train-00025-of-00026.parquet"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "CC BY 4.0 in HF card (rev 2f6e820). Audio is LibriVox book 4667 (al-Mawardi, Kitab Adab al-Dunya w'al-Din, read by Youssef Safiljil): LibriVox recordings are public domain; the 11th-century text is public domain. Transcripts made manually by three annotators. Credit MBZUAI authors, Interspeech 2023 paper, CC BY 4.0; LibriVox intro/outro segments were removed by the authors.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "redistribution": "",
+ "redistribution_reason": "",
+ "redistribution_conditions": [],
+ "redistribution_by": "",
+ "traced_upstream": [
+  "ClArTTS -> LibriVox audiobook id 4667 (Interspeech 2023 paper sec. 3; librivox.org API) -> LibriVox: all recordings public domain (librivox.org/pages/public-domain) -> text by al-Mawardi (d. 1058): public domain"
+ ],
+ "pages_opened": [
+  "https://huggingface.co/datasets/MBZUAI/ClArTTS",
+  "https://librivox.org/api/feed/audiobooks/?id=4667&format=json",
+  "https://librivox.org/pages/public-domain/",
+  "https://www.isca-archive.org/interspeech_2023/kulkarni23_interspeech.pdf"
+ ]
+}

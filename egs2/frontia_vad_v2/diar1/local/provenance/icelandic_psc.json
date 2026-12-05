@@ -1,0 +1,72 @@
+{
+ "checked": "2026-12-04",
+ "input": "http://hdl.handle.net/20.500.12537/197",
+ "host": "manual",
+ "doi": "",
+ "access": "open",
+ "upstream_mentions": [
+  "clarin.is page: Upptökurnar voru fengnar beint frá Alþingi (recordings obtained directly from Alþingi)",
+  "transcripts: Alþingi's preliminary text records, revised by the team to verbatim and time-aligned in Transcriber (.trs)"
+ ],
+ "content_mentions": [
+  "about 21 h of Icelandic parliament speeches, MP3; publisher The Árni Magnússon Institute for Icelandic Language"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [
+  "dc.source.uri: https://clarin.is/gogn/althingisumraedur/"
+ ],
+ "text_files_read": [
+  "license.txt"
+ ],
+ "file_urls": [
+  "https://repository.clarin.is/repository/rest/bitstreams/695/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/696/retrieve"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "CC BY 3.0 Unported in record dc.rights (attribution only). Recordings obtained directly from Alþingi (clarin.is page), transcripts revised from Alþingi's own text records by the Árni Magnússon Institute. Caveat: no Alþingi licence or reuse statement was found (althingi.is terms not located); the grant rests on the depositor's warranty in license.txt 696. Credit authors, title, handle, CC BY 3.0.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "traced_upstream": [
+  "Alþingi plenary recordings -> supplied directly by Alþingi to the Árni Magnússon Institute (clarin.is/gogn/althingisumraedur) -> CC BY 3.0; Alþingi's own terms NOT VERIFIED"
+ ],
+ "pages_opened": [
+  "http://hdl.handle.net/20.500.12537/197",
+  "https://clarin.is/gogn/althingisumraedur/",
+  "https://repository.clarin.is/repository/rest/bitstreams/696/retrieve",
+  "https://repository.clarin.is/repository/rest/items/246?expand=metadata,bitstreams"
+ ],
+ "record": "http://hdl.handle.net/20.500.12537/197",
+ "title": "Parliament Speech Corpus (Alþingisumræður), CLARIN-IS 20.500.12537/197",
+ "creators": [
+  "Svavarsdóttir, Ásta",
+  "Helgadóttir, Sigrún"
+ ],
+ "date": "2013-09-01",
+ "licence_statements": [
+  {
+   "where": "record dc.rights",
+   "text": "Creative Commons - Attribution 3.0 Unported (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/",
+   "cls": "permissive"
+  },
+  {
+   "where": "file license.txt (bitstream 696)",
+   "text": "license.txt bitstream 696: CLARIN.IS NON-EXCLUSIVE DISTRIBUTION LICENSE (depositor to repository; depositor represents it holds or obtained unrestricted permission for third-party material). Not a user licence.",
+   "cls": "unknown"
+  },
+  {
+   "where": "clarin.is/gogn/althingisumraedur (dc.source.uri)",
+   "text": "no licence or terms stated on the page",
+   "cls": "unknown"
+  }
+ ],
+ "keys": [
+  "hdl:20.500.12537/197",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/695/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/696/"
+ ],
+ "licence_classes": [
+  "permissive",
+  "unknown"
+ ],
+ "conflict": false,
+ "no_licence": false
+}

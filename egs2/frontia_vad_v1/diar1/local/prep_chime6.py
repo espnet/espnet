@@ -20,6 +20,8 @@ from vad_data_utils import (
     clip_intervals,
     merge_intervals,
     readable_audio_info,
+    tag_only_categories,
+    transcript_info,
     write_skipped,
     write_vad_dir,
 )
@@ -48,15 +50,25 @@ def main():
         raise SystemExit(
             f"no transcriptions/{args.split}/S*.json under {args.chime6_root}"
         )
-    sessions = {}
+    sessions, session_utts, session_cats = {}, {}, {}
     for js in jsons:
         utts = json.loads(js.read_text(encoding="utf-8"))
         sessions[js.stem] = merge_intervals(
             (hms_to_seconds(u["start_time"]), hms_to_seconds(u["end_time"]))
             for u in utts
         )
+        # the tags of each utterance ([laughs], [noise], ...) for the category
+        # labels; an utterance of tags only is a timed sound as well
+        session_utts[js.stem], session_cats[js.stem] = [], []
+        for u in utts:
+            a, b = hms_to_seconds(u["start_time"]), hms_to_seconds(u["end_time"])
+            words, tags = transcript_info(u.get("words", ""))
+            session_utts[js.stem].append((a, b, words, tags))
+            if not words:
+                session_cats[js.stem] += tag_only_categories(a, b, tags)
 
     recordings, speech, skipped = {}, {}, []
+    utterances, categories = {}, {}
     n_wav = defaultdict(int)
     for wav in sorted(args.chime6_root.glob(f"**/audio/{args.split}/S*.wav")):
         m = WAV_RE.match(wav.name)
@@ -77,12 +89,14 @@ def main():
                 entry = f"sox {shlex.quote(str(wav))} -t wav - remix {ch + 1} |"
             recordings[rec] = entry
             speech[rec] = segs
+            utterances[rec] = session_utts[session]
+            categories[rec] = session_cats[session]
             n_wav[session] += 1
 
     missing = sorted(set(sessions) - set(n_wav))
     if missing:
         logging.warning("sessions with no audio found: %s", " ".join(missing))
-    n = write_vad_dir(args.out_dir, recordings, speech)
+    n = write_vad_dir(args.out_dir, recordings, speech, utterances, categories)
     write_skipped(args.out_dir, skipped)
     logging.info(
         "%s: %d sessions, %d recordings (channels) -> %s",
