@@ -105,7 +105,8 @@ def launch(
         configs,
         cli_dir_overrides,
     )
-    if not available:
+    missing_stages = [stage for stage in stages_to_run if stage not in available]
+    if missing_stages:
         role_flags = ", ".join(f"--{role}_config" for role in system_roles)
         dir_flags = ", ".join(
             "--" + key.replace(".", "-").replace("_", "-")
@@ -114,9 +115,9 @@ def launch(
             )
         )
         raise ConfigError(
-            f"No supplied or saved config can resolve stages {stages_to_run}. "
-            f"Provide a role config ({role_flags}) or a stage-instance directory "
-            f"({dir_flags})."
+            "No supplied or saved config can resolve requested stage(s) "
+            f"{missing_stages}. Provide a role config ({role_flags}) or a "
+            f"stage-instance directory ({dir_flags})."
         )
 
     constructor_args = {
