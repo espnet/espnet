@@ -15,8 +15,11 @@
 # `infer` inherits `exp_dir` from the selected training node, so recipes
 # normally leave them unset. When `inference_dir` is omitted,
 # `conf/<name>.yaml` writes to `${exp_dir}/<name>`.
-# The parent training node supplies recipe_dir, data_dir, and exp_dir.
-# The config filename distinguishes sibling inference runs.
+# recipe_dir/data_dir are available even for pretrained/zero-shot standalone
+# inference. exp_dir is inherited from a selected training node, or must be
+# supplied explicitly by the standalone recipe/CLI.
+recipe_dir: .
+data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 
 ##########################################################
