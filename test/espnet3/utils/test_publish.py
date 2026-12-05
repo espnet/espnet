@@ -80,7 +80,6 @@ def test_resolve_results_does_not_guess_from_inference_config(tmp_path):
     assert _resolve_results(None, None, inference) is None
 
 
-
 def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path):
     first = tmp_path / "infer_a" / "wer"
     second = tmp_path / "infer_b" / "wer"
@@ -116,8 +115,6 @@ def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
 
     with pytest.raises(RuntimeError, match="do not exist"):
         _resolve_result_paths(publication, None, None)
-
-
 
 
 # ---------------------------------------------------------------------------

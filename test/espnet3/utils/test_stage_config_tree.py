@@ -236,7 +236,6 @@ def test_data_node_can_have_multiple_training_children(tmp_path):
     assert (children[1] / "train.yaml").is_file()
 
 
-
 def test_child_null_does_not_erase_inherited_parent_value(tmp_path):
     train_dir = tmp_path / "train"
     train_cfgs, _, _ = resolve_stage_configs(

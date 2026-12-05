@@ -188,9 +188,7 @@ def resolve_stage_configs(
             if source is None:
                 source = own[spec.name]
             if source is not None:
-                _merge_top_level(
-                    running, OmegaConf.to_container(source, resolve=False)
-                )
+                _merge_top_level(running, OmegaConf.to_container(source, resolve=False))
             partial = OmegaConf.create(running)
             _apply_overrides(partial, overrides)
 
