@@ -40,9 +40,7 @@ def _make_io(monkeypatch):
     import transformers
 
     monkeypatch.setattr(transformers, "XcodecModel", _FakeXcodec, raising=False)
-    monkeypatch.setattr(
-        transformers.utils, "is_flash_attn_3_available", lambda: False
-    )
+    monkeypatch.setattr(transformers.utils, "is_flash_attn_3_available", lambda: False)
     return DiscreteAudioIO(codec_choice="Xcodec", codec_hf_model_tag="test/xcodec")
 
 
