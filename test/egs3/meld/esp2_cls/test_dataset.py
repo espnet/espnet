@@ -32,26 +32,35 @@ def _write_corpus(source_root: Path) -> None:
     for split, rows in _SPLIT_CSV_ROWS.items():
         clip_dir = source_root / "wavs" / split
         clip_dir.mkdir(parents=True)
-        csv_name = {"train": "train_sent_emo.csv", "valid": "valid_sent_emo.csv",
-                    "test": "test_sent_emo.csv"}[split]
+        csv_name = {
+            "train": "train_sent_emo.csv",
+            "valid": "valid_sent_emo.csv",
+            "test": "test_sent_emo.csv",
+        }[split]
         with (metadata_dir / csv_name).open("w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(
                 fh,
                 fieldnames=[
-                    "Dialogue_ID", "Utterance_ID", "Season", "Episode",
-                    "Speaker", "Emotion",
+                    "Dialogue_ID",
+                    "Utterance_ID",
+                    "Season",
+                    "Episode",
+                    "Speaker",
+                    "Emotion",
                 ],
             )
             writer.writeheader()
             for dia, utt, season, episode, speaker, emotion in rows:
-                writer.writerow({
-                    "Dialogue_ID": dia,
-                    "Utterance_ID": utt,
-                    "Season": season,
-                    "Episode": episode,
-                    "Speaker": speaker,
-                    "Emotion": emotion,
-                })
+                writer.writerow(
+                    {
+                        "Dialogue_ID": dia,
+                        "Utterance_ID": utt,
+                        "Season": season,
+                        "Episode": episode,
+                        "Speaker": speaker,
+                        "Emotion": emotion,
+                    }
+                )
                 # Placeholder clip; conversion to WAV is mocked in these tests.
                 (clip_dir / f"dia{dia}_utt{utt}.mp4").write_bytes(b"not-a-real-mp4")
 
@@ -127,6 +136,19 @@ def test_builder_writes_manifests_and_dataset_reads_them(tmp_path, monkeypatch):
     train = MELDDataset(split="train", recipe_dir=tmp_path)
     assert len(train) == 2
     assert {train[i]["label"] for i in range(2)} == {"joy", "anger"}
+
+
+def test_dataset_requires_explicit_preparation(tmp_path, monkeypatch):
+    """Reading a Dataset must not download the corpus or write manifests."""
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("Dataset constructor started source or manifest preparation")
+
+    monkeypatch.setattr(MELDBuilder, "prepare_source", unexpected_write)
+    monkeypatch.setattr(MELDBuilder, "build", unexpected_write)
+
+    with pytest.raises(RuntimeError, match="not built yet"):
+        MELDDataset(split="test", recipe_dir=tmp_path)
 
 
 def test_dataset_rejects_unknown_split(tmp_path, monkeypatch):
