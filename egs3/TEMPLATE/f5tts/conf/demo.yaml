@@ -24,7 +24,7 @@ recipe_dir: .
 # stays false. The model takes no call-time arguments; sampling settings live
 # in the packed `conf/inference.yaml`.
 model:
-  dir_or_tag: exp/${exp_tag}/model_pack
+  dir_or_tag: ${recipe_dir}/data/exp/${exp_tag}/model_pack
   trust_user_code: false
 
 # The input and output widgets are built from the packed inference config's
