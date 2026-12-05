@@ -11,6 +11,7 @@ import adapters_farfield_read  # noqa: F401
 import adapters_nonspeech  # noqa: F401
 import adapters_parliament  # noqa: F401
 import adapters_round5  # noqa: F401
+import adapters_round6  # noqa: F401
 import adapters_read_vocal  # noqa: F401
 import adapters_synthetic  # noqa: F401
 from registry import ADAPTERS, DOMAINS  # noqa: F401
@@ -46,6 +47,8 @@ NOT_USED = {
     "egomusic": "singing without timed vocal labels",
     "zeroth_korean": "provenance DOWNLOAD_ONLY (Shinji 2026-12-05)",
     "aishell3": "news prompts not identifiable; DOWNLOAD_ONLY (Shinji 2026-12-05)",
+    "recanvo": "which vocalization labels are speech is not decided",
+    "parlamentparla2": "provenance DOWNLOAD_ONLY (Shinji 2026-12-05)",
 }
 
 # Corpora with few groups (speakers) whose short clips are packed: their packs
