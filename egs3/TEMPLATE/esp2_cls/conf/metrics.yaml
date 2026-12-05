@@ -1,5 +1,3 @@
-metrics_dir: ${inference_dir}/${self_name:}
-
 ##########################################################
 #                 METRIC SCORING SETTING                 #
 ##########################################################
@@ -29,6 +27,7 @@ recipe_dir: .
 exp_tag:
 exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
+metrics_dir: ${inference_dir}/${self_name:}
 
 dataset:
 

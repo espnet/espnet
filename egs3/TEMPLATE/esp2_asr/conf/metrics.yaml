@@ -1,5 +1,3 @@
-metrics_dir: ${inference_dir}/${self_name:}
-
 ##########################################################
 #                 METRIC SCORING SETTING                 #
 ##########################################################
@@ -30,6 +28,7 @@ metrics_dir: ${inference_dir}/${self_name:}
 # For a standalone `measure`, pass `--inference_dir` to select an earlier
 # inference run. Its `infer_resolved.yaml` snapshot supplies the inherited settings.
 # Pass `--metrics_config` to select the metrics for this run.
+metrics_dir: ${inference_dir}/${self_name:}
 
 # A `dataset:<column>` input that is not a scalar (a reference waveform for
 # an audio metric, say) is written as an artifact under
