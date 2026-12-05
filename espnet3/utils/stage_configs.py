@@ -257,8 +257,20 @@ def resolve_stage_configs(
                     f"{value!r}"
                 )
 
+    requested_role_sets = {
+        tuple(resolve_config_roles(spec.config))
+        for spec in specs
+        if spec.name in requested
+    }
+
     for spec in specs:
         if spec.name in requested:
+            continue
+        # One role can intentionally drive several stages (e.g. training is
+        # shared by create_dataset/collect_stats/train). Differences between a
+        # saved predecessor and the new config are expected when the same role
+        # is being used to create a new downstream branch, so do not warn.
+        if tuple(resolve_config_roles(spec.config)) in requested_role_sets:
             continue
         if spec.name in loaded and own[spec.name] is not None:
             differences = _top_level_differences(loaded[spec.name], own[spec.name])
