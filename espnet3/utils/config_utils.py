@@ -294,10 +294,22 @@ def load_config_with_defaults(path: str, resolve: bool = True) -> OmegaConf:
     return _load_config_with_defaults(path, resolve=resolve, bind_self_name=True)
 
 
-def load_default_config(
+def _load_default_config(
     config_name: str,
     default_package: str,
     bind_self_name: bool = True,
+):
+    """Load a packaged default config, optionally deferring self-name binding."""
+    resource = resources.files(default_package).joinpath("conf", config_name)
+    with resources.as_file(resource) as path:
+        return _load_config_with_defaults(
+            str(path), resolve=False, bind_self_name=bind_self_name
+        )
+
+
+def load_default_config(
+    config_name: str,
+    default_package: str,
 ):
     """Load a packaged default config without resolving interpolations.
 
@@ -332,20 +344,12 @@ def load_default_config(
             under `egs3/TEMPLATE/esp2_asr/`. Other installed recipe packages can
             also be used as long as they provide `conf/<config_name>`.
 
-        bind_self_name (bool): Bind ``${self_name:}`` to the config's own
-            stem while loading. Left unbound when the default is about to be
-            merged under a user config whose own stem should win.
-
     Returns:
         OmegaConf.DictConfig: The default config loaded from package
         resources, with interpolation resolution deferred so it can be merged
         with user overrides first.
     """
-    resource = resources.files(default_package).joinpath("conf", config_name)
-    with resources.as_file(resource) as path:
-        return _load_config_with_defaults(
-            str(path), resolve=False, bind_self_name=bind_self_name
-        )
+    return _load_default_config(config_name, default_package)
 
 
 def load_and_merge_config(
@@ -409,7 +413,7 @@ def load_and_merge_config(
         raise ValueError(
             "default_package is required when it cannot be inferred from config_path"
         )
-    default_cfg = load_default_config(
+    default_cfg = _load_default_config(
         config_name,
         default_package,
         bind_self_name=False,
