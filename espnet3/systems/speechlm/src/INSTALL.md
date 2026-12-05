@@ -87,5 +87,5 @@ MODEL_PATH=/path/to/bagpiper-vllm HOST=127.0.0.1 PORT=8000 \
     bash examples/espnet/serve_bagpiper.sh
 ```
 
-See the [Bagpiper](../../../../egs3/bagpiper/speechlm/README.md) recipe for inference,
+See the [Bagpiper](../../../../egs3/bagpiper/speechlm/README.md) recipe for training and inference.
 fine-tuning, and checkpoint export instructions.
