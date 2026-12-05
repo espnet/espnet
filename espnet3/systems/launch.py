@@ -128,7 +128,9 @@ def launch(
     parameters = inspect.signature(system_cls).parameters
     if "configs" not in parameters:
         constructor_args = {
-            f"{role}_config": configs[role] for role in system_roles if configs[role]
+            f"{role}_config": configs[role]
+            for role in system_roles
+            if configs[role] is not None
         }
 
     system = system_cls(**constructor_args)
