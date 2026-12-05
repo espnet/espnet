@@ -212,7 +212,7 @@ def main():
     # (1) Setup distributed training first to get rank info
     # Get local_rank from environment variable (set by torchrun) if not provided via CLI
     if args.local_rank is None:
-        args.local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+        args.local_rank = int(os.environ.get("LOCAL_RANK", 0))
     torch.cuda.set_device(args.local_rank)
 
     # Initialize distributed - different approach for each trainer type
