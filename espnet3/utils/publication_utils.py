@@ -226,8 +226,6 @@ def _result_file(value) -> Path:
 
 def _resolve_result_paths(
     publication_config: DictConfig | None,
-    metrics_config: DictConfig | None,
-    inference_config: DictConfig | None,
 ) -> list[Path]:
     """Return user-selected result files, primary first.
 
@@ -236,11 +234,7 @@ def _resolve_result_paths(
     Each entry is either a metrics run directory or a metrics.json path;
     the first entry is the primary README/leaderboard result.
 
-    metrics_config and inference_config remain in the signature for API
-    compatibility, but they are intentionally not used to select results.
     """
-    del metrics_config, inference_config
-
     pack_cfg = (
         getattr(publication_config, "pack_model", None)
         if publication_config is not None
@@ -262,13 +256,9 @@ def _resolve_result_paths(
     return paths
 
 
-def _resolve_results(
-    publication_config: DictConfig | None,
-    metrics_config: DictConfig | None,
-    inference_config: DictConfig | None,
-) -> Path | None:
-    """Backward-compatible primary result lookup."""
-    paths = _resolve_result_paths(publication_config, metrics_config, inference_config)
+def _resolve_results(publication_config: DictConfig | None) -> Path | None:
+    """Return the primary explicitly selected publication result, if any."""
+    paths = _resolve_result_paths(publication_config)
     return paths[0] if paths else None
 
 
@@ -727,9 +717,7 @@ def pack_model(
     # Publication is a selection over metrics leaves, not another linear child.
     # Keep the primary result at the bundle root for leaderboard compatibility;
     # retain any additional selected results under results/.
-    result_paths = _resolve_result_paths(
-        publication_config, metrics_config, inference_config
-    )
+    result_paths = _resolve_result_paths(publication_config)
     results_path = result_paths[0] if result_paths else None
     if results_path is not None:
         primary_dest = out_dir / "metrics.json"

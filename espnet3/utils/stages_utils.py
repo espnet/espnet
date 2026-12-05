@@ -69,30 +69,20 @@ def _get_stage_log_mode(system: Any) -> str:
 
 def _is_explicit_training_resume(stage: str, config: Any) -> bool:
     """Return True only when checkpoint resume is explicit."""
-    if stage != "train" or config is None:
-        return False
-    fit = config.get("fit") if hasattr(config, "get") else getattr(config, "fit", None)
-    if not fit:
-        return False
-    ckpt_path = (
-        fit.get("ckpt_path") if hasattr(fit, "get") else getattr(fit, "ckpt_path", None)
+    return (
+        stage == "train"
+        and config is not None
+        and bool(OmegaConf.select(config, "fit.ckpt_path"))
     )
-    return bool(ckpt_path)
 
 
 def _is_explicit_upload_update(stage: str, config: Any) -> bool:
     """Return True only for an explicitly requested Hugging Face repo update."""
-    if stage != "upload_model" or config is None:
-        return False
-    upload = (
-        config.get("upload_model")
-        if hasattr(config, "get")
-        else getattr(config, "upload_model", None)
+    return (
+        stage == "upload_model"
+        and config is not None
+        and bool(OmegaConf.select(config, "upload_model.update"))
     )
-    if not upload:
-        return False
-    update = upload.get("update", False) if hasattr(upload, "get") else False
-    return bool(update)
 
 
 def _same_saved_config(snapshot: Path, config: Any) -> bool:

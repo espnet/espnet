@@ -137,9 +137,6 @@ def resolve_stage_configs(
     requested_stages: Iterable[str],
     configs_by_role: Mapping[str, Optional[DictConfig]],
     cli_dir_overrides: Mapping[str, "str | Path"],
-    *,
-    search_root: Optional[Path] = None,
-    visited: Optional[set] = None,
 ) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
     """Resolve configs by following the filesystem tree of stage directories.
 
@@ -160,15 +157,9 @@ def resolve_stage_configs(
     overrides = {
         key: str(value) for key, value in cli_dir_overrides.items() if value is not None
     }
-    if search_root is not None and "exp_dir" not in overrides:
-        overrides["exp_dir"] = str(search_root)
-
     own = {spec.name: _own_config_for(spec, configs_by_role) for spec in specs}
     loaded: Dict[str, DictConfig] = {}
     loaded_paths: Dict[str, Path] = {}
-    if visited is None:
-        visited = set()
-
     context = {}
     for spec in specs:
         if own[spec.name] is not None:
@@ -202,7 +193,6 @@ def resolve_stage_configs(
             if path.is_file() and loaded_paths.get(spec.name) != path:
                 loaded[spec.name] = _load_snapshot(path, spec.name)
                 loaded_paths[spec.name] = path
-                visited.add((spec.name, directory))
                 # A full child snapshot carries the directories of its parents.
                 # Feed those hints into the next discovery pass so replay can
                 # start from any leaf directory.

@@ -53,7 +53,7 @@ def _make_system(
 
 
 def test_resolve_results_returns_none_when_all_configs_none():
-    assert _resolve_results(None, None, None) is None
+    assert _resolve_results(None) is None
 
 
 def test_resolve_results_does_not_guess_from_publication_inference_dir(tmp_path):
@@ -61,7 +61,7 @@ def test_resolve_results_does_not_guess_from_publication_inference_dir(tmp_path)
     metrics_path.write_text("{}", encoding="utf-8")
     publication = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    assert _resolve_results(publication, None, None) is None
+    assert _resolve_results(publication) is None
 
 
 def test_resolve_results_does_not_guess_from_metrics_config(tmp_path):
@@ -69,7 +69,7 @@ def test_resolve_results_does_not_guess_from_metrics_config(tmp_path):
     metrics_path.write_text("{}", encoding="utf-8")
     metrics = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
-    assert _resolve_results(None, metrics, None) is None
+    assert _resolve_results(None) is None
 
 
 def test_resolve_results_does_not_guess_from_inference_config(tmp_path):
@@ -77,7 +77,7 @@ def test_resolve_results_does_not_guess_from_inference_config(tmp_path):
     metrics_path.write_text("{}", encoding="utf-8")
     inference = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    assert _resolve_results(None, None, inference) is None
+    assert _resolve_results(None) is None
 
 
 def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path):
@@ -91,11 +91,11 @@ def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path)
         {"pack_model": {"results": [str(first), str(second)]}}
     )
 
-    assert _resolve_result_paths(publication, None, None) == [
+    assert _resolve_result_paths(publication) == [
         first / "metrics.json",
         second / "metrics.json",
     ]
-    assert _resolve_results(publication, None, None) == first / "metrics.json"
+    assert _resolve_results(publication) == first / "metrics.json"
 
 
 def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
@@ -104,8 +104,8 @@ def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
     publication = OmegaConf.create({"pack_model": {"results": []}})
     metrics = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    assert _resolve_result_paths(publication, metrics, None) == []
-    assert _resolve_results(publication, metrics, None) is None
+    assert _resolve_result_paths(publication) == []
+    assert _resolve_results(publication) is None
 
 
 def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
@@ -114,7 +114,7 @@ def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
     )
 
     with pytest.raises(RuntimeError, match="do not exist"):
-        _resolve_result_paths(publication, None, None)
+        _resolve_result_paths(publication)
 
 
 # ---------------------------------------------------------------------------
