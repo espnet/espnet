@@ -127,7 +127,7 @@ def run_stages(
             )
 
             # Persist full config snapshot to <log_dir>/<stage>_resolved.yaml
-            snapshot_config(
+            snapshot_path = snapshot_config(
                 log_dir=log_dir,
                 stage=stage,
                 resolved=config,
@@ -165,7 +165,13 @@ def run_stages(
                 Path(log_dir) if log_dir else None,
                 filename=filename,
             )
-            log_stage_metadata(log, stage=stage, config=config, args=args)
+            log_stage_metadata(
+                log,
+                stage=stage,
+                config=config,
+                args=args,
+                config_path=snapshot_path,
+            )
 
             start = time.perf_counter()
             log.info("=== [START] stage: %s ===", stage)

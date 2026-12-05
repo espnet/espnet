@@ -143,14 +143,15 @@ def snapshot_config(
         is_rank0: When ``False``, skip writing so non-zero ranks do not race.
 
     Returns:
-        None.
+        Path to the written ``<stage>_resolved.yaml`` file, or ``None`` if
+        writing was skipped.
 
     Examples:
         >>> import tempfile
         >>> with tempfile.TemporaryDirectory() as tmp:
-        ...     snapshot_config(tmp, "train", OmegaConf.create({"seed": 0}))
-        ...     (Path(tmp) / "train_resolved.yaml").is_file()
-        True
+        ...     path = snapshot_config(tmp, "train", OmegaConf.create({"seed": 0}))
+        ...     path.name
+        'train_resolved.yaml'
     """
     if dry_run:
         logger.debug("dry_run: skipping snapshot write for stage %s", stage)
@@ -203,6 +204,7 @@ def snapshot_config(
         tmp_path.write_text(new_yaml, encoding="utf-8")
         os.replace(str(tmp_path), str(snapshot_path))
         logger.debug("Wrote snapshot: %s", snapshot_path)
+        return snapshot_path
     except Exception as exc:
         if tmp_path.exists():
             try:
@@ -419,6 +421,25 @@ def resolve_stage_configs(
                 continue
             path = Path(directory) / _snapshot_filename(spec.name)
             if not path.is_file():
+                # If the user explicitly pointed a CLI directory flag at a
+                # preceding stage's log_dir and did not supply that stage's
+                # config on the CLI, fail early with an actionable message
+                # instead of silently ignoring the missing snapshot.
+                if (
+                    spec.name not in requested
+                    and own[spec.name] is None
+                    and spec.log_dir
+                    and spec.log_dir in overrides
+                ):
+                    roles = resolve_config_roles(spec.config)
+                    role_flags = ", ".join(f"--{role}_config" for role in roles)
+                    raise ConfigError(
+                        f"stage {requested_name!r}: expected saved config "
+                        f"{path} for preceding stage {spec.name!r}, but it "
+                        f"does not exist. Run stage {spec.name!r} first, "
+                        f"supply its config ({role_flags}), or check the "
+                        f"directory option:\n{directory_help}"
+                    )
                 continue
             try:
                 snapshot = OmegaConf.load(path)

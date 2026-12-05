@@ -54,30 +54,20 @@ def log_stage(name: str):
         _LOG_STAGE.reset(token)
 
 
-def _config_paths(args: argparse.Namespace | None) -> dict[str, Path | None]:
-    """Return ``{role: path}`` for every ``<role>_config`` attribute on ``args``."""
-    if args is None:
-        return {}
-    return {
-        name[: -len("_config")]: (Path(value) if value else None)
-        for name, value in vars(args).items()
-        if name.endswith("_config")
-    }
-
-
 def log_stage_metadata(
     logger: logging.Logger,
     *,
     stage: str,
     config: Any,
     args: argparse.Namespace | None,
+    config_path: Path | str | None = None,
 ) -> None:
     """Write per-stage metadata into the active stage log.
 
     This helper records the invocation context that is useful when
-    auditing a stage log after the fact: CLI command line, every role's
-    config path given on the command line, environment metadata, and the
-    current stage's own merged, resolved config.
+    auditing a stage log after the fact: CLI command line, the executing
+    stage's resolved config path (when persisted), environment metadata,
+    and the current stage's own merged, resolved config.
 
     Args:
         logger (logging.Logger): Logger that should receive the metadata
@@ -89,9 +79,11 @@ def log_stage_metadata(
             dumped as YAML for reproducibility.
         args (argparse.Namespace | None): The full CLI namespace
             :func:`~espnet3.systems.launch.build_parser` produced (or
-            ``None``). Every ``<role>_config`` attribute on it is logged
-            as a config path; ``write_requirements`` is also read from it
-            when present.
+            ``None``). ``write_requirements`` is read from it when present.
+        config_path (Path | str | None): Optional path to the executing
+            stage's persisted ``<stage>_resolved.yaml`` file. When given,
+            only this stage's config path is recorded instead of every
+            ``--*_config`` CLI flag.
 
     Returns:
         None: This function is logging-only and does not return a value.
@@ -105,13 +97,15 @@ def log_stage_metadata(
         ...     config=OmegaConf.create({"exp_dir": "./exp/train"}),
         ...     args=Namespace(training_config="conf/training.yaml",
         ...                     write_requirements=False),
+        ...     config_path=Path("./exp/train/train_resolved.yaml"),
         ... )
 
     """
+    stage_configs = {stage: Path(config_path)} if config_path is not None else None
     log_run_metadata(
         logger,
         argv=sys.argv,
-        configs=_config_paths(args),
+        configs=stage_configs,
         write_requirements=bool(
             getattr(args, "write_requirements", False) if args is not None else False
         ),
