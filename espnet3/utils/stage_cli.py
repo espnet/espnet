@@ -15,13 +15,6 @@ if TYPE_CHECKING:
     from espnet3.contract.stages import StageSpec
 
 
-# Normalize a config key or OmegaConf dotted path into a safe argparse destination.
-# e.g., "tokenizer.save_path" -> "tokenizer_save_path"
-#        "exp_dir" -> "exp_dir"
-def _sanitize_dest_key(key: str) -> str:
-    return key.replace(".", "_")
-
-
 def add_stage_flags(
     parser: argparse.ArgumentParser,
     system_stages: tuple[StageSpec, ...],
@@ -75,8 +68,9 @@ def add_stage_flags(
 
         flag_name_dashed = effective_flag.replace("_", "-")
 
-        # Use the canonical config key as a safe argparse destination.
-        dest_key = _sanitize_dest_key(canonical_config_key)
+        # The canonical config key is the argparse destination; a dotted
+        # key ("pack.out_dir") is not a valid attribute name.
+        dest_key = canonical_config_key.replace(".", "_")
 
         help_text = f"Output directory for stage. Config key: `{canonical_config_key}`."
 
@@ -110,33 +104,6 @@ def add_stage_flags(
     return parser
 
 
-def build_stage_flag_parser(
-    system_stages: tuple[StageSpec, ...],
-    *,
-    prefix: str = "",
-) -> argparse.ArgumentParser:
-    """Build a new parser with all stage log_dir flags.
-
-    Args:
-        system_stages: The system's declared stages.
-        prefix: Optional prefix for flags as in :func:`add_stage_flags`.
-
-    Returns:
-        A new ArgumentParser ready to handle stage log_dir CLI arguments.
-
-    Example:
-        >>> from espnet3.contract.stages import StageSpec
-        >>> spec = StageSpec(name="train", config="training", log_dir="exp_dir")
-        >>> parser = build_stage_flag_parser((spec,))
-        >>> parser.print_help()  # Shows --exp-dir flag
-    """
-    parser = argparse.ArgumentParser(
-        description="Configure stage-specific directory paths."
-    )
-    return add_stage_flags(parser, system_stages, prefix=prefix)
-
-
 __all__ = [
     "add_stage_flags",
-    "build_stage_flag_parser",
 ]

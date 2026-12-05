@@ -5,10 +5,7 @@ import argparse
 import pytest
 
 from espnet3.contract.stages import StageContractError, StageSpec
-from espnet3.utils.stage_cli import (
-    add_stage_flags,
-    build_stage_flag_parser,
-)
+from espnet3.utils.stage_cli import add_stage_flags
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -137,22 +134,6 @@ def test_add_stage_flags_with_prefix_prepends():
 
     args = parser.parse_args(["--stats-exp-dir", "/a"])
     assert args.exp_dir == "/a"
-
-
-# ---------------------------------------------------------------------------
-# build_stage_flag_parser: convenience wrapper
-# ---------------------------------------------------------------------------
-
-
-def test_build_stage_flag_parser_returns_new_parser():
-    """Convenience function builds a new parser with stage flags."""
-    spec = StageSpec(name="train", config="training", log_dir="exp_dir")
-    parser = build_stage_flag_parser((spec,))
-
-    assert isinstance(parser, argparse.ArgumentParser)
-
-    args = parser.parse_args(["--exp-dir", "/tmp/exp"])
-    assert args.exp_dir == "/tmp/exp"
 
 
 # ---------------------------------------------------------------------------

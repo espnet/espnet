@@ -8,6 +8,7 @@ stage never runs or persists it; no separate experiment-context file is used.
 
 from __future__ import annotations
 
+import argparse
 import logging
 import os
 import re
@@ -18,7 +19,7 @@ from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import InterpolationResolutionError, MissingMandatoryValue
 
 from espnet3.utils.config_utils import convert_to_dict
-from espnet3.utils.stage_cli import build_stage_flag_parser
+from espnet3.utils.stage_cli import add_stage_flags
 
 logger = logging.getLogger(__name__)
 
@@ -174,21 +175,6 @@ def snapshot_config(
         raise
 
 
-def _get_in_scope_stages(system_cls: type, requested_stage: str) -> Tuple:
-    """Return `system_cls.stages` up to and including `requested_stage`.
-
-    Raises:
-        ConfigError: `requested_stage` is not declared on `system_cls`.
-    """
-    names = [spec.name for spec in system_cls.stages]
-    if requested_stage not in names:
-        raise ConfigError(
-            f"stage {requested_stage!r} is not declared on "
-            f"{system_cls.__name__}.stages"
-        )
-    return system_cls.stages[: names.index(requested_stage) + 1]
-
-
 def _resolve_config(stage, config, directory_keys, directory_help):
     """Resolve a stage, rejecting empty directory dependencies before expansion.
 
@@ -307,13 +293,19 @@ def resolve_stage_configs(
         return {}, set()
     names = [spec.name for spec in system_cls.stages]
     for stage in requested:
-        _get_in_scope_stages(system_cls, stage)
+        if stage not in names:
+            raise ConfigError(
+                f"stage {stage!r} is not declared on {system_cls.__name__}.stages"
+            )
     specs = system_cls.stages[: max(names.index(stage) for stage in requested) + 1]
     overrides = {
         key: str(value) for key, value in cli_dir_overrides.items() if value is not None
     }
     directory_keys = {spec.log_dir for spec in system_cls.stages if spec.log_dir}
-    directory_help = build_stage_flag_parser(system_cls.stages).format_help()
+    directory_help = add_stage_flags(
+        argparse.ArgumentParser(description="Stage directory options."),
+        system_cls.stages,
+    ).format_help()
     if visited is None:
         visited = set()
     own = {spec.name: configs_by_role.get(spec.config) for spec in specs}
