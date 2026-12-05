@@ -13,12 +13,12 @@ from typing import Any, Iterable, List, Sequence
 from omegaconf import OmegaConf
 
 from espnet3.contract.stages import stage_log_dir
-from espnet3.utils.stage_configs import snapshot_config
 from espnet3.utils.logging_utils import (
     log_stage,
     log_stage_metadata,
     set_stage_log_handler,
 )
+from espnet3.utils.stage_configs import snapshot_config
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,7 @@ def _guard_existing_stage_node(
             f"Refusing to modify completed stage node: {directory}. "
             f"If this stage was incorrectly marked complete and you really need "
             f"to retry it, carefully remove only the completion marker first:\n"
-            f"  rm {completed}\n"
+            f"  rm -- {shlex.quote(str(completed))}\n"
             f"Then rerun with the same resolved config. Do not remove the marker "
             f"just to change the experiment configuration; create a new branch/"
             f"directory for a different experiment. Existing artifacts in this "
@@ -132,9 +132,9 @@ def _guard_existing_stage_node(
         return
 
     raise RuntimeError(
-        f"Refusing to reuse incomplete stage node with a different config: {directory}. "
-        "Create a new branch/directory. Training continuation is allowed only "
-        "with an explicit fit.ckpt_path."
+        "Refusing to reuse incomplete stage node with a different config: "
+        f"{directory}. Create a new branch/directory. Training continuation "
+        "is allowed only with an explicit fit.ckpt_path."
     )
 
 
