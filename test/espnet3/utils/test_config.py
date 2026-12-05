@@ -525,8 +525,8 @@ def test_load_and_merge_publication_config_inherits_template_readme_path() -> No
 
     unresolved = OmegaConf.to_container(cfg, resolve=False)
     readme = unresolved["pack_model"]["readme"]
-    assert Path(readme).is_absolute()
-    assert readme.endswith("egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md")
+    assert readme.startswith("${config_path:/")
+    assert readme.endswith("egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md}")
     assert unresolved["pack_model"]["include"] == [
         "${recipe_dir}/src",
         "${recipe_dir}/dataset",
