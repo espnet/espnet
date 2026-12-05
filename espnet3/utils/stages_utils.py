@@ -12,7 +12,7 @@ from typing import Any, Iterable, List, Sequence
 
 from omegaconf import OmegaConf
 
-from espnet3.contract.stages import stage_log_dir
+from espnet3.contract.stages import resolve_config_roles, stage_log_dir, stage_spec
 from espnet3.utils.logging_utils import (
     log_stage,
     log_stage_metadata,
@@ -47,6 +47,15 @@ def _get_process_rank() -> int:
         if value is not None and value.isdigit():
             return int(value)
     return 0
+
+
+def _bind_resolved_stage_config(system: Any, stage: str, config: Any) -> None:
+    """Bind the current stage's resolved config to its legacy role aliases."""
+    if config is None:
+        return
+    spec = stage_spec(type(system), stage)
+    for role in resolve_config_roles(spec.config):
+        setattr(system, f"{role}_config", config)
 
 
 def _get_stage_log_mode(system: Any) -> str:
@@ -211,6 +220,7 @@ def run_stages(
             log_dir = stage_log_dir(system, stage)
             rank = _get_process_rank()
             config = getattr(system, "stage_configs", {}).get(stage)
+            _bind_resolved_stage_config(system, stage, config)
 
             _guard_existing_stage_node(
                 stage=stage,
