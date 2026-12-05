@@ -78,7 +78,20 @@ into `metrics_config`); passing only `--training_config` +
 
 ## BaseMetric
 
-Implement `update`/`compute`, not `__call__`:
+Implement `update`/`compute`, not `__call__`. `__call__` keeps `data` as
+`self._scored_data` for the duration of the call, so a `write_artifacts`
+override that needs a row's utterance id can call `self.iter_inputs` again
+over `self._scored_data` instead of its own `__call__` override keeping
+`data` around. It also parses a declared `number`-kind SCP value with
+`float` before `update` sees it, since `measure` always hands a metric raw
+SCP strings regardless of the metric's own declared kinds.
+
+The one case that does need its own `__call__` is a metric whose scoring
+itself writes files under `output_dir` while `compute` runs — an
+external-process scorer, such as VERSA's, rather than a metric that only
+writes its own `write_artifacts` after `compute` returns. `write_artifacts`
+assumes `compute` is otherwise pure and only runs after it, which such a
+metric cannot satisfy; document the reason in the subclass's own docstring.
 
 ```python
 from espnet3.contract import Field

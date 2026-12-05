@@ -11,8 +11,7 @@ them before :meth:`~BaseMetric.compute`.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Sequence, Tuple
 
 import numpy as np
 
@@ -116,9 +115,9 @@ class TrialBase(BaseMetric):
           label: dataset:spk_labels   # 1 for a target trial, 0 for nontarget
           score: score                # the inference output
 
-    Both are numbers, but ``measure`` hands a metric its SCP values as
-    strings, so :meth:`__call__` parses them before :meth:`update`, which
-    checks them as the ``number`` kind like every other caller's.
+    Both are declared ``number``, so :meth:`~BaseMetric.__call__` parses
+    the SCP strings ``measure`` reads into floats before :meth:`update`
+    sees them; ``update`` itself narrows ``label`` to ``int``.
 
     Examples:
         Accumulating trials in a training callback, then scoring them:
@@ -153,38 +152,3 @@ class TrialBase(BaseMetric):
         """
         self.labels.extend(int(x) for x in label)
         self.scores.extend(float(x) for x in score)
-
-    def __call__(
-        self, data: Dict[str, Path], test_name: str, output_dir: Optional[Path] = None
-    ) -> Dict[str, float]:
-        """Score one test set, parsing the SCP strings into numbers first.
-
-        Args:
-            data: ``{"label": <scp>, "score": <scp>}``, aligned by trial.
-            test_name: Test set name, the artifact subdirectory.
-            output_dir: Root directory for artifacts; ``None`` writes none.
-
-        Returns:
-            What :meth:`compute` returns.
-
-        Examples:
-            >>> EER()({"label": label_scp, "score": score_scp}, "vox1_o")
-            {'EER': 0.739}
-        """
-        self.reset()
-        self.collect_artifacts = output_dir is not None
-        try:
-            labels: List[int] = []
-            scores: List[float] = []
-            for _, row in self.iter_inputs(data, "label", "score"):
-                labels.append(int(row["label"]))
-                scores.append(float(row["score"]))
-            self.update(label=labels, score=scores)
-            result = self.compute()
-            if output_dir is not None:
-                test_dir = Path(output_dir) / test_name
-                test_dir.mkdir(parents=True, exist_ok=True)
-                self.write_artifacts(test_dir)
-            return result
-        finally:
-            self.collect_artifacts = False
