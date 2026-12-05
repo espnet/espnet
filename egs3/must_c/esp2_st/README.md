@@ -44,7 +44,7 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 - Each example returns three keys: `speech` (float32 waveform, native MuST-C
   sample rate), `text` (the target text selected by `task`, default `"st"` →
   target-language translation; `task="asr"` → English transcript), and
-  `src_text` (English). Passing `return_utt_id=True` adds `utt_id`, which
+  `src_text` (English). Passing `inference=True` adds `utt_id`, which
   `conf/inference.yaml` does for its test entries.
 
   Training cannot carry `utt_id`: `CommonCollateFn` pads and stacks every value

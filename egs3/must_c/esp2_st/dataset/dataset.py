@@ -138,7 +138,7 @@ class MustCSTDataset(BaseDataset):
         src_case: str = "lc.rm",
         tgt_case: str = "tc",
         apply_filter: bool = True,
-        return_utt_id: bool = False,
+        inference: bool = False,
     ) -> None:
         """Index one MuST-C split, from the HF cache or the raw release."""
         if str(split) not in _KNOWN_SPLITS:
@@ -153,10 +153,10 @@ class MustCSTDataset(BaseDataset):
         self.src_case = str(src_case)
         self.tgt_case = str(tgt_case)
         self.apply_filter = bool(apply_filter)
-        self.return_utt_id = bool(return_utt_id)
-        # Declared per instance, not on the class: `return_utt_id` changes
+        self.inference = bool(inference)
+        # Declared per instance, not on the class: `inference` changes
         # the item's keys.
-        self.fields = _FIELDS + ((Field("utt_id", "text"),) if return_utt_id else ())
+        self.fields = _FIELDS + ((Field("utt_id", "text"),) if inference else ())
         self._keep: list[int] | None = None
 
         self._hf_cache = _require_hf_cache(cache, recipe_dir, self.split, self.tgt_lang)
@@ -216,7 +216,7 @@ class MustCSTDataset(BaseDataset):
         batch. (It is collation that rejects strings, not the preprocessor's
         ``Dict[str, np.ndarray]`` annotation -- typeguard samples collection
         elements and lets extra string keys through.) ``utt_id`` is therefore
-        emitted only when ``return_utt_id`` is set, as inference does.
+        emitted only when ``inference`` is set, as inference does.
         """
         if self.task == "st":
             text, text_case = tgt_text, self.tgt_case
@@ -227,7 +227,7 @@ class MustCSTDataset(BaseDataset):
             "text": _apply_case(text, text_case),
             "src_text": _apply_case(src_text, self.src_case),
         }
-        if self.return_utt_id and utt_id is not None:
+        if self.inference and utt_id is not None:
             sample["utt_id"] = str(utt_id)
         return sample
 
