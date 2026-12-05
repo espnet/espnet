@@ -2,7 +2,6 @@ import logging
 
 import pytest
 from omegaconf import OmegaConf
-from omegaconf.errors import InterpolationKeyError
 
 from espnet3.utils.run_utils import (
     ConfigError,
