@@ -6,9 +6,9 @@
 #       --training_config conf/training.yaml \
 #       --publication_config conf/publication.yaml
 #
-# Run `infer` and `measure` first. `pack_model` packs the `metrics.json` that
-# `measure` writes under its metrics child directory, and adds its results to the README
-# of the packed model.
+# Run `infer` and `measure` first, then add the completed metrics leaf to
+# `pack_model.results`. Only explicitly selected results are packed and rendered
+# in the README.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
