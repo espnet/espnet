@@ -190,3 +190,31 @@ def test_add_stage_flags_creates_dashed_flags():
         action.option_strings[0] for action in parser._actions if action.option_strings
     ]
     assert "--output-path" in option_strings
+
+
+def test_add_stage_flags_accepts_both_spellings():
+    """A config key's flag works spelled with dashes or with underscores."""
+    spec = StageSpec(name="infer", config="inference", log_dir="inference_dir")
+    parser = add_stage_flags(argparse.ArgumentParser(), (spec,))
+
+    assert parser.parse_args(["--inference-dir", "/tmp/i"]).inference_dir == "/tmp/i"
+    assert parser.parse_args(["--inference_dir", "/tmp/i"]).inference_dir == "/tmp/i"
+
+
+def test_add_stage_flags_accepts_both_spellings_for_a_dotted_key():
+    spec = StageSpec(name="pack_demo", config="demo", log_dir="pack.out_dir")
+    parser = add_stage_flags(argparse.ArgumentParser(), (spec,))
+
+    assert parser.parse_args(["--pack-out-dir", "/tmp/p"]).pack_out_dir == "/tmp/p"
+    assert parser.parse_args(["--pack_out_dir", "/tmp/p"]).pack_out_dir == "/tmp/p"
+
+
+def test_add_stage_flags_keeps_a_spelling_the_caller_registered():
+    """launch() registers --exp_dir itself; re-adding it would be an error."""
+    spec = StageSpec(name="train", config="training", log_dir="exp_dir")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exp_dir", default=None, help="registered by the caller")
+    parser = add_stage_flags(parser, (spec,))
+
+    assert parser.parse_args(["--exp_dir", "/tmp/e"]).exp_dir == "/tmp/e"
+    assert parser.parse_args(["--exp-dir", "/tmp/e"]).exp_dir == "/tmp/e"

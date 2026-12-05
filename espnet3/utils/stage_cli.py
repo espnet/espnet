@@ -53,8 +53,9 @@ def add_stage_flags(
         >>> spec = StageSpec(name="train", config="training", log_dir="exp_dir")
         >>> parser = argparse.ArgumentParser()
         >>> parser = add_stage_flags(parser, (spec,))
-        >>> args = parser.parse_args(["--exp-dir", "/tmp/exp"])
-        >>> args.exp_dir
+        >>> parser.parse_args(["--exp-dir", "/tmp/exp"]).exp_dir
+        '/tmp/exp'
+        >>> parser.parse_args(["--exp_dir", "/tmp/exp"]).exp_dir
         '/tmp/exp'
     """
     if parser is None:
@@ -79,8 +80,26 @@ def add_stage_flags(
 
         help_text = f"Output directory for stage. Config key: `{canonical_config_key}`."
 
+        # A config key is snake_case, so its flag has two natural spellings.
+        # Both are accepted and write to the same destination: the docs and
+        # recipe READMEs use the underscore form the config key itself has,
+        # while the dashed form is the usual CLI convention.
+        option_strings = [f"--{flag_name_dashed}"]
+        if effective_flag != flag_name_dashed:
+            option_strings.append(f"--{effective_flag}")
+        # A caller may have registered a spelling already (launch() adds
+        # --exp_dir itself, for systems whose stages declare no exp_dir
+        # log_dir). Adding it again is an argparse error, so keep theirs.
+        option_strings = [
+            option
+            for option in option_strings
+            if option not in parser._option_string_actions
+        ]
+        if not option_strings:
+            continue
+
         parser.add_argument(
-            f"--{flag_name_dashed}",
+            *option_strings,
             dest=dest_key,
             type=str,
             default=None,
