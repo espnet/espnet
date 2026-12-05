@@ -99,6 +99,15 @@ def _merge_top_level(target: dict, payload: Mapping) -> None:
         target[key] = value
 
 
+
+def _set_dotted(target: dict, key: str, value) -> None:
+    """Set a dotted key in a nested plain dict."""
+    current = target
+    parts = key.split(".")
+    for part in parts[:-1]:
+        current = current.setdefault(part, {})
+    current[parts[-1]] = value
+
 def _apply_overrides(config: DictConfig, overrides: Mapping[str, str]) -> None:
     """Apply canonical directory CLI overrides as strings."""
     for key, value in overrides.items():
@@ -348,17 +357,7 @@ def _build_resolved_stage_configs(
                 if contribution is not None and previous_spec.log_dir:
                     value = OmegaConf.select(contribution, previous_spec.log_dir)
                     if value is not None:
-                        directory_only = OmegaConf.create({})
-                        OmegaConf.update(
-                            directory_only,
-                            previous_spec.log_dir,
-                            value,
-                            merge=False,
-                        )
-                        _merge_top_level(
-                            running,
-                            OmegaConf.to_container(directory_only, resolve=False),
-                        )
+                        _set_dotted(running, previous_spec.log_dir, value)
                 continue
 
             if latest_for_roles.get(role_key) != previous_index:
