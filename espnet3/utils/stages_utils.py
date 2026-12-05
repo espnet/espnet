@@ -122,6 +122,8 @@ def _guard_existing_stage_node(
     # rank can safely reject a completed node. This prevents rank 0 from
     # failing while other ranks enter DDP and hang at rendezvous.
     if completed.exists() and _is_explicit_upload_update(stage, config):
+        if rank == 0:
+            completed.unlink()
         logger.info(
             "Re-running upload_model at %s because upload_model.update is true",
             directory,
