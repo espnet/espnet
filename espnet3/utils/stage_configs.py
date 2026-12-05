@@ -194,9 +194,7 @@ def _discover_snapshots(
             loaded_paths[spec.name] = path
             discovered = True
 
-            child_context = OmegaConf.to_container(
-                loaded[spec.name], resolve=False
-            )
+            child_context = OmegaConf.to_container(loaded[spec.name], resolve=False)
             for key, value in child_context.items():
                 if key in overrides:
                     continue
@@ -229,9 +227,7 @@ def _validate_parent_links(
 ) -> None:
     """Validate saved ancestor links and explicit ancestor overrides."""
     spec_index = {spec.name: index for index, spec in enumerate(specs)}
-    directory_owner = {
-        spec.log_dir: spec for spec in specs if spec.log_dir is not None
-    }
+    directory_owner = {spec.log_dir: spec for spec in specs if spec.log_dir is not None}
 
     for stage, snapshot in loaded.items():
         child_index = spec_index[stage]
@@ -416,12 +412,11 @@ def resolve_stage_configs(
 
     loaded, loaded_paths = _discover_snapshots(specs, own, overrides)
     _validate_parent_links(specs, loaded, loaded_paths, overrides)
-    _warn_saved_predecessor_differences(
-        specs, requested, own, loaded, loaded_paths
-    )
+    _warn_saved_predecessor_differences(specs, requested, own, loaded, loaded_paths)
     return _build_resolved_stage_configs(
         system_cls, specs, requested, own, loaded, overrides
     )
+
 
 def snapshot_config(
     log_dir,

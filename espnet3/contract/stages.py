@@ -294,6 +294,7 @@ def check_requested_stages(
             f"config not provided for requested stage(s):\n{lines}"
         )
 
+
 def generate_stage_flag_mapping(stage_specs) -> dict[str, str]:
     """Map each stage-directory CLI flag name to its config key."""
     mapping: dict[str, str] = {}
@@ -309,6 +310,7 @@ def generate_stage_flag_mapping(stage_specs) -> dict[str, str]:
             )
         mapping[flag_name] = spec.log_dir
     return mapping
+
 
 def stage_log_dir(system: Any, name: str) -> Path:
     """Return the directory that identifies one concrete stage instance.
