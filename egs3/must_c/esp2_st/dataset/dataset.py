@@ -73,7 +73,7 @@ def keep_duration(duration: float) -> bool:
 
 
 def kept_indices(durations, split: str) -> list[int] | None:
-    """Indices of ``durations`` to keep for ``split``.
+    """Return the indices of ``durations`` to keep for ``split``.
 
     Args:
         durations: Segment durations in seconds, in corpus order.
@@ -193,7 +193,7 @@ class MustCSTDataset(BaseDataset):
         return self._keep[int(idx)]
 
     def __len__(self) -> int:
-        """Number of utterances, after the long/short filter if applied."""
+        """Return the number of utterances, after the long/short filter if applied."""
         if self._keep is not None:
             return len(self._keep)
         return len(self._hf_cache)

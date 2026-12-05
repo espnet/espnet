@@ -1,3 +1,4 @@
+"""Preprocessor helpers for the mini_an4 fixture recipe."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,6 +25,7 @@ class MiniAn4TokenizeSpeedPerturbPreprocessor(AbsPreprocessor):
         speed_perturb_factors: Optional[Sequence[float]] = None,
         speed_perturb_prob: float = 0.0,
     ):
+        """Build the delegate preprocessor with speed-perturbation support."""
         super().__init__(train=train)
         self._delegate = CommonPreprocessor(
             train=train,

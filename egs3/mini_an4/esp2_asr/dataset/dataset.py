@@ -80,7 +80,7 @@ def _read_manifest(manifest_path: Path) -> list[ManifestEntry]:
 
 
 class MiniAn4Dataset(BaseDataset):
-    """Mini AN4 dataset that returns ``{\"speech\", \"text\"}`` samples.
+    """Mini AN4 dataset that returns ``{"speech", "text"}`` samples.
 
     Examples:
         >>> dataset = MiniAn4Dataset(split="train")
@@ -92,6 +92,7 @@ class MiniAn4Dataset(BaseDataset):
     fields = (Field("speech", "audio"), Field("text", "text"))
 
     def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
+        """Load the split's examples from the recipe's data directory."""
         self.split = split
         recipe_root = (
             Path(recipe_dir).resolve()
@@ -117,9 +118,11 @@ class MiniAn4Dataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         return {

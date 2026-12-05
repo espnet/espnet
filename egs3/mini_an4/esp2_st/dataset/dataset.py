@@ -88,6 +88,7 @@ class MiniAn4STDataset(BaseDataset):
         recipe_dir: str | Path | None = None,
         return_utt_id: bool = False,
     ) -> None:
+        """Load the split's examples from the recipe's data directory."""
         self.split = split
         self.return_utt_id = bool(return_utt_id)
         # Declared per instance, not on the class: `return_utt_id` changes
@@ -116,7 +117,7 @@ class MiniAn4STDataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
-        """Number of utterances in the split."""
+        """Return the number of utterances in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
