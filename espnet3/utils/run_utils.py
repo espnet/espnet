@@ -14,6 +14,7 @@ from typing import Sequence
 from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import OmegaConfBaseException
 
+
 class ConfigError(ValueError):
     """Raised when an ESPnet3 runtime config cannot be resolved safely."""
 
