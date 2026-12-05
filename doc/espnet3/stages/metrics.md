@@ -25,17 +25,18 @@ The metrics config defines
 `metrics_dir: ${inference_dir}/${self_name:}`, so different metric configs
 become sibling children of the same inference run.
 
-A previously saved metrics leaf can also be replayed directly:
+The saved `measure.yaml` records `inference_dir`; the saved `infer.yaml`
+records `exp_dir`. The resolver can therefore follow a leaf back to the exact
+inference and training ancestors. Completed metrics leaves are immutable. If a
+metrics run was interrupted before `measure.done` was written, retry the same
+leaf with the same resolved config:
 
 ```bash
 python run.py --stages measure \
   --metrics_dir exp/training_a/inference_beam10/metrics_wer
 ```
 
-The saved `measure.yaml` records `inference_dir`; the saved `infer.yaml`
-records `exp_dir`. The resolver follows those directory references back to
-the exact inference and training ancestors. No separate
-`<exp_dir>/config/<stage>.yaml` registry is used.
+There is no separate `<exp_dir>/config/<stage>.yaml` registry.
 
 ## 2. Outputs
 
