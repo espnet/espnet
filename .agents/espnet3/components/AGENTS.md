@@ -52,7 +52,9 @@ Metrics implement the shared metric contract and consume explicit input paths;
 keep their names and input aliases aligned with metrics configs and inference
 outputs. Prefer established external implementations for correctness-critical
 metrics when available; otherwise follow the existing ESPnet implementation
-and tests.
+and tests. For audio metrics that VERSA provides (SI-SNR/SDR, PESQ, STOI,
+pseudo-MOS), configure the shared `espnet3.components.metrics.versa.VersaMetric`
+in the recipe's `metrics.yaml` instead of adding a System-specific metric.
 
 Every metric class must inherit the current `BaseMetric` and support both uses:
 

@@ -243,3 +243,34 @@ def test_common_preprocessor_invalid_noise_db_range(tmp_path):
             noise_scp=str(noise_scp),
             noise_db_range="1_2_3",
         )
+
+
+@pytest.mark.parametrize(
+    "preprocessor_class", [S2TPreprocessor, S2TCTCPreprocessor], ids=["s2t", "s2t_ctc"]
+)
+@pytest.mark.parametrize(
+    "speech_length, n_in, n_out",
+    [(1, 8000, 16000), (1, 40000, 16000), (None, 8000, 8000), (None, 40000, 40000)],
+)
+def test_s2t_preprocessor_speech_length_none_keeps_the_length(
+    preprocessor_class, speech_length, n_in, n_out
+):
+    preprocessor = preprocessor_class(
+        train=False,
+        token_type="word",
+        token_list=[
+            "<unk>",
+            "hello",
+            "<notimestamps>",
+            "<0.00>",
+            "<30.00>",
+            "<nolang>",
+        ],
+        speech_length=speech_length,
+    )
+    speech = np.random.default_rng(0).standard_normal(n_in).astype(np.float32)
+    out = preprocessor("utt", {"speech": speech})
+    assert out["speech"].shape[0] == n_out
+    np.testing.assert_array_equal(
+        out["speech"].reshape(-1)[: min(n_in, n_out)], speech[:n_out]
+    )
