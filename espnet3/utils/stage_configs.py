@@ -169,12 +169,13 @@ def resolve_stage_configs(
     explicit_context_keys = set(context)
     context_config = OmegaConf.create(context)
     _apply_overrides(context_config, overrides)
+    context_source_index = {key: len(specs) for key in explicit_context_keys}
 
     # Iterate because a child snapshot may reveal its parent's directory.
     # Example: measure.yaml -> inference_dir -> infer.yaml -> exp_dir -> train.yaml.
     for _ in range(len(specs) + 1):
         running = {}
-        for spec in specs:
+        for spec_index, spec in enumerate(specs):
             source = loaded.get(spec.name)
             if source is None:
                 source = own[spec.name]
@@ -183,9 +184,12 @@ def resolve_stage_configs(
             partial = OmegaConf.create(running)
             _apply_overrides(partial, overrides)
 
-            directory = _directory_from(spec, partial, overrides)
+            # Descendant snapshots record authoritative ancestor directories.
+            # Consult that provenance context before stage-local downstream
+            # hints accumulated in `partial`.
+            directory = _directory_from(spec, context_config, overrides)
             if directory is None:
-                directory = _directory_from(spec, context_config, overrides)
+                directory = _directory_from(spec, partial, overrides)
             if directory is None:
                 continue
 
@@ -198,8 +202,15 @@ def resolve_stage_configs(
                 # start from any leaf directory.
                 child_context = OmegaConf.to_container(loaded[spec.name], resolve=False)
                 for key, value in child_context.items():
-                    if key not in overrides and key not in explicit_context_keys:
-                        OmegaConf.update(context_config, key, value, merge=False)
+                    if key in overrides or key in explicit_context_keys:
+                        continue
+                    # A later stage is a more specific provenance source for
+                    # its ancestors. Never let an earlier-stage snapshot
+                    # overwrite a directory recorded by a selected descendant.
+                    if spec_index < context_source_index.get(key, -1):
+                        continue
+                    OmegaConf.update(context_config, key, value, merge=False)
+                    context_source_index[key] = spec_index
 
     # Validate only real parent links. Full snapshots may contain directory
     # keys for later stages because several stages share one config role; those
