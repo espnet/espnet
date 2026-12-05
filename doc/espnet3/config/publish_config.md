@@ -54,7 +54,7 @@ Optional but useful:
 | --- | --- |
 | `pack_model.out_dir` | `${exp_dir}/model_pack` |
 | `pack_model.allow_overwrite` | `false` |
-| `pack_model.results` | `[]` |
+| `pack_model.results` | `[]` (publish no evaluation result until the user selects one) |
 | `pack_model.include_model_detail` | `false` |
 | `pack_model.readme` | `${config_path:../src/hf_model_readme.md}` |
 | `pack_model.include` | `[src, dataset]` in TEMPLATE |
@@ -157,8 +157,10 @@ ${exp_dir}/model_pack/
 ```
 
 `conf/*.yaml` contains the selected stage configs available to `pack_model`.
-When `pack_model.results` is set, those metric leaves are copied in order. If it
-is empty, the selected metrics config is used as the single-result fallback.
+`pack_model.results` is the only source of published evaluation results.
+An empty list means that no `metrics.json` is included and no results table is
+rendered. ESPnet3 never guesses a result from the most recently loaded metrics
+or inference config.
 
 ### `include` and `exclude`
 
