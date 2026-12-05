@@ -5,7 +5,7 @@ from omegaconf import OmegaConf
 
 import espnet3.systems.base.system as sysmod
 from espnet3.systems.base.system import BaseSystem
-from espnet3.utils.run_utils import ConfigError
+from espnet3.utils.stage_configs import ConfigError
 
 
 def test_base_system_requires_a_config_to_locate_its_experiment():

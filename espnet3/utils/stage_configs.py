@@ -18,10 +18,19 @@ from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import InterpolationResolutionError, MissingMandatoryValue
 
 from espnet3.utils.config_utils import convert_to_dict
-from espnet3.utils.run_utils import ConfigError, resolve_loaded_configs
 from espnet3.utils.stage_cli import build_stage_flag_parser
 
 logger = logging.getLogger(__name__)
+
+
+class ConfigError(ValueError):
+    """A config is missing what a stage needs, or fails to resolve.
+
+    Examples:
+        >>> raise ConfigError("train config needs model: block")
+        Traceback (most recent call last):
+        espnet3.utils.stage_configs.ConfigError: train config needs model: ...
+    """
 
 
 def _get_snapshot_filename(stage: str) -> str:
@@ -58,7 +67,7 @@ def build_stage_configs(
 
     Raises:
         ConfigError: A stage's merged config has an unresolved
-            interpolation; see :func:`~espnet3.utils.run_utils.resolve_loaded_configs`.
+            interpolation.
 
     Examples:
         >>> from espnet3.contract.stages import StageSpec
@@ -243,11 +252,12 @@ def _resolve_config(stage, config, directory_keys, directory_help):
                 f"a directory option:\n{directory_help}"
             )
     try:
-        resolve_loaded_configs({stage: config})
-    except ConfigError as exc:
+        OmegaConf.resolve(config)
+    except Exception as exc:
+        message = f"{stage} config cannot resolve an interpolation: {exc}"
         if dependencies:
-            raise ConfigError(f"{exc}\n{directory_help}") from exc
-        raise
+            message = f"{message}\n{directory_help}"
+        raise ConfigError(message) from exc
 
 
 def resolve_stage_configs(

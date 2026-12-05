@@ -9,8 +9,7 @@ from typing import Sequence
 from espnet3.contract.stages import generate_stage_flag_mapping, roles, stage_names
 from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.logging_utils import configure_logging
-from espnet3.utils.run_utils import ConfigError
-from espnet3.utils.stage_configs import resolve_stage_configs
+from espnet3.utils.stage_configs import ConfigError, resolve_stage_configs
 from espnet3.utils.stages_utils import resolve_stages, run_stages
 
 
@@ -122,7 +121,7 @@ def launch(
     Raises:
         espnet3.contract.stages.StageContractError: The stage directory
             declarations generate conflicting CLI flags.
-        espnet3.utils.run_utils.ConfigError: No supplied or saved settings can
+        espnet3.utils.stage_configs.ConfigError: No supplied or saved settings can
             be found; a requested config cannot resolve; a required directory
             dependency is missing; or the system cannot determine its
             experiment directory from supplied or restored settings.

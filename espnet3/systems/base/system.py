@@ -20,8 +20,7 @@ from espnet3.systems.base.metric import measure
 from espnet3.systems.base.training import collect_stats, train
 from espnet3.utils.publication_utils import pack_model as _pack_model
 from espnet3.utils.publication_utils import upload_model as _upload_model
-from espnet3.utils.run_utils import ConfigError
-from espnet3.utils.stage_configs import build_stage_configs
+from espnet3.utils.stage_configs import ConfigError, build_stage_configs
 
 logger = logging.getLogger(__name__)
 

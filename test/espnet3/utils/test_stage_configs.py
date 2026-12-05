@@ -4,10 +4,11 @@ import pytest
 from omegaconf import OmegaConf
 
 from espnet3.contract.stages import StageSpec
-from espnet3.utils.run_utils import ConfigError
-from espnet3.utils.stage_configs import (
-    build_stage_configs,
-)
+from espnet3.utils.stage_configs import ConfigError, build_stage_configs
+
+
+def test_config_error_is_a_value_error():
+    assert issubclass(ConfigError, ValueError)
 
 
 class _System:
