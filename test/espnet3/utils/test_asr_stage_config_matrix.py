@@ -43,7 +43,9 @@ class ASRConfigCase:
             [stage],
             selected,
             overrides or {},
-        )[0][stage]
+        )[
+            0
+        ][stage]
 
     def stage_directory(self, stage: str) -> Path:
         config = self.resolve(stage)
@@ -143,7 +145,9 @@ def test_saved_stage_directory_resolves_without_role_configs(case, stage):
         [stage],
         {},
         {key: str(directory)},
-    )[0][stage]
+    )[
+        0
+    ][stage]
 
     assert OmegaConf.select(replay, key) == str(directory)
 
@@ -223,9 +227,7 @@ def test_reusing_data_node_does_not_contaminate_new_training_variant(case):
     training_a = case.configs["training"]
     case.execute(["create_dataset"], configs={"training": training_a})
 
-    training_b = OmegaConf.create(
-        OmegaConf.to_container(training_a, resolve=False)
-    )
+    training_b = OmegaConf.create(OmegaConf.to_container(training_a, resolve=False))
     training_b.exp_tag = "train_b"
     training_b.exp_dir = f"{training_b.data_dir}/exp/train_b"
     training_b.stats_dir = f"{training_b.exp_dir}/stats"
