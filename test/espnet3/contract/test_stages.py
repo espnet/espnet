@@ -6,10 +6,8 @@ from omegaconf import OmegaConf
 from espnet3.contract.stages import (
     StageContractError,
     StageSpec,
-    check_requested_stages,
     check_stage_contract,
     generate_stage_flag_mapping,
-    resolve_config_roles,
     resolve_stage_log_dir,
     roles,
     stage_names,
@@ -98,59 +96,25 @@ def test_check_stage_contract_rejects_non_identifier_config_role():
         check_stage_contract(BadRole)
 
 
-def test_check_stage_contract_accepts_tuple_config_with_multiple_roles():
-    """A stage needing more than one config role declares a tuple."""
-
-    class MultiRole:
-        stages = (StageSpec(name="pack_model", config=("training", "publication")),)
-
-        def pack_model(self):
-            pass
-
-    check_stage_contract(MultiRole)
-
-
-def test_check_stage_contract_rejects_empty_config_tuple():
-    class EmptyTuple:
-        stages = (StageSpec(name="train", config=()),)
+def test_check_stage_contract_rejects_a_config_role_that_is_not_a_str():
+    class TupleRole:
+        stages = (StageSpec(name="train", config=("training", "publication")),)
 
         def train(self):
             pass
 
-    with pytest.raises(StageContractError, match="at least one role"):
-        check_stage_contract(EmptyTuple)
+    with pytest.raises(StageContractError, match="config must be a str"):
+        check_stage_contract(TupleRole)
 
 
-def test_check_stage_contract_rejects_duplicate_role_in_tuple():
-    class DuplicateRole:
-        stages = (StageSpec(name="train", config=("training", "training")),)
-
-        def train(self):
-            pass
-
-    with pytest.raises(StageContractError, match="duplicate role"):
-        check_stage_contract(DuplicateRole)
-
-
-def test_check_stage_contract_rejects_non_identifier_role_in_tuple():
-    class BadRoleInTuple:
-        stages = (StageSpec(name="train", config=("training", "not-an-identifier")),)
-
-        def train(self):
-            pass
-
-    with pytest.raises(StageContractError, match="non-empty identifier"):
-        check_stage_contract(BadRoleInTuple)
-
-
-def test_check_stage_contract_rejects_non_str_non_tuple_config():
+def test_check_stage_contract_rejects_a_non_str_config():
     class WrongType:
         stages = (StageSpec(name="train", config=123),)
 
         def train(self):
             pass
 
-    with pytest.raises(StageContractError, match="must be a str or"):
+    with pytest.raises(StageContractError, match="config must be a str"):
         check_stage_contract(WrongType)
 
 
@@ -217,7 +181,7 @@ def test_check_stage_contract_accepts_valid_declaration():
 
 
 # ---------------------------------------------------------------------------
-# check_requested_stages: request-time errors
+# Reading a system's declared stages
 # ---------------------------------------------------------------------------
 
 
@@ -232,86 +196,6 @@ class _ExampleSystem:
 
     def pack_model(self):
         pass
-
-
-def test_check_requested_stages_rejects_unknown_stage():
-    with pytest.raises(StageContractError, match=r"has no stage \['decode'\]"):
-        check_requested_stages(_ExampleSystem, ["decode"], {"training": object()})
-
-
-def test_check_requested_stages_rejects_missing_config():
-    with pytest.raises(
-        StageContractError, match="pack_model runs on the publication config"
-    ):
-        check_requested_stages(
-            _ExampleSystem, ["train", "pack_model"], {"training": object()}
-        )
-
-
-def test_check_requested_stages_accepts_satisfied_request():
-    check_requested_stages(
-        _ExampleSystem,
-        ["train", "pack_model"],
-        {"training": object(), "publication": object()},
-    )
-
-
-class _MultiRoleSystem:
-    """A system whose pack_model needs both training and publication."""
-
-    stages = (
-        StageSpec(name="infer", config="inference"),
-        StageSpec(name="measure", config="metrics"),
-        StageSpec(name="pack_model", config=("training", "publication")),
-    )
-
-    def infer(self):
-        pass
-
-    def measure(self):
-        pass
-
-    def pack_model(self):
-        pass
-
-
-def test_check_requested_stages_rejects_tuple_config_missing_one_role():
-    with pytest.raises(
-        StageContractError, match="pack_model runs on the training config"
-    ):
-        check_requested_stages(
-            _MultiRoleSystem, ["pack_model"], {"publication": object()}
-        )
-
-
-def test_check_requested_stages_accepts_tuple_config_with_all_roles_given():
-    check_requested_stages(
-        _MultiRoleSystem,
-        ["pack_model"],
-        {"training": object(), "publication": object()},
-    )
-
-
-def test_check_requested_stages_inference_only_does_not_require_training():
-    """Inference/measure-only stages must not demand a training config."""
-    check_requested_stages(
-        _MultiRoleSystem,
-        ["infer", "measure"],
-        {"inference": object(), "metrics": object()},
-    )
-
-
-def test_check_requested_stages_allows_a_missing_config_when_exp_dir_is_given():
-    # The stage's config may come from its baked file under exp_dir; a
-    # missing CLI config is not an error in that case.
-    check_requested_stages(
-        _ExampleSystem, ["train"], {"training": None}, exp_dir="./exp/my_run"
-    )
-
-
-# ---------------------------------------------------------------------------
-# stage_names / stage_spec / resolve_stage_log_dir
-# ---------------------------------------------------------------------------
 
 
 def test_list_stage_names_preserves_declared_order():
@@ -385,29 +269,28 @@ def test_list_roles_is_empty_for_a_system_with_no_stages_declared():
     assert roles(NoRoles) == ()
 
 
-def test_list_roles_expands_tuple_config_into_each_role():
-    assert roles(_MultiRoleSystem) == (
-        "inference",
-        "metrics",
-        "training",
-        "publication",
-    )
+def test_list_roles_keeps_each_role_once_in_stage_order():
+    class System:
+        stages = (
+            StageSpec(name="train", config="training"),
+            StageSpec(name="infer", config="inference"),
+            StageSpec(name="measure", config="metrics"),
+            StageSpec(name="pack_model", config="publication"),
+        )
 
+        def train(self):
+            pass
 
-def test_resolve_config_roles_normalizes_a_bare_string():
-    assert resolve_config_roles("training") == ("training",)
+        def infer(self):
+            pass
 
+        def measure(self):
+            pass
 
-def test_resolve_config_roles_returns_a_tuple_as_is():
-    assert resolve_config_roles(("training", "publication")) == (
-        "training",
-        "publication",
-    )
+        def pack_model(self):
+            pass
 
-
-# ---------------------------------------------------------------------------
-# generate_stage_flag_mapping
-# ---------------------------------------------------------------------------
+    assert roles(System) == ("training", "inference", "metrics", "publication")
 
 
 def test_generate_stage_flag_mapping_basic():

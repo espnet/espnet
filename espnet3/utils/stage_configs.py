@@ -17,9 +17,6 @@ from typing import Dict, Iterable, Mapping, Optional, Tuple
 from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import InterpolationResolutionError, MissingMandatoryValue
 
-from espnet3.contract.stages import (
-    resolve_config_roles,
-)
 from espnet3.utils.config_utils import convert_to_dict
 from espnet3.utils.run_utils import ConfigError, resolve_loaded_configs
 from espnet3.utils.stage_cli import build_stage_flag_parser
@@ -30,32 +27,6 @@ logger = logging.getLogger(__name__)
 def _get_snapshot_filename(stage: str) -> str:
     """Return the persisted resolved config filename for ``stage``."""
     return f"{stage}_resolved.yaml"
-
-
-def _get_own_config(
-    spec, configs_by_role: Mapping[str, Optional[DictConfig]]
-) -> Optional[DictConfig]:
-    """Return a stage's own config: its single role's, or all given roles merged.
-
-    `StageSpec.config` is usually a single role, and this is just
-    `configs_by_role.get(spec.config)`. When it names more than one role
-    (e.g. `("training", "publication")`), the given roles' own configs are
-    merged (whole-top-level-key replacement, later role wins), so a stage
-    needing more than one role still gets a single config to run with -
-    the other roles' keys still reach it the normal way too, via
-    the stage order, so this only matters for a role
-    that is not also an earlier stage's own role.
-    """
-    parts = [configs_by_role.get(role) for role in resolve_config_roles(spec.config)]
-    parts = [part for part in parts if part is not None]
-    if not parts:
-        return None
-    if len(parts) == 1:
-        return parts[0]
-    merged: dict = {}
-    for part in parts:
-        merged.update(OmegaConf.to_container(part, resolve=False))
-    return OmegaConf.create(merged)
 
 
 def build_stage_configs(
@@ -335,7 +306,7 @@ def resolve_stage_configs(
     directory_help = build_stage_flag_parser(system_cls.stages).format_help()
     if visited is None:
         visited = set()
-    own = {spec.name: _get_own_config(spec, configs_by_role) for spec in specs}
+    own = {spec.name: configs_by_role.get(spec.config) for spec in specs}
     loaded = {}
     loaded_paths = {}
 
@@ -417,13 +388,12 @@ def resolve_stage_configs(
                     and spec.log_dir in overrides
                     and spec.log_dir not in requested_log_dirs
                 ):
-                    roles = resolve_config_roles(spec.config)
-                    role_flags = ", ".join(f"--{role}_config" for role in roles)
+                    role_flag = f"--{spec.config}_config"
                     raise ConfigError(
                         f"stage {requested_name!r}: expected saved config "
                         f"{path} for preceding stage {spec.name!r}, but it "
                         f"does not exist. Run stage {spec.name!r} first, "
-                        f"supply its config ({role_flags}), or check the "
+                        f"supply its config ({role_flag}), or check the "
                         f"directory option:\n{directory_help}"
                     )
                 continue

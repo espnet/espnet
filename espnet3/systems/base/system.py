@@ -11,12 +11,7 @@ from espnet3.components.data.dataset_module import (
     load_dataset_module,
     parse_dataset_reference_config,
 )
-from espnet3.contract.stages import (
-    StageSpec,
-    check_stage_contract,
-    resolve_config_roles,
-    roles,
-)
+from espnet3.contract.stages import StageSpec, check_stage_contract, roles
 from espnet3.parallel.parallel import set_parallel
 from espnet3.publication.demo.packing import pack_demo as _pack_demo
 from espnet3.publication.demo.packing import upload_demo as _upload_demo
@@ -31,48 +26,6 @@ from espnet3.utils.stage_configs import build_stage_configs
 logger = logging.getLogger(__name__)
 
 
-def _exp_dir_from(
-    system_cls: type, configs: Mapping[str, Optional[DictConfig]]
-) -> Optional[Path]:
-    """Return the first given config's own, self-resolving `exp_dir`.
-
-    Walks `system_cls.stages` in order, by role (each role considered
-    once); for the first role whose own config is given and whose
-    `exp_dir` resolves without depending on anything outside that one
-    config, returns it. A config that cannot resolve on its own (e.g. it
-    depends on `exp_tag` from a different role) is skipped, not an error.
-
-    Args:
-        system_cls: The system class whose declared `stages` sets the
-            role order.
-        configs: Each config role's own config, as given to `__init__`.
-
-    Returns:
-        The first resolvable `exp_dir`, or `None` if no given config has
-        one.
-    """
-    seen_roles = set()
-    for spec in system_cls.stages:
-        for role in resolve_config_roles(spec.config):
-            if role in seen_roles:
-                continue
-            seen_roles.add(role)
-            config = configs.get(role)
-            if config is None:
-                continue
-            try:
-                standalone = OmegaConf.create(
-                    OmegaConf.to_container(config, resolve=False)
-                )
-                OmegaConf.resolve(standalone)
-            except Exception:
-                continue
-            value = standalone.get("exp_dir")
-            if value:
-                return Path(value)
-    return None
-
-
 class BaseSystem:
     """Base class for all ESPnet3 systems.
 
@@ -83,7 +36,7 @@ class BaseSystem:
     names - a system has no other public surface. See
     ``espnet3.contract.stages.check_stage_contract`` for the
     checks run when a subclass is defined, and
-    ``espnet3.contract.stages.stage_log_dir`` for how a
+    ``espnet3.contract.stages.resolve_stage_log_dir`` for how a
     stage's log directory is resolved.
 
     Class Attributes:
@@ -113,7 +66,7 @@ class BaseSystem:
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
         StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
+        StageSpec(name="pack_model", config="publication"),
         StageSpec(name="upload_model", config="publication"),
         StageSpec(name="pack_demo", config="demo", log_dir="pack.out_dir"),
         StageSpec(name="upload_demo", config="demo", log_dir="pack.out_dir"),
@@ -151,10 +104,9 @@ class BaseSystem:
                 both ways takes its value from here. Every subclass
                 inherits this, so ``launch()`` can pass its arguments to
                 any system without inspecting the signature first.
-            exp_dir: The experiment directory used to locate saved stage snapshots.
-                When `None`, derived from the first given config whose own
-                `exp_dir` resolves by itself (see `_exp_dir_from`); if none
-                does, raises.
+            exp_dir: The experiment directory used to locate saved stage
+                snapshots. When `None`, read back from the resolved stage
+                configs; if none of them has one, raises.
             resolved_configs: Optional stage-name-to-config mapping from
                 launch, matching build_stage_configs()'s return structure.
                 Avoids resolving a second time without CLI context.
@@ -194,13 +146,19 @@ class BaseSystem:
         for role in roles(type(self)):
             setattr(self, f"{role}_config", configs.get(role))
 
-        resolved_exp_dir = (
-            Path(exp_dir) if exp_dir is not None else _exp_dir_from(type(self), configs)
-        )
         if resolved_configs is not None:
-            stage_configs = resolved_configs
-        if resolved_exp_dir is None and resolved_configs is not None:
-            for config in stage_configs.values():
+            self.stage_configs = resolved_configs
+        else:
+            self.stage_configs = build_stage_configs(
+                type(self), configs, exp_dir=exp_dir, upto=stages_to_run
+            )
+
+        # A resolved stage config carries every preceding stage's settings,
+        # so the experiment directory is read back from it rather than
+        # guessed from the role configs before they are resolved.
+        resolved_exp_dir = Path(exp_dir) if exp_dir is not None else None
+        if resolved_exp_dir is None:
+            for config in self.stage_configs.values():
                 try:
                     value = config.get("exp_dir")
                 except (InterpolationResolutionError, MissingMandatoryValue):
@@ -216,13 +174,6 @@ class BaseSystem:
         self.exp_dir = resolved_exp_dir
         self.exp_dir.mkdir(parents=True, exist_ok=True)
         self._default_log_dir = self.exp_dir
-
-        if resolved_configs is None:
-            self.stage_configs = build_stage_configs(
-                type(self), configs, exp_dir=self.exp_dir, upto=stages_to_run
-            )
-        else:
-            self.stage_configs = stage_configs
 
         logger.info(
             "Initialized %s exp_dir=%s stages=%s",

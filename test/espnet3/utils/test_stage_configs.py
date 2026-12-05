@@ -90,7 +90,7 @@ def test_build_stage_configs_merges_a_tuple_configs_own_roles(tmp_path):
     class _MultiRoleSystem:
         stages = (
             StageSpec(name="train", config="training"),
-            StageSpec(name="pack_model", config=("training", "publication")),
+            StageSpec(name="pack_model", config="publication"),
         )
 
     configs = {

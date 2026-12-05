@@ -4,90 +4,57 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 
 @dataclass(frozen=True, kw_only=True)
 class StageSpec:
-    """One stage of a system: its method name, config role(s), and log path.
+    """One stage of a system: its method name, config role, and log path.
 
     Args:
         name: The stage method name on the system (e.g. ``"train"``).
-        config: The config role(s) the stage runs on - a non-empty
-            identifier, or a tuple of them when the stage needs more than
-            one, each naming an ``*_config`` constructor argument the
+        config: The config role the stage runs on - a non-empty
+            identifier naming an ``*_config`` constructor argument the
             system takes (``"training"`` -> ``training_config``). A
             system's full set of roles is derived from its ``stages``
             (see :func:`roles`); there is no separate, fixed role list.
-        log_dir: A dotted key inside the first provided role's config
-            whose value is the stage's log directory (e.g. ``"exp_dir"``,
-            ``"pack.out_dir"``); ``None`` falls back to the system's own
-            default log directory.
+            One role is enough: a stage's resolved config already carries
+            every preceding stage's settings, so a stage that reads an
+            earlier role's keys inherits them through the stage order
+            rather than declaring that role itself.
+        log_dir: A dotted key inside the role's config whose value is the
+            stage's log directory (e.g. ``"exp_dir"``, ``"pack.out_dir"``);
+            ``None`` falls back to the system's own default log directory.
 
     Examples:
         >>> StageSpec(name="train", config="training", log_dir="exp_dir")
         StageSpec(name='train', config='training', log_dir='exp_dir')
-        >>> StageSpec(name="pack_model", config=("training", "publication"))
-        StageSpec(name='pack_model', config=('training', 'publication'), log_dir=None)
+        >>> StageSpec(name="pack_model", config="publication")
+        StageSpec(name='pack_model', config='publication', log_dir=None)
     """
 
     name: str
-    config: str | tuple[str, ...]
+    config: str
     log_dir: str | None = None
     dir_aliases: tuple[str, ...] = ()
 
 
-def resolve_config_roles(config: str | tuple[str, ...]) -> tuple[str, ...]:
-    """Normalize a :attr:`StageSpec.config` value to a tuple of roles.
-
-    A bare string is treated as a single-role tuple; a tuple is returned
-    as-is. Does not validate the roles themselves - see
-    :func:`_validate_config_roles` for that.
-
-    Examples:
-        >>> resolve_config_roles("training")
-        ('training',)
-        >>> resolve_config_roles(("training", "publication"))
-        ('training', 'publication')
-    """
-    return (config,) if isinstance(config, str) else tuple(config)
-
-
-def _validate_config_roles(
-    cls_name: str, stage_name: str, config: Any
-) -> tuple[str, ...]:
-    """Return ``config`` as a validated tuple of role identifiers.
+def _validate_config_role(cls_name: str, stage_name: str, config: Any) -> str:
+    """Return ``config`` as a validated role identifier.
 
     Raises:
-        StageContractError: ``config`` is not a ``str`` or a ``tuple`` of
-            ``str``, declares no role, repeats a role, or a role is not a
-            non-empty identifier.
+        StageContractError: ``config`` is not a non-empty identifier.
     """
-    if isinstance(config, str):
-        config_roles_: tuple[str, ...] = (config,)
-    elif isinstance(config, tuple) and all(isinstance(c, str) for c in config):
-        config_roles_ = config
-    else:
+    if not isinstance(config, str):
         raise StageContractError(
-            f"{cls_name} stage {stage_name!r}: config must be a str or "
-            f"tuple[str, ...], not {config!r}"
+            f"{cls_name} stage {stage_name!r}: config must be a str, " f"not {config!r}"
         )
-    if not config_roles_:
+    if not config.isidentifier():
         raise StageContractError(
-            f"{cls_name} stage {stage_name!r}: config must declare at least " "one role"
+            f"{cls_name} stage {stage_name!r}: config role must be a "
+            f"non-empty identifier, not {config!r}"
         )
-    if len(set(config_roles_)) != len(config_roles_):
-        raise StageContractError(
-            f"{cls_name} stage {stage_name!r}: config declares duplicate "
-            f"role(s): {config!r}"
-        )
-    for role in config_roles_:
-        if not role.isidentifier():
-            raise StageContractError(
-                f"{cls_name} stage {stage_name!r}: config role must be a "
-                f"non-empty identifier, not {role!r}"
-            )
-    return config_roles_
+    return config
 
 
 class StageContractError(ValueError):
@@ -158,7 +125,7 @@ def check_stage_contract(cls: type) -> None:
     if len(set(names)) != len(names):
         raise StageContractError(f"{cls.__qualname__}.stages repeats a name: {names}")
     for spec in stages:
-        _validate_config_roles(cls.__qualname__, spec.name, spec.config)
+        _validate_config_role(cls.__qualname__, spec.name, spec.config)
         if spec.log_dir is not None and not isinstance(spec.log_dir, str):
             raise StageContractError(
                 f"{cls.__qualname__} stage {spec.name!r}: log_dir must be a "
@@ -212,8 +179,7 @@ def roles(system_cls: type) -> tuple[str, ...]:
     """
     seen: dict[str, None] = {}
     for spec in system_cls.stages:
-        for role in resolve_config_roles(spec.config):
-            seen.setdefault(role, None)
+        seen.setdefault(spec.config, None)
     return tuple(seen)
 
 
@@ -268,63 +234,6 @@ def resolve_stage_log_dir(config: Any, spec: StageSpec) -> Path | None:
         return None
     value = OmegaConf.select(config, spec.log_dir)
     return Path(value) if value else None
-
-
-def check_requested_stages(
-    system_cls: type,
-    requested: Sequence[str],
-    provided: Mapping[str, Any],
-    *,
-    exp_dir: Any | None = None,
-) -> None:
-    """Raise unless each requested stage is declared and can get a config.
-
-    Checked once, right after ``resolve_stages`` expands the requested
-    stage list, before any config is loaded.
-
-    Args:
-        system_cls: The system class the stages are requested against.
-        requested: The resolved stage names (``resolve_stages``'s output).
-        provided: Config role -> the config passed for that role (or
-            ``None``/absent when not given), e.g. ``{"training": cfg,
-            "inference": None}``.
-        exp_dir: The experiment directory, when given. A stage whose role
-            config is missing is not an error when ``exp_dir`` is given:
-            it may inherit that role from an earlier run's baked config
-            instead; a config missing there too surfaces later, from
-            config inheritance, not from this check.
-
-    Raises:
-        StageContractError: A requested name is not declared, or (only
-            when ``exp_dir`` is not given) a declared stage's config role
-            was not given either.
-
-    Examples:
-        >>> class ExampleSystem:
-        ...     stages = (StageSpec(name="train", config="training"),)
-        >>> check_requested_stages(ExampleSystem, ["train"], {"training": object()})
-    """
-    names = {s.name: s for s in system_cls.stages}
-    unknown = [s for s in requested if s not in names]
-    if unknown:
-        raise StageContractError(
-            f"{system_cls.__name__} has no stage {unknown}; declared stages "
-            f"are {list(names)}"
-        )
-    if exp_dir is not None:
-        return
-    missing = [
-        (s, role)
-        for s in requested
-        for role in resolve_config_roles(names[s].config)
-        if provided.get(role) is None
-    ]
-    if missing:
-        lines = "\n".join(f"  - {s} runs on the {role} config" for s, role in missing)
-        raise StageContractError(
-            f"config not provided for requested stage(s) (pass --exp_dir to "
-            f"inherit from an earlier run instead):\n{lines}"
-        )
 
 
 def generate_stage_flag_mapping(
@@ -384,9 +293,7 @@ def generate_stage_flag_mapping(
 __all__ = [
     "StageContractError",
     "StageSpec",
-    "check_requested_stages",
     "check_stage_contract",
-    "resolve_config_roles",
     "roles",
     "resolve_stage_log_dir",
     "stage_names",
