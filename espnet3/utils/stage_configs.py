@@ -150,11 +150,18 @@ def _discover_snapshots(
     explicit_context_keys = set(context)
     context_config = OmegaConf.create(context)
     _apply_overrides(context_config, overrides)
-    context_source_index = {key: len(specs) for key in explicit_context_keys}
     directory_owner = {
         spec.log_dir: index
         for index, spec in enumerate(specs)
         if spec.log_dir is not None
+    }
+    # Explicit non-directory values remain authoritative. Directory values
+    # supplied through a role config are only hints: a selected descendant
+    # snapshot may replace them with the ancestor directory it actually records.
+    # CLI directory overrides remain authoritative and are handled separately.
+    context_source_index = {
+        key: (-1 if key in directory_owner else len(specs))
+        for key in explicit_context_keys
     }
 
     # A child snapshot may reveal its parent's directory:
