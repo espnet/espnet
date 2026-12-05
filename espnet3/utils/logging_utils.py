@@ -119,24 +119,6 @@ def log_stage_metadata(
         )
 
 
-def set_log_format(
-    log_format: str | None = None,
-    date_format: str | None = None,
-    apply: bool = True,
-) -> None:
-    """Override global log format/date format (optionally update live handlers)."""
-    global LOG_FORMAT, DATE_FORMAT
-    if log_format is not None:
-        LOG_FORMAT = log_format
-    if date_format is not None:
-        DATE_FORMAT = date_format
-    if apply:
-        formatter = logging.Formatter(fmt=LOG_FORMAT, datefmt=DATE_FORMAT)
-        root = logging.getLogger()
-        for handler in root.handlers:
-            handler.setFormatter(formatter)
-
-
 # =============================================================================
 # Logging Configuration (Handlers/Formatters)
 # =============================================================================

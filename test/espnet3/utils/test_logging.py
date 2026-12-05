@@ -20,7 +20,6 @@ from espnet3.utils import logging_utils as elog
 # | test_set_stage_log_handler_rotates_existing_file      | Rotates a pre-existing stage log file before attaching         | # noqa: E501
 # | test_set_stage_log_handler_tolerates_concurrent_rotation | Another process rotating first is not an error               | # noqa: E501
 # | test_set_stage_log_handler_replaces_prior_stage_handler | Replaces the prior _espnet3_stage_log handler, keeps others  | # noqa: E501
-# | test_set_log_format_updates_globals_and_handlers      | Updates global log/date formats and handler formatter          | # noqa: E501
 # | test_log_run_metadata_logs_command_and_git            | Logs argv, config paths, and git metadata                      | # noqa: E501
 # | test_log_run_metadata_writes_requirements             | Writes pip freeze output to requirements.txt                   | # noqa: E501
 # | test_log_stage_metadata_logs_configs                  | Logs all config paths and the one stage's resolved content     | # noqa: E501
@@ -209,34 +208,6 @@ def test_set_stage_log_handler_replaces_prior_stage_handler(tmp_path: Path):
         for handler in root.handlers:
             if getattr(handler, "_espnet3_stage_log", False):
                 handler.close()
-        _reset_logger(root, old_handlers, old_level, old_propagate)
-
-
-def test_set_log_format_updates_globals_and_handlers():
-    root = py_logging.getLogger()
-    old_handlers = list(root.handlers)
-    old_level = root.level
-    old_propagate = root.propagate
-    old_log_format = elog.LOG_FORMAT
-    old_date_format = elog.DATE_FORMAT
-    try:
-        root.handlers = []
-        root.propagate = False
-        handler = py_logging.StreamHandler()
-        root.addHandler(handler)
-
-        new_fmt = "%(levelname)s %(message)s"
-        new_date = "%Y"
-        elog.set_log_format(log_format=new_fmt, date_format=new_date, apply=True)
-
-        assert elog.LOG_FORMAT == new_fmt
-        assert elog.DATE_FORMAT == new_date
-        assert handler.formatter is not None
-        assert handler.formatter._fmt == new_fmt
-        assert handler.formatter.datefmt == new_date
-    finally:
-        elog.LOG_FORMAT = old_log_format
-        elog.DATE_FORMAT = old_date_format
         _reset_logger(root, old_handlers, old_level, old_propagate)
 
 
