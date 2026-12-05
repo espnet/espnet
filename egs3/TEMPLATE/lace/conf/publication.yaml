@@ -62,6 +62,8 @@
 # is rewritten to the bundled copy. Without that entry the packed config points
 # at a file that is not in the bundle and `InferenceModel.from_packed` fails.
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
   # Optional publication selection. Entries are metrics run directories or
