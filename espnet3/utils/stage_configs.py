@@ -260,8 +260,8 @@ def resolve_stage_configs(
     stage_configs: Dict[str, DictConfig] = {}
     own_keys: Dict[str, Tuple[str, ...]] = {}
     available = set()
-    running = {}
 
+    selected = {}
     for spec in specs:
         if spec.name not in requested and spec.name in loaded:
             contribution = loaded[spec.name]
@@ -269,7 +269,31 @@ def resolve_stage_configs(
             contribution = own[spec.name]
         else:
             contribution = loaded.get(spec.name)
+        selected[spec.name] = contribution
 
+    for index, spec in enumerate(specs):
+        # A role such as "training" is reused by create_dataset,
+        # train_tokenizer, collect_stats and train. Their snapshots are full
+        # resolved configs, so cumulatively merging all of them would leak
+        # stale keys from an early data-stage experiment into a later training
+        # variant. For each identical role-set, inherit only its latest
+        # preceding stage instance.
+        latest_for_roles = {}
+        for previous_index, previous_spec in enumerate(specs[:index]):
+            role_key = tuple(resolve_config_roles(previous_spec.config))
+            if selected[previous_spec.name] is not None:
+                latest_for_roles[role_key] = previous_index
+
+        running = {}
+        for previous_index, previous_spec in enumerate(specs[:index]):
+            role_key = tuple(resolve_config_roles(previous_spec.config))
+            if latest_for_roles.get(role_key) != previous_index:
+                continue
+            contribution = selected[previous_spec.name]
+            if contribution is not None:
+                running.update(OmegaConf.to_container(contribution, resolve=False))
+
+        contribution = selected[spec.name]
         if contribution is not None:
             payload = OmegaConf.to_container(contribution, resolve=False)
             running.update(payload)
@@ -290,7 +314,6 @@ def resolve_stage_configs(
                 pass
 
         stage_configs[spec.name] = current
-        running = OmegaConf.to_container(current, resolve=False)
 
     return stage_configs, own_keys, available
 
