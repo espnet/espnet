@@ -17,6 +17,16 @@ are written. Keep model-specific logic in the backend the config instantiates,
 and keep dataset iteration, sharding, and artifact writing in the runner and
 provider.
 
+A shipped recipe's `conf/inference.yaml` always declares `contract:`; every
+current `egs3/TEMPLATE/*/conf/inference.yaml` does, and a recipe inherits it
+through Hydra `defaults:`. `infer()` itself (`espnet3/systems/base/inference.py`)
+still accepts `contract: None`, falling back to legacy `output_fn`, or - with
+neither set - raw unvalidated passthrough of the provider's own output. That
+third, undeclared mode is deliberate (direct/programmatic callers and
+`test/espnet3/systems/base/test_inference.py` rely on it) and is not something
+to close by making `contract` required; a new TEMPLATE-based recipe should
+still always declare `contract:` rather than reach for it.
+
 For audio inputs, follow the declared channel and sample-rate contract. Do not
 apply generic transposes or resampling in callers; use the kind's conversion.
 Check the existing kinds before adding a new domain or modality. If inference
