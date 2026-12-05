@@ -2,7 +2,8 @@
 #                 METRIC SCORING SETTING                 #
 ##########################################################
 # Quick usage:
-#   python run.py --stages measure --metrics_config conf/metrics.yaml
+#   python run.py --stages measure --inference_dir <inference_dir> \
+#       --metrics_config conf/metrics.yaml
 #
 # Assumptions:
 # - `infer` has already produced `<test_name>/*.scp` files: one per output of
@@ -18,19 +19,23 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
 # Common case:
 # - pass `--training_config`, `--inference_config`, and `--metrics_config`
-# - `launch()` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `launch()` also copies `inference_config.inference_dir` here, so `measure`
-#   reads the same directory used by `infer`
+# - `recipe_dir`, `exp_tag` and `exp_dir` are inherited from the training
+#   config; `inference_dir` is inherited from the `infer` stage's own
+#   config, so `measure` reads the same directory used by `infer`
 #
-# Standalone `measure` is also supported. In that case, set either `exp_tag` or
-# a concrete `exp_dir` below, and add `inference_dir` here unless
-# `--inference_config` provides it. Add `inference_dir` only when you want to
-# score a different inference output directory.
+# For a standalone `measure`, pass `--inference_dir` to select an earlier
+# inference run. Its `infer_resolved.yaml` snapshot supplies the inherited settings.
+# Pass `--metrics_config` to select the metrics for this run.
+# `inference_dir` is left empty so that `measure` scores the inference run
+# it follows; a value here would point it somewhere else.
+recipe_dir: .
 exp_tag:
 exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir:
+metrics_dir: ${inference_dir}/${self_name:}
 
 # A `dataset:<column>` input that is not a scalar (a reference waveform for
 # an audio metric, say) is written as an artifact under

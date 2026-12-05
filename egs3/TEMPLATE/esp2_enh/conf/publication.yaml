@@ -11,8 +11,8 @@
 #
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.
-# - `measure` writes `metrics.json` under `${inference_dir}`.
-# - If `${inference_dir}` contains that `metrics.json`, `pack_model` bundles it
+# - `measure` writes `metrics.json` under `${metrics_dir}`.
+# - If `${metrics_dir}` contains that `metrics.json`, `pack_model` bundles it
 #   and uses it when rendering the README.
 
 ##########################################################

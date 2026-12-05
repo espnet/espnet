@@ -5,6 +5,8 @@
 #   python run.py --stages infer --inference_config conf/inference.yaml
 #
 # Shared default merged under every F5-TTS recipe's inference config.
+# `recipe_dir`, `exp_tag` and `exp_dir` are inherited from the training
+# config.
 
 recipe_dir: .
 exp_tag:
