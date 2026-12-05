@@ -146,6 +146,61 @@ def test_replay_from_metrics_leaf_recovers_inference_and_training(tmp_path):
     assert own_keys["measure"]
 
 
+def test_leaf_replay_ignores_stale_downstream_hint_from_data_snapshot(tmp_path):
+    data_dir = tmp_path / "data_v1"
+    stale_train_dir = data_dir / "exp" / "stale"
+    actual_train_dir = data_dir / "exp" / "actual"
+
+    data_snapshot = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(stale_train_dir),
+            "training_value": "data",
+        }
+    )
+    snapshot_config(data_dir, "create_dataset", data_snapshot)
+
+    stale_train = _training(stale_train_dir, value="stale")
+    snapshot_config(stale_train_dir, "train", stale_train)
+
+    actual_train = _training(actual_train_dir, value="actual")
+    actual_train.data_dir = str(data_dir)
+    snapshot_config(actual_train_dir, "train", actual_train)
+
+    inference_dir = actual_train_dir / "beam10"
+    infer_snapshot = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(actual_train_dir),
+            "inference_dir": str(inference_dir),
+            "inference_value": "beam10",
+        }
+    )
+    snapshot_config(inference_dir, "infer", infer_snapshot)
+
+    metrics_dir = inference_dir / "wer"
+    metrics_snapshot = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(actual_train_dir),
+            "inference_dir": str(inference_dir),
+            "metrics_dir": str(metrics_dir),
+            "metrics_value": "wer",
+        }
+    )
+    snapshot_config(metrics_dir, "measure", metrics_snapshot)
+
+    replay, _, _ = resolve_stage_configs(
+        _DataTreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": None},
+        {"metrics_dir": str(metrics_dir)},
+    )
+
+    assert replay["train"].exp_dir == str(actual_train_dir)
+    assert replay["train"].training_value == "actual"
+
+
 def test_saved_predecessor_wins_with_difference_warning(tmp_path, caplog):
     train_dir = tmp_path / "train"
     train_cfgs, _, _ = resolve_stage_configs(
