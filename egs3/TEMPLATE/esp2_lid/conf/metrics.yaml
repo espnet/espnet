@@ -1,3 +1,5 @@
+metrics_dir: ${inference_dir}/${self_name:}
+
 # Default LID metrics settings.
 recipe_dir: .
 exp_tag: null

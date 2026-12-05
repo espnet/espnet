@@ -223,19 +223,19 @@ def _resolve_results(
     metrics_config: DictConfig | None,
     inference_config: DictConfig | None,
 ) -> Path | None:
-    """Return metrics.json under inference_dir.
+    """Return metrics.json under metrics_dir.
 
     Called by ``pack_model`` to locate evaluation results before writing the
-    README. Checks ``inference_dir / "metrics.json"`` on each provided config
+    README. Checks ``metrics_dir / "metrics.json"`` on each provided config
     in priority order (publication → metrics → inference) and returns the
     first existing file.
 
     """
     for cfg in (publication_config, metrics_config, inference_config):
-        inference_dir = getattr(cfg, "inference_dir", None) if cfg else None
-        if not inference_dir:
+        metrics_dir = getattr(cfg, "metrics_dir", None) if cfg else None
+        if not metrics_dir:
             continue
-        metrics_path = Path(inference_dir) / "metrics.json"
+        metrics_path = Path(metrics_dir) / "metrics.json"
         if metrics_path.exists():
             return metrics_path
     return None
@@ -693,7 +693,7 @@ def pack_model(
         _write_bundle_config(config, dest, recipe_root, copied_sources, out_dir)
         yaml_files[meta_key] = dest.relative_to(out_dir).as_posix()
 
-    # Copy metrics.json if found under inference_dir
+    # Copy metrics.json from the selected metrics directory
     results_path = _resolve_results(
         publication_config, metrics_config, inference_config
     )

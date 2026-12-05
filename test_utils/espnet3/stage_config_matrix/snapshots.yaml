@@ -51,6 +51,7 @@ measure:
   model: *id004
   dataset: *id005
   inference_dir: ${exp_dir}/inference
+  metrics_dir: ${inference_dir}/metrics
   score_file: ${inference_dir}/test/text.scp
 pack_model:
   exp_dir: __ROOT__/train
@@ -60,6 +61,7 @@ pack_model:
   model: *id002
   dataset: *id003
   inference_dir: ${exp_dir}/inference
+  metrics_dir: ${inference_dir}/metrics
   score_file: ${inference_dir}/test/text.scp
   pack: &id006
     out_dir: ${exp_dir}/model_pack
@@ -74,6 +76,7 @@ upload_model:
   model: *id002
   dataset: *id003
   inference_dir: ${exp_dir}/inference
+  metrics_dir: ${inference_dir}/metrics
   score_file: ${inference_dir}/test/text.scp
   pack: *id006
   upload_model: *id007
@@ -86,6 +89,7 @@ pack_demo:
     model_dir: ${exp_dir}/model_pack
   dataset: *id003
   inference_dir: ${exp_dir}/inference
+  metrics_dir: ${inference_dir}/metrics
   score_file: ${inference_dir}/test/text.scp
   pack: &id009
     out_dir: __ROOT__/demo
@@ -101,6 +105,7 @@ upload_demo:
   model: *id008
   dataset: *id003
   inference_dir: ${exp_dir}/inference
+  metrics_dir: ${inference_dir}/metrics
   score_file: ${inference_dir}/test/text.scp
   pack: *id009
   upload_model: *id007

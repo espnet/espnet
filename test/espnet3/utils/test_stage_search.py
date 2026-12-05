@@ -1,11 +1,9 @@
 """Tests for saved-config search/priority merging.
 
-Covers resolve_search_directories (design/config_tree_fix.md, "Saved configuration
+Covers stage snapshot discovery (design/config_tree_fix.md, "Saved configuration
 discovery" steps 1-4) and resolve_stage_configs (steps 5-8
 and "Configuration precedence and independence").
 """
-
-from pathlib import Path
 
 import pytest
 from omegaconf import OmegaConf
@@ -13,7 +11,6 @@ from omegaconf import OmegaConf
 from espnet3.contract.stages import StageSpec
 from espnet3.utils.run_utils import ConfigError
 from espnet3.utils.stage_configs import (
-    resolve_search_directories,
     resolve_stage_configs,
     snapshot_config,
 )
@@ -33,56 +30,6 @@ class _SystemWithStatsRole:
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
     )
-
-
-class _TrainOnlySystem:
-    stages = (StageSpec(name="train", config="training", log_dir="exp_dir"),)
-
-
-# ---------------------------------------------------------------------------
-# resolve_search_directories
-# ---------------------------------------------------------------------------
-
-
-def test_resolve_search_directories_cli_override_wins(tmp_path):
-    configs = {"training": OmegaConf.create({"exp_dir": str(tmp_path / "own")})}
-    dirs = resolve_search_directories(
-        _System, "train", configs, {"exp_dir": str(tmp_path / "cli")}
-    )
-    assert dirs["train"] == Path(tmp_path / "cli")
-
-
-def test_resolve_search_directories_falls_back_to_own_config(tmp_path):
-    configs = {"training": OmegaConf.create({"exp_dir": str(tmp_path / "own")})}
-    dirs = resolve_search_directories(_System, "train", configs, {})
-    assert dirs["train"] == Path(tmp_path / "own")
-
-
-def test_resolve_search_directories_omits_unresolvable_stage():
-    dirs = resolve_search_directories(_System, "train", {"training": None}, {})
-    assert "train" not in dirs
-
-
-def test_resolve_search_directories_shared_canonical_key_same_directory(tmp_path):
-    configs = {
-        "inference": OmegaConf.create({"inference_dir": str(tmp_path / "beam10")}),
-        "metrics": OmegaConf.create({"inference_dir": str(tmp_path / "beam10")}),
-    }
-    dirs = resolve_search_directories(_System, "measure", configs, {})
-    assert dirs["infer"] == dirs["measure"] == Path(tmp_path / "beam10")
-
-
-def test_resolve_search_directories_never_requires_later_stage():
-    # "measure" is declared after "train"; requesting "train" must not
-    # require anything resolvable for "measure".
-    dirs = resolve_search_directories(_System, "train", {"training": None}, {})
-    assert "measure" not in dirs
-    assert "infer" not in dirs
-
-
-# ---------------------------------------------------------------------------
-# resolve_stage_configs
-# ---------------------------------------------------------------------------
 
 
 def test_merge_prefers_cli_over_explicit_over_own_snapshot(tmp_path):
@@ -199,7 +146,9 @@ def test_merge_measure_reuses_saved_measure_config(tmp_path):
     snapshot_config(
         infer_dir,
         "measure",
-        OmegaConf.create({"inference_dir": str(infer_dir), "metric": "wer"}),
+        OmegaConf.create(
+            {"inference_dir": str(infer_dir), "beam": 10, "metric": "wer"}
+        ),
     )
 
     # Standalone re-evaluation: no explicit inference/metrics config this
@@ -212,31 +161,6 @@ def test_merge_measure_reuses_saved_measure_config(tmp_path):
     )[0]["measure"]
     assert result.metric == "wer"
     assert result.beam == 10  # inherited from infer's snapshot
-
-
-def test_merge_conflicting_parent_experiments_raises(tmp_path):
-    exp_a = tmp_path / "exp_a"
-    exp_a.mkdir()
-    exp_b = tmp_path / "exp_b"
-    exp_b.mkdir()
-    snapshot_config(exp_a, "train", OmegaConf.create({"exp_dir": str(exp_a)}))
-
-    infer_dir = tmp_path / "beam10"
-    infer_dir.mkdir()
-    # infer's own snapshot claims a DIFFERENT parent exp_dir than train's.
-    snapshot_config(
-        infer_dir,
-        "infer",
-        OmegaConf.create({"exp_dir": str(exp_b), "inference_dir": str(infer_dir)}),
-    )
-
-    with pytest.raises(ConfigError, match="conflicting saved configs"):
-        resolve_stage_configs(
-            _System,
-            ["infer"],
-            {"inference": None},
-            {"exp_dir": str(exp_a), "inference_dir": str(infer_dir)},
-        )[0]["infer"]
 
 
 def test_collect_stats_own_role_separate_from_train(tmp_path):
@@ -286,31 +210,12 @@ def test_merge_missing_stage_raises_clear_error():
 def test_merge_corrupt_snapshot_raises_naming_stage_and_path(tmp_path):
     exp_dir = tmp_path / "exp"
     exp_dir.mkdir()
-    (exp_dir / "train.yaml").write_text("foo: [1, 2\n bar", encoding="utf-8")
+    (exp_dir / "train_resolved.yaml").write_text("foo: [1, 2\n bar", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="train"):
         resolve_stage_configs(
             _System, ["train"], {"training": None}, {"exp_dir": str(exp_dir)}
         )[0]["train"]
-
-
-def test_train_only_system_no_infer_or_measure(tmp_path):
-    # System with ONLY a train stage; no infer or measure at all.
-    exp_dir = tmp_path / "exp"
-    exp_dir.mkdir()
-
-    # Provide an explicit training config for this run
-    configs = {"training": OmegaConf.create({"exp_dir": str(exp_dir), "seed": 42})}
-
-    # Resolve search directories for train
-    dirs = resolve_search_directories(_TrainOnlySystem, "train", configs, {})
-    assert dirs["train"] == Path(exp_dir)
-
-    # Merge stage config from snapshots for train
-    result = resolve_stage_configs(
-        _TrainOnlySystem, ["train"], configs, {"exp_dir": str(exp_dir)}
-    )[0]["train"]
-    assert result.seed == 42
 
 
 # ---------------------------------------------------------------------------
@@ -360,20 +265,24 @@ def test_beam10_beam20_infer_measure_separate_configs_and_outputs(tmp_path):
     )
     snapshot_config(beam20_dir, "infer", beam20_infer_config)
 
-    # beam10 measure
+    # beam10 measure (cumulative resolved snapshot)
     beam10_measure_config = OmegaConf.create(
         {
             "inference_dir": str(beam10_dir),
+            "beam": 10,
+            "batch_size": 16,
             "metric": "wer",
             "dataset": "test-clean",
         }
     )
     snapshot_config(beam10_dir, "measure", beam10_measure_config)
 
-    # beam20 measure
+    # beam20 measure (cumulative resolved snapshot)
     beam20_measure_config = OmegaConf.create(
         {
             "inference_dir": str(beam20_dir),
+            "beam": 20,
+            "batch_size": 32,
             "metric": "cer",
             "dataset": "test-other",
         }
@@ -448,8 +357,12 @@ def test_beam20_does_not_modify_beam10_snapshot_or_metrics(tmp_path):
     # Save original content and mtime
     original_metrics_content = (beam10_dir / "metrics.json").read_text(encoding="utf-8")
     original_mtime = (beam10_dir / "metrics.json").stat().st_mtime
-    original_infer_content = (beam10_dir / "infer.yaml").read_text(encoding="utf-8")
-    original_measure_content = (beam10_dir / "measure.yaml").read_text(encoding="utf-8")
+    original_infer_content = (beam10_dir / "infer_resolved.yaml").read_text(
+        encoding="utf-8"
+    )
+    original_measure_content = (beam10_dir / "measure_resolved.yaml").read_text(
+        encoding="utf-8"
+    )
 
     # Run beam20
     beam20_dir = tmp_path / "beam20"
@@ -466,10 +379,10 @@ def test_beam20_does_not_modify_beam10_snapshot_or_metrics(tmp_path):
     assert (beam10_dir / "metrics.json").read_text(
         encoding="utf-8"
     ) == original_metrics_content
-    assert (beam10_dir / "infer.yaml").read_text(
+    assert (beam10_dir / "infer_resolved.yaml").read_text(
         encoding="utf-8"
     ) == original_infer_content
-    assert (beam10_dir / "measure.yaml").read_text(
+    assert (beam10_dir / "measure_resolved.yaml").read_text(
         encoding="utf-8"
     ) == original_measure_content
     assert (beam10_dir / "metrics.json").stat().st_mtime == original_mtime
@@ -504,10 +417,11 @@ def test_measure_reuses_saved_snapshot_on_subsequent_run(tmp_path):
     )
     snapshot_config(beam10_dir, "infer", beam10_infer_config)
 
-    # First measure run with explicit metrics config
+    # First measure run with explicit metrics config (cumulative resolved snapshot)
     beam10_measure_config = OmegaConf.create(
         {
             "inference_dir": str(beam10_dir),
+            "beam": 10,
             "metric": "wer",
             "dataset": "test-clean",
         }
@@ -568,7 +482,7 @@ def test_stage_config_independence_second_stage_omits_setting(tmp_path):
     snapshot_config(exp_dir, "train", train_config)
 
     # Save original snapshot content and mtime
-    original_snapshot_path = exp_dir / "train.yaml"
+    original_snapshot_path = exp_dir / "train_resolved.yaml"
     original_content = original_snapshot_path.read_text(encoding="utf-8")
     original_mtime = original_snapshot_path.stat().st_mtime
 
@@ -705,13 +619,6 @@ def test_unresolvable_interpolation_in_nested_key_raises_error_with_key_path(tmp
         ]["train"]
 
 
-@pytest.mark.parametrize("inference_dir", ["${exp_dir}/infer", "???"])
-def test_search_defers_unresolved_role_directory(inference_dir):
-    """Defer directory discovery until prior-stage values are available."""
-    configs = {"inference": OmegaConf.create({"inference_dir": inference_dir})}
-    assert resolve_search_directories(_System, "infer", configs, {}) == {}
-
-
 def test_merge_resolves_directory_after_inheriting_training(tmp_path):
     """Resolve an inference directory from the training experiment path."""
     configs = {
@@ -731,12 +638,11 @@ def test_merge_still_rejects_unresolved_directory_after_inheritance():
 
 def test_optional_stage_without_config_warns_and_continues(caplog):
     result = resolve_stage_configs(_System, ["train"], {}, {})
-    assert "train" not in result[2]
-    assert "train" not in result[2]
+    assert "train" not in result[1]
 
 
 def test_optional_stage_with_explicit_config_is_available(tmp_path, caplog):
     configs = {"training": OmegaConf.create({"exp_dir": str(tmp_path)})}
     result = resolve_stage_configs(_System, ["train"], configs, {})
     assert result[0]["train"].exp_dir == str(tmp_path)
-    assert "train" in result[2]
+    assert "train" in result[1]

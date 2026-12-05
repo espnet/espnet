@@ -56,6 +56,7 @@ class ASRConfigCase:
             "stats_dir": str(self.root / "stats"),
             "tokenizer.save_path": str(self.root / "tokenizer"),
             "inference_dir": str(self.exp / "inference"),
+            "metrics_dir": str(self.exp / "inference" / "metrics"),
             "pack.out_dir": str(self.root / "demo"),
         }
 
@@ -64,14 +65,7 @@ class ASRConfigCase:
             config = self.load_snapshot(stage)
             directory = self.get_stage_directory(stage)
             directory.mkdir(parents=True, exist_ok=True)
-            OmegaConf.save(config, directory / f"{stage}.yaml")
-            spec = next(s for s in ASRSystem.stages if s.name == stage)
-            roles = (spec.config,) if isinstance(spec.config, str) else spec.config
-            own_keys = {key for role in roles for key in self.configs[role]}
-            own = OmegaConf.create({key: config[key] for key in own_keys})
-            baked = self.exp / "config" / f"{stage}.yaml"
-            baked.parent.mkdir(exist_ok=True)
-            OmegaConf.save(own, baked)
+            OmegaConf.save(config, directory / f"{stage}_resolved.yaml")
 
     def execute(self, stages, overrides=None, configs=None):
         args = ["--stages", *stages]
@@ -113,6 +107,86 @@ def create_case(tmp_path, monkeypatch):
 
         monkeypatch.setattr(ASRSystem, stage, record)
     return case
+
+
+def test_snapshots_accumulate_settings_across_separate_runs(case):
+    training = case.configs["training"]
+    inference = case.configs["inference"]
+    metrics = case.configs["metrics"]
+    training.train_marker = "training"
+    inference.infer_marker = "inference"
+    metrics.measure_marker = "metrics"
+    overrides = case.get_directory_overrides()
+
+    case.execute(["train"], {"exp_dir": overrides["exp_dir"]}, {"training": training})
+    case.execute(
+        ["infer"],
+        {"exp_dir": overrides["exp_dir"], "inference_dir": overrides["inference_dir"]},
+        {"inference": inference},
+    )
+
+    train_path = case.exp / "train_resolved.yaml"
+    infer_path = Path(overrides["inference_dir"]) / "infer_resolved.yaml"
+    train_before = train_path.read_bytes()
+    infer_before = infer_path.read_bytes()
+
+    case.execute(
+        ["measure"],
+        {"inference_dir": overrides["inference_dir"]},
+        {"metrics": metrics},
+    )
+    measure_path = Path(overrides["metrics_dir"]) / "measure_resolved.yaml"
+    assert case.calls == ["train", "infer", "measure"]
+    assert (
+        OmegaConf.to_container(OmegaConf.load(measure_path)) == case.observed["measure"]
+    )
+    expected = {"train_marker", "infer_marker", "measure_marker"}
+    for stage, markers in (
+        ("train", {"train_marker"}),
+        ("infer", {"train_marker", "infer_marker"}),
+        ("measure", expected),
+    ):
+        assert expected.intersection(case.observed[stage]) == markers
+    assert {key: case.observed["measure"][key] for key in expected} == {
+        "train_marker": "training",
+        "infer_marker": "inference",
+        "measure_marker": "metrics",
+    }
+    assert train_path.read_bytes() == train_before
+    assert infer_path.read_bytes() == infer_before
+    assert not (case.exp / "config").exists()
+
+
+def test_measure_stops_at_the_selected_complete_inference_snapshot(case):
+    case.save_history(["train", "infer"])
+    (case.exp / "train_resolved.yaml").write_text("[broken yaml")
+    inference_dir = case.get_stage_directory("infer")
+    metrics_dir = case.get_stage_directory("measure")
+    case.execute(
+        ["measure"],
+        {"inference_dir": inference_dir},
+        {"metrics": case.configs["metrics"]},
+    )
+
+    assert case.calls == ["measure"]
+    assert case.observed["measure"]["inference_dir"] == str(inference_dir)
+    assert OmegaConf.load(metrics_dir / "measure_resolved.yaml").exp_dir == str(
+        case.exp
+    )
+
+
+def test_measure_does_not_use_old_baked_inference_when_snapshot_is_missing(case):
+    case.save_history(["train"])
+    legacy = case.exp / "config"
+    legacy.mkdir()
+    OmegaConf.save(case.load_snapshot("infer"), legacy / "infer.yaml")
+
+    with pytest.raises(ConfigError, match="inference_dir"):
+        case.execute(
+            ["measure"], {"exp_dir": case.exp}, {"metrics": case.configs["metrics"]}
+        )
+
+    assert case.calls == []
 
 
 def test_matrix_covers_every_asr_stage():
@@ -164,10 +238,12 @@ def test_single_stage_persists_only_itself(case, stage):
     case.execute([stage])
     assert case.calls == [stage]
     snapshots = [
-        p for p in case.root.rglob("*.yaml") if p.name in {f"{s}.yaml" for s in _STAGES}
+        p
+        for p in case.root.rglob("*.yaml")
+        if p.name in {f"{s}_resolved.yaml" for s in _STAGES}
     ]
     assert snapshots
-    assert {p.name for p in snapshots} == {f"{stage}.yaml"}
+    assert {p.name for p in snapshots} == {f"{stage}_resolved.yaml"}
 
 
 @pytest.mark.parametrize("stage", _STAGES)
@@ -177,14 +253,15 @@ def test_replay_preserves_preceding_snapshots_and_nonempty_own_config(case, stag
     before = {
         p: p.read_bytes()
         for p in case.root.rglob("*.yaml")
-        if p.name in {f"{s}.yaml" for s in previous if s != stage}
+        if p.name in {f"{s}_resolved.yaml" for s in previous if s != stage}
     }
     case.execute([stage], case.get_directory_overrides(), configs={})
     assert case.calls == [stage]
     for path, data in before.items():
         assert path.read_bytes() == data
-    baked = case.exp / "config" / f"{stage}.yaml"
-    assert OmegaConf.load(baked), "A config restored from a snapshot must not become {}"
+    snapshot = case.get_stage_directory(stage) / f"{stage}_resolved.yaml"
+    assert OmegaConf.to_container(OmegaConf.load(snapshot)) == case.observed[stage]
+    assert not (case.exp / "config").exists()
 
 
 @pytest.mark.parametrize(
@@ -201,11 +278,18 @@ def test_replay_preserves_preceding_snapshots_and_nonempty_own_config(case, stag
 def test_stage_sequences_resolve_and_persist_in_declared_order(case, stages):
     case.execute(stages)
     assert case.calls == stages
-    for stage in stages:
-        assert (case.exp / "config" / f"{stage}.yaml").is_file()
-    assert sorted(p.stem for p in (case.exp / "config").glob("*.yaml")) == sorted(
-        stages
-    )
+    expected = {
+        case.get_stage_directory(stage) / f"{stage}_resolved.yaml" for stage in stages
+    }
+    actual = {
+        path
+        for path in case.root.rglob("*.yaml")
+        if path.name in {f"{s}_resolved.yaml" for s in _STAGES}
+    }
+    assert actual == expected
+    for path in expected:
+        stage_name = path.name[: -len("_resolved.yaml")]
+        assert OmegaConf.to_container(OmegaConf.load(path)) == case.observed[stage_name]
 
 
 @pytest.mark.parametrize("source", ["config", "snapshot", "cli", "missing", "unused"])
@@ -247,6 +331,12 @@ def test_infer_resolves_training_directory_from_any_available_source(case, sourc
         overrides["exp_dir"] = str(case.exp)
         if source == "snapshot":
             case.save_history(["train"])
+    if source == "cli":
+        with pytest.raises(ConfigError, match="train_resolved.yaml"):
+            resolve_stage_configs(
+                ASRSystem, ["infer"], {"inference": inference}, overrides
+            )
+        return
     if source == "missing":
         with pytest.raises(ConfigError, match="exp_dir"):
             resolve_stage_configs(ASRSystem, ["infer"], {"inference": inference}, {})[
@@ -287,7 +377,7 @@ def test_measure_uses_selected_inference_run_without_mixing_another(case):
     config = case.load_snapshot("infer")
     config.inference_dir = str(other)
     config.model.asr_model_file = "another-model.pth"
-    OmegaConf.save(config, other / "infer.yaml")
+    OmegaConf.save(config, other / "infer_resolved.yaml")
     result = resolve_stage_configs(
         ASRSystem,
         ["measure"],
@@ -302,7 +392,9 @@ def test_measure_uses_selected_inference_run_without_mixing_another(case):
 def test_cli_paths_are_saved_as_portable_yaml_strings(case, stage):
     key = _CASES[stage]["directory_key"]
     case.execute([stage], {key: case.root / "selected"})
-    saved = [p for p in case.root.rglob(f"{stage}.yaml") if "history" not in p.parts]
+    saved = [
+        p for p in case.root.rglob(f"{stage}_resolved.yaml") if "history" not in p.parts
+    ]
     assert saved
     for path in saved:
         text = path.read_text()
@@ -366,7 +458,7 @@ def test_train_can_reuse_external_stats_from_another_dataset(case):
     previous.exp_dir = str(case.root / "another_experiment")
     previous.data_dir = str(case.root / "another_dataset")
     previous.stats_dir = str(shared)
-    OmegaConf.save(previous, shared / "collect_stats.yaml")
+    OmegaConf.save(previous, shared / "collect_stats_resolved.yaml")
     training = OmegaConf.create(OmegaConf.to_container(case.configs["training"]))
     training.normalization = {"stats_file": "${stats_dir}/feats_stats.npz"}
     result = resolve_stage_configs(
@@ -383,7 +475,7 @@ def test_saved_parent_directory_can_use_an_equivalent_relative_path(case):
     case.save_history(["train", "infer"])
     inference = case.load_snapshot("infer")
     inference.exp_dir = os.path.relpath(case.exp, Path.cwd())
-    OmegaConf.save(inference, case.get_stage_directory("infer") / "infer.yaml")
+    OmegaConf.save(inference, case.get_stage_directory("infer") / "infer_resolved.yaml")
     result = resolve_stage_configs(
         ASRSystem, ["infer"], {}, case.get_directory_overrides()
     )[0]["infer"]

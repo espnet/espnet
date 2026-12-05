@@ -15,8 +15,8 @@ infer:
   directory_key: inference_dir
   flag: --inference-dir
 measure:
-  directory_key: inference_dir
-  flag: --inference-dir
+  directory_key: metrics_dir
+  flag: --metrics-dir
 pack_model:
   directory_key: exp_dir
   flag: --exp_dir
