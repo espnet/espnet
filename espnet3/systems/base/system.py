@@ -111,7 +111,7 @@ class BaseSystem:
         StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
         StageSpec(name="pack_model", config=("training", "publication")),
         StageSpec(name="upload_model", config="publication"),
         StageSpec(name="pack_demo", config="demo", log_dir="pack.out_dir"),
@@ -129,7 +129,7 @@ class BaseSystem:
         configs: Mapping[str, Optional[DictConfig]],
         exp_dir: Optional[Path] = None,
         stages_to_run: Optional[Sequence[str]] = None,
-        resolved_configs: Optional[tuple] = None,
+        resolved_configs: Optional[Mapping[str, DictConfig]] = None,
     ) -> None:
         """Build each requested stage's config and hold it, by stage name.
 
@@ -142,11 +142,11 @@ class BaseSystem:
                 empty. A stage that needs its own ``recipe_dir`` reads it
                 from its own config (``self.stage_configs[stage].recipe_dir``),
                 not from a separate constructor argument.
-            exp_dir: The experiment directory to bake stage configs under
+            exp_dir: The experiment directory used to locate saved stage snapshots
                 and read earlier baked configs from. When `None`, derived
                 from the first given config whose own `exp_dir` resolves
                 by itself (see `_exp_dir_from`); if none does, raises.
-            resolved_configs: Optional (stage_configs, own_keys) pair from
+            resolved_configs: Optional stage-name-to-config mapping from
                 launch, matching build_stage_configs()'s return structure.
                 Avoids resolving a second time without CLI context.
             stages_to_run: The stages this run actually requests. Only
@@ -170,7 +170,7 @@ class BaseSystem:
             Path(exp_dir) if exp_dir is not None else _exp_dir_from(type(self), configs)
         )
         if resolved_configs is not None:
-            stage_configs, own_keys = resolved_configs
+            stage_configs = resolved_configs
         if resolved_exp_dir is None and resolved_configs is not None:
             for config in stage_configs.values():
                 try:
@@ -190,12 +190,11 @@ class BaseSystem:
         self._default_log_dir = self.exp_dir
 
         if resolved_configs is None:
-            self.stage_configs, self.own_keys = build_stage_configs(
+            self.stage_configs = build_stage_configs(
                 type(self), configs, exp_dir=self.exp_dir, upto=stages_to_run
             )
         else:
             self.stage_configs = stage_configs
-            self.own_keys = own_keys
 
         logger.info(
             "Initialized %s exp_dir=%s stages=%s",

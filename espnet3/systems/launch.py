@@ -61,9 +61,7 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
         "--exp_dir",
         default=None,
         type=str,
-        help="Experiment directory to bake stage configs under and read "
-        "earlier baked configs from. Required for a standalone run whose "
-        "own config has no exp_dir of its own.",
+        help="Experiment directory used to locate saved stage snapshots.",
     )
     parser.add_argument(
         "--dry_run",
@@ -189,7 +187,7 @@ def launch(
             cli_dir_overrides[canonical_key] = str(value)
 
     logger = configure_logging()
-    stage_configs, own_keys, available = resolve_stage_configs(
+    stage_configs, available = resolve_stage_configs(
         system_cls, stages_to_run, configs, cli_dir_overrides
     )
     if not available:
@@ -207,11 +205,10 @@ def launch(
         parameter.kind == inspect.Parameter.VAR_KEYWORD
         for parameter in parameters.values()
     ):
-        constructor_args["resolved_configs"] = (stage_configs, own_keys)
+        constructor_args["resolved_configs"] = stage_configs
     system = system_cls(**constructor_args)
     # Also expose the same result to custom system constructors.
     system.stage_configs = stage_configs
-    system.own_keys = own_keys
 
     logger.info("System: %s", system_cls.__name__)
     logger.info("Requested stages: %s", args.stages)

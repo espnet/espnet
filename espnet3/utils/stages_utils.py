@@ -15,7 +15,7 @@ from espnet3.utils.logging_utils import (
     log_stage_metadata,
     set_stage_log_handler,
 )
-from espnet3.utils.stage_configs import bake, snapshot_config
+from espnet3.utils.stage_configs import snapshot_config
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,6 @@ def run_stages(
         ...     stages = (StageSpec(name="train", config="training"),)
         ...     exp_dir = Path(".")
         ...     stage_configs = {"train": OmegaConf.create({})}
-        ...     own_keys = {"train": ()}
         ...     def train(self):
         ...         print("training ran")
         >>> dry_run_args = argparse.Namespace(dry_run=True)
@@ -116,9 +115,6 @@ def run_stages(
             rank = _get_process_rank()
             config = system.stage_configs[stage]
 
-            if not dry_run and rank == 0:
-                bake(system.exp_dir, stage, config, own_keys=system.own_keys[stage])
-
             if dry_run:
                 log.info("[DRY RUN] would run stage: %s", stage)
                 continue
@@ -130,7 +126,7 @@ def run_stages(
                 or Path.cwd() / "logs"
             )
 
-            # Persist full config snapshot to <log_dir>/<stage>.yaml
+            # Persist full config snapshot to <log_dir>/<stage>_resolved.yaml
             snapshot_config(
                 log_dir=log_dir,
                 stage=stage,

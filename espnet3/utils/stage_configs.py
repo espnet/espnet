@@ -1,8 +1,8 @@
-"""Config inheritance across a system's stages: inherit, bake, and reload.
+"""Resolve and save configuration across a system's stages.
 
 Stage configs inherit earlier settings in declaration order by whole-key
 replacement. Executed stages persist full snapshots at their declared log
-directories and own-key records under <exp_dir>/config/. Reading a preceding
+directories. Reading a preceding
 stage never runs or persists it; no separate experiment-context file is used.
 """
 
@@ -12,7 +12,7 @@ import logging
 import os
 import re
 import shutil
-from datetime import datetime, timezone
+import time
 from pathlib import Path
 from typing import Dict, Iterable, Mapping, Optional, Tuple
 
@@ -21,7 +21,6 @@ from omegaconf.errors import InterpolationResolutionError, MissingMandatoryValue
 
 from espnet3.contract.stages import (
     resolve_config_roles,
-    resolve_stage_log_dir,
 )
 from espnet3.utils.config_utils import convert_to_dict
 from espnet3.utils.run_utils import ConfigError, resolve_loaded_configs
@@ -29,96 +28,10 @@ from espnet3.utils.stage_cli import build_stage_flag_parser
 
 logger = logging.getLogger(__name__)
 
-_CONFIG_DIRNAME = "config"
-_HISTORY_DIRNAME = "history"
 
-
-def _history_timestamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-
-
-def inherit(
-    exp_dir: Optional[Path],
-    system_cls: type,
-    stage: str,
-    own: DictConfig,
-    *,
-    in_memory: Optional[Mapping[str, Mapping]] = None,
-) -> DictConfig:
-    """Earlier stages' configs, in stage order, then `own`'s keys on top.
-
-    Walks `system_cls.stages` in declared order up to (not including)
-    `stage`. For each earlier stage, its top-level keys come from
-    `in_memory[stage_name]` when given (the same run's own keys, already
-    resolved, before that stage has baked anything), else from
-    `<exp_dir>/config/<stage_name>.yaml` when that file exists (a `--exp_dir`
-    run inheriting from an earlier run). A later stage's keys win over an
-    earlier one's, and `own` wins over all of them. The merge is
-    whole-top-level-key replacement, not a deep merge: a key present in
-    `own` always fully replaces the same key inherited from an earlier
-    stage.
-
-    Args:
-        exp_dir: The experiment directory holding `config/<stage>.yaml`
-            for earlier stages, or `None` when none of them has one (no
-            `in_memory` entry and no baked file for any earlier stage).
-        system_cls: The system class `stage` belongs to; its declared
-            `stages` gives the inheritance order.
-        stage: The stage about to run. Only stages declared before it are
-            considered; `stage` itself contributes nothing inherited.
-        own: This stage's own config (its default plus whatever the
-            caller loaded), not yet merged with anything inherited.
-        in_memory: Mapping from an earlier stage's name to its own
-            top-level keys, already resolved, for a stage that has not
-            (yet) baked a file this run. Checked before the baked file.
-
-    Returns:
-        DictConfig: A new config: earlier stages' keys (`in_memory` or
-        baked file), then `own`'s own keys layered on top.
-
-    Examples:
-        >>> import tempfile
-        >>> from espnet3.contract.stages import StageSpec
-        >>> class ExampleSystem:
-        ...     stages = (
-        ...         StageSpec(name="train", config="training"),
-        ...         StageSpec(name="infer", config="inference"),
-        ...     )
-        >>> with tempfile.TemporaryDirectory() as exp_dir:
-        ...     config_dir = Path(exp_dir) / "config"
-        ...     config_dir.mkdir()
-        ...     _ = (config_dir / "train.yaml").write_text("exp_dir: " + exp_dir)
-        ...     own = OmegaConf.create({"inference_dir": "infer"})
-        ...     merged = inherit(exp_dir, ExampleSystem, "infer", own)
-        ...     merged.exp_dir == exp_dir and merged.inference_dir == "infer"
-        True
-        >>> own2 = OmegaConf.create({"inference_dir": "infer2"})
-        >>> merged2 = inherit(
-        ...     None, ExampleSystem, "infer", own2,
-        ...     in_memory={"train": {"exp_dir": "./exp/live"}},
-        ... )
-        >>> merged2.exp_dir
-        './exp/live'
-    """
-    in_memory = in_memory or {}
-    merged: dict = {}
-    for spec in system_cls.stages:
-        if spec.name == stage:
-            break
-        if spec.name in in_memory:
-            merged.update(dict(in_memory[spec.name]))
-            continue
-        if exp_dir is None:
-            continue
-        path = Path(exp_dir) / _CONFIG_DIRNAME / f"{spec.name}.yaml"
-        if path.exists():
-            baked = OmegaConf.to_container(
-                load_baked(exp_dir, spec.name), resolve=False
-            )
-            merged.update(baked)
-    own_dict = OmegaConf.to_container(own, resolve=False) if own is not None else {}
-    merged.update(own_dict)
-    return OmegaConf.create(merged)
+def _snapshot_filename(stage: str) -> str:
+    """Return the persisted resolved config filename for ``stage``."""
+    return f"{stage}_resolved.yaml"
 
 
 def _own_config_for(
@@ -132,7 +45,7 @@ def _own_config_for(
     merged (whole-top-level-key replacement, later role wins), so a stage
     needing more than one role still gets a single config to run with -
     the other roles' keys still reach it the normal way too, via
-    `inherit`'s walk of earlier stages, so this only matters for a role
+    the stage order, so this only matters for a role
     that is not also an earlier stage's own role.
     """
     parts = [configs_by_role.get(role) for role in resolve_config_roles(spec.config)]
@@ -153,33 +66,26 @@ def build_stage_configs(
     *,
     exp_dir: Optional[Path],
     upto: Optional[Iterable[str]] = None,
-) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]]]:
+) -> Dict[str, DictConfig]:
     """Resolve each requested stage's config, inheriting from the earlier ones.
 
-    For each stage in `system_cls.stages`, up to and including the last
-    stage named in `upto` (all of them when `upto` is `None`): merges the
-    stage's own config (from `configs_by_role`, by its declared role) on
-    top of the earlier stages' own keys via :func:`inherit`, resolves the
-    result, then records its own keys' resolved values as the in-memory
-    equivalent of what that stage would bake - so a later stage in the
-    same call inherits from it without needing a file on disk yet.
+    Earlier settings come from supplied configs or saved
+    ``<stage>_resolved.yaml`` snapshots. Later stages inherit the resolved
+    settings from this call.
 
     Args:
         system_cls: The system class whose declared `stages` sets the
             inheritance order.
         configs_by_role: Each config role's own config (as loaded, not
             yet resolved), or `None` for a role nothing was given for.
-        exp_dir: Passed to :func:`inherit` as the fallback for a stage not
-            covered by this call's own in-memory results (an earlier run's
-            baked file). `None` when there is none.
+        exp_dir: Fallback directory for locating saved stage snapshots.
         upto: Stage names actually requested this run. Stages declared
             after all of them are not resolved at all, so an unrelated
             later stage's missing identity never stops this call.
 
     Returns:
-        A pair of mappings, both keyed by stage name: the resolved config
-        each stage should run with, and the top-level keys that stage's
-        own config (as opposed to what it inherited) contributed.
+        Mapping keyed by stage name containing the resolved config each
+        stage should run with.
 
     Raises:
         ConfigError: A stage's merged config has an unresolved
@@ -200,81 +106,17 @@ def build_stage_configs(
         ...         {"inference_dir": "${exp_dir}/infer"}
         ...     ),
         ... }
-        >>> stage_configs, own_keys = build_stage_configs(
+        >>> stage_configs = build_stage_configs(
         ...     ExampleSystem, configs, exp_dir=None
         ... )
         >>> stage_configs["infer"].inference_dir
         './exp/t/infer'
-        >>> own_keys["train"]
-        ('exp_tag', 'exp_dir')
     """
     requested = list(upto) if upto is not None else [s.name for s in system_cls.stages]
-    configs, own_keys, _ = resolve_stage_configs(
+    configs, _ = resolve_stage_configs(
         system_cls, requested, configs_by_role, {}, search_root=exp_dir
     )
-    return configs, own_keys
-
-
-def bake(
-    exp_dir: Path, stage: str, resolved: DictConfig, own_keys: Iterable[str]
-) -> Path:
-    """Write `<exp_dir>/config/<stage>.yaml`: `stage`'s own resolved keys.
-
-    Only `own_keys` of `resolved` are written - the keys `stage`'s own
-    config contributed, not the ones it inherited from an earlier stage's
-    bake - so re-running an unrelated later stage never rewrites what an
-    earlier stage already baked. The write is atomic (temp file, then
-    rename), so a run that fails partway through never leaves a corrupt
-    `<stage>.yaml` for a later run to inherit.
-
-    Args:
-        exp_dir: The experiment directory; `config/` is created if missing.
-        stage: The stage name whose resolved keys are being baked.
-        resolved: The fully merged, resolved config `stage` is about to
-            run with.
-        own_keys: The top-level keys of `resolved` that are `stage`'s own
-            (as opposed to inherited) - typically the keys of the config
-            loaded for `stage` before `inherit` was applied.
-
-    Returns:
-        Path: The written `<stage>.yaml` path.
-
-    Examples:
-        >>> import tempfile
-        >>> from omegaconf import OmegaConf
-        >>> resolved = OmegaConf.create({"exp_dir": "./exp", "seed": 1})
-        >>> with tempfile.TemporaryDirectory() as exp_dir:
-        ...     path = bake(Path(exp_dir), "train", resolved, ["seed"])
-        ...     OmegaConf.load(path)
-        {'seed': 1}
-    """
-    config_dir = Path(exp_dir) / _CONFIG_DIRNAME
-    config_dir.mkdir(parents=True, exist_ok=True)
-    stage_path = config_dir / f"{stage}.yaml"
-
-    payload = OmegaConf.create({key: resolved[key] for key in own_keys})
-    new_text = OmegaConf.to_yaml(payload, resolve=True)
-
-    if stage_path.exists():
-        old_text = stage_path.read_text(encoding="utf-8")
-        if old_text == new_text:
-            return stage_path  # Unchanged since the last run; leave as-is.
-        history_dir = config_dir / _HISTORY_DIRNAME
-        history_dir.mkdir(parents=True, exist_ok=True)
-        history_path = history_dir / f"{stage}.{_history_timestamp()}.yaml"
-        shutil.move(str(stage_path), str(history_path))
-        logger.warning(
-            "%s: config/%s.yaml differs from the last run; the previous "
-            "one is kept as %s",
-            stage,
-            stage,
-            history_path,
-        )
-
-    tmp_path = stage_path.with_suffix(".yaml.tmp")
-    tmp_path.write_text(new_text, encoding="utf-8")
-    os.replace(tmp_path, stage_path)
-    return stage_path
+    return configs
 
 
 def snapshot_config(
@@ -285,11 +127,30 @@ def snapshot_config(
     dry_run=False,
     is_rank0=True,
 ):
-    """Persist the full resolved config for the stage at <log_dir>/<stage>.yaml.
+    """Persist the full resolved config for a stage as ``<stage>_resolved.yaml``.
 
-    - Full effective config persisted (not just own_keys)
-    - Atomic writes with history backup when content changes
-    - Respects dry_run and rank-0-only
+    Writes the complete merged, resolved configuration atomically to
+    ``<log_dir>/<stage>_resolved.yaml``. When an existing snapshot differs,
+    copies the previous file into ``<log_dir>/.config_history/`` before
+    replacing it.
+
+    Args:
+        log_dir: Stage log directory where the snapshot should be written.
+            If falsy, no file is written.
+        stage: Stage name (e.g., ``"train"``, ``"infer"``, ``"measure"``).
+        resolved: Resolved stage configuration to persist.
+        dry_run: When ``True``, skip writing the snapshot.
+        is_rank0: When ``False``, skip writing so non-zero ranks do not race.
+
+    Returns:
+        None.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     snapshot_config(tmp, "train", OmegaConf.create({"seed": 0}))
+        ...     (Path(tmp) / "train_resolved.yaml").is_file()
+        True
     """
     if dry_run:
         logger.debug("dry_run: skipping snapshot write for stage %s", stage)
@@ -304,10 +165,7 @@ def snapshot_config(
         logger.debug("log_dir not set for stage %s: skipping snapshot write", stage)
         return
 
-    import os
-    from pathlib import Path
-
-    snapshot_path = Path(log_dir) / f"{stage}.yaml"
+    snapshot_path = Path(log_dir) / _snapshot_filename(stage)
     try:
         new_yaml = OmegaConf.to_yaml(resolved, resolve=True)
     except Exception as exc:
@@ -330,11 +188,8 @@ def snapshot_config(
     if backup_needed and snapshot_path.exists():
         history_dir = Path(log_dir) / ".config_history"
         history_dir.mkdir(parents=True, exist_ok=True)
-        import shutil
-        import time
-
         timestamp = int(time.time())
-        history_path = history_dir / f"{stage}.{timestamp}.yaml"
+        history_path = history_dir / f"{stage}_resolved.{timestamp}.yaml"
         shutil.copy2(str(snapshot_path), str(history_path))
         logger.info(
             "%s: config snapshot differs from previous run; backed up history to %s",
@@ -358,37 +213,6 @@ def snapshot_config(
         raise
 
 
-def load_baked(exp_dir: Path, stage: str) -> DictConfig:
-    """Read `<exp_dir>/config/<stage>.yaml`.
-
-    Args:
-        exp_dir: The experiment directory `stage` was (expected to be) run
-            under.
-        stage: The stage whose baked config to read.
-
-    Returns:
-        DictConfig: The config `stage` ran with, as it was baked - its own
-        top-level keys only, already resolved.
-
-    Raises:
-        ConfigError: No `<stage>.yaml` exists under `exp_dir`; the message
-            names `stage` and the path that was checked.
-
-    Examples:
-        >>> import tempfile
-        >>> from omegaconf import OmegaConf
-        >>> with tempfile.TemporaryDirectory() as exp_dir:
-        ...     resolved = OmegaConf.create({"seed": 1})
-        ...     path = bake(Path(exp_dir), "train", resolved, ["seed"])
-        ...     load_baked(Path(exp_dir), "train")
-        {'seed': 1}
-    """
-    path = Path(exp_dir) / _CONFIG_DIRNAME / f"{stage}.yaml"
-    if not path.is_file():
-        raise ConfigError(f"no baked config for stage {stage!r} under {path}")
-    return OmegaConf.load(path)
-
-
 def _in_scope_stages(system_cls: type, requested_stage: str) -> Tuple:
     """Return `system_cls.stages` up to and including `requested_stage`.
 
@@ -402,64 +226,6 @@ def _in_scope_stages(system_cls: type, requested_stage: str) -> Tuple:
             f"{system_cls.__name__}.stages"
         )
     return system_cls.stages[: names.index(requested_stage) + 1]
-
-
-def resolve_search_directories(
-    system_cls: type,
-    requested_stage: str,
-    configs_by_role: Mapping[str, Optional[DictConfig]],
-    cli_dir_overrides: Mapping[str, "str | Path"],
-    visited: Optional[set] = None,
-) -> Dict[str, Path]:
-    """Directory to search for each in-scope stage's saved config snapshot.
-
-    Only the requested stage and stages declared before it are considered -
-    a later, unrelated stage's unresolvable `log_dir` never raises or
-    appears in the result. For each in-scope stage: a CLI directory
-    override for its canonical `log_dir` key wins; otherwise, if this run's
-    own config for that stage can already resolve `log_dir` (via
-    :func:`~espnet3.contract.stages.resolve_stage_log_dir`), that value is
-    used. A stage with neither is simply omitted from the result - this is
-    not an error, since a directory may still be discovered later from a
-    loaded snapshot (see :func:`resolve_stage_configs`).
-
-    Args:
-        system_cls: The system class whose declared `stages` sets the
-            inheritance order.
-        requested_stage: The stage whose saved config search this is for.
-        configs_by_role: This run's own, not-yet-resolved config for each
-            role, as in :func:`build_stage_configs`.
-        cli_dir_overrides: Canonical `log_dir` key (e.g. `"exp_dir"`,
-            not an alias - alias-to-canonical translation is the CLI
-            parser's job) -> directory explicitly given this run.
-        visited: Optional set the caller may reuse across calls; populated
-            with `(stage_name, directory)` pairs this call resolved.
-
-    Returns:
-        Stage name -> directory to search, for every in-scope stage that
-        resolved to one.
-    """
-    if visited is None:
-        visited = set()
-
-    resolved: Dict[str, Path] = {}
-    for spec in _in_scope_stages(system_cls, requested_stage):
-        directory: Optional[Path] = None
-        if spec.log_dir and spec.log_dir in cli_dir_overrides:
-            directory = Path(cli_dir_overrides[spec.log_dir])
-        else:
-            own = _own_config_for(spec, configs_by_role)
-            if own is not None:
-                try:
-                    directory = resolve_stage_log_dir(own, spec)
-                except (InterpolationResolutionError, MissingMandatoryValue):
-                    # Discovery precedes inheritance: this role may need a key
-                    # from a prior stage. Validate it in the final merged config.
-                    directory = None
-        if directory is not None:
-            resolved[spec.name] = directory
-            visited.add((spec.name, directory))
-    return resolved
 
 
 def _resolve_config(stage, config, directory_keys, directory_help):
@@ -540,11 +306,12 @@ def resolve_stage_configs(
     *,
     search_root: Optional[Path] = None,
     visited: Optional[set] = None,
-) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
-    """Resolve stage configs and persistence keys without writing snapshots.
+) -> Tuple[Dict[str, DictConfig], set[str]]:
+    """Resolve stage configs by inheriting from preceding resolved snapshots.
 
-    Use stage-order whole-key merging; requested stages use explicit configs,
-    preceding stages prefer snapshots, and CLI directories win.
+    Uses stage-order whole-key merging; requested stages use explicit configs,
+    preceding stages prefer saved ``<stage>_resolved.yaml`` snapshots, and CLI
+    directories win.
 
     Args:
         system_cls: System defining stage order, roles and directory keys.
@@ -555,22 +322,27 @@ def resolve_stage_configs(
         visited: Optional set populated with loaded stage/directory pairs.
 
     Returns:
-        (stage_configs, own_keys, available): configs, persistence keys, sources.
+        ``(stage_configs, available)``: resolved stage configs keyed by stage
+        name, and the set of stages that contributed settings.
 
     Raises:
-        ConfigError: Invalid stage/snapshot, conflicting parent, or unresolved input.
+        ConfigError: Invalid stage/snapshot, missing required predecessor
+            snapshot, or unresolved input.
 
     Examples:
         >>> from espnet3.contract.stages import StageSpec
         >>> class Example:
         ...     stages = (StageSpec(name="run", config="job"),)
         >>> configs = {"job": OmegaConf.create({"seed": 1})}
-        >>> resolve_stage_configs(Example, ["run"], configs, {})[1]
-        {'run': ('seed',)}
+        >>> stage_configs, available = resolve_stage_configs(
+        ...     Example, ["run"], configs, {}
+        ... )
+        >>> stage_configs["run"].seed
+        1
     """
     requested = set(requested_stages)
     if not requested:
-        return {}, {}, set()
+        return {}, set()
     names = [spec.name for spec in system_cls.stages]
     for stage in requested:
         _in_scope_stages(system_cls, stage)
@@ -585,12 +357,10 @@ def resolve_stage_configs(
     own = {spec.name: _own_config_for(spec, configs_by_role) for spec in specs}
     loaded = {}
     loaded_paths = {}
-    directories = {}
 
     def assemble():
         running = {}
         result = {}
-        keys = {}
         available = set()
         for spec in specs:
             contribution = own[spec.name]
@@ -604,9 +374,6 @@ def resolve_stage_configs(
                 payload = convert_to_dict(contribution, resolve=False)
                 available.add(spec.name)
                 running.update(payload)
-                keys[spec.name] = tuple(payload)
-            else:
-                keys[spec.name] = ()
             current = OmegaConf.create(running)
             for key, value in overrides.items():
                 OmegaConf.update(current, key, value, merge=False)
@@ -619,94 +386,53 @@ def resolve_stage_configs(
                 pass
             running = convert_to_dict(current, resolve=False)
             result[spec.name] = current
-        return result, keys, available
+        return result, available
 
-    # A full snapshot already contains the preceding configuration, including
-    # all directory paths. Discover it first, then read those known locations
-    # once to retain each preceding stage's original settings.
-    for use_snapshot_directories in (False, True):
-        partial, _, _ = assemble()
-        # Include raw directory hints provided by later in-scope roles: a train
-        # config can name an earlier statistics directory without a stats role.
+    # Search backwards from each requested stage. A <stage>_resolved.yaml
+    # snapshot is a complete resolved config, so loading the nearest preceding
+    # snapshot provides all earlier settings.
+    for requested_name in names:
+        if requested_name not in requested:
+            continue
+        end = names.index(requested_name)
         context = {}
-        for spec in specs:
-            if use_snapshot_directories and spec.name in loaded:
-                context.update(convert_to_dict(loaded[spec.name], resolve=False))
+        for spec in specs[: end + 1]:
             if own[spec.name] is not None:
                 context.update(convert_to_dict(own[spec.name], resolve=False))
         context_config = OmegaConf.create(context)
         for key, value in overrides.items():
             OmegaConf.update(context_config, key, value, merge=False)
-        roots = []
-        if search_root is not None:
-            roots.append(Path(search_root))
-        for config in [*partial.values(), context_config]:
+        for spec in reversed(specs[: end + 1]):
+            if spec.name in requested and own[spec.name] is not None:
+                continue
             try:
-                root = OmegaConf.select(config, "exp_dir")
-                if root and Path(root) not in roots:
-                    roots.append(Path(root))
-            except (InterpolationResolutionError, MissingMandatoryValue):
-                pass
-        for spec in specs:
-            directory = None
-            if spec.log_dir:
-                for config in [partial[spec.name], context_config]:
-                    try:
-                        value = OmegaConf.select(config, spec.log_dir)
-                    except (InterpolationResolutionError, MissingMandatoryValue):
-                        continue
-                    if value:
-                        directory = Path(value)
-                        break
-            candidates = []
-            if directory is not None:
-                directories[spec.name] = directory
-                candidates.append(directory / f"{spec.name}.yaml")
-            # A full snapshot may use exp_dir as the fallback for log_dir=None.
-            for root in roots:
-                if not spec.log_dir:
-                    candidates.append(root / f"{spec.name}.yaml")
-            for root in roots:
-                candidates.append(root / _CONFIG_DIRNAME / f"{spec.name}.yaml")
-            path = next((p for p in candidates if p.is_file()), None)
-            if path is not None and loaded_paths.get(spec.name) != path:
-                try:
-                    snapshot = OmegaConf.load(path)
-                    if not isinstance(snapshot, DictConfig):
-                        raise ValueError("expected a configuration mapping")
-                except Exception as exc:
-                    raise ConfigError(
-                        f"stage {spec.name!r}: could not read saved config "
-                        f"snapshot at {path}: {exc}"
-                    ) from exc
-                loaded[spec.name] = snapshot
-                loaded_paths[spec.name] = path
-                visited.add((spec.name, path.parent))
-
-    # Catch snapshots from different training runs, for example:
-    #   --exp_dir exp/model_B --inference-dir exp/model_A/inference
-    # model_B/train.yaml records exp_dir=exp/model_B, but the saved infer.yaml
-    # records exp_dir=exp/model_A. Reject this mismatch before CLI overrides
-    # hide it. Check only exp_dir: data_dir and stats_dir may be shared across
-    # training runs.
-    for index, spec in enumerate(specs):
-        snapshot = loaded.get(spec.name)
-        if snapshot is None or (spec.name in requested and own[spec.name] is not None):
-            continue
-        for prior in specs[:index]:
-            if prior.log_dir != "exp_dir" or prior.log_dir == spec.log_dir:
-                continue
-            parent = loaded.get(prior.name)
-            if parent is None:
-                continue
-            left = OmegaConf.select(parent, prior.log_dir)
-            right = OmegaConf.select(snapshot, prior.log_dir)
-            if left and right and Path(left).resolve() != Path(right).resolve():
-                raise ConfigError(
-                    f"conflicting saved configs: stage {spec.name!r} and "
-                    f"stage {prior.name!r} disagree on directory "
-                    f"{prior.log_dir!r} ({right!r} vs {left!r})"
+                directory = (
+                    OmegaConf.select(context_config, spec.log_dir, default=None)
+                    if spec.log_dir
+                    else OmegaConf.select(context_config, "exp_dir", default=None)
                 )
+            except (InterpolationResolutionError, MissingMandatoryValue):
+                directory = None
+            if not directory and spec.log_dir == "exp_dir":
+                directory = search_root
+            if not directory:
+                continue
+            path = Path(directory) / _snapshot_filename(spec.name)
+            if not path.is_file():
+                continue
+            try:
+                snapshot = OmegaConf.load(path)
+                if not isinstance(snapshot, DictConfig):
+                    raise ValueError("expected a configuration mapping")
+            except Exception as exc:
+                raise ConfigError(
+                    f"stage {spec.name!r}: could not read saved config "
+                    f"snapshot at {path}: {exc}"
+                ) from exc
+            loaded[spec.name] = snapshot
+            loaded_paths[spec.name] = path
+            visited.add((spec.name, path.parent))
+            break
 
     # Report overrides once, after snapshot discovery has settled.
     previous = {}
@@ -764,7 +490,7 @@ def resolve_stage_configs(
                         key,
                     )
 
-    stage_configs, own_keys, available = assemble()
+    stage_configs, available = assemble()
     for spec in specs:
         config = stage_configs[spec.name]
         if spec.name in requested:
@@ -786,14 +512,4 @@ def resolve_stage_configs(
                 "without inheriting its own settings.",
                 spec.name,
             )
-        # CLI values are part of this run's own settings, including nested keys.
-        if spec.name in requested:
-            own_keys[spec.name] = tuple(
-                dict.fromkeys(
-                    [
-                        *own_keys[spec.name],
-                        *(key.split(".")[0] for key in overrides),
-                    ]
-                )
-            )
-    return stage_configs, own_keys, available
+    return stage_configs, available
