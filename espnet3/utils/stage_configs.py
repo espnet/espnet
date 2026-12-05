@@ -27,12 +27,12 @@ from espnet3.utils.stage_cli import build_stage_flag_parser
 logger = logging.getLogger(__name__)
 
 
-def _snapshot_filename(stage: str) -> str:
+def _get_snapshot_filename(stage: str) -> str:
     """Return the persisted resolved config filename for ``stage``."""
     return f"{stage}_resolved.yaml"
 
 
-def _own_config_for(
+def _get_own_config(
     spec, configs_by_role: Mapping[str, Optional[DictConfig]]
 ) -> Optional[DictConfig]:
     """Return a stage's own config: its single role's, or all given roles merged.
@@ -110,7 +110,11 @@ def build_stage_configs(
         >>> stage_configs["infer"].inference_dir
         './exp/t/infer'
     """
-    requested = list(upto) if upto is not None else [s.name for s in system_cls.stages]
+    requested = (
+        list(upto)
+        if upto is not None
+        else [stage_spec.name for stage_spec in system_cls.stages]
+    )
     configs, _ = resolve_stage_configs(
         system_cls, requested, configs_by_role, {}, search_root=exp_dir
     )
@@ -144,8 +148,10 @@ def snapshot_config(
 
     Examples:
         >>> import tempfile
-        >>> with tempfile.TemporaryDirectory() as tmp:
-        ...     path = snapshot_config(tmp, "train", OmegaConf.create({"seed": 0}))
+        >>> with tempfile.TemporaryDirectory() as temporary_dir:
+        ...     path = snapshot_config(
+        ...         temporary_dir, "train", OmegaConf.create({"seed": 0})
+        ...     )
         ...     path.name
         'train_resolved.yaml'
     """
@@ -162,33 +168,33 @@ def snapshot_config(
         logger.debug("log_dir not set for stage %s: skipping snapshot write", stage)
         return
 
-    snapshot_path = Path(log_dir) / _snapshot_filename(stage)
+    snapshot_path = Path(log_dir) / _get_snapshot_filename(stage)
     try:
         new_yaml = OmegaConf.to_yaml(resolved, resolve=True)
-    except Exception as exc:
+    except Exception as error:
         logger.warning(
-            "Failed to serialize resolved config for stage %s: %s", stage, exc
+            "Failed to serialize resolved config for stage %s: %s", stage, error
         )
         return
 
-    tmp_path = snapshot_path.with_suffix(".yaml.tmp")
+    temporary_path = snapshot_path.with_suffix(".yaml.tmp")
     try:
         snapshot_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(new_yaml, encoding="utf-8")
-        os.replace(str(tmp_path), str(snapshot_path))
+        temporary_path.write_text(new_yaml, encoding="utf-8")
+        os.replace(str(temporary_path), str(snapshot_path))
         logger.debug("Wrote snapshot: %s", snapshot_path)
         return snapshot_path
-    except Exception as exc:
-        if tmp_path.exists():
+    except Exception as error:
+        if temporary_path.exists():
             try:
-                tmp_path.unlink()
+                temporary_path.unlink()
             except Exception:
                 pass
-        logger.error("Failed to write snapshot for stage %s: %s", stage, exc)
+        logger.error("Failed to write snapshot for stage %s: %s", stage, error)
         raise
 
 
-def _in_scope_stages(system_cls: type, requested_stage: str) -> Tuple:
+def _get_in_scope_stages(system_cls: type, requested_stage: str) -> Tuple:
     """Return `system_cls.stages` up to and including `requested_stage`.
 
     Raises:
@@ -320,7 +326,7 @@ def resolve_stage_configs(
         return {}, set()
     names = [spec.name for spec in system_cls.stages]
     for stage in requested:
-        _in_scope_stages(system_cls, stage)
+        _get_in_scope_stages(system_cls, stage)
     specs = system_cls.stages[: max(names.index(stage) for stage in requested) + 1]
     overrides = {
         key: str(value) for key, value in cli_dir_overrides.items() if value is not None
@@ -329,7 +335,7 @@ def resolve_stage_configs(
     directory_help = build_stage_flag_parser(system_cls.stages).format_help()
     if visited is None:
         visited = set()
-    own = {spec.name: _own_config_for(spec, configs_by_role) for spec in specs}
+    own = {spec.name: _get_own_config(spec, configs_by_role) for spec in specs}
     loaded = {}
     loaded_paths = {}
 
@@ -392,7 +398,7 @@ def resolve_stage_configs(
                 directory = search_root
             if not directory:
                 continue
-            path = Path(directory) / _snapshot_filename(spec.name)
+            path = Path(directory) / _get_snapshot_filename(spec.name)
             if not path.is_file():
                 # If the user explicitly pointed a CLI directory flag at a
                 # preceding stage's log_dir (distinct from any requested
@@ -400,7 +406,9 @@ def resolve_stage_configs(
                 # on the CLI, fail early with an actionable message instead of
                 # silently ignoring the missing snapshot.
                 requested_log_dirs = {
-                    s.log_dir for s in specs if s.name in requested and s.log_dir
+                    stage_spec.log_dir
+                    for stage_spec in specs
+                    if stage_spec.name in requested and stage_spec.log_dir
                 }
                 if (
                     spec.name not in requested

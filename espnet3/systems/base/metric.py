@@ -228,7 +228,8 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
 
     Raises:
         ValueError: If no test sets can be resolved from either
-            ``metrics_config.dataset.test`` or ``metrics_config.inference_dir``.
+            ``metrics_config.dataset.test`` or ``metrics_config.inference_dir``,
+            or if ``metrics_config.metrics_dir`` is missing or empty.
 
     Examples:
         >>> results = measure(metrics_config, inference_config)  # doctest: +SKIP
