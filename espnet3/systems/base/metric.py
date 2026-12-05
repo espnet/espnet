@@ -29,15 +29,26 @@ def _resolve_test_sets(metrics_config: DictConfig) -> list[str]:
         return [t.name for t in test_config]
 
     inference_dir = Path(metrics_config.inference_dir)
+    metrics_dir = Path(metrics_config.metrics_dir) if metrics_config.get("metrics_dir") else None
+
+    def is_test_set_directory(entry: Path) -> bool:
+        if not entry.is_dir() or entry.name.startswith("."):
+            return False
+        if metrics_dir is not None and entry.resolve() == metrics_dir.resolve():
+            return False
+        if (entry / "measure.yaml").exists() or (entry / "metrics.json").exists():
+            return False
+        # Inference test-set directories contain at least one emitted SCP.
+        # This excludes sibling metric/result directories and other auxiliaries.
+        return any(entry.glob("*.scp"))
+
     test_sets = sorted(
-        entry.name
-        for entry in inference_dir.iterdir()
-        if entry.is_dir() and not entry.name.startswith(".")
+        entry.name for entry in inference_dir.iterdir() if is_test_set_directory(entry)
     )
     if not test_sets:
         raise ValueError(
             "No test sets found. Specify `metrics_config.dataset.test` or place "
-            f"test-set subdirectories under metrics_dir: {inference_dir}"
+            f"test-set directories containing .scp outputs under {inference_dir}"
         )
     logger.info(
         "Resolved test sets from inference_dir: %s",
@@ -190,7 +201,7 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
         1. If ``metrics_config.dataset.test`` is defined, use the configured
            ``name`` fields as-is.
         2. Otherwise, scan ``metrics_config.inference_dir`` and treat each
-           non-hidden subdirectory as a test set.
+           subdirectory containing inference-produced `.scp` files as a test set.
 
     Example:
         If ``inference_dir`` contains:
