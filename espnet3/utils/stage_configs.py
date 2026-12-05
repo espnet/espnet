@@ -132,34 +132,15 @@ def _directory_from(
         return None
 
 
-def resolve_stage_configs(
-    system_cls: type,
-    requested_stages: Iterable[str],
-    configs_by_role: Mapping[str, Optional[DictConfig]],
-    cli_dir_overrides: Mapping[str, "str | Path"],
-) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
-    """Resolve configs by following the filesystem tree of stage directories.
-
-    A saved stage is read from its stage log directory. There is no secondary
-    experiment config registry. Sibling inference or metrics trials therefore
-    remain independent filesystem nodes.
-
-    For an unrequested predecessor, a saved snapshot wins over an explicitly
-    supplied role config because the snapshot records what actually produced
-    the child artifact. When the two differ, a warning names the differing
-    top-level keys instead of silently ignoring the supplied config.
-    """
-    requested = set(requested_stages)
-    specs = _in_scope_specs(system_cls, requested)
-    if not specs:
-        return {}, {}, set()
-
-    overrides = {
-        key: str(value) for key, value in cli_dir_overrides.items() if value is not None
-    }
-    own = {spec.name: _own_config_for(spec, configs_by_role) for spec in specs}
+def _discover_snapshots(
+    specs: tuple,
+    own: Mapping[str, Optional[DictConfig]],
+    overrides: Mapping[str, str],
+) -> tuple[Dict[str, DictConfig], Dict[str, Path]]:
+    """Discover saved stage snapshots from explicit and descendant directories."""
     loaded: Dict[str, DictConfig] = {}
     loaded_paths: Dict[str, Path] = {}
+
     context = {}
     for spec in specs:
         if own[spec.name] is not None:
@@ -176,22 +157,20 @@ def resolve_stage_configs(
         if spec.log_dir is not None
     }
 
-    # Iterate because a child snapshot may reveal its parent's directory.
-    # Example: measure.yaml -> inference_dir -> infer.yaml -> exp_dir -> train.yaml.
+    # A child snapshot may reveal its parent's directory:
+    # measure.yaml -> inference_dir -> infer.yaml -> exp_dir -> train.yaml.
     for _ in range(len(specs) + 1):
+        discovered = False
         running = {}
         for spec_index, spec in enumerate(specs):
-            source = loaded.get(spec.name)
-            if source is None:
-                source = own[spec.name]
+            source = loaded.get(spec.name) or own[spec.name]
             if source is not None:
                 _merge_top_level(running, OmegaConf.to_container(source, resolve=False))
             partial = OmegaConf.create(running)
             _apply_overrides(partial, overrides)
 
-            # Descendant snapshots record authoritative ancestor directories.
-            # Consult that provenance context before stage-local downstream
-            # hints accumulated in `partial`.
+            # Descendant provenance wins over downstream hints accumulated
+            # from earlier stage snapshots.
             directory = _directory_from(spec, context_config, overrides)
             if directory is None:
                 directory = _directory_from(spec, partial, overrides)
@@ -199,46 +178,56 @@ def resolve_stage_configs(
                 continue
 
             path = _snapshot_path(directory, spec.name)
-            if path.is_file() and loaded_paths.get(spec.name) != path:
-                loaded[spec.name] = _load_snapshot(path, spec.name)
-                loaded_paths[spec.name] = path
-                # A full child snapshot carries the directories of its parents.
-                # Feed those hints into the next discovery pass so replay can
-                # start from any leaf directory.
-                child_context = OmegaConf.to_container(loaded[spec.name], resolve=False)
-                for key, value in child_context.items():
-                    if key in overrides:
-                        continue
+            if not path.is_file() or loaded_paths.get(spec.name) == path:
+                continue
 
-                    owner_index = directory_owner.get(key)
-                    is_ancestor_directory = (
-                        owner_index is not None and owner_index < spec_index
-                    )
-                    if key in explicit_context_keys and not is_ancestor_directory:
-                        continue
+            loaded[spec.name] = _load_snapshot(path, spec.name)
+            loaded_paths[spec.name] = path
+            discovered = True
 
-                    # A later stage is a more specific provenance source for
-                    # its ancestors. Never let an earlier-stage snapshot
-                    # overwrite a directory recorded by a selected descendant.
-                    if spec_index < context_source_index.get(key, -1):
-                        continue
-                    OmegaConf.update(context_config, key, value, merge=False)
-                    context_source_index[key] = spec_index
+            child_context = OmegaConf.to_container(
+                loaded[spec.name], resolve=False
+            )
+            for key, value in child_context.items():
+                if key in overrides:
+                    continue
 
-    # Validate only real parent links. Full snapshots may contain directory
-    # keys for later stages because several stages share one config role; those
-    # downstream hints are not provenance and must not prevent branching.
+                owner_index = directory_owner.get(key)
+                is_ancestor_directory = (
+                    owner_index is not None and owner_index < spec_index
+                )
+                if key in explicit_context_keys and not is_ancestor_directory:
+                    continue
+
+                # A later stage is a more specific provenance source for its
+                # ancestors. Earlier snapshots cannot overwrite it.
+                if spec_index < context_source_index.get(key, -1):
+                    continue
+                OmegaConf.update(context_config, key, value, merge=False)
+                context_source_index[key] = spec_index
+
+        if not discovered:
+            break
+
+    return loaded, loaded_paths
+
+
+def _validate_parent_links(
+    specs: tuple,
+    loaded: Mapping[str, DictConfig],
+    loaded_paths: Mapping[str, Path],
+    overrides: Mapping[str, str],
+) -> None:
+    """Validate saved ancestor links and explicit ancestor overrides."""
     spec_index = {spec.name: index for index, spec in enumerate(specs)}
-    directory_owner_specs = {
+    directory_owner = {
         spec.log_dir: spec for spec in specs if spec.log_dir is not None
     }
 
     for stage, snapshot in loaded.items():
         child_index = spec_index[stage]
 
-        # If both a child and one of its saved ancestors are loaded, the
-        # child's recorded parent directory must point at that exact ancestor.
-        for key, parent_spec in directory_owner_specs.items():
+        for key, parent_spec in directory_owner.items():
             parent_index = spec_index[parent_spec.name]
             if parent_index >= child_index:
                 continue
@@ -253,11 +242,9 @@ def resolve_stage_configs(
                         f"{parent_spec.name!r} node is {expected}"
                     )
 
-        # CLI overrides for ancestor directories are provenance. An override
-        # for a later-stage directory is a new child branch and is allowed.
         own_spec = specs[child_index]
         for key, value in overrides.items():
-            parent_spec = directory_owner_specs.get(key)
+            parent_spec = directory_owner.get(key)
             if parent_spec is None:
                 continue
             parent_index = spec_index[parent_spec.name]
@@ -271,6 +258,15 @@ def resolve_stage_configs(
                     f"{value!r}"
                 )
 
+
+def _warn_saved_predecessor_differences(
+    specs: tuple,
+    requested: set[str],
+    own: Mapping[str, Optional[DictConfig]],
+    loaded: Mapping[str, DictConfig],
+    loaded_paths: Mapping[str, Path],
+) -> None:
+    """Warn when an unrequested predecessor differs from its supplied config."""
     requested_role_sets = {
         tuple(resolve_config_roles(spec.config))
         for spec in specs
@@ -280,31 +276,34 @@ def resolve_stage_configs(
     for spec in specs:
         if spec.name in requested:
             continue
-        # One role can intentionally drive several stages (e.g. training is
-        # shared by create_dataset/collect_stats/train). Differences between a
-        # saved predecessor and the new config are expected when the same role
-        # is being used to create a new downstream branch, so do not warn.
         if tuple(resolve_config_roles(spec.config)) in requested_role_sets:
             continue
-        if spec.name in loaded and own[spec.name] is not None:
-            differences = _top_level_differences(loaded[spec.name], own[spec.name])
-            if differences:
-                logger.warning(
-                    "%s config supplied on the command line differs from the saved "
-                    "stage instance at %s. Because %s is not requested, the saved "
-                    "config is used to preserve provenance. Differing top-level "
-                    "keys: %s",
-                    spec.name,
-                    loaded_paths[spec.name],
-                    spec.name,
-                    ", ".join(differences),
-                )
+        if spec.name not in loaded or own[spec.name] is None:
+            continue
 
-    directory_help = build_stage_flag_parser(system_cls.stages).format_help()
-    stage_configs: Dict[str, DictConfig] = {}
-    own_keys: Dict[str, Tuple[str, ...]] = {}
-    available = set()
+        differences = _top_level_differences(loaded[spec.name], own[spec.name])
+        if differences:
+            logger.warning(
+                "%s config supplied on the command line differs from the saved "
+                "stage instance at %s. Because %s is not requested, the saved "
+                "config is used to preserve provenance. Differing top-level "
+                "keys: %s",
+                spec.name,
+                loaded_paths[spec.name],
+                spec.name,
+                ", ".join(differences),
+            )
 
+
+def _build_resolved_stage_configs(
+    system_cls: type,
+    specs: tuple,
+    requested: set[str],
+    own: Mapping[str, Optional[DictConfig]],
+    loaded: Mapping[str, DictConfig],
+    overrides: Mapping[str, str],
+) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
+    """Build one resolved config per stage from selected snapshot/config inputs."""
     selected = {}
     for spec in specs:
         if spec.name not in requested and spec.name in loaded:
@@ -315,12 +314,12 @@ def resolve_stage_configs(
             contribution = loaded.get(spec.name)
         selected[spec.name] = contribution
 
+    directory_help = build_stage_flag_parser(system_cls.stages).format_help()
+    stage_configs: Dict[str, DictConfig] = {}
+    own_keys: Dict[str, Tuple[str, ...]] = {}
+    available = set()
+
     for index, spec in enumerate(specs):
-        # A role such as "training" is reused by create_dataset,
-        # train_tokenizer, collect_stats and train. When the current stage has
-        # its own config, full snapshots from earlier stages with that same
-        # role must not leak stale model-specific keys into the new variant.
-        # Keep only those predecessors' stage-directory keys as provenance.
         current_role_key = tuple(resolve_config_roles(spec.config))
         has_own_config = own[spec.name] is not None
 
@@ -337,6 +336,9 @@ def resolve_stage_configs(
             role_key = tuple(resolve_config_roles(previous_spec.config))
             contribution = selected[previous_spec.name]
 
+            # Same-role predecessors contribute only their directory identity
+            # when this stage has a fresh config, preventing stale model keys
+            # from leaking between training variants.
             if has_own_config and role_key == current_role_key:
                 if contribution is not None and previous_spec.log_dir:
                     value = OmegaConf.select(contribution, previous_spec.log_dir)
@@ -386,23 +388,31 @@ def resolve_stage_configs(
     return stage_configs, own_keys, available
 
 
-def build_stage_configs(
+def resolve_stage_configs(
     system_cls: type,
+    requested_stages: Iterable[str],
     configs_by_role: Mapping[str, Optional[DictConfig]],
-    *,
-    exp_dir: Optional[Path],
-    upto: Optional[Iterable[str]] = None,
-) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]]]:
-    """Compatibility wrapper around resolve_stage_configs."""
-    requested = list(upto) if upto is not None else [s.name for s in system_cls.stages]
-    configs, own_keys, _ = resolve_stage_configs(
-        system_cls,
-        requested,
-        configs_by_role,
-        {"exp_dir": str(exp_dir)} if exp_dir is not None else {},
-    )
-    return configs, own_keys
+    cli_dir_overrides: Mapping[str, "str | Path"],
+) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
+    """Resolve configs by following the filesystem tree of stage directories."""
+    requested = set(requested_stages)
+    specs = _in_scope_specs(system_cls, requested)
+    if not specs:
+        return {}, {}, set()
 
+    overrides = {
+        key: str(value) for key, value in cli_dir_overrides.items() if value is not None
+    }
+    own = {spec.name: _own_config_for(spec, configs_by_role) for spec in specs}
+
+    loaded, loaded_paths = _discover_snapshots(specs, own, overrides)
+    _validate_parent_links(specs, loaded, loaded_paths, overrides)
+    _warn_saved_predecessor_differences(
+        specs, requested, own, loaded, loaded_paths
+    )
+    return _build_resolved_stage_configs(
+        system_cls, specs, requested, own, loaded, overrides
+    )
 
 def snapshot_config(
     log_dir,
@@ -437,8 +447,4 @@ def snapshot_config(
     return path
 
 
-__all__ = [
-    "build_stage_configs",
-    "resolve_stage_configs",
-    "snapshot_config",
-]
+__all__ = ["resolve_stage_configs", "snapshot_config"]
