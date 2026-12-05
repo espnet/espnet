@@ -15,6 +15,7 @@ from espnet3.contract.stages import (
     StageSpec,
     check_stage_contract,
     resolve_config_roles,
+    roles,
 )
 from espnet3.parallel.parallel import set_parallel
 from espnet3.publication.demo.packing import pack_demo as _pack_demo
@@ -126,10 +127,11 @@ class BaseSystem:
     def __init__(
         self,
         *,
-        configs: Mapping[str, Optional[DictConfig]],
+        configs: Optional[Mapping[str, Optional[DictConfig]]] = None,
         exp_dir: Optional[Path] = None,
         stages_to_run: Optional[Sequence[str]] = None,
         resolved_configs: Optional[Mapping[str, DictConfig]] = None,
+        **role_configs: Optional[DictConfig],
     ) -> None:
         """Build each requested stage's config and hold it, by stage name.
 
@@ -142,6 +144,13 @@ class BaseSystem:
                 empty. A stage that needs its own ``recipe_dir`` reads it
                 from its own config (``self.stage_configs[stage].recipe_dir``),
                 not from a separate constructor argument.
+            **role_configs: The same roles named one per argument instead,
+                as ``<role>_config`` (``training_config=...``). Convenient
+                when constructing a system directly, in a test or a
+                notebook, rather than through ``launch()``. A role given
+                both ways takes its value from here. Every subclass
+                inherits this, so ``launch()`` can pass its arguments to
+                any system without inspecting the signature first.
             exp_dir: The experiment directory used to locate saved stage snapshots.
                 When `None`, derived from the first given config whose own
                 `exp_dir` resolves by itself (see `_exp_dir_from`); if none
@@ -167,6 +176,24 @@ class BaseSystem:
             object, so one stage popping or overwriting a key never affects
             another.
         """
+        configs = dict(configs or {})
+        for name, config in role_configs.items():
+            role = name.removesuffix("_config")
+            if role == name:
+                raise TypeError(
+                    f"{type(self).__name__}() got an unexpected keyword argument "
+                    f"{name!r}; a config role is passed as '<role>_config'"
+                )
+            configs[role] = config
+
+        # Each declared role is also readable as `self.<role>_config`, the
+        # config as given. A stage reads `self.stage_configs[stage]`, which
+        # is resolved and carries the earlier stages' settings; this is the
+        # role's own config on its own, for a system that needs it before
+        # any stage runs.
+        for role in roles(type(self)):
+            setattr(self, f"{role}_config", configs.get(role))
+
         resolved_exp_dir = (
             Path(exp_dir) if exp_dir is not None else _exp_dir_from(type(self), configs)
         )

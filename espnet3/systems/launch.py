@@ -3,15 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import inspect
 from pathlib import Path
 from typing import Sequence
 
-from espnet3.contract.stages import (
-    generate_stage_flag_mapping,
-    roles,
-    stage_names,
-)
+from espnet3.contract.stages import generate_stage_flag_mapping, roles, stage_names
 from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.logging_utils import configure_logging
 from espnet3.utils.run_utils import ConfigError
@@ -197,16 +192,12 @@ def launch(
             f"provide a role config ({flags}) or a directory containing "
             "a saved stage config."
         )
-    constructor_args = dict(
-        configs=configs, exp_dir=args.exp_dir, stages_to_run=stages_to_run
+    system = system_cls(
+        configs=configs,
+        exp_dir=args.exp_dir,
+        stages_to_run=stages_to_run,
+        resolved_configs=stage_configs,
     )
-    parameters = inspect.signature(system_cls).parameters
-    if "resolved_configs" in parameters or any(
-        parameter.kind == inspect.Parameter.VAR_KEYWORD
-        for parameter in parameters.values()
-    ):
-        constructor_args["resolved_configs"] = stage_configs
-    system = system_cls(**constructor_args)
     # Also expose the same result to custom system constructors.
     system.stage_configs = stage_configs
 

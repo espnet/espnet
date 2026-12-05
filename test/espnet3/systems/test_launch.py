@@ -49,7 +49,7 @@ class _RecordingSystem(BaseSystem):
     )
     instances: list = []
 
-    def __init__(self, *, configs, exp_dir=None, stages_to_run=None):
+    def __init__(self, *, configs, exp_dir=None, stages_to_run=None, **kwargs):
         self.configs = configs
         self.exp_dir = exp_dir
         self.stages_to_run = stages_to_run
@@ -256,7 +256,7 @@ class _CustomRoleSystem(BaseSystem):
     stages = (StageSpec(name="finetune", config="finetuning"),)
     instances: list = []
 
-    def __init__(self, *, configs, exp_dir=None, stages_to_run=None):
+    def __init__(self, *, configs, exp_dir=None, stages_to_run=None, **kwargs):
         self.configs = configs
         self.exp_dir = exp_dir
         self.stages_to_run = stages_to_run
@@ -347,7 +347,7 @@ class _MismatchedRoleSystem(BaseSystem):
     stages = (StageSpec(name="train", config="training", log_dir="exp_dir"),)
     instances: list = []
 
-    def __init__(self, *, configs, exp_dir=None, stages_to_run=None):
+    def __init__(self, *, configs, exp_dir=None, stages_to_run=None, **kwargs):
         self.configs = configs
         self.exp_dir = exp_dir
         self.stages_to_run = stages_to_run

@@ -8,9 +8,23 @@ from espnet3.systems.base.system import BaseSystem
 from espnet3.utils.run_utils import ConfigError
 
 
-def test_base_system_requires_configs_kwarg():
-    with pytest.raises(TypeError):
+def test_base_system_requires_a_config_to_locate_its_experiment():
+    with pytest.raises(ConfigError, match="needs an experiment directory"):
         BaseSystem()
+
+
+def test_base_system_takes_a_role_config_as_its_own_keyword(tmp_path):
+    train_cfg = OmegaConf.create({"exp_dir": str(tmp_path / "exp")})
+
+    system = BaseSystem(training_config=train_cfg)
+
+    assert system.training_config is train_cfg
+    assert system.exp_dir == tmp_path / "exp"
+
+
+def test_base_system_rejects_a_keyword_that_is_not_a_role_config():
+    with pytest.raises(TypeError, match="'<role>_config'"):
+        BaseSystem(configs={}, trainingconfig=None)
 
 
 def test_base_system_rejects_args(tmp_path):
