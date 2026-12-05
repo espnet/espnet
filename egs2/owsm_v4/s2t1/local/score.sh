@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # s2t.sh stage 13 runs this as "local/score.sh <s2t_exp>" after sclite. It adds the
-# Open ASR Leaderboard WER (Whisper's English normalizer, corpus WER) of every decoded
-# set: <s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt and
+# Open ASR Leaderboard WER (Whisper's English normalizer, corpus WER) for the 7 public
+# Open ASR Leaderboard test sets:
+# <s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt and
 # <s2t_exp>/RESULTS_open_asr.md.
 set -euo pipefail
 

@@ -104,14 +104,14 @@ Stage 13 runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WE
 
 | Dataset | `owsm_ctc_v4_1B` (`decode_long`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.1, bs=64`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.0, bs=32`) |
 | :--- | ---: | ---: | ---: |
-| `openasr_ami_cleaned` | 10.10 (71.8x) | 10.55 (7.8x) | 10.63 (4.4x) |
-| `openasr_earnings22_chunked` | 9.95 (283.3x) | 9.33 (34.1x) | 9.61 (35.8x) |
-| `openasr_gigaspeech_cleaned` | 9.57 (130.8x) | 9.35 (21.3x) | 9.48 (14.9x) |
-| `openasr_monsoon_en_in` | 5.69 (187.5x) | 6.84 (15.5x) | 6.96 (13.5x) |
-| `openasr_spgispeech` | 2.40 (180.1x) | 2.20 (33.2x) | 2.21 (35.6x) |
-| `openasr_urgent2024` | 16.32 (136.2x) | 16.39 (25.9x) | 16.71 (17.7x) |
-| `openasr_voxpopuli_cleaned_aa` | 4.14 (216.0x) | 3.90 (29.2x) | 4.14 (34.9x) |
-| **7-dataset average** | **8.31%** | **8.37%** | **8.53%** |
+| `openasr_ami_cleaned` | 10.09 (72.7x) | 10.55 (7.8x) | 10.63 (4.4x) |
+| `openasr_earnings22_chunked` | 9.94 (286.0x) | 9.33 (34.1x) | 9.61 (35.8x) |
+| `openasr_gigaspeech_cleaned` | 9.55 (132.1x) | 9.35 (21.3x) | 9.48 (14.9x) |
+| `openasr_monsoon_en_in` | 5.68 (189.4x) | 6.84 (15.5x) | 6.96 (13.5x) |
+| `openasr_spgispeech` | 2.40 (178.9x) | 2.20 (33.2x) | 2.21 (35.6x) |
+| `openasr_urgent2024` | 16.31 (136.4x) | 16.39 (25.9x) | 16.71 (17.7x) |
+| `openasr_voxpopuli_cleaned_aa` | 4.14 (221.7x) | 3.90 (29.2x) | 4.14 (34.9x) |
+| **7-dataset average** | **8.30%** | **8.37%** | **8.53%** |
 
 ## OWSM series
 

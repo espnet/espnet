@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Score decoded test sets the way the Open ASR Leaderboard does.
 
-For every <exp>/<inference_tag>/<set> that has a text_nospecial, the hypotheses and
-the references in <data_feats>/<set>/text are normalized with Whisper's
-EnglishTextNormalizer, references that normalize to nothing are dropped, and the WER
-is the total number of word edits over the total number of reference words (corpus
-WER, as jiwer computes it). A missing hypothesis counts as an empty one.
+For every decoded set in ``--sets`` (default: the 7 public Open ASR Leaderboard
+sets) under ``<exp>/<inference_tag>/<set>`` that has a ``text_nospecial``, the
+hypotheses and the references in ``<data_feats>/<set>/text`` are normalized with
+Whisper's EnglishTextNormalizer, references that normalize to nothing are
+dropped, and the WER is the total number of word edits over the total number of
+reference words (corpus WER, as jiwer computes it). A missing hypothesis counts
+as an empty one.
 
 For chunked datasets with session-level references (e.g.
 ``openasr_earnings22_chunked``), when ``utt2session`` and ``session_text`` exist in
@@ -20,6 +22,11 @@ import argparse
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+try:
+    import editdistance
+except ImportError:
+    editdistance = None
 
 OPENASR_PUBLIC_SETS = (
     "openasr_ami_cleaned",
@@ -64,6 +71,8 @@ def read_utt2session(path: Path) -> List[Tuple[str, str, int]]:
 
 def word_edits(ref: List[str], hyp: List[str]) -> int:
     """Return the Levenshtein distance between two word sequences."""
+    if editdistance is not None:
+        return int(editdistance.eval(ref, hyp))
     prev = list(range(len(hyp) + 1))
     for i, r in enumerate(ref, 1):
         cur = [i]

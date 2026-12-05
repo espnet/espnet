@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import sys
 import types
 from pathlib import Path
@@ -22,12 +23,74 @@ def _load_local_module(name: str):
 
 
 class _FakeDataset(list):
-    """Minimal list-backed stand-in supporting column indexing like HF Dataset."""
+    """Minimal list-backed stand-in supporting column indexing and cast_column."""
 
     def __getitem__(self, key):
         if isinstance(key, str):
             return [row[key] for row in self]
         return super().__getitem__(key)
+
+    def cast_column(self, col, feature):
+        assert col == "audio"
+        assert feature == ("Audio", False)
+        return self
+
+
+def test_prepare_standard_dataset_decodes_audio_and_filters_ignored(
+    tmp_path, monkeypatch
+):
+    """Standard dataset prep reads bytes/path audio via soundfile and filters refs."""
+    prep = _load_local_module("prepare_open_asr_leaderboard")
+
+    buf = io.BytesIO()
+    soundfile.write(buf, np.zeros(1600, dtype=np.float32), 16000, format="WAV")
+    wav_on_disk = tmp_path / "sample.wav"
+    soundfile.write(wav_on_disk, np.zeros((800, 2), dtype=np.float32), 8000)
+
+    rows = _FakeDataset(
+        [
+            {"audio": {"bytes": buf.getvalue(), "path": None}, "text": "Hello   world"},
+            {
+                "audio": {"bytes": None, "path": str(wav_on_disk)},
+                "text": "ignore time segment in scoring",
+            },
+            {"audio": {"bytes": None, "path": str(wav_on_disk)}, "text": "   "},
+            {
+                "audio": {"bytes": None, "path": str(wav_on_disk)},
+                "text": "Second utterance",
+            },
+        ]
+    )
+
+    fake_datasets = types.ModuleType("datasets")
+    fake_datasets.Audio = lambda decode=True: ("Audio", decode)
+    fake_datasets.load_dataset = lambda repo, cfg, split: rows
+    monkeypatch.setitem(sys.modules, "datasets", fake_datasets)
+
+    out_data = tmp_path / "data"
+    out_audio = tmp_path / "audio"
+    prep.prepare_dataset(
+        name="ami_cleaned",
+        repo="hf-audio/open-asr-leaderboard",
+        config="ami_cleaned",
+        split="test",
+        output_dir=out_data,
+        audio_dir=out_audio,
+    )
+
+    dset_dir = out_data / "openasr_ami_cleaned"
+    text_lines = (dset_dir / "text").read_text(encoding="utf-8").splitlines()
+    assert text_lines == [
+        "ami_cleaned_000000 Hello world",
+        "ami_cleaned_000003 Second utterance",
+    ]
+    wav_lines = (dset_dir / "wav.scp").read_text(encoding="utf-8").splitlines()
+    assert len(wav_lines) == 2
+    for line in wav_lines:
+        wav, sr = soundfile.read(line.split()[1])
+        assert sr == 16000
+        assert wav.ndim == 1
+    assert not (dset_dir / "utt2session").exists()
 
 
 def test_prepare_chunked_dataset_and_session_scoring(tmp_path, monkeypatch):
@@ -98,7 +161,6 @@ def test_prepare_chunked_dataset_and_session_scoring(tmp_path, monkeypatch):
         repo="ArtificialAnalysis/Earnings22-Cleaned-AA-chunked",
         config="",
         split="test",
-        is_chunked=True,
         output_dir=out_data,
         audio_dir=out_audio,
     )
@@ -157,7 +219,6 @@ def test_prepare_chunked_dataset_missing_parent_raises(tmp_path, monkeypatch):
             repo="ArtificialAnalysis/Earnings22-Cleaned-AA-chunked",
             config="",
             split="test",
-            is_chunked=True,
             output_dir=tmp_path / "data",
             audio_dir=tmp_path / "audio",
         )
@@ -211,3 +272,17 @@ def test_score_open_asr_skips_non_openasr_sets_by_default(tmp_path, monkeypatch)
         / "score_open_asr"
         / "result.txt"
     ).is_file()
+
+
+def test_word_edits_matches_fallback(monkeypatch):
+    """C++ editdistance fast path and pure-Python DP fallback agree."""
+    scorer = _load_local_module("score_open_asr")
+    pairs = [
+        (["a", "b", "c"], ["a", "x", "c", "d"]),
+        ([], ["a", "b"]),
+        (["hello", "world"], ["hello", "world"]),
+    ]
+    fast = [scorer.word_edits(r, h) for r, h in pairs]
+    monkeypatch.setattr(scorer, "editdistance", None)
+    slow = [scorer.word_edits(r, h) for r, h in pairs]
+    assert fast == slow == [2, 2, 0]
