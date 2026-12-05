@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from espnet2.layers.stft import Stft
@@ -14,6 +15,47 @@ def test_forward():
     assert y.shape == (2, 16, 3, 2)
     y, ylen = layer(x, torch.tensor([30, 15], dtype=torch.long))
     assert (ylen == torch.tensor((16, 8), dtype=torch.long)).all()
+
+
+@pytest.mark.parametrize("channels", [None, 2])
+def test_centered_mixed_lengths_match_singletons(channels):
+    layer = Stft(n_fft=8, hop_length=2)
+    lengths = torch.tensor([30, 12, 28])
+    shape = (3, 30) if channels is None else (3, 30, channels)
+    waveforms = torch.randn(shape, generator=torch.Generator().manual_seed(0))
+    for row, length in zip(waveforms, lengths):
+        row[length:] = 0
+    waveforms.requires_grad_()
+
+    mixed, frames = layer(waveforms, lengths)
+    independent_power = 0
+    for index, (length, frame_count) in enumerate(zip(lengths, frames)):
+        singleton, _ = layer(waveforms[index : index + 1, :length])
+        torch.testing.assert_close(mixed[index, :frame_count], singleton[0])
+        assert torch.count_nonzero(mixed[index, frame_count:]) == 0
+        padded_singleton, padded_frames = layer(
+            waveforms[index : index + 1], lengths[index : index + 1]
+        )
+        torch.testing.assert_close(padded_frames, frames[index : index + 1])
+        torch.testing.assert_close(padded_singleton[0, :frame_count], singleton[0])
+        assert torch.count_nonzero(padded_singleton[0, frame_count:]) == 0
+
+        independent_power = independent_power + singleton.square().sum()
+
+    mixed_gradient = torch.autograd.grad(mixed.square().sum(), waveforms)[0]
+    independent_gradient = torch.autograd.grad(independent_power, waveforms)[0]
+    torch.testing.assert_close(
+        mixed_gradient, independent_gradient, atol=1e-5, rtol=1e-5
+    )
+
+
+def test_centered_too_short_to_reflect_keeps_batch_padding():
+    layer = Stft(n_fft=8, hop_length=2)
+    waveforms = torch.randn(2, 20, generator=torch.Generator().manual_seed(1))
+    waveforms[1, 4:] = 0
+    original, _ = layer(waveforms)
+    mixed, frames = layer(waveforms, torch.tensor([20, 4]))
+    torch.testing.assert_close(mixed[1, : frames[1]], original[1, : frames[1]])
 
 
 def test_backward_leaf_in():
