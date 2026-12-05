@@ -122,11 +122,13 @@ def _guard_existing_stage_node(
             f"If this stage was incorrectly marked complete and you really need "
             f"to retry it, carefully remove only the completion marker first:\n"
             f"  rm -- {shlex.quote(str(completed))}\n"
-            f"Then rerun with the same resolved config. Do not remove the marker "
-            f"just to change the experiment configuration; create a new branch/"
-            f"directory for a different experiment. Existing artifacts in this "
-            f"directory may be replaced by the retry, so verify the path before "
-            f"removing the marker."
+            f"If this completed node is only a prerequisite for later stages, "
+            f"leave it untouched and remove {stage!r} from --stages; run only "
+            f"the downstream stage(s). Then rerun with the same resolved config. "
+            f"Do not remove the marker just to change the experiment configuration; "
+            f"create a new branch/directory for a different experiment. Existing "
+            f"artifacts in this directory may be replaced by the retry, so verify "
+            f"the path before removing the marker."
         )
 
     # Rank 0 owns snapshot creation. On a first distributed run, non-zero
