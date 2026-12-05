@@ -11,8 +11,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import shutil
-import time
 from pathlib import Path
 from typing import Dict, Iterable, Mapping, Optional, Tuple
 
@@ -130,9 +128,7 @@ def snapshot_config(
     """Persist the full resolved config for a stage as ``<stage>_resolved.yaml``.
 
     Writes the complete merged, resolved configuration atomically to
-    ``<log_dir>/<stage>_resolved.yaml``. When an existing snapshot differs,
-    copies the previous file into ``<log_dir>/.config_history/`` before
-    replacing it.
+    ``<log_dir>/<stage>_resolved.yaml``.
 
     Args:
         log_dir: Stage log directory where the snapshot should be written.
@@ -174,29 +170,6 @@ def snapshot_config(
             "Failed to serialize resolved config for stage %s: %s", stage, exc
         )
         return
-
-    backup_needed = snapshot_path.exists()
-    if backup_needed:
-        try:
-            existing = OmegaConf.load(snapshot_path)
-            if OmegaConf.to_container(
-                existing, resolve=False
-            ) == OmegaConf.to_container(resolved, resolve=False):
-                backup_needed = False
-        except Exception:
-            pass
-
-    if backup_needed and snapshot_path.exists():
-        history_dir = Path(log_dir) / ".config_history"
-        history_dir.mkdir(parents=True, exist_ok=True)
-        timestamp = int(time.time())
-        history_path = history_dir / f"{stage}_resolved.{timestamp}.yaml"
-        shutil.copy2(str(snapshot_path), str(history_path))
-        logger.info(
-            "%s: config snapshot differs from previous run; backed up history to %s",
-            stage,
-            history_path,
-        )
 
     tmp_path = snapshot_path.with_suffix(".yaml.tmp")
     try:

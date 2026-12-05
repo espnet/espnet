@@ -194,8 +194,8 @@ def test_snapshot_config_no_write_without_log_dir():
     assert True
 
 
-def test_snapshot_config_atomic_write_and_history_on_change(tmp_path):
-    """Atomic write with history backup when content differs."""
+def test_snapshot_config_atomic_write_overwrites_without_history(tmp_path):
+    """Atomic overwrite replaces the snapshot in log_dir without history dirs."""
     from omegaconf import OmegaConf
 
     from espnet3.utils.stage_configs import snapshot_config
@@ -218,21 +218,15 @@ def test_snapshot_config_atomic_write_and_history_on_change(tmp_path):
     )
     snapshot_config(tmp_path, "train", second, dry_run=False, is_rank0=True)
 
-    # File should exist
+    # File should exist and be updated
     assert (tmp_path / "train_resolved.yaml").exists()
-    # Content should be updated
     content = (tmp_path / "train_resolved.yaml").read_text(encoding="utf-8")
     assert "exp_dir: ./exp/second" in content
     assert "model: v2" in content
 
-    # History directory should exist and contain backup
-    history_dir = tmp_path / ".config_history"
-    assert history_dir.exists()
-    history_files = list(history_dir.iterdir())
-    assert len(history_files) >= 1
-    assert any(
-        "train_resolved." in f.name and f.name.endswith(".yaml") for f in history_files
-    )
+    # Neither history nor legacy config/ directories should be created
+    assert not (tmp_path / ".config_history").exists()
+    assert not (tmp_path / "config").exists()
 
 
 def test_snapshot_config_no_history_when_identical(tmp_path):

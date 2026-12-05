@@ -142,10 +142,10 @@ class BaseSystem:
                 empty. A stage that needs its own ``recipe_dir`` reads it
                 from its own config (``self.stage_configs[stage].recipe_dir``),
                 not from a separate constructor argument.
-            exp_dir: The experiment directory used to locate saved stage snapshots
-                and read earlier baked configs from. When `None`, derived
-                from the first given config whose own `exp_dir` resolves
-                by itself (see `_exp_dir_from`); if none does, raises.
+            exp_dir: The experiment directory used to locate saved stage snapshots.
+                When `None`, derived from the first given config whose own
+                `exp_dir` resolves by itself (see `_exp_dir_from`); if none
+                does, raises.
             resolved_configs: Optional stage-name-to-config mapping from
                 launch, matching build_stage_configs()'s return structure.
                 Avoids resolving a second time without CLI context.
@@ -161,10 +161,11 @@ class BaseSystem:
 
         Notes:
             Each stage's config is its own `DictConfig` object - the
-            earlier stages' own keys (this run's, in memory, or an
-            earlier run's baked file), then this stage's own config on
-            top, then resolved. No two stages share one config object, so
-            one stage popping or overwriting a key never affects another.
+            earlier stages' resolved settings (this run's, in memory, or an
+            earlier run's ``<stage>_resolved.yaml``), then this stage's own
+            config on top, then resolved. No two stages share one config
+            object, so one stage popping or overwriting a key never affects
+            another.
         """
         resolved_exp_dir = (
             Path(exp_dir) if exp_dir is not None else _exp_dir_from(type(self), configs)
