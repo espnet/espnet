@@ -53,7 +53,13 @@ python=python3
 output_all_probabilities=true
 score_options=()
 while [ $# -gt 0 ]; do
-    case "$1" in
+    ##### ASVSPOOF5: normalize option aliases exactly as parse_options.sh does. #####
+    score_option="$1"
+    if [[ "${score_option}" == --* ]]; then
+        score_option="${score_option#--}"
+        score_option="--${score_option//-/_}"
+    fi
+    case "${score_option}" in
         --help|-h)
             exit 0
             ;;

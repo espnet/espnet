@@ -95,28 +95,62 @@ Replace these paths with your local dataset locations. The shared db.sh preserve
 these environment variables. ASVSPOOF5_PROTOCOLS defaults to
 ASVSPOOF5/ASVspoof5_protocols when not set.
 
-Run the stages separately:
+Run the stages separately. Request compute resources from your cluster before
+executing these commands; `cmd.sh` and scheduler configuration files retain the
+official defaults.
 
 ~~~bash
 # Data preparation, audio formatting and class-list generation.
 ./run.sh --stage 1 --stop_stage 4
 
-# Collect training statistics.
-./run.sh --stage 5 --stop_stage 5
+# ##### ASVSPOOF5: collect shapes without unused global feature statistics. #####
+stats_dir=exp/cls_stats_16k_shapes_w32
+./run.sh --stage 5 --stop_stage 5 --nj 1 \
+    --cls_stats_dir "${stats_dir}" \
+    --cls_args "--ngpu 1 --num_workers 32 --model_conf extract_feats_in_collect_stats=false"
 
-# Train for up to 20 epochs. Existing checkpoints in the same experiment resume.
-./run.sh --stage 6 --stop_stage 6 --ngpu 1
+# Train with the original configuration, including development validation.
+# Do not pass the statistics-only model_conf override to this stage.
+./run.sh --stage 6 --stop_stage 6 --ngpu 1 \
+    --cls_stats_dir "${stats_dir}"
 
-# Infer on dev and eval, then compute native and official metrics.
-./run.sh --stage 7 --stop_stage 8     --gpu_inference true --inference_nj 1     --inference_model latest.pth
+# Infer on dev and eval, merge predictions, and run native and official scoring.
+# Use the epoch 20 checkpoint after the complete 20-epoch training run.
+./run.sh --stage 7 --stop_stage 8 \
+    --gpu_inference true --inference_nj 1 --inference_model 20epoch.pth
 
-# Re-score existing standard prediction files; no training or inference.
+# Re-score existing standard predictions without training or inference.
 ./run.sh --stage 8 --stop_stage 8
 ~~~
 
-Alternatively, ./run.sh runs the full default workflow. Request the appropriate
-compute resources from your cluster before executing GPU stages. cmd.sh and
-scheduler configuration files retain the official defaults.
+Stage 5 is the standard ESPnet statistics stage. It writes `speech_shape` and
+`label_shape` for the train and development splits; these are used to construct
+training batches. This recipe uses utterance MVN, so it does not consume global
+feature means and variances. The existing `extract_feats_in_collect_stats=false`
+option avoids an unnecessary WavLM forward pass over the dataset while still
+producing the required shape files. It is a **stage 5-only** override, not a
+change to the training model. Do not use this shortcut if you switch to global
+MVN, which requires feature statistics.
+
+The current full-data verification uses one statistics job (`--nj 1`),
+`--ngpu 1` and 32 data-loading workers with eight allocated CPU cores. This is a
+site-specific execution choice, not a requirement or a universal performance
+recommendation. Shape collection still reads and decodes audio, and its speed
+depends on storage and CPU resources. The full run is in progress; these settings
+are not a claim of completed full-data training or evaluation. Training retains
+`conf/train.yaml`, including 20 epochs, batch size 16 and four workers.
+
+Reuse the completed statistics directory when restarting stage 6 with the same
+data and preprocessing. Statistics are not recomputed at every epoch. Running
+`./run.sh` without stage limits starts the default workflow again and does not
+apply the statistics-only override above. For this configuration, use the staged
+commands shown here.
+
+For unattended cluster execution, submit evaluation with a scheduler dependency
+on **successful** training completion (for example, Slurm
+`--dependency=afterok:<training_job_id>`). The evaluation job runs the unchanged
+stage 7--8 command above; `run.sh` also invokes the ASVspoof5 official scorer.
+Slurm job IDs and machine-specific paths are not part of the recipe.
 
 ## Outputs and evaluation
 
@@ -126,7 +160,7 @@ Default outputs stay inside this recipe:
 | --- | --- |
 | Data manifests and token list | data/ |
 | Formatted manifests/audio | dump/ |
-| Statistics | exp/cls_stats_16k/ |
+| Statistics | exp/cls_stats_16k/ by default; exp/cls_stats_16k_shapes_w32/ in the commands above |
 | Checkpoints, config and training log | exp/cls_wavlm_transformer/ |
 | Prediction text and probabilities | exp/cls_wavlm_transformer/cls_{dev,eval}/ |
 | Native CLS metrics | each prediction directory's scoring/metrics |

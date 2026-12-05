@@ -52,3 +52,17 @@ anchored there, so coverage runs append to the same data file across the cd.
 Use an explicit COVERAGE_RCFILE when coverage configuration is needed across
 working directories. Command words follow the shared pipeline's shell word
 splitting convention; this is not an eval of shell syntax.
+
+### Zero probabilities
+
+The converter accepts probabilities in [0, 1] and checks that they sum to one.
+For the logarithm only, exact zeros are replaced by the smallest positive normal
+float64 value (`sys.float_info.min`, approximately 2.225e-308). Positive values
+are unchanged, so existing predictions without zeros retain their scores. The
+converter reports the number of replacements on stderr. Negative, non-finite,
+and unnormalized inputs remain errors.
+
+This produces finite scores for saturated softmax outputs; it does not recover
+the original logits. Saturation can lose ranking information, and the chosen
+floor affects extreme log scores and calibration-sensitive CLLR/actDCF. Metric
+computation still uses the unchanged official ASVspoof5 evaluation entry point.

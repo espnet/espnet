@@ -3,9 +3,11 @@
 # Not copied from MELD local/data_prep.py (which reads emotion CSV/video).
 # Output contract follows official CLS: wav.scp, text, utt2spk and spk2utt.
 """Prepare ASVspoof 5 Track 1 data without copying audio."""
+
 import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
+
 
 def main():
     ##### INPUTS: roots, split names and optional per-class smoke limit. #####
@@ -19,7 +21,11 @@ def main():
     ##### PROTOCOL MAPPING: ASVspoof5 train/dev/eval filenames and FLAC directories. #####
     all_ids = set()
     for split in args.splits:
-        name = "ASVspoof5.train.tsv" if split == "train" else f"ASVspoof5.{split}.track_1.tsv"
+        name = (
+            "ASVspoof5.train.tsv"
+            if split == "train"
+            else f"ASVspoof5.{split}.track_1.tsv"
+        )
         folder = {"train": "flac_T", "dev": "flac_D", "eval": "flac_E_eval"}[split]
         candidates = [args.audio_root / folder, args.audio_root / folder / folder]
         if split == "eval":
@@ -34,10 +40,17 @@ def main():
             if label not in ("bonafide", "spoof") or uid in seen or uid in all_ids:
                 raise ValueError(f"Invalid label or duplicate ID: {uid}")
             seen.add(uid)
-            ##### OPTIONAL SUBSET AND AUDIO LOOKUP: preserve beta behavior. #####
+            ##### OPTIONAL SUBSET AND AUDIO LOOKUP #####
             if args.limit_per_class and counts[label] >= args.limit_per_class:
                 continue
-            audio = next((p / f"{uid}.flac" for p in candidates if (p / f"{uid}.flac").is_file()), None)
+            audio = next(
+                (
+                    p / f"{uid}.flac"
+                    for p in candidates
+                    if (p / f"{uid}.flac").is_file()
+                ),
+                None,
+            )
             if audio is None:
                 raise FileNotFoundError(uid)
             rows.append((uid, speaker, label, audio.resolve()))
@@ -47,7 +60,11 @@ def main():
         out = args.output / split
         out.mkdir(parents=True, exist_ok=True)
         speakers = defaultdict(list)
-        with (out / "wav.scp").open("w") as wav, (out / "text").open("w") as text, (out / "utt2spk").open("w") as utt:
+        with (
+            (out / "wav.scp").open("w") as wav,
+            (out / "text").open("w") as text,
+            (out / "utt2spk").open("w") as utt,
+        ):
             for uid, speaker, label, audio in sorted(rows):
                 wav.write(f"{uid} {audio}\n")
                 text.write(f"{uid} {label}\n")
@@ -58,6 +75,7 @@ def main():
             for speaker, ids in sorted(speakers.items()):
                 f.write(f"{speaker} {' '.join(ids)}\n")
         print(f"{split}: {dict(counts)}", flush=True)
+
 
 if __name__ == "__main__":
     main()

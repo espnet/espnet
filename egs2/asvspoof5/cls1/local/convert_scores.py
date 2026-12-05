@@ -2,6 +2,7 @@
 # ##### ASVSPOOF5: format conversion only; all metrics are computed by evaluation.py. #####
 import argparse
 import math
+import sys
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -10,6 +11,10 @@ parser.add_argument("--token-list", type=Path, required=True)
 parser.add_argument("--protocol", type=Path, required=True)
 parser.add_argument("--output-dir", type=Path, required=True)
 args = parser.parse_args()
+# ##### ASVSPOOF5: floor exact zeros only; preserve all positive scores. #####
+# Smallest positive normal float64; do not clip valid positive probabilities.
+probability_floor = sys.float_info.min
+zero_count = 0
 tokens = [t for t in args.token_list.read_text().splitlines() if t != "<unk>"]
 if len(tokens) != 2 or set(tokens) != {"bonafide", "spoof"}:
     raise ValueError("Expected bonafide/spoof token list")
@@ -25,14 +30,22 @@ for line in args.scores.read_text().splitlines():
     probs = list(map(float, values))
     if uid in scores or len(probs) != 2:
         raise ValueError(f"Duplicate ID or invalid score columns: {uid}")
-    if not all(math.isfinite(v) and 0 < v <= 1 for v in probs):
-        raise ValueError(f"Zero or invalid probability: {uid}")
+    if not all(math.isfinite(v) and 0 <= v <= 1 for v in probs):
+        raise ValueError(f"Invalid probability: {uid}")
     if abs(sum(probs) - 1) > 1e-5:
         raise ValueError(f"Probabilities do not sum to one: {uid}")
-    scores[uid] = (math.log(probs[tokens.index("bonafide")])
-                   - math.log(probs[tokens.index("spoof")]))
+    zero_count += sum(v == 0 for v in probs)
+    scores[uid] = math.log(
+        probs[tokens.index("bonafide")] or probability_floor
+    ) - math.log(probs[tokens.index("spoof")] or probability_floor)
 if scores.keys() != labels.keys():
     raise ValueError("Prediction/protocol IDs differ")
+if zero_count:
+    print(
+        f"Replaced {zero_count} zero probabilities with {probability_floor:.17g} "
+        "for log-score conversion; original logits cannot be recovered.",
+        file=sys.stderr,
+    )
 args.output_dir.mkdir(parents=True, exist_ok=True)
 with (args.output_dir / "scores.tsv").open("w") as out:
     out.write("filename\tcm-score\n")
