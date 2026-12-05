@@ -5,57 +5,13 @@
 
 import copy
 import math
-from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
-import joblib
 import numpy as np
 import torch
 import torchaudio
 
 from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import AbsIO
-
-
-# NOTE(Jinchuan): derived from egs2/TEMPLATE/asr1/pyscripts/feats/dump_km_label.py
-# and convert to a torch.nn.Module.
-class KmeansModel(torch.nn.Module):
-    """Apply k-means clustering to quantize SSL features into discrete tokens.
-
-    This class loads a pre-trained k-means model and uses it to convert
-    continuous SSL features into discrete cluster indices (tokens).
-    """
-
-    def __init__(self, km_path: str, device: str = "cpu"):
-        """Initialize k-means quantizer from saved model.
-
-        Args:
-            km_path: Path to saved k-means model file
-            device: Device to place tensors on (default: "cpu")
-        """
-        super().__init__()
-        km_model = joblib.load(km_path)
-        C_np = km_model.cluster_centers_.transpose()
-        Cnorm_np = (C_np**2).sum(0, keepdims=True)
-
-        self.register_buffer("C", torch.from_numpy(C_np).to(device))
-        self.register_buffer("Cnorm", torch.from_numpy(Cnorm_np).to(device))
-
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        """Quantize features to nearest cluster centers.
-
-        Args:
-            x: Feature tensor to quantize
-
-        Returns:
-            Tensor of cluster indices (discrete tokens)
-        """
-        if not isinstance(x, torch.Tensor):
-            raise TypeError(f"Expected torch.Tensor, got {type(x)}")
-
-        x = x.to(self.C.device)
-        # Compute squared Euclidean distance to all cluster centers
-        dist = x.pow(2).sum(-1, keepdim=True) - 2 * torch.matmul(x, self.C) + self.Cnorm
-        return dist.argmin(dim=-1, keepdim=True)
 
 
 class DiscreteAudioIO(AbsIO):
@@ -87,13 +43,14 @@ class DiscreteAudioIO(AbsIO):
         """Initialize discrete audio I/O handler with combined tokenizers.
 
         Args:
-            codec_choice: Type of codec to use ("ESPnet" or None to disable)
+            codec_choice: Type of codec to use ("Xcodec" or None to disable)
             codec_hf_model_tag: HuggingFace model tag for codec tokenizer
             codec_max_token_per_frame: Maximum number of codec tokens per frame
                 (default: 8)
-            ssl_choice: Type of SSL model to use ("ESPnet" or None to disable)
-            ssl_hf_model_tag: HuggingFace model tag for SSL model
-                (e.g., "espnet/xeus")
+            ssl_choice: SSL tokenizer choice. The native engine accepts only
+                ``None``.
+            ssl_hf_model_tag: Retained for configuration compatibility. It is
+                unused when ``ssl_choice`` is ``None``.
             stream_weights: Loss weights for each stream. List of weight values,
                 one for each stream. Order should be [SSL streams, codec streams].
                 If None, all streams get equal weight (1.0).
@@ -138,12 +95,12 @@ class DiscreteAudioIO(AbsIO):
         """Initialize codec tokenizer.
 
         Args:
-            codec_choice: Type of codec to use ("ESPnet" or None to disable)
+            codec_choice: Type of codec to use ("Xcodec" or None to disable)
             codec_hf_model_tag: HuggingFace model tag for codec (optional)
             codec_max_token_per_frame: Maximum codec tokens per frame
 
         Raises:
-            NotImplementedError: If codec_choice is not None and not "ESPnet"
+            NotImplementedError: If codec_choice is not supported by ESPnet3
         """
         if codec_choice is None:
             # No codec tokenizer
@@ -153,34 +110,6 @@ class DiscreteAudioIO(AbsIO):
             self.codec_sample_rate = None
             self.codec_frame_shift = None
             self.codec_frame_per_second = None
-
-        elif codec_choice == "ESPnet":
-            # Load ESPnet codec model
-            if codec_hf_model_tag is not None:
-                from espnet3.systems.speechlm.src.codecs import AudioCoding
-
-                model = AudioCoding.from_pretrained(
-                    codec_hf_model_tag, device=str(self.device)
-                ).model
-                self.codec_model = model
-            else:
-                raise ValueError(
-                    "For ESPnet codec, either codec_hf_model_tag must be provided"
-                )
-
-            # Extract codec metadata and set attributes
-            meta_info = self.codec_model.meta_info()
-            self.codec_n_streams = min(
-                meta_info["num_streams"], codec_max_token_per_frame
-            )
-            self.codec_vocab_size = meta_info["code_size_per_stream"][
-                : self.codec_n_streams
-            ]
-            self.codec_sample_rate = meta_info["fs"]
-            self.codec_frame_shift = meta_info["frame_shift"]
-            self.codec_frame_per_second = (
-                self.codec_sample_rate // self.codec_frame_shift
-            )
 
         elif codec_choice == "Xcodec":
             try:
@@ -222,90 +151,35 @@ class DiscreteAudioIO(AbsIO):
             )
 
         else:
-            raise NotImplementedError(f"Cannot support codec choice: {codec_choice}")
+            raise NotImplementedError(
+                "The native SpeechLM engine supports only codec_choice='Xcodec'. "
+                f"Got {codec_choice!r}."
+            )
 
     def _init_ssl(self, ssl_choice: str = None, ssl_hf_model_tag: str = None):
         """Initialize SSL tokenizer.
 
         Args:
-            ssl_choice: Type of SSL model to use ("ESPnet" or None to disable)
-            ssl_hf_model_tag: HuggingFace model tag for SSL model
+            ssl_choice: SSL tokenizer choice. The native engine currently accepts
+                only ``None``.
+            ssl_hf_model_tag: Retained for configuration compatibility
 
         Raises:
-            NotImplementedError: If ssl_choice is not None and not "ESPnet"
+            NotImplementedError: If ssl_choice is not supported by ESPnet3
         """
         if ssl_choice is None:
             # No SSL tokenizer
-            self.ssl_model = None
-            self.km_model = None
             self.ssl_n_streams = 0
             self.ssl_vocab_size = []  # Empty list for consistency with codec
             self.ssl_sample_rate = None
             self.ssl_frame_shift = None
             self.ssl_frame_per_second = None
 
-        elif ssl_choice == "ESPnet":
-            if (
-                ssl_hf_model_tag != "espnet/xeus"
-                and not Path(ssl_hf_model_tag).exists()
-            ):
-                raise NotImplementedError(
-                    f"Currently only support XEUS model ('espnet/xeus'), "
-                    f"got '{ssl_hf_model_tag}'"
-                )
-
-            # Resolve the published files directly. The legacy model-zoo
-            # downloader imports the package that owns this compatibility path.
-            ssl_dir = Path(ssl_hf_model_tag)
-            if not ssl_dir.exists():
-                from huggingface_hub import snapshot_download
-
-                ssl_dir = Path(snapshot_download(ssl_hf_model_tag))
-            configs = sorted(ssl_dir.rglob("config.yaml"))
-            checkpoints = sorted(ssl_dir.rglob("*.pth"))
-            kmeans = sorted(ssl_dir.rglob("*.mdl"))
-            ssl_train_config = next(
-                (p for p in configs if p.parent.name == "model"), None
-            )
-            ssl_model_path = next(
-                (p for p in checkpoints if "xeus_checkpoint_old" in p.name), None
-            )
-            ssl_kmeans_path = next((p for p in kmeans if "km_opus_lm" in p.name), None)
-            if (
-                ssl_train_config is None
-                or ssl_model_path is None
-                or ssl_kmeans_path is None
-            ):
-                raise FileNotFoundError(
-                    f"{ssl_hf_model_tag} must contain model/config.yaml, "
-                    "xeus_checkpoint_old.pth, and km_opus_lm.mdl"
-                )
-
-            # Load SSL model
-            from espnet3.systems.speechlm.src.ssl import SSLTask
-
-            self.ssl_model, _ = SSLTask.build_model_from_file(
-                ssl_train_config,
-                ssl_model_path,
-                self.device,
-            )
-            self.ssl_model.eval()
-
-            # Load k-means quantizer with correct device
-            self.km_model = KmeansModel(ssl_kmeans_path, device=self.device)
-
-            # Extract SSL metadata
-            # NOTE: Cannot parse the metadata from hubert_train_args,
-            # using hardcoded values for XEUS
-            self.ssl_n_streams = 1
-            # SSL uses single vocabulary, stored as list for consistency
-            self.ssl_vocab_size = [self.km_model.C.size(1)]
-            self.ssl_sample_rate = 16000
-            self.ssl_frame_shift = 320
-            self.ssl_frame_per_second = self.ssl_sample_rate // self.ssl_frame_shift
-
         else:
-            raise NotImplementedError(f"Cannot support SSL choice: {ssl_choice}")
+            raise NotImplementedError(
+                "The native SpeechLM engine does not provide an SSL tokenizer. "
+                f"Got ssl_choice={ssl_choice!r}."
+            )
 
     def _init_sanity_check(self):
         """Perform sanity checks and set combined values after initialization.
@@ -572,22 +446,7 @@ class DiscreteAudioIO(AbsIO):
                 - audio: Audio tensor of shape [batch, 1, num_samples]
                 - audio_lengths: Sample lengths tensor of shape [batch]
         """
-        if self.codec_choice == "ESPnet":
-            # Permute from [batch, time, codec_n_streams]
-            # to [codec_n_streams, batch, time]
-            codes = codes.permute(2, 0, 1)
-
-            # Decode using codec model
-            audio = self.codec_model.decode(codes)
-
-            # Ensure output has channel dimension [batch, 1, num_samples]
-            if audio.dim() == 2:
-                audio = audio.unsqueeze(1)
-
-            # Calculate audio sample lengths from frame lengths
-            audio_lengths = lengths * self.frame_shift
-
-        elif self.codec_choice == "Xcodec":
+        if self.codec_choice == "Xcodec":
             codes = codes.permute(0, 2, 1)  # [batch, codec_n_streams, time]
             audio = self.codec_model.decode(
                 codes
@@ -616,17 +475,9 @@ class DiscreteAudioIO(AbsIO):
         Returns:
             SSL codes tensor of shape [batch, time, ssl_n_streams]
         """
-        if self.ssl_choice == "ESPnet":
-            if data.size(1) > 1:
-                raise ValueError(
-                    "ESPnet-Hubert SSL model doesn't support multi-channel audio"
-                )
-            feats = self.ssl_model.inference_encode(data.squeeze(1), length)[0]
-            ssl_codes = self.km_model(feats)
-        else:
-            raise NotImplementedError(f"SSL choice '{self.ssl_choice}' not implemented")
-
-        return ssl_codes
+        raise NotImplementedError(
+            "The native SpeechLM engine does not provide an SSL tokenizer."
+        )
 
     def _codec_encode_batch(
         self, data: torch.Tensor, length: torch.Tensor
@@ -640,21 +491,7 @@ class DiscreteAudioIO(AbsIO):
         Returns:
             Codec codes tensor of shape [batch, time, codec_n_streams]
         """
-        if self.codec_choice == "ESPnet":
-            if data.size(1) > 1:
-                raise ValueError(
-                    "ESPnet codec model doesn't support multi-channel audio"
-                )
-
-            # Trim audio to actual lengths to avoid encoding padding
-            max_len = int(length.max().item())
-            data_trimmed = data[:, :, :max_len]
-
-            codes = self.codec_model.encode(data_trimmed)
-            # Permute from [codec_n_streams, batch, time]
-            # to [batch, time, codec_n_streams]
-            codes = codes.permute(1, 2, 0)[:, :, : self.codec_n_streams]
-        elif self.codec_choice == "Xcodec":
+        if self.codec_choice == "Xcodec":
             max_len = int(length.max().item())
             data_trimmed = data[:, :, :max_len]
             with torch.autocast("cuda", dtype=data_trimmed.dtype):
@@ -829,8 +666,6 @@ class DiscreteAudioIO(AbsIO):
         worker_copy._modules = self._modules.copy()
         worker_copy.device = "cpu"
         worker_copy.codec_model = None
-        worker_copy.ssl_model = None
-        worker_copy.km_model = None
 
         return worker_copy
 

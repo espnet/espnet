@@ -1,4 +1,4 @@
-"""Tests for KmeansModel, DiscreteAudioIO, and ContinuousAudioIO."""
+"""Tests for DiscreteAudioIO and ContinuousAudioIO."""
 
 import types
 from unittest.mock import patch
@@ -10,49 +10,7 @@ import torch
 from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import (
     ContinuousAudioIO,
     DiscreteAudioIO,
-    KmeansModel,
 )
-
-
-# ---------------------------------------------------------------------------
-# KmeansModel tests
-# ---------------------------------------------------------------------------
-class TestKmeansModel:
-    def _make_km(self, centers):
-        """Build KmeansModel without joblib, using manual buffer registration."""
-        C_np = centers.T  # [D, K]
-        Cnorm_np = (C_np**2).sum(0, keepdims=True)
-        model = object.__new__(KmeansModel)
-        torch.nn.Module.__init__(model)
-        model.register_buffer("C", torch.from_numpy(C_np).float())
-        model.register_buffer("Cnorm", torch.from_numpy(Cnorm_np).float())
-        return model
-
-    def test_call_returns_correct_indices(self):
-        centers = np.array([[0.0, 0.0], [10.0, 10.0], [20.0, 20.0]])
-        km = self._make_km(centers)
-        x = torch.tensor([[0.1, 0.1], [9.9, 9.9], [19.5, 19.5]])
-        indices = km(x)
-        assert indices.tolist() == [[0], [1], [2]]
-
-    def test_call_rejects_non_tensor(self):
-        centers = np.array([[0.0], [1.0]])
-        km = self._make_km(centers)
-        with pytest.raises(TypeError):
-            km([0.5])
-
-    def test_output_shape(self):
-        centers = np.array([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]])
-        km = self._make_km(centers)
-        x = torch.randn(7, 3)
-        out = km(x)
-        assert out.shape == (7, 1)
-
-    def test_output_dtype(self):
-        centers = np.array([[0.0], [1.0]])
-        km = self._make_km(centers)
-        out = km(torch.tensor([[0.4]]))
-        assert out.dtype == torch.int64
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +24,7 @@ def ssl_only_io():
         patch.object(DiscreteAudioIO, "_init_ssl"),
         patch.object(DiscreteAudioIO, "_init_sanity_check"),
     ):
-        io = DiscreteAudioIO(ssl_choice="ESPnet", ssl_hf_model_tag="espnet/xeus")
+        io = DiscreteAudioIO(ssl_choice=None, ssl_hf_model_tag="espnet/xeus")
 
     io.codec_model = None
     io.codec_n_streams = 0
@@ -95,7 +53,7 @@ def codec_only_io():
         patch.object(DiscreteAudioIO, "_init_ssl"),
         patch.object(DiscreteAudioIO, "_init_sanity_check"),
     ):
-        io = DiscreteAudioIO(codec_choice="ESPnet", codec_hf_model_tag="mock/codec")
+        io = DiscreteAudioIO(codec_choice="Xcodec", codec_hf_model_tag="mock/codec")
 
     io.ssl_model = None
     io.km_model = None
@@ -125,9 +83,9 @@ def ssl_codec_io():
         patch.object(DiscreteAudioIO, "_init_sanity_check"),
     ):
         io = DiscreteAudioIO(
-            ssl_choice="ESPnet",
+            ssl_choice=None,
             ssl_hf_model_tag="espnet/xeus",
-            codec_choice="ESPnet",
+            codec_choice="Xcodec",
             codec_hf_model_tag="mock/codec",
             codec_max_token_per_frame=2,
         )
@@ -274,9 +232,9 @@ class TestDiscreteAudioIOStreamWeight:
             patch.object(DiscreteAudioIO, "_init_sanity_check"),
         ):
             io = DiscreteAudioIO(
-                ssl_choice="ESPnet",
+                ssl_choice=None,
                 ssl_hf_model_tag="espnet/xeus",
-                codec_choice="ESPnet",
+                codec_choice="Xcodec",
                 codec_hf_model_tag="m",
                 stream_weights=[0.5, 1.0, 0.8],
             )
@@ -303,7 +261,7 @@ class TestDiscreteAudioIOStreamWeight:
             patch.object(DiscreteAudioIO, "_init_sanity_check"),
         ):
             io = DiscreteAudioIO(
-                ssl_choice="ESPnet",
+                ssl_choice=None,
                 ssl_hf_model_tag="espnet/xeus",
                 stream_weights=[1.0, 2.0],  # wrong count for 1 stream
             )
@@ -330,7 +288,7 @@ class TestDiscreteAudioIOStreamWeight:
             patch.object(DiscreteAudioIO, "_init_sanity_check"),
         ):
             io = DiscreteAudioIO(
-                ssl_choice="ESPnet",
+                ssl_choice=None,
                 ssl_hf_model_tag="espnet/xeus",
                 stream_weights=[-1.0],
             )
@@ -362,9 +320,9 @@ class TestDiscreteAudioIOSanityCheck:
             patch.object(DiscreteAudioIO, "_init_sanity_check"),
         ):
             io = DiscreteAudioIO(
-                ssl_choice="ESPnet",
+                ssl_choice=None,
                 ssl_hf_model_tag="espnet/xeus",
-                codec_choice="ESPnet",
+                codec_choice="Xcodec",
                 codec_hf_model_tag="m",
             )
         io.ssl_model = None
@@ -390,9 +348,9 @@ class TestDiscreteAudioIOSanityCheck:
             patch.object(DiscreteAudioIO, "_init_sanity_check"),
         ):
             io = DiscreteAudioIO(
-                ssl_choice="ESPnet",
+                ssl_choice=None,
                 ssl_hf_model_tag="espnet/xeus",
-                codec_choice="ESPnet",
+                codec_choice="Xcodec",
                 codec_hf_model_tag="m",
             )
         io.ssl_model = None
