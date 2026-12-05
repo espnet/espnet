@@ -234,3 +234,45 @@ def test_data_node_can_have_multiple_training_children(tmp_path):
     assert (data_dir / "create_dataset.yaml").is_file()
     assert (children[0] / "train.yaml").is_file()
     assert (children[1] / "train.yaml").is_file()
+
+
+
+def test_child_null_does_not_erase_inherited_parent_value(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    inference = OmegaConf.create(
+        {
+            "inference_dir": "${exp_dir}/infer",
+            "dataset": {"test": [{"name": "test"}]},
+        }
+    )
+    infer_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"training": None, "inference": inference, "metrics": None},
+        {"exp_dir": str(train_dir)},
+    )
+    inference_dir = Path(infer_cfgs["infer"].inference_dir)
+    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+
+    metrics = OmegaConf.create(
+        {
+            "metrics_dir": "${inference_dir}/metrics",
+            "dataset": None,
+        }
+    )
+    resolved, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": metrics},
+        {"inference_dir": str(inference_dir)},
+    )
+
+    assert resolved["measure"].dataset.test[0].name == "test"
