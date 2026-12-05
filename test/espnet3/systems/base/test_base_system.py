@@ -205,6 +205,39 @@ def test_base_system_pack_model_reads_train_infer_and_measure_by_name(
     assert seen["publication_config"] is system.stage_configs["pack_model"]
 
 
+def test_base_system_pack_model_bundles_no_config_for_a_role_not_given(
+    tmp_path, monkeypatch
+):
+    """A run given no inference config must not bundle one made of training.
+
+    Every stage's resolved config carries the preceding stages' settings, so
+    `stage_configs["infer"]` exists even here. Bundling it would write the
+    training model into the `conf/inference.yaml` the bundle is loaded back
+    through.
+    """
+    train_cfg = OmegaConf.create(
+        {"exp_dir": str(tmp_path / "exp"), "model": {"_target_": "my.TrainModel"}}
+    )
+    publication_cfg = OmegaConf.create({"pack_model": {"out_dir": "./pack"}})
+    seen = {}
+
+    def fake_pack_model(
+        *, training_config, publication_config, inference_config, metrics_config
+    ):
+        seen["inference_config"] = inference_config
+        seen["metrics_config"] = metrics_config
+        return "packed"
+
+    monkeypatch.setattr(sysmod, "_pack_model", fake_pack_model)
+
+    system = BaseSystem(configs={"training": train_cfg, "publication": publication_cfg})
+
+    assert system.pack_model() == "packed"
+    assert system.stage_configs["infer"].model == train_cfg.model
+    assert seen["inference_config"] is None
+    assert seen["metrics_config"] is None
+
+
 def test_base_system_create_dataset_requires_dataset_config(tmp_path):
     train_cfg = OmegaConf.create({"exp_dir": str(tmp_path / "exp")})
     system = BaseSystem(configs={"training": train_cfg})

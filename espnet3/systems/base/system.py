@@ -427,11 +427,25 @@ class BaseSystem:
             ```
         """
         self._reject_stage_args("pack_model", args, kwargs)
+
+        def packed_config(stage: str, role: str) -> Optional[DictConfig]:
+            """Return a stage's config only when its role was supplied.
+
+            Every stage's resolved config carries the preceding stages'
+            settings, so `stage_configs["infer"]` exists even for a run given
+            only a training and a publication config. Bundling that would
+            write the training model into the `conf/inference.yaml` the
+            bundle is loaded back through.
+            """
+            if getattr(self, f"{role}_config", None) is None:
+                return None
+            return self.stage_configs.get(stage)
+
         return _pack_model(
             training_config=self.stage_configs.get("train"),
             publication_config=self.stage_configs.get("pack_model"),
-            inference_config=self.stage_configs.get("infer"),
-            metrics_config=self.stage_configs.get("measure"),
+            inference_config=packed_config("infer", "inference"),
+            metrics_config=packed_config("measure", "metrics"),
         )
 
     def upload_model(self, *args, **kwargs):
