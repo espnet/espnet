@@ -18,7 +18,7 @@ class StageSpec:
             one, each naming an ``*_config`` constructor argument the
             system takes (``"training"`` -> ``training_config``). A
             system's full set of roles is derived from its ``stages``
-            (see :func:`list_roles`); there is no separate, fixed role list.
+            (see :func:`roles`); there is no separate, fixed role list.
         log_dir: A dotted key inside the first provided role's config
             whose value is the stage's log directory (e.g. ``"exp_dir"``,
             ``"pack.out_dir"``); ``None`` falls back to the system's own
@@ -34,7 +34,6 @@ class StageSpec:
     name: str
     config: str | tuple[str, ...]
     log_dir: str | None = None
-    dir_aliases: tuple[str, ...] = ()
 
 
 def resolve_config_roles(config: str | tuple[str, ...]) -> tuple[str, ...]:
@@ -181,19 +180,19 @@ def check_stage_contract(cls: type) -> None:
             )
 
 
-def list_stage_names(system_cls: type) -> list[str]:
+def stage_names(system_cls: type) -> list[str]:
     """Return ``system_cls``'s stage names, in declared order.
 
     Examples:
         >>> class ExampleSystem:
         ...     stages = (StageSpec(name="train", config="training"),)
-        >>> list_stage_names(ExampleSystem)
+        >>> stage_names(ExampleSystem)
         ['train']
     """
     return [s.name for s in system_cls.stages]
 
 
-def list_roles(system_cls: type) -> tuple[str, ...]:
+def roles(system_cls: type) -> tuple[str, ...]:
     """Return ``system_cls``'s config roles, in stage order, without duplicates.
 
     Derived from each declared stage's :attr:`StageSpec.config` - there is
@@ -207,7 +206,7 @@ def list_roles(system_cls: type) -> tuple[str, ...]:
         ...         StageSpec(name="infer", config="inference"),
         ...         StageSpec(name="measure", config="inference"),
         ...     )
-        >>> list_roles(ExampleSystem)
+        >>> roles(ExampleSystem)
         ('training', 'inference')
     """
     seen: dict[str, None] = {}
@@ -217,7 +216,7 @@ def list_roles(system_cls: type) -> tuple[str, ...]:
     return tuple(seen)
 
 
-def find_stage_spec(system_cls: type, name: str) -> StageSpec:
+def stage_spec(system_cls: type, name: str) -> StageSpec:
     """Return the declared :class:`StageSpec` named ``name`` on ``system_cls``.
 
     Raises:
@@ -228,7 +227,7 @@ def find_stage_spec(system_cls: type, name: str) -> StageSpec:
         ...     stages = (
         ...         StageSpec(name="train", config="training", log_dir="exp_dir"),
         ...     )
-        >>> find_stage_spec(ExampleSystem, "train").config
+        >>> stage_spec(ExampleSystem, "train").config
         'training'
     """
     for spec in system_cls.stages:
@@ -236,7 +235,7 @@ def find_stage_spec(system_cls: type, name: str) -> StageSpec:
             return spec
     raise StageContractError(
         f"{system_cls.__name__} has no stage {name!r}; declared stages are "
-        f"{list_stage_names(system_cls)}"
+        f"{stage_names(system_cls)}"
     )
 
 
@@ -271,39 +270,9 @@ def resolve_stage_log_dir(config: Any, spec: StageSpec) -> Path | None:
 
 
 def check_requested_stages(
-    system_cls: type,
-    requested: Sequence[str],
-    provided: Mapping[str, Any],
-    *,
-    exp_dir: Any | None = None,
+    system_cls: type, requested: Sequence[str], provided: Mapping[str, Any]
 ) -> None:
-    """Raise unless each requested stage is declared and can get a config.
-
-    Checked once, right after ``resolve_stages`` expands the requested
-    stage list, before any config is loaded.
-
-    Args:
-        system_cls: The system class the stages are requested against.
-        requested: The resolved stage names (``resolve_stages``'s output).
-        provided: Config role -> the config passed for that role (or
-            ``None``/absent when not given), e.g. ``{"training": cfg,
-            "inference": None}``.
-        exp_dir: The experiment directory, when given. A stage whose role
-            config is missing is not an error when ``exp_dir`` is given:
-            it may inherit that role from an earlier run's baked config
-            instead; a config missing there too surfaces later, from
-            config inheritance, not from this check.
-
-    Raises:
-        StageContractError: A requested name is not declared, or (only
-            when ``exp_dir`` is not given) a declared stage's config role
-            was not given either.
-
-    Examples:
-        >>> class ExampleSystem:
-        ...     stages = (StageSpec(name="train", config="training"),)
-        >>> check_requested_stages(ExampleSystem, ["train"], {"training": object()})
-    """
+    """Raise unless each requested stage is declared and its config is given."""
     names = {s.name: s for s in system_cls.stages}
     unknown = [s for s in requested if s not in names]
     if unknown:
@@ -311,91 +280,35 @@ def check_requested_stages(
             f"{system_cls.__name__} has no stage {unknown}; declared stages "
             f"are {list(names)}"
         )
-    if exp_dir is not None:
-        return
     missing = [
-        (s, role)
-        for s in requested
-        for role in resolve_config_roles(names[s].config)
+        (stage, role)
+        for stage in requested
+        for role in resolve_config_roles(names[stage].config)
         if provided.get(role) is None
     ]
     if missing:
-        lines = "\n".join(f"  - {s} runs on the {role} config" for s, role in missing)
+        lines = "\n".join(
+            f"  - {stage} runs on the {role} config" for stage, role in missing
+        )
         raise StageContractError(
-            f"config not provided for requested stage(s) (pass --exp_dir to "
-            f"inherit from an earlier run instead):\n{lines}"
+            f"config not provided for requested stage(s):\n{lines}"
         )
 
-
-def generate_stage_flag_mapping(
-    stage_specs,
-) -> dict[str, str]:
-    """Return a mapping from CLI flag names to their canonical config key.
-
-    For every stage with a valid ``log_dir``, computes the CLI flag names
-    (the canonical ``log_dir`` key itself, plus any ``dir_aliases``) and
-    maps each one to the single canonical config key it writes to. Multiple
-    stages may declare the same canonical key; their flag names are simply
-    merged, since they all write to the same place.
-
-    Args:
-        stage_specs: All declared stages of one or more systems.
-
-    Returns:
-        A dict mapping each unique CLI flag name to the single canonical
-        config key (``StageSpec.log_dir``) it writes to. A canonical key and
-        its aliases all map to the SAME canonical key string - callers must
-        use this value (not the flag name) as the config key/argparse
-        destination, so an alias and its canonical name always write to the
-        same place.
-
-    Raises:
-        StageContractError: A flag name would be derived from two different
-            canonical keys.
-    """
-    flag_name_to_canonical: dict[str, str] = {}
-
+def generate_stage_flag_mapping(stage_specs) -> dict[str, str]:
+    """Map each stage-directory CLI flag name to its config key."""
+    mapping: dict[str, str] = {}
     for spec in stage_specs:
         if spec.log_dir is None:
             continue
-
-        canonical_key = spec.log_dir
-        location_keys = list(spec.dir_aliases) + [canonical_key]
-
-        for key in location_keys:
-            flag_name = key.replace(".", "_")
-
-            if flag_name in flag_name_to_canonical:
-                existing_canonical = flag_name_to_canonical[flag_name]
-                if existing_canonical != canonical_key:
-                    raise StageContractError(
-                        f"CLI flag name collision: flag {flag_name!r} "
-                        "would be derived from "
-                        f"both canonical key {canonical_key!r} "
-                        f"(via StageSpec name={spec.name!r}) "
-                        f"and already-defined canonical key {existing_canonical!r}"
-                    )
-            else:
-                flag_name_to_canonical[flag_name] = canonical_key
-
-    return flag_name_to_canonical
-
-
-# Backward-compatible names used by existing ESPnet3 callers.
-def stage_names(system_cls: type) -> list[str]:
-    """Backward-compatible alias of :func:`list_stage_names`."""
-    return list_stage_names(system_cls)
-
-
-def roles(system_cls: type) -> tuple[str, ...]:
-    """Backward-compatible alias of :func:`list_roles`."""
-    return list_roles(system_cls)
-
-
-def stage_spec(system_cls: type, name: str) -> StageSpec:
-    """Backward-compatible alias of :func:`find_stage_spec`."""
-    return find_stage_spec(system_cls, name)
-
+        flag_name = spec.log_dir.replace(".", "_")
+        existing = mapping.get(flag_name)
+        if existing is not None and existing != spec.log_dir:
+            raise StageContractError(
+                f"CLI flag name collision: {flag_name!r} maps to both "
+                f"{existing!r} and {spec.log_dir!r}"
+            )
+        mapping[flag_name] = spec.log_dir
+    return mapping
 
 def stage_log_dir(system: Any, name: str) -> Path:
     """Return the directory that identifies one concrete stage instance.
@@ -405,7 +318,7 @@ def stage_log_dir(system: Any, name: str) -> Path:
     metric trials live in sibling directories and keep independent snapshots.
     Legacy role attributes remain a fallback for direct system construction.
     """
-    spec = find_stage_spec(type(system), name)
+    spec = stage_spec(type(system), name)
     stage_configs = getattr(system, "stage_configs", None)
     if stage_configs and name in stage_configs:
         directory = resolve_stage_log_dir(stage_configs[name], spec)
@@ -426,11 +339,9 @@ __all__ = [
     "StageSpec",
     "check_requested_stages",
     "check_stage_contract",
-    "resolve_config_roles",
-    "list_roles",
-    "resolve_stage_log_dir",
-    "list_stage_names",
     "generate_stage_flag_mapping",
+    "resolve_config_roles",
+    "resolve_stage_log_dir",
     "roles",
     "stage_log_dir",
     "stage_names",
