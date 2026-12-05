@@ -116,6 +116,45 @@ def test_completed_training_cannot_be_reopened_even_with_ckpt_path(tmp_path):
         )
 
 
+def test_completed_upload_can_rerun_only_when_update_is_explicit(tmp_path):
+    node = tmp_path / "publication"
+    config = OmegaConf.create(
+        {
+            "pack_model": {"meta_dir": str(node)},
+            "upload_model": {"update": true},
+        }
+    )
+    _write_snapshot(node, "upload_model", config)
+    (node / "upload_model.done").write_text("done\n", encoding="utf-8")
+
+    _guard_existing_stage_node(
+        stage="upload_model",
+        log_dir=node,
+        config=config,
+        rank=0,
+    )
+
+
+def test_completed_upload_without_update_remains_immutable(tmp_path):
+    node = tmp_path / "publication"
+    config = OmegaConf.create(
+        {
+            "pack_model": {"meta_dir": str(node)},
+            "upload_model": {"update": false},
+        }
+    )
+    _write_snapshot(node, "upload_model", config)
+    (node / "upload_model.done").write_text("done\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="completed stage node"):
+        _guard_existing_stage_node(
+            stage="upload_model",
+            log_dir=node,
+            config=config,
+            rank=0,
+        )
+
+
 def test_completion_marker_is_written_only_after_success(tmp_path):
     node = tmp_path / "measure"
     _mark_stage_complete("measure", node, rank=0)
