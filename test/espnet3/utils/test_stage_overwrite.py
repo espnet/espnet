@@ -121,7 +121,7 @@ def test_completed_upload_can_rerun_only_when_update_is_explicit(tmp_path):
     config = OmegaConf.create(
         {
             "pack_model": {"meta_dir": str(node)},
-            "upload_model": {"update": true},
+            "upload_model": {"update": True},
         }
     )
     _write_snapshot(node, "upload_model", config)
@@ -140,7 +140,7 @@ def test_completed_upload_without_update_remains_immutable(tmp_path):
     config = OmegaConf.create(
         {
             "pack_model": {"meta_dir": str(node)},
-            "upload_model": {"update": false},
+            "upload_model": {"update": False},
         }
     )
     _write_snapshot(node, "upload_model", config)

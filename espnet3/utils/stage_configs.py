@@ -291,23 +291,45 @@ def resolve_stage_configs(
 
     for index, spec in enumerate(specs):
         # A role such as "training" is reused by create_dataset,
-        # train_tokenizer, collect_stats and train. Their snapshots are full
-        # resolved configs, so cumulatively merging all of them would leak
-        # stale keys from an early data-stage experiment into a later training
-        # variant. For each identical role-set, inherit only its latest
-        # preceding stage instance.
+        # train_tokenizer, collect_stats and train. When the current stage has
+        # its own config, full snapshots from earlier stages with that same
+        # role must not leak stale model-specific keys into the new variant.
+        # Keep only those predecessors' stage-directory keys as provenance.
+        current_role_key = tuple(resolve_config_roles(spec.config))
+        has_own_config = own[spec.name] is not None
+
         latest_for_roles = {}
         for previous_index, previous_spec in enumerate(specs[:index]):
             role_key = tuple(resolve_config_roles(previous_spec.config))
+            if has_own_config and role_key == current_role_key:
+                continue
             if selected[previous_spec.name] is not None:
                 latest_for_roles[role_key] = previous_index
 
         running = {}
         for previous_index, previous_spec in enumerate(specs[:index]):
             role_key = tuple(resolve_config_roles(previous_spec.config))
+            contribution = selected[previous_spec.name]
+
+            if has_own_config and role_key == current_role_key:
+                if contribution is not None and previous_spec.log_dir:
+                    value = OmegaConf.select(contribution, previous_spec.log_dir)
+                    if value is not None:
+                        directory_only = OmegaConf.create({})
+                        OmegaConf.update(
+                            directory_only,
+                            previous_spec.log_dir,
+                            value,
+                            merge=False,
+                        )
+                        _merge_top_level(
+                            running,
+                            OmegaConf.to_container(directory_only, resolve=False),
+                        )
+                continue
+
             if latest_for_roles.get(role_key) != previous_index:
                 continue
-            contribution = selected[previous_spec.name]
             if contribution is not None:
                 _merge_top_level(
                     running, OmegaConf.to_container(contribution, resolve=False)

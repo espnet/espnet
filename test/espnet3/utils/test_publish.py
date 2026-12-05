@@ -545,6 +545,37 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     assert 'result = model({"speech": "speech.wav"})' in readme
 
 
+def test_pack_model_excludes_publication_metadata_under_exp_dir(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    meta_dir = exp_dir / ".publication" / "pub_a"
+    meta_dir.mkdir(parents=True)
+    (meta_dir / "pack_model.yaml").write_text("private: metadata\n", encoding="utf-8")
+    (exp_dir / "model.ckpt").write_text("model\n", encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "meta_dir": str(meta_dir),
+                "out_dir": str(tmp_path / "model_pack"),
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (result / "exp" / "model.ckpt").is_file()
+    assert not (result / "exp" / ".publication").exists()
+
+
 def test_pack_model_keeps_primary_and_additional_selected_results(tmp_path):
     recipe_dir = tmp_path
     exp_dir = recipe_dir / "exp"

@@ -236,6 +236,93 @@ def test_data_node_can_have_multiple_training_children(tmp_path):
     assert (children[1] / "train.yaml").is_file()
 
 
+class _AdjacentTrainingSystem:
+    stages = (
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+    )
+
+
+def test_adjacent_same_role_stage_does_not_leak_full_parent_snapshot(tmp_path):
+    data_dir = tmp_path / "data_v1"
+    bootstrap = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(data_dir / "exp" / "bootstrap"),
+            "bootstrap_only": "must_not_leak",
+        }
+    )
+    data_cfgs, _, _ = resolve_stage_configs(
+        _AdjacentTrainingSystem,
+        ["create_dataset"],
+        {"training": bootstrap},
+        {},
+    )
+    snapshot_config(data_dir, "create_dataset", data_cfgs["create_dataset"])
+
+    train = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(data_dir / "exp" / "training_b"),
+            "training_only": "fresh",
+        }
+    )
+    resolved, _, _ = resolve_stage_configs(
+        _AdjacentTrainingSystem,
+        ["train"],
+        {"training": train},
+        {"data_dir": str(data_dir)},
+    )
+
+    assert resolved["train"].data_dir == str(data_dir)
+    assert resolved["train"].training_only == "fresh"
+    assert "bootstrap_only" not in resolved["train"]
+
+
+class _StatsTrainingSystem:
+    stages = (
+        StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+    )
+
+
+def test_reused_stats_dir_does_not_leak_previous_training_variant(tmp_path):
+    stats_dir = tmp_path / "stats"
+    training_a = OmegaConf.create(
+        {
+            "stats_dir": str(stats_dir),
+            "exp_dir": str(tmp_path / "exp" / "training_a"),
+            "training_a_only": "must_not_leak",
+        }
+    )
+    stats_cfgs, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem,
+        ["collect_stats"],
+        {"training": training_a},
+        {},
+    )
+    snapshot_config(stats_dir, "collect_stats", stats_cfgs["collect_stats"])
+
+    training_b = OmegaConf.create(
+        {
+            "stats_dir": str(stats_dir),
+            "exp_dir": str(tmp_path / "exp" / "training_b"),
+            "training_b_only": "fresh",
+        }
+    )
+    resolved, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem,
+        ["train"],
+        {"training": training_b},
+        {"stats_dir": str(stats_dir)},
+    )
+
+    assert resolved["train"].stats_dir == str(stats_dir)
+    assert resolved["train"].exp_dir == str(tmp_path / "exp" / "training_b")
+    assert resolved["train"].training_b_only == "fresh"
+    assert "training_a_only" not in resolved["train"]
+
+
 def test_child_null_does_not_erase_inherited_parent_value(tmp_path):
     train_dir = tmp_path / "train"
     train_cfgs, _, _ = resolve_stage_configs(

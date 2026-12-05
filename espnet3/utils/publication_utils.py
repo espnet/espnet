@@ -631,8 +631,23 @@ def pack_model(
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
-    # Build the ignore filter from config excludes
+    # Build the ignore filter from config excludes. Publication metadata is
+    # control/provenance state, not a model artifact, so never copy its root
+    # back into a bundle when meta_dir lives under exp_dir.
     excludes = [out_dir.name, "__pycache__"]
+    meta_dir_value = getattr(pack_cfg, "meta_dir", None)
+    if meta_dir_value:
+        meta_dir = Path(meta_dir_value)
+        if not meta_dir.is_absolute():
+            meta_dir = recipe_root / meta_dir
+        try:
+            meta_relative = meta_dir.resolve().relative_to(exp_dir)
+        except ValueError:
+            pass
+        else:
+            if meta_relative.parts:
+                excludes.append(meta_relative.parts[0])
+
     exclude_cfg = getattr(pack_cfg, "exclude", None)
     if exclude_cfg:
         excludes += (
