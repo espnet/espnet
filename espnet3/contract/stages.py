@@ -63,30 +63,30 @@ def _validate_config_roles(
             non-empty identifier.
     """
     if isinstance(config, str):
-        config_roles_: tuple[str, ...] = (config,)
+        config_roles: tuple[str, ...] = (config,)
     elif isinstance(config, tuple) and all(isinstance(c, str) for c in config):
-        config_roles_ = config
+        config_roles = config
     else:
         raise StageContractError(
             f"{cls_name} stage {stage_name!r}: config must be a str or "
             f"tuple[str, ...], not {config!r}"
         )
-    if not config_roles_:
+    if not config_roles:
         raise StageContractError(
             f"{cls_name} stage {stage_name!r}: config must declare at least " "one role"
         )
-    if len(set(config_roles_)) != len(config_roles_):
+    if len(set(config_roles)) != len(config_roles):
         raise StageContractError(
             f"{cls_name} stage {stage_name!r}: config declares duplicate "
             f"role(s): {config!r}"
         )
-    for role in config_roles_:
+    for role in config_roles:
         if not role.isidentifier():
             raise StageContractError(
                 f"{cls_name} stage {stage_name!r}: config role must be a "
                 f"non-empty identifier, not {role!r}"
             )
-    return config_roles_
+    return config_roles
 
 
 class StageContractError(ValueError):
