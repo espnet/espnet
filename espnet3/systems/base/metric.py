@@ -29,7 +29,9 @@ def _resolve_test_sets(metrics_config: DictConfig) -> list[str]:
         return [t.name for t in test_config]
 
     inference_dir = Path(metrics_config.inference_dir)
-    metrics_dir = Path(metrics_config.metrics_dir) if metrics_config.get("metrics_dir") else None
+    metrics_dir = (
+        Path(metrics_config.metrics_dir) if metrics_config.get("metrics_dir") else None
+    )
 
     def is_test_set_directory(entry: Path) -> bool:
         if not entry.is_dir() or entry.name.startswith("."):
