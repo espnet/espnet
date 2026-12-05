@@ -214,14 +214,14 @@ class BaseSystem:
             )
 
     @staticmethod
-    def _require(config, key: str, message: str):
+    def _get_required_config(config, key: str, error_message: str):
         """Return ``config[key]``, raising ``RuntimeError`` when missing.
 
         Args:
             config: Dict-like config (e.g. ``DictConfig``) to read from.
                 ``None`` is treated the same as a missing key.
             key: Field name to extract.
-            message: Message for the ``RuntimeError`` raised when the
+            error_message: Message for the ``RuntimeError`` raised when the
                 field is absent or ``None``. By convention, names the
                 stage and the key (e.g. ``"infer: the stage config has
                 no inference_dir; ..."``), not the config role.
@@ -235,12 +235,13 @@ class BaseSystem:
 
         Examples:
             >>> from omegaconf import OmegaConf
-            >>> BaseSystem._require(OmegaConf.create({"a": 1}), "a", "need a")
+            >>> config = OmegaConf.create({"a": 1})
+            >>> BaseSystem._get_required_config(config, "a", "need a")
             1
         """
         value = config.get(key, None) if config is not None else None
         if value is None:
-            raise RuntimeError(message)
+            raise RuntimeError(error_message)
         return value
 
     # ---------------------------------------------------------
@@ -388,7 +389,7 @@ class BaseSystem:
         """
         self._reject_stage_args("infer", args, kwargs)
         config = self.stage_configs["infer"]
-        self._require(
+        self._get_required_config(
             config,
             "inference_dir",
             "infer: the stage config has no inference_dir; set it in "
@@ -415,7 +416,7 @@ class BaseSystem:
         """
         self._reject_stage_args("measure", args, kwargs)
         config = self.stage_configs["measure"]
-        self._require(
+        self._get_required_config(
             config,
             "inference_dir",
             "measure: the stage config has no inference_dir; pass "

@@ -21,18 +21,19 @@ def test_base_system_rejects_args(tmp_path):
 
 def test_base_system_require_returns_value():
     config = OmegaConf.create({"save_path": "data/out"})
-    assert BaseSystem._require(config, "save_path", "msg") == "data/out"
+    value = BaseSystem._get_required_config(config, "save_path", "msg")
+    assert value == "data/out"
 
 
 def test_base_system_require_raises_on_missing_key():
     config = OmegaConf.create({"other": 1})
     with pytest.raises(RuntimeError, match="save_path must be set"):
-        BaseSystem._require(config, "save_path", "save_path must be set")
+        BaseSystem._get_required_config(config, "save_path", "save_path must be set")
 
 
 def test_base_system_require_raises_on_none_config():
     with pytest.raises(RuntimeError, match="section must be set"):
-        BaseSystem._require(None, "section", "section must be set")
+        BaseSystem._get_required_config(None, "section", "section must be set")
 
 
 def test_base_system_builds_stage_configs_from_configs_kwarg(tmp_path):

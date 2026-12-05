@@ -18,7 +18,7 @@ class StageSpec:
             one, each naming an ``*_config`` constructor argument the
             system takes (``"training"`` -> ``training_config``). A
             system's full set of roles is derived from its ``stages``
-            (see :func:`list_roles`); there is no separate, fixed role list.
+            (see :func:`roles`); there is no separate, fixed role list.
         log_dir: A dotted key inside the first provided role's config
             whose value is the stage's log directory (e.g. ``"exp_dir"``,
             ``"pack.out_dir"``); ``None`` falls back to the system's own
@@ -181,19 +181,19 @@ def check_stage_contract(cls: type) -> None:
             )
 
 
-def list_stage_names(system_cls: type) -> list[str]:
+def stage_names(system_cls: type) -> list[str]:
     """Return ``system_cls``'s stage names, in declared order.
 
     Examples:
         >>> class ExampleSystem:
         ...     stages = (StageSpec(name="train", config="training"),)
-        >>> list_stage_names(ExampleSystem)
+        >>> stage_names(ExampleSystem)
         ['train']
     """
     return [s.name for s in system_cls.stages]
 
 
-def list_roles(system_cls: type) -> tuple[str, ...]:
+def roles(system_cls: type) -> tuple[str, ...]:
     """Return ``system_cls``'s config roles, in stage order, without duplicates.
 
     Derived from each declared stage's :attr:`StageSpec.config` - there is
@@ -207,7 +207,7 @@ def list_roles(system_cls: type) -> tuple[str, ...]:
         ...         StageSpec(name="infer", config="inference"),
         ...         StageSpec(name="measure", config="inference"),
         ...     )
-        >>> list_roles(ExampleSystem)
+        >>> roles(ExampleSystem)
         ('training', 'inference')
     """
     seen: dict[str, None] = {}
@@ -217,7 +217,7 @@ def list_roles(system_cls: type) -> tuple[str, ...]:
     return tuple(seen)
 
 
-def find_stage_spec(system_cls: type, name: str) -> StageSpec:
+def stage_spec(system_cls: type, name: str) -> StageSpec:
     """Return the declared :class:`StageSpec` named ``name`` on ``system_cls``.
 
     Raises:
@@ -228,7 +228,7 @@ def find_stage_spec(system_cls: type, name: str) -> StageSpec:
         ...     stages = (
         ...         StageSpec(name="train", config="training", log_dir="exp_dir"),
         ...     )
-        >>> find_stage_spec(ExampleSystem, "train").config
+        >>> stage_spec(ExampleSystem, "train").config
         'training'
     """
     for spec in system_cls.stages:
@@ -236,7 +236,7 @@ def find_stage_spec(system_cls: type, name: str) -> StageSpec:
             return spec
     raise StageContractError(
         f"{system_cls.__name__} has no stage {name!r}; declared stages are "
-        f"{list_stage_names(system_cls)}"
+        f"{stage_names(system_cls)}"
     )
 
 
@@ -387,8 +387,8 @@ __all__ = [
     "check_requested_stages",
     "check_stage_contract",
     "resolve_config_roles",
-    "list_roles",
+    "roles",
     "resolve_stage_log_dir",
-    "list_stage_names",
+    "stage_names",
     "generate_stage_flag_mapping",
 ]

@@ -9,8 +9,8 @@ from typing import Sequence
 
 from espnet3.contract.stages import (
     generate_stage_flag_mapping,
-    list_roles,
-    list_stage_names,
+    roles,
+    stage_names,
 )
 from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.logging_utils import configure_logging
@@ -28,7 +28,7 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
 
     Returns:
         A parser with ``--stages``, one ``--<role>_config`` per
-        :func:`~espnet3.contract.stages.list_roles` of
+        :func:`~espnet3.contract.stages.roles` of
         ``system_cls``, ``--exp_dir``, ``--dry_run``, ``--write_requirements``,
         and per-stage directory flags derived from each stage's ``log_dir`` key.
 
@@ -41,7 +41,7 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
     """
     from espnet3.utils.stage_cli import add_stage_flags
 
-    names = list_stage_names(system_cls)
+    names = stage_names(system_cls)
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--stages",
@@ -50,7 +50,7 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
         default=names,
         help="Which stages to run. Multiple values allowed.",
     )
-    for role in list_roles(system_cls):
+    for role in roles(system_cls):
         parser.add_argument(
             f"--{role}_config",
             default=None,
@@ -148,9 +148,9 @@ def launch(
     """
     parser = parser or build_parser(system_cls)
     args = parser.parse_args(argv)
-    names = list_stage_names(system_cls)
+    names = stage_names(system_cls)
     stages_to_run = resolve_stages(args.stages, names)
-    system_roles = list_roles(system_cls)
+    system_roles = roles(system_cls)
     cli_paths = {role: getattr(args, f"{role}_config") for role in system_roles}
 
     package = conf_package or default_conf_package(system_cls)

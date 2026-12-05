@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, List, Sequence
 
-from espnet3.contract.stages import find_stage_spec, resolve_stage_log_dir
+from espnet3.contract.stages import resolve_stage_log_dir, stage_spec
 from espnet3.utils.logging_utils import (
     log_stage,
     log_stage_metadata,
@@ -119,7 +119,7 @@ def run_stages(
                 log.info("[DRY RUN] would run stage: %s", stage)
                 continue
 
-            spec = find_stage_spec(type(system), stage)
+            spec = stage_spec(type(system), stage)
             log_dir = (
                 resolve_stage_log_dir(config, spec)
                 or system.exp_dir
