@@ -91,8 +91,7 @@ MAX_HOURS_PER_LANG = {
 # provenance sheet decided by Shinji; the conf/data_v2_2_clean*.conf files still
 # exclude some of them. A corpus not listed here enters training only with an
 # ALLOW sheet decided by Shinji (Shinji 2026-12-05).
-ESTABLISHED = frozenset(
-    """
+ESTABLISHED = frozenset("""
     adl_ambient aishell3 avp babycry basque_parliament bcn_night bcp berst birdvox
     bsd10k bsd10k_quiet bsd35k_cs bsd35k_cs_quiet cavemove chime3_background
     clarity_speech commonlanguage commonvoice coughvid crowdioset
@@ -105,8 +104,7 @@ ESTABLISHED = frozenset(
     rixvox2 ruls samromur samromur_children simsamu slakh2100 speech_commands
     speech_commands_background starss23 stortinget_ssc synth_lownoise
     vocal_imitation vocalsketch voices voxpopuli_en waxal
-    """.split()
-)
+    """.split())
 
 # Directory of the provenance sheets (<name>.json of data-provenance-check).
 SHEETS_ENV = "VAD_PROVENANCE_SHEETS"
