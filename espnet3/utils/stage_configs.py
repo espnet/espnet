@@ -163,7 +163,9 @@ def _discover_snapshots(
         discovered = False
         running = {}
         for spec_index, spec in enumerate(specs):
-            source = loaded.get(spec.name) or own[spec.name]
+            source = loaded.get(spec.name)
+            if source is None:
+                source = own[spec.name]
             if source is not None:
                 _merge_top_level(running, OmegaConf.to_container(source, resolve=False))
             partial = OmegaConf.create(running)
