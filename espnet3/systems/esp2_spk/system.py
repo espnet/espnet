@@ -26,11 +26,11 @@ class ESP2SPKSystem(BaseSystem):
         StageSpec(
             name="pack_model",
             config=("training", "publication"),
-            log_dir="pack_model.out_dir",
+            log_dir="pack_model.meta_dir",
         ),
         StageSpec(
             name="upload_model",
             config="publication",
-            log_dir="pack_model.out_dir",
+            log_dir="pack_model.meta_dir",
         ),
     )
