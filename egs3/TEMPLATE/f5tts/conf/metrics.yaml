@@ -64,6 +64,10 @@
 #                   SIM still requires running the official scorer externally.
 #
 #
+# This System declares no metric of its own: scoring is entirely
+# espnet3.components.metrics.versa.VersaMetric, so there is no
+# espnet3/systems/f5tts/metrics/ package to go with it.
+#
 # `infer` writes only what the model produced (`wav.scp`). The two scoring
 # references are columns of the test set, read as `dataset:<column>`:
 # `ref_wav_path`, the path of the prompt the sample was synthesized from, so
