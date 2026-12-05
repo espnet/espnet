@@ -2,9 +2,7 @@
 
 import argparse
 
-import pytest
-
-from espnet3.contract.stages import StageContractError, StageSpec
+from espnet3.contract.stages import StageSpec
 from espnet3.utils.stage_cli import add_stage_flags
 
 # ---------------------------------------------------------------------------
