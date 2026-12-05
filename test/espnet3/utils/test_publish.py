@@ -1738,3 +1738,40 @@ def test_creator_does_not_fall_back_to_the_account_name(monkeypatch):
     monkeypatch.setenv("USER", "jdoe")
     monkeypatch.setenv("USERNAME", "jdoe")
     assert _infer_creator(OmegaConf.create({}), None) == ""
+
+
+def test_pack_model_leaves_stage_snapshots_out_of_the_bundle(tmp_path):
+    """A `<stage>_resolved.yaml` belongs to the checkout that made it.
+
+    Each executed stage writes one into its own log directory, with every
+    path resolved on that machine. `pack_model` copies `exp_dir` wholesale,
+    so without this the bundle would publish the packer's absolute paths.
+    The configs under `conf/` carry the same settings, rewritten to
+    bundle-relative paths.
+    """
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+    (exp_dir / "last.ckpt").write_text("ckpt", encoding="utf-8")
+    (exp_dir / "train_resolved.yaml").write_text(
+        f"exp_dir: {exp_dir}\nrecipe_dir: {recipe_dir}\n", encoding="utf-8"
+    )
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {"pack_model": {"out_dir": str(out_dir), "allow_overwrite": True}}
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (result / "exp" / "last.ckpt").exists()
+    assert not (result / "exp" / "train_resolved.yaml").exists()
+    packed = [path for path in result.rglob("*") if path.is_file()]
+    assert packed, "nothing was packed"
+    for path in packed:
+        assert str(recipe_dir) not in path.read_text(encoding="utf-8", errors="ignore")

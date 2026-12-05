@@ -610,8 +610,12 @@ def pack_model(
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
-    # Build the ignore filter from config excludes
-    excludes = [out_dir.name, "__pycache__"]
+    # Build the ignore filter from config excludes. A <stage>_resolved.yaml
+    # records what one run resolved on the machine that made it, every path
+    # included, so it belongs to that checkout rather than to a bundle: the
+    # configs written into conf/ below are what a reader needs, and those are
+    # rewritten to bundle-relative paths on the way in.
+    excludes = [out_dir.name, "__pycache__", "*_resolved.yaml"]
     exclude_cfg = getattr(pack_cfg, "exclude", None)
     if exclude_cfg:
         excludes += (
