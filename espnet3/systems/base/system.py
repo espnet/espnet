@@ -24,7 +24,7 @@ from espnet3.systems.base.metric import measure
 from espnet3.systems.base.training import collect_stats, train
 from espnet3.utils.publication_utils import pack_model as _pack_model
 from espnet3.utils.publication_utils import upload_model as _upload_model
-from espnet3.utils.stage_configs import build_stage_configs
+from espnet3.utils.stage_configs import resolve_stage_configs
 
 logger = logging.getLogger(__name__)
 
@@ -216,8 +216,16 @@ class BaseSystem:
         self._default_log_dir = self.exp_dir or (Path.cwd() / "logs")
 
         if resolved_configs is None:
-            self.stage_configs, self.own_keys = build_stage_configs(
-                type(self), configs, exp_dir=self.exp_dir, upto=stages_to_run
+            requested = (
+                list(stages_to_run)
+                if stages_to_run is not None
+                else [stage.name for stage in type(self).stages]
+            )
+            self.stage_configs, self.own_keys, _ = resolve_stage_configs(
+                type(self),
+                requested,
+                configs,
+                {"exp_dir": str(self.exp_dir)} if self.exp_dir is not None else {},
             )
         else:
             self.stage_configs = stage_configs
