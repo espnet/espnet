@@ -31,6 +31,8 @@
 #
 # Include recipe `src` and `dataset` when the packed model needs local code.
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
   # Optional publication selection. Entries are metrics run directories or
