@@ -15,16 +15,7 @@ from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import Abs
 
 
 class DiscreteAudioIO(AbsIO):
-    """Discrete audio I/O using combined codec and SSL tokenizers.
-
-    This class handles audio encoding/decoding using both:
-    1. Codec tokens (acoustic/low-level features) from neural audio codecs
-    2. SSL tokens (semantic/high-level features) from self-supervised models
-
-    The tokens from both tokenizers are concatenated frame-by-frame to create
-    a multi-stream representation where semantic and acoustic information
-    are aligned temporally.
-    """
+    """Discrete audio I/O using an Xcodec tokenizer."""
 
     def __init__(
         self,
@@ -32,7 +23,8 @@ class DiscreteAudioIO(AbsIO):
         codec_choice: str = None,
         codec_hf_model_tag: str = None,
         codec_max_token_per_frame: int = 8,
-        # SSL tokenizer parameters
+        # Retained for configuration compatibility. ESPnet3 does not bundle
+        # an SSL tokenizer for this engine.
         ssl_choice: str = None,
         ssl_hf_model_tag: str = None,
         # General parameters
@@ -40,19 +32,18 @@ class DiscreteAudioIO(AbsIO):
         delay_interleave: bool = False,
         device: str = "cpu",
     ):
-        """Initialize discrete audio I/O handler with combined tokenizers.
+        """Initialize discrete audio I/O handler with an Xcodec tokenizer.
 
         Args:
             codec_choice: Type of codec to use ("Xcodec" or None to disable)
             codec_hf_model_tag: HuggingFace model tag for codec tokenizer
             codec_max_token_per_frame: Maximum number of codec tokens per frame
                 (default: 8)
-            ssl_choice: SSL tokenizer choice. The native engine accepts only
-                ``None``.
+            ssl_choice: Must be ``None``. ESPnet SSL is not part of this engine.
             ssl_hf_model_tag: Retained for configuration compatibility. It is
                 unused when ``ssl_choice`` is ``None``.
             stream_weights: Loss weights for each stream. List of weight values,
-                one for each stream. Order should be [SSL streams, codec streams].
+                one for each codec stream.
                 If None, all streams get equal weight (1.0).
             delay_interleave: Whether to apply delay interleaving to multi-stream
                 tokens (default: False)
@@ -65,7 +56,13 @@ class DiscreteAudioIO(AbsIO):
         self.codec_hf_model_tag = codec_hf_model_tag
         self.codec_max_token_per_frame = codec_max_token_per_frame
 
-        self.ssl_choice = ssl_choice
+        if ssl_choice is not None:
+            raise NotImplementedError(
+                "The native SpeechLM engine does not provide an SSL tokenizer. "
+                f"Got ssl_choice={ssl_choice!r}."
+            )
+
+        self.ssl_choice = None
         self.ssl_hf_model_tag = ssl_hf_model_tag
 
         self.stream_weights = stream_weights
@@ -74,16 +71,15 @@ class DiscreteAudioIO(AbsIO):
 
         # Determine which tokenizers to use
         self.use_codec = codec_choice is not None
-        self.use_ssl = ssl_choice is not None
 
-        if not (self.use_ssl or self.use_codec):
+        if not self.use_codec:
             raise ValueError(
                 "At least one tokenizer must be configured. "
                 "Provide either codec_choice or ssl_model_path."
             )
 
         self._init_codec(codec_choice, codec_hf_model_tag, codec_max_token_per_frame)
-        self._init_ssl(ssl_choice, ssl_hf_model_tag)
+        self._init_ssl()
         self._init_sanity_check()
 
     def _init_codec(
@@ -156,87 +152,25 @@ class DiscreteAudioIO(AbsIO):
                 f"Got {codec_choice!r}."
             )
 
-    def _init_ssl(self, ssl_choice: str = None, ssl_hf_model_tag: str = None):
-        """Initialize SSL tokenizer.
-
-        Args:
-            ssl_choice: SSL tokenizer choice. The native engine currently accepts
-                only ``None``.
-            ssl_hf_model_tag: Retained for configuration compatibility
-
-        Raises:
-            NotImplementedError: If ssl_choice is not supported by ESPnet3
-        """
-        if ssl_choice is None:
-            # No SSL tokenizer
-            self.ssl_n_streams = 0
-            self.ssl_vocab_size = []  # Empty list for consistency with codec
-            self.ssl_sample_rate = None
-            self.ssl_frame_shift = None
-            self.ssl_frame_per_second = None
-
-        else:
-            raise NotImplementedError(
-                "The native SpeechLM engine does not provide an SSL tokenizer. "
-                f"Got ssl_choice={ssl_choice!r}."
-            )
+    def _init_ssl(self):
+        """Set compatibility metadata for the disabled SSL tokenizer."""
+        self.ssl_n_streams = 0
+        self.ssl_vocab_size = []
+        self.ssl_sample_rate = None
+        self.ssl_frame_shift = None
+        self.ssl_frame_per_second = None
 
     def _init_sanity_check(self):
-        """Perform sanity checks and set combined values after initialization.
+        """Validate codec metadata and prepare vocabulary mappings."""
+        if not self.use_codec:
+            raise ValueError("An Xcodec tokenizer must be configured")
 
-        This method validates that codec and SSL tokenizers are compatible
-        when both are used, validates stream weights, and sets up combined
-        values for the class.
-        """
-        # Validate compatibility when both tokenizers are used
-        if self.use_codec and self.use_ssl:
-            # Check sample rates match
-            if self.codec_sample_rate != self.ssl_sample_rate:
-                raise ValueError(
-                    f"Sample rates must match when using both tokenizers: "
-                    f"codec={self.codec_sample_rate} Hz, ssl={self.ssl_sample_rate} Hz"
-                )
-
-            # Check frame shift matches
-            if self.codec_frame_shift != self.ssl_frame_shift:
-                raise ValueError(
-                    f"Frame shifts must match when using both tokenizers: "
-                    f"codec={self.codec_frame_shift} samples, "
-                    f"ssl={self.ssl_frame_shift} samples"
-                )
-
-            # Check frames per second matches
-            if self.codec_frame_per_second != self.ssl_frame_per_second:
-                raise ValueError(
-                    f"Frames per second must match when using both tokenizers: "
-                    f"codec={self.codec_frame_per_second} fps, "
-                    f"ssl={self.ssl_frame_per_second} fps"
-                )
-
-            # Set combined values from either tokenizer (they're the same)
-            self.sample_rate = self.codec_sample_rate
-            self.frame_shift = self.codec_frame_shift
-            self.frame_per_second = self.codec_frame_per_second
-
-        elif self.use_codec:
-            # Only codec is used
-            self.sample_rate = self.codec_sample_rate
-            self.frame_shift = self.codec_frame_shift
-            self.frame_per_second = self.codec_frame_per_second
-
-        elif self.use_ssl:
-            # Only SSL is used
-            self.sample_rate = self.ssl_sample_rate
-            self.frame_shift = self.ssl_frame_shift
-            self.frame_per_second = self.ssl_frame_per_second
-
-        else:
-            # This should never happen due to earlier check,
-            # but include for completeness
-            raise ValueError("At least one tokenizer must be configured")
+        self.sample_rate = self.codec_sample_rate
+        self.frame_shift = self.codec_frame_shift
+        self.frame_per_second = self.codec_frame_per_second
 
         # Validate and process stream weights
-        total_streams = self.ssl_n_streams + self.codec_n_streams
+        total_streams = self.codec_n_streams
         if self.stream_weights is None:
             # Default: equal weights for all streams
             self.stream_weights = [1.0] * total_streams
@@ -246,52 +180,32 @@ class DiscreteAudioIO(AbsIO):
                 raise ValueError(
                     f"Number of weights ({len(self.stream_weights)}) must match "
                     f"number of streams ({total_streams}). "
-                    f"Expected: {self.ssl_n_streams} SSL + "
-                    f"{self.codec_n_streams} codec weights"
+                    f"Expected: {self.codec_n_streams} codec weights"
                 )
             if any(w <= 0 for w in self.stream_weights):
                 raise ValueError("All weights must be positive values")
             # Convert to list if it isn't already (in case tuple was passed)
             self.stream_weights = list(self.stream_weights)
 
-        # Pre-compute stream intervals (SSL first, then codec)
+        # Pre-compute stream intervals.
         self._stream_intervals = []
         current_offset = 0
 
         # NOTE(Jinchuan): the first token of each stream is an audio_pad token
         # used in delay interleave
-        # Add intervals for SSL streams (first)
-        if self.use_ssl:
-            for vocab_size in self.ssl_vocab_size:
-                self._stream_intervals.append(
-                    (current_offset, current_offset + vocab_size + 1)
-                )
-                current_offset += vocab_size + 1
-
-        # Add intervals for codec streams (after SSL)
-        if self.use_codec:
-            for vocab_size in self.codec_vocab_size:
-                self._stream_intervals.append(
-                    (current_offset, current_offset + vocab_size + 1)
-                )
-                current_offset += vocab_size + 1
+        for vocab_size in self.codec_vocab_size:
+            self._stream_intervals.append(
+                (current_offset, current_offset + vocab_size + 1)
+            )
+            current_offset += vocab_size + 1
 
         # Build vocabulary list
         self.vocabulary = []
 
-        # Add SSL vocabulary (comes first)
-        if self.use_ssl:
-            for stream_idx, vocab_size in enumerate(self.ssl_vocab_size):
-                self.vocabulary.append(f"<ssl_layer{stream_idx}_pad>")
-                for token_id in range(vocab_size):
-                    self.vocabulary.append(f"<ssl_layer{stream_idx}_{token_id}>")
-
-        # Add codec vocabulary (comes after SSL)
-        if self.use_codec:
-            for stream_idx, vocab_size in enumerate(self.codec_vocab_size):
-                self.vocabulary.append(f"<codec_layer{stream_idx}_pad>")
-                for token_id in range(vocab_size):
-                    self.vocabulary.append(f"<codec_layer{stream_idx}_{token_id}>")
+        for stream_idx, vocab_size in enumerate(self.codec_vocab_size):
+            self.vocabulary.append(f"<codec_layer{stream_idx}_pad>")
+            for token_id in range(vocab_size):
+                self.vocabulary.append(f"<codec_layer{stream_idx}_{token_id}>")
 
         # Add audio padding token
         self.audio_pad = len(self.vocabulary) - 1
@@ -320,11 +234,7 @@ class DiscreteAudioIO(AbsIO):
         lengths = frame_lengths * self.frame_shift  # Align to frame boundaries
         data = data[:, :, : max(lengths)]  # Trim to longest actual sample
 
-        # Encode with SSL and/or codec
-        ssl_codes = self._ssl_encode_batch(data, lengths) if self.use_ssl else None
-        codec_codes = (
-            self._codec_encode_batch(data, lengths) if self.use_codec else None
-        )
+        codec_codes = self._codec_encode_batch(data, lengths)
 
         # Initialize codes tensor with padding tokens for each stream
         batch_size = data.size(0)
@@ -357,13 +267,7 @@ class DiscreteAudioIO(AbsIO):
                 )
             return codes
 
-        # Fill in SSL codes (first streams)
-        if self.use_ssl and ssl_codes is not None:
-            codes[:, :, : self.ssl_n_streams] = ensure_length(ssl_codes, max_frames)
-
-        # Fill in codec codes (after SSL streams)
-        if self.use_codec and codec_codes is not None:
-            codes[:, :, self.ssl_n_streams :] = ensure_length(codec_codes, max_frames)
+        codes[:, :, :] = ensure_length(codec_codes, max_frames)
 
         # Add vocabulary offsets for each stream to map to global vocabulary
         for stream_idx, (offset_start, _) in enumerate(self._stream_intervals):
@@ -410,13 +314,11 @@ class DiscreteAudioIO(AbsIO):
             # Adjust lengths back to original
             lengths = lengths - self.num_stream() + 1
 
-        # Extract only codec tokens (discard SSL tokens)
-        codec_codes = codes[..., self.ssl_n_streams :].clone()
+        codec_codes = codes.clone()
 
         # Remove vocabulary offsets to get original token indices
         for stream_idx in range(self.codec_n_streams):
-            global_stream_idx = self.ssl_n_streams + stream_idx
-            offset_start, offset_end = self._stream_intervals[global_stream_idx]
+            offset_start, offset_end = self._stream_intervals[stream_idx]
 
             # NOTE(Jinchuan): Maybe need a warning if this triggers?
             codec_codes[..., stream_idx] = torch.clip(
@@ -462,22 +364,6 @@ class DiscreteAudioIO(AbsIO):
             )
 
         return audio, audio_lengths
-
-    def _ssl_encode_batch(
-        self, data: torch.Tensor, length: torch.Tensor
-    ) -> torch.Tensor:
-        """Encode audio data using SSL tokenizer.
-
-        Args:
-            data: Audio tensor of shape [batch, num_channel, num_sample]
-            length: Effective sample lengths tensor of shape [batch]
-
-        Returns:
-            SSL codes tensor of shape [batch, time, ssl_n_streams]
-        """
-        raise NotImplementedError(
-            "The native SpeechLM engine does not provide an SSL tokenizer."
-        )
 
     def _codec_encode_batch(
         self, data: torch.Tensor, length: torch.Tensor
@@ -567,25 +453,24 @@ class DiscreteAudioIO(AbsIO):
         return paddings, conti_feat, loss_mask
 
     def num_stream(self) -> Optional[int]:
-        """Get number of parallel streams (SSL + codec).
+        """Get the number of parallel codec streams.
 
         Returns:
-            Total number of streams combining SSL and codec
+            Number of codec streams
         """
-        return self.ssl_n_streams + self.codec_n_streams
+        return self.codec_n_streams
 
     def get_vocabulary(self) -> Optional[List[str]]:
         """Get the complete vocabulary list across all streams.
 
         Returns:
-            List of all token symbols for SSL and codec combined
+            List of all token symbols for the codec streams
         """
         return self.vocabulary
 
     def get_stream_interval(self) -> Optional[List[Tuple[int, int]]]:
         """Get vocabulary index ranges for each stream.
 
-        SSL streams come first, followed by codec streams.
         Each tuple represents (start_index, end_index) for that stream.
 
         Returns:
@@ -597,8 +482,7 @@ class DiscreteAudioIO(AbsIO):
         """Get loss weights for each stream.
 
         Returns:
-            List of weight values for each stream.
-            Order is [SSL streams, codec streams].
+            One weight per codec stream.
         """
         return self.stream_weights
 
