@@ -29,15 +29,35 @@ def _resolve_test_sets(metrics_config: DictConfig) -> list[str]:
         return [t.name for t in test_config]
 
     inference_dir = Path(metrics_config.inference_dir)
+    metrics_dir = (
+        Path(metrics_config.metrics_dir) if metrics_config.get("metrics_dir") else None
+    )
+
+    def is_test_set_directory(entry: Path) -> bool:
+        """Return whether one directory under inference_dir holds a test set.
+
+        A metrics run writes its own directory beside them, so a second
+        scoring run would otherwise read the first one's results back as a
+        test set. Only what `infer` emitted qualifies: a directory with at
+        least one .scp in it.
+        """
+        if not entry.is_dir() or entry.name.startswith("."):
+            return False
+        if metrics_dir is not None and entry.resolve() == metrics_dir.resolve():
+            return False
+        if (entry / "measure_resolved.yaml").exists() or (
+            entry / "metrics.json"
+        ).exists():
+            return False
+        return any(entry.glob("*.scp"))
+
     test_sets = sorted(
-        entry.name
-        for entry in inference_dir.iterdir()
-        if entry.is_dir() and not entry.name.startswith(".")
+        entry.name for entry in inference_dir.iterdir() if is_test_set_directory(entry)
     )
     if not test_sets:
         raise ValueError(
             "No test sets found. Specify `metrics_config.dataset.test` or place "
-            f"test-set subdirectories under inference_dir: {inference_dir}"
+            f"test-set directories containing .scp outputs under {inference_dir}"
         )
     logger.info(
         "Resolved test sets from inference_dir: %s",

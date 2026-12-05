@@ -264,7 +264,11 @@ def test_resolve_test_sets_prefers_metrics_config_dataset_over_inference_dir(tmp
 def test_resolve_test_sets_ignores_hidden_directories(tmp_path):
     inference_dir = tmp_path / "infer"
     (inference_dir / ".ignored").mkdir(parents=True)
+    (inference_dir / ".ignored" / "hyp.scp").write_text("utt1 x\n", encoding="utf-8")
     (inference_dir / "test_visible").mkdir(parents=True)
+    (inference_dir / "test_visible" / "hyp.scp").write_text(
+        "utt1 x\n", encoding="utf-8"
+    )
 
     cfg = OmegaConf.create(
         {
@@ -541,3 +545,54 @@ def test_measure_requires_metrics_dir(tmp_path):
 
     with pytest.raises(ValueError, match="metrics_dir"):
         measure(cfg, _INFERENCE_CFG)
+
+
+def test_resolve_test_sets_skips_an_earlier_metrics_run(tmp_path):
+    """A metrics run writes beside the test sets, not as one of them.
+
+    metrics_dir is a child of inference_dir, so scoring a second time - or
+    with a second metrics config - would otherwise read the first run's
+    output back as a test set.
+    """
+    inference_dir = tmp_path / "infer"
+    (inference_dir / "test_clean").mkdir(parents=True)
+    (inference_dir / "test_clean" / "text.scp").write_text(
+        "utt1 hello\n", encoding="utf-8"
+    )
+    earlier = inference_dir / "metrics_wer"
+    earlier.mkdir()
+    (earlier / "metrics.json").write_text("{}", encoding="utf-8")
+    (earlier / "measure_resolved.yaml").write_text("a: 1\n", encoding="utf-8")
+    # an .scp of its own must not make it look like a test set either
+    (earlier / "stray.scp").write_text("utt1 x\n", encoding="utf-8")
+
+    cfg = OmegaConf.create(
+        {
+            "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics_cer"),
+            "metrics": [{"metric": {"_target_": f"{__name__}.DummyMetric"}}],
+        }
+    )
+
+    assert _resolve_test_sets(cfg) == ["test_clean"]
+
+
+def test_resolve_test_sets_skips_the_directory_it_is_about_to_write(tmp_path):
+    inference_dir = tmp_path / "infer"
+    (inference_dir / "test_clean").mkdir(parents=True)
+    (inference_dir / "test_clean" / "text.scp").write_text(
+        "utt1 hello\n", encoding="utf-8"
+    )
+    own = inference_dir / "metrics"
+    own.mkdir()
+    (own / "leftover.scp").write_text("utt1 x\n", encoding="utf-8")
+
+    cfg = OmegaConf.create(
+        {
+            "inference_dir": str(inference_dir),
+            "metrics_dir": str(own),
+            "metrics": [{"metric": {"_target_": f"{__name__}.DummyMetric"}}],
+        }
+    )
+
+    assert _resolve_test_sets(cfg) == ["test_clean"]
