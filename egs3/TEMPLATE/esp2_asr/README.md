@@ -78,9 +78,17 @@ python run.py --stages create_dataset \
   --training_config conf/training_a.yaml
 
 # Two independent training children of the same data node.
+python run.py --stages collect_stats \
+  --data-dir data/data_v1 \
+  --training_config conf/training_a.yaml
+
 python run.py --stages train \
   --data-dir data/data_v1 \
   --training_config conf/training_a.yaml
+
+python run.py --stages collect_stats \
+  --data-dir data/data_v1 \
+  --training_config conf/training_b.yaml
 
 python run.py --stages train \
   --data-dir data/data_v1 \
