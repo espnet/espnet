@@ -1,0 +1,421 @@
+import logging
+from pathlib import Path
+
+from omegaconf import OmegaConf
+
+from espnet3.contract.stages import StageSpec
+from espnet3.utils.stage_configs import resolve_stage_configs, snapshot_config
+
+
+class _TreeSystem:
+    stages = (
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+    )
+
+
+def _training(exp_dir: Path, value: str = "original"):
+    return OmegaConf.create(
+        {
+            "exp_dir": str(exp_dir),
+            "recipe_dir": ".",
+            "training_value": value,
+        }
+    )
+
+
+def _inference(name: str):
+    return OmegaConf.create(
+        {
+            "inference_dir": f"${{exp_dir}}/{name}",
+            "inference_value": name,
+        }
+    )
+
+
+def _metrics(name: str):
+    return OmegaConf.create(
+        {
+            "metrics_dir": f"${{inference_dir}}/{name}",
+            "metrics_value": name,
+        }
+    )
+
+
+def test_sibling_inference_runs_keep_independent_snapshots(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    siblings = []
+    for name in ("infer_a", "infer_b"):
+        configs, _, _ = resolve_stage_configs(
+            _TreeSystem,
+            ["infer"],
+            {"training": None, "inference": _inference(name), "metrics": None},
+            {"exp_dir": str(train_dir)},
+        )
+        inference_dir = Path(configs["infer"].inference_dir)
+        snapshot_config(inference_dir, "infer", configs["infer"])
+        siblings.append(inference_dir)
+
+    assert siblings == [train_dir / "infer_a", train_dir / "infer_b"]
+    assert (siblings[0] / "infer.yaml").is_file()
+    assert (siblings[1] / "infer.yaml").is_file()
+    assert not (train_dir / "config").exists()
+
+
+def test_metrics_run_is_child_of_selected_inference(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    infer_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"training": None, "inference": _inference("beam10"), "metrics": None},
+        {"exp_dir": str(train_dir)},
+    )
+    inference_dir = Path(infer_cfgs["infer"].inference_dir)
+    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+
+    metric_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": _metrics("wer")},
+        {"inference_dir": str(inference_dir)},
+    )
+    metrics_dir = Path(metric_cfgs["measure"].metrics_dir)
+    snapshot_config(metrics_dir, "measure", metric_cfgs["measure"])
+
+    assert metrics_dir == inference_dir / "wer"
+    assert (metrics_dir / "measure.yaml").is_file()
+
+
+def test_replay_from_metrics_leaf_recovers_inference_and_training(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    infer_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"training": None, "inference": _inference("beam20"), "metrics": None},
+        {"exp_dir": str(train_dir)},
+    )
+    inference_dir = Path(infer_cfgs["infer"].inference_dir)
+    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+
+    metric_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": _metrics("wer")},
+        {"inference_dir": str(inference_dir)},
+    )
+    metrics_dir = Path(metric_cfgs["measure"].metrics_dir)
+    snapshot_config(metrics_dir, "measure", metric_cfgs["measure"])
+
+    replay, own_keys, available = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": None},
+        {"metrics_dir": str(metrics_dir)},
+    )
+
+    assert replay["train"].exp_dir == str(train_dir)
+    assert replay["infer"].inference_dir == str(inference_dir)
+    assert replay["measure"].metrics_dir == str(metrics_dir)
+    assert {"train", "infer", "measure"} <= available
+    assert own_keys["infer"]
+    assert own_keys["measure"]
+
+
+def test_leaf_replay_ignores_stale_downstream_hint_from_data_snapshot(tmp_path):
+    data_dir = tmp_path / "data_v1"
+    stale_train_dir = data_dir / "exp" / "stale"
+    actual_train_dir = data_dir / "exp" / "actual"
+
+    data_snapshot = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(stale_train_dir),
+            "training_value": "data",
+        }
+    )
+    snapshot_config(data_dir, "create_dataset", data_snapshot)
+
+    stale_train = _training(stale_train_dir, value="stale")
+    snapshot_config(stale_train_dir, "train", stale_train)
+
+    actual_train = _training(actual_train_dir, value="actual")
+    actual_train.data_dir = str(data_dir)
+    snapshot_config(actual_train_dir, "train", actual_train)
+
+    inference_dir = actual_train_dir / "beam10"
+    infer_snapshot = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(actual_train_dir),
+            "inference_dir": str(inference_dir),
+            "inference_value": "beam10",
+        }
+    )
+    snapshot_config(inference_dir, "infer", infer_snapshot)
+
+    metrics_dir = inference_dir / "wer"
+    metrics_snapshot = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(actual_train_dir),
+            "inference_dir": str(inference_dir),
+            "metrics_dir": str(metrics_dir),
+            "metrics_value": "wer",
+        }
+    )
+    snapshot_config(metrics_dir, "measure", metrics_snapshot)
+
+    stale_training = _training(stale_train_dir, value="supplied-stale")
+    stale_training.data_dir = str(data_dir)
+    replay, _, _ = resolve_stage_configs(
+        _DataTreeSystem,
+        ["measure"],
+        {"training": stale_training, "inference": None, "metrics": None},
+        {"metrics_dir": str(metrics_dir)},
+    )
+
+    assert replay["train"].exp_dir == str(actual_train_dir)
+    assert replay["train"].training_value == "actual"
+
+
+def test_saved_predecessor_wins_with_difference_warning(tmp_path, caplog):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    with caplog.at_level(logging.WARNING):
+        configs, _, _ = resolve_stage_configs(
+            _TreeSystem,
+            ["infer"],
+            {
+                "training": _training(train_dir, value="changed"),
+                "inference": _inference("infer"),
+                "metrics": None,
+            },
+            {"exp_dir": str(train_dir)},
+        )
+
+    assert configs["infer"].training_value == "original"
+    assert "Differing top-level keys" in caplog.text
+    assert "training_value" in caplog.text
+
+
+class _DataTreeSystem:
+    stages = (
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+    )
+
+
+def _data_training(data_dir: Path, train_name: str):
+    return OmegaConf.create(
+        {
+            "recipe_dir": ".",
+            "data_dir": str(data_dir),
+            "exp_dir": f"${{data_dir}}/exp/{train_name}",
+            "training_value": train_name,
+        }
+    )
+
+
+def test_data_node_can_have_multiple_training_children(tmp_path):
+    data_dir = tmp_path / "data_v1"
+
+    # Materialize one data variation. Its full snapshot happens to contain the
+    # exp_dir of the config that created it, but that is a downstream hint,
+    # not part of the data node's identity.
+    data_cfgs, _, _ = resolve_stage_configs(
+        _DataTreeSystem,
+        ["create_dataset"],
+        {
+            "training": _data_training(data_dir, "bootstrap"),
+            "inference": None,
+            "metrics": None,
+        },
+        {},
+    )
+    snapshot_config(data_dir, "create_dataset", data_cfgs["create_dataset"])
+
+    children = []
+    for train_name in ("train_v1", "train_v2"):
+        configs, _, _ = resolve_stage_configs(
+            _DataTreeSystem,
+            ["train"],
+            {
+                "training": _data_training(data_dir, train_name),
+                "inference": None,
+                "metrics": None,
+            },
+            {"data_dir": str(data_dir)},
+        )
+        train_dir = Path(configs["train"].exp_dir)
+        snapshot_config(train_dir, "train", configs["train"])
+        children.append(train_dir)
+
+    assert children == [
+        data_dir / "exp" / "train_v1",
+        data_dir / "exp" / "train_v2",
+    ]
+    assert (data_dir / "create_dataset.yaml").is_file()
+    assert (children[0] / "train.yaml").is_file()
+    assert (children[1] / "train.yaml").is_file()
+
+
+class _AdjacentTrainingSystem:
+    stages = (
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+    )
+
+
+def test_adjacent_same_role_stage_does_not_leak_full_parent_snapshot(tmp_path):
+    data_dir = tmp_path / "data_v1"
+    bootstrap = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(data_dir / "exp" / "bootstrap"),
+            "bootstrap_only": "must_not_leak",
+        }
+    )
+    data_cfgs, _, _ = resolve_stage_configs(
+        _AdjacentTrainingSystem,
+        ["create_dataset"],
+        {"training": bootstrap},
+        {},
+    )
+    snapshot_config(data_dir, "create_dataset", data_cfgs["create_dataset"])
+
+    train = OmegaConf.create(
+        {
+            "data_dir": str(data_dir),
+            "exp_dir": str(data_dir / "exp" / "training_b"),
+            "training_only": "fresh",
+        }
+    )
+    resolved, _, _ = resolve_stage_configs(
+        _AdjacentTrainingSystem,
+        ["train"],
+        {"training": train},
+        {"data_dir": str(data_dir)},
+    )
+
+    assert resolved["train"].data_dir == str(data_dir)
+    assert resolved["train"].training_only == "fresh"
+    assert "bootstrap_only" not in resolved["train"]
+
+
+class _StatsTrainingSystem:
+    stages = (
+        StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+    )
+
+
+def test_reused_stats_dir_does_not_leak_previous_training_variant(tmp_path):
+    stats_dir = tmp_path / "stats"
+    training_a = OmegaConf.create(
+        {
+            "stats_dir": str(stats_dir),
+            "exp_dir": str(tmp_path / "exp" / "training_a"),
+            "training_a_only": "must_not_leak",
+        }
+    )
+    stats_cfgs, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem,
+        ["collect_stats"],
+        {"training": training_a},
+        {},
+    )
+    snapshot_config(stats_dir, "collect_stats", stats_cfgs["collect_stats"])
+
+    training_b = OmegaConf.create(
+        {
+            "stats_dir": str(stats_dir),
+            "exp_dir": str(tmp_path / "exp" / "training_b"),
+            "training_b_only": "fresh",
+        }
+    )
+    resolved, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem,
+        ["train"],
+        {"training": training_b},
+        {"stats_dir": str(stats_dir)},
+    )
+
+    assert resolved["train"].stats_dir == str(stats_dir)
+    assert resolved["train"].exp_dir == str(tmp_path / "exp" / "training_b")
+    assert resolved["train"].training_b_only == "fresh"
+    assert "training_a_only" not in resolved["train"]
+
+
+def test_child_null_does_not_erase_inherited_parent_value(tmp_path):
+    train_dir = tmp_path / "train"
+    train_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train"],
+        {"training": _training(train_dir), "inference": None, "metrics": None},
+        {},
+    )
+    snapshot_config(train_dir, "train", train_cfgs["train"])
+
+    inference = OmegaConf.create(
+        {
+            "inference_dir": "${exp_dir}/infer",
+            "dataset": {"test": [{"name": "test"}]},
+        }
+    )
+    infer_cfgs, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"training": None, "inference": inference, "metrics": None},
+        {"exp_dir": str(train_dir)},
+    )
+    inference_dir = Path(infer_cfgs["infer"].inference_dir)
+    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+
+    metrics = OmegaConf.create(
+        {
+            "metrics_dir": "${inference_dir}/metrics",
+            "dataset": None,
+        }
+    )
+    resolved, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["measure"],
+        {"training": None, "inference": None, "metrics": metrics},
+        {"inference_dir": str(inference_dir)},
+    )
+
+    assert resolved["measure"].dataset.test[0].name == "test"

@@ -19,12 +19,12 @@ num_nodes: 1
 # Hydra, so the ESPnet2 `task` bridge stays unset.
 task:
 
+# data_dir is the parent data node; training variants are child nodes.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+exp_dir: ${data_dir}/exp/${exp_tag}
 stats_dir: ${exp_dir}/stats
-inference_dir: ${exp_dir}/inference
 
 ##########################################################
 #                 DATASET CREATION SETTING               #

@@ -24,11 +24,12 @@ num_nodes: 1
 # pooling, projector, and loss choices consumed by the `model` block below.
 task: espnet3.systems.esp2_spk.task.SpeakerTask
 
-# Path scaffold relative to the recipe root.
+# Directory-tree experiment scaffold. data_dir is the parent data node;
+# each training config creates an independent child under it.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+exp_dir: ${data_dir}/exp/${exp_tag}
 
 ##########################################################
 #                 DATASET CREATION SETTING               #

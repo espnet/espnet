@@ -6,26 +6,28 @@
 #       --training_config conf/training.yaml \
 #       --publication_config conf/publication.yaml
 #
-# Run `infer` and `measure` first. `pack_model` packs the `metrics.json` that
-# `measure` writes under `${inference_dir}`, and adds its results to the README
-# of the packed model.
+# Run `infer` and `measure` first, then add the completed metrics leaf to
+# `pack_model.results`. Only explicitly selected results are packed and rendered
+# in the README.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-exp_tag: ${self_name:}
-exp_dir: exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 
 ##########################################################
 #                   PACK MODEL SETTING                   #
 ##########################################################
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # User-selected result leaves. [] publishes no evaluation result.
+  # The first selected result becomes bundle-root metrics.json; additional
+  # results are retained under results/.
+  results: []
   include_model_detail: false
   # The README template of this system. Its Usage example reads the `hyp`
   # output of the inference contract.

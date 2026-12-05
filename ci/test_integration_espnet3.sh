@@ -85,8 +85,8 @@ ${python} run.py \
     --inference_config conf/inference_parallel.yaml \
     --metrics_config conf/metrics.yaml
 python3 "${cwd}/ci/check_espnet3_parallel_workers.py" \
-    --inference exp/training/inference_serial \
-    --inference-parallel exp/training/inference_parallel \
+    --inference data/exp/training/inference_serial \
+    --inference-parallel data/exp/training/inference_parallel \
     --stats exp/stats_serial \
     --stats-parallel exp/stats_parallel
 rm -rf exp data

@@ -1,0 +1,9 @@
+recipe_dir: __ROOT__
+exp_dir: __ROOT__/data/v1/exp/train_a
+pack_model:
+  meta_dir: ${exp_dir}/.publication/pub_a
+  out_dir: ${exp_dir}/model_pack_a
+  results:
+upload_model:
+  hf_repo: example/model
+  update: false

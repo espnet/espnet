@@ -18,19 +18,8 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass `--training_config`, `--inference_config`, and `--metrics_config`
-# - `launch()` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `launch()` also copies `inference_config.inference_dir` here, so `measure`
-#   reads the same directory used by `infer`
-#
-# Standalone `measure` is also supported. In that case, set either `exp_tag` or
-# a concrete `exp_dir` below, and add `inference_dir` here unless
-# `--inference_config` provides it. Add `inference_dir` only when you want to
-# score a different inference output directory.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+metrics_dir: ${inference_dir}/${self_name:}
 
 # A `dataset:<column>` input that is not a scalar (a reference waveform for
 # an audio metric, say) is written as an artifact under

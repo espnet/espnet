@@ -12,15 +12,11 @@
 # directory its `create_token_list` stage writes to.
 #
 # Pass `--inference_config` to `pack_model`: the bundle is loaded back through
-# the `conf/inference.yaml` written from it. If `${inference_dir}` holds the
-# `metrics.json` written by `measure`, `pack_model` bundles it and renders it
+# the `conf/inference.yaml` written from it. Selected metric leaves are bundled and the primary result is rendered
 # into the README.
 
-recipe_dir: .
-exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 
 # `pack_model` copies `${exp_dir}` (minus `exclude`) and each path in
 # `include`, then writes the configs into `conf/` with paths rewritten to the
@@ -35,9 +31,14 @@ data_dir: ${recipe_dir}/data
 # `pack_demo`, not from the bundle, and the `dataset/` package is not needed
 # to run the model.
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # User-selected result leaves. [] publishes no evaluation result.
+  # The first selected result becomes bundle-root metrics.json; additional
+  # results are retained under results/.
+  results: []
   # Always include static model summary metrics in the README.
   # Set this true to also include `repr(model)`.
   include_model_detail: false

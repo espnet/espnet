@@ -12,12 +12,13 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-# `run.py` copies `exp_tag` / `exp_dir` from the training config, so recipes
+# `infer` inherits `exp_dir` from the selected training node, so recipes
 # normally leave them unset. When `inference_dir` is omitted,
 # `conf/<name>.yaml` writes to `${exp_dir}/<name>`.
+# recipe_dir/data_dir are available even for pretrained/zero-shot standalone
+# inference. exp_dir is inherited from a selected training node, or must be
+# supplied explicitly by the standalone recipe/CLI.
 recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 
