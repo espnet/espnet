@@ -46,7 +46,8 @@ def test_completed_node_error_explains_careful_done_marker_recovery(tmp_path):
         )
 
     message = str(error.value)
-    assert f"rm {done}" in message
+    assert "rm -- " in message
+    assert str(done) in message
     assert "carefully remove only the completion marker" in message
     assert "same resolved config" in message
     assert "create a new branch/directory" in message
