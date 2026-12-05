@@ -132,8 +132,9 @@ def launch(
         }
 
     system = system_cls(**constructor_args)
-    system.stage_configs = stage_configs
-    system.own_keys = own_keys
+    if "configs" not in parameters:
+        system.stage_configs = stage_configs
+        system.own_keys = own_keys
 
     logger.info("System: %s", system_cls.__name__)
     logger.info("Requested stages: %s", args.stages)
