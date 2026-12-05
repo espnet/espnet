@@ -24,7 +24,13 @@
 #
 # `metrics: []` is deliberate rather than a populated example: OmegaConf
 # merges lists by whole replacement, so a non-empty default here would leak
-# into every downstream LACE recipe that omits `metrics:`.
+# into every downstream LACE recipe that omits `metrics:`. `measure()` fails
+# fast on an empty `metrics:` ("Please specify `metrics`!"), so an unedited
+# recipe cannot silently skip scoring.
+#
+# This System declares no metric of its own: scoring is entirely
+# espnet3.components.metrics.versa.VersaMetric, so there is no
+# espnet3/systems/lace/metrics/ package to go with it.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
