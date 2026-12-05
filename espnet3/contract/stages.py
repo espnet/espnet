@@ -36,7 +36,6 @@ class StageSpec:
     name: str
     config: str
     log_dir: str | None = None
-    dir_aliases: tuple[str, ...] = ()
 
 
 def _validate_config_role(cls_name: str, stage_name: str, config: Any) -> str:
@@ -241,22 +240,18 @@ def generate_stage_flag_mapping(
 ) -> dict[str, str]:
     """Return a mapping from CLI flag names to their canonical config key.
 
-    For every stage with a valid ``log_dir``, computes the CLI flag names
-    (the canonical ``log_dir`` key itself, plus any ``dir_aliases``) and
-    maps each one to the single canonical config key it writes to. Multiple
-    stages may declare the same canonical key; their flag names are simply
-    merged, since they all write to the same place.
+    For every stage with a ``log_dir``, derives the CLI flag name from that
+    key and maps it to the key itself. Multiple stages may declare the same
+    key; they share the one flag, since they write to the same place.
 
     Args:
         stage_specs: All declared stages of one or more systems.
 
     Returns:
-        A dict mapping each unique CLI flag name to the single canonical
-        config key (``StageSpec.log_dir``) it writes to. A canonical key and
-        its aliases all map to the SAME canonical key string - callers must
-        use this value (not the flag name) as the config key/argparse
-        destination, so an alias and its canonical name always write to the
-        same place.
+        A dict mapping each CLI flag name to the config key
+        (``StageSpec.log_dir``) it writes to. A dotted key and a plain one
+        can spell the same flag, so callers must use this value, not the
+        flag name, as the config key and argparse destination.
 
     Raises:
         StageContractError: A flag name would be derived from two different
@@ -269,23 +264,16 @@ def generate_stage_flag_mapping(
             continue
 
         canonical_key = spec.log_dir
-        location_keys = list(spec.dir_aliases) + [canonical_key]
-
-        for key in location_keys:
-            flag_name = key.replace(".", "_")
-
-            if flag_name in flag_name_to_canonical:
-                existing_canonical = flag_name_to_canonical[flag_name]
-                if existing_canonical != canonical_key:
-                    raise StageContractError(
-                        f"CLI flag name collision: flag {flag_name!r} "
-                        "would be derived from "
-                        f"both canonical key {canonical_key!r} "
-                        f"(via StageSpec name={spec.name!r}) "
-                        f"and already-defined canonical key {existing_canonical!r}"
-                    )
-            else:
-                flag_name_to_canonical[flag_name] = canonical_key
+        flag_name = canonical_key.replace(".", "_")
+        existing_canonical = flag_name_to_canonical.get(flag_name)
+        if existing_canonical is not None and existing_canonical != canonical_key:
+            raise StageContractError(
+                f"CLI flag name collision: flag {flag_name!r} would be derived "
+                f"from both canonical key {canonical_key!r} (via StageSpec "
+                f"name={spec.name!r}) and already-defined canonical key "
+                f"{existing_canonical!r}"
+            )
+        flag_name_to_canonical[flag_name] = canonical_key
 
     return flag_name_to_canonical
 

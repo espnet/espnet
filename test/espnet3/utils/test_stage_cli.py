@@ -53,27 +53,6 @@ def test_add_stage_flags_creates_dir_with_dots():
     assert args.tokenizer_save_path == "/tmp/save"
 
 
-def test_add_stage_flags_with_alias_collects_all_names_same_dest():
-    """Alias + canonical -> both flags write to SAME canonical destination."""
-    spec = StageSpec(
-        name="train",
-        config="training",
-        log_dir="exp_dir",
-        dir_aliases=("training_dir",),
-    )
-    parser = argparse.ArgumentParser()
-    parser = add_stage_flags(parser, (spec,))
-
-    # Both CLI flags exist
-    args1 = parser.parse_args(["--exp-dir", "/a"])
-    args2 = parser.parse_args(["--training-dir", "/a"])
-    assert args1.exp_dir == "/a"
-    assert args2.exp_dir == "/a"  # Same dest key, both set it
-    # Verify that destination is canonical
-    dests = _extract_stage_dests(parser)
-    assert "exp_dir" in dests
-
-
 def test_add_stage_flags_from_two_stages_with_same_canonical():
     """Two stages sharing canonical key create one flag."""
     spec1 = StageSpec(name="train", config="training", log_dir="output")
@@ -83,29 +62,6 @@ def test_add_stage_flags_from_two_stages_with_same_canonical():
 
     args = parser.parse_args(["--output", "/shared"])
     assert args.output == "/shared"
-
-
-def test_add_stage_flags_with_aliases_from_shared_key_all_work():
-    """Shared key where both stages have aliases: all 3 flags must write to
-
-    the SAME destination - the declared canonical key "output" - not an
-    arbitrary alphabetically-first alias like "out_dir".
-    """
-    spec1 = StageSpec(
-        name="train", config="training", log_dir="output", dir_aliases=("out_dir",)
-    )
-    spec2 = StageSpec(
-        name="infer", config="inference", log_dir="output", dir_aliases=("results",)
-    )
-    parser = argparse.ArgumentParser()
-    parser = add_stage_flags(parser, (spec1, spec2))
-
-    assert parser.parse_args(["--output", "/base"]).output == "/base"
-    assert parser.parse_args(["--out-dir", "/alt1"]).output == "/alt1"
-    assert parser.parse_args(["--results", "/alt2"]).output == "/alt2"
-
-    dests = _extract_stage_dests(parser)
-    assert set(dests) == {"output"}
 
 
 def test_add_stage_flags_handles_no_log_dir():
@@ -138,26 +94,6 @@ def test_add_stage_flags_with_prefix_prepends():
 
 # ---------------------------------------------------------------------------
 # Collision detection: errors surface at parser-build time
-# ---------------------------------------------------------------------------
-
-
-def test_add_stage_flags_surface_flag_collision():
-    """Flag name collision raised when building parser."""
-    spec1 = StageSpec(name="train", config="training", log_dir="stats_dir")
-    spec2 = StageSpec(
-        name="decode",
-        config="inference",
-        log_dir="training_dir",
-        dir_aliases=("stats_dir",),  # Makes --stats-dir collide
-    )
-    parser = argparse.ArgumentParser()
-
-    with pytest.raises(StageContractError, match="CLI flag name collision"):
-        _ = add_stage_flags(parser, (spec1, spec2))
-
-
-# ---------------------------------------------------------------------------
-# Flag format: dashed option strings
 # ---------------------------------------------------------------------------
 
 

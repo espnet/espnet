@@ -314,46 +314,12 @@ def test_generate_stage_flag_mapping_tokenizer_save_path():
     assert result == {"tokenizer_save_path": "tokenizer.save_path"}
 
 
-def test_generate_stage_flag_mapping_with_alias():
-    """Alias + canonical: both flag names map to the SAME canonical key
-
-    string, so either CLI flag writes to the same config location.
-    """
-    spec = StageSpec(
-        name="train",
-        config="training",
-        log_dir="exp_dir",
-        dir_aliases=("training_dir",),
-    )
-    result = generate_stage_flag_mapping([spec])
-    assert result["exp_dir"] == "exp_dir"
-    assert result["training_dir"] == "exp_dir"
-
-
 def test_generate_stage_flag_mapping_shared_canonical_key():
     """Two stages sharing the same canonical key produce only one flag."""
     spec1 = StageSpec(name="train", config="training", log_dir="exp_dir")
     spec2 = StageSpec(name="infer", config="inference", log_dir="exp_dir")
     result = generate_stage_flag_mapping([spec1, spec2])
     assert result == {"exp_dir": "exp_dir"}
-
-
-def test_generate_stage_flag_mapping_with_aliases_from_shared_key():
-    """Shared key where both stages have aliases: every flag (canonical and
-
-    both aliases) must resolve to the SAME canonical key, "output" - not an
-    arbitrary alphabetically-first alias.
-    """
-    spec1 = StageSpec(
-        name="train", config="training", log_dir="output", dir_aliases=("out_dir",)
-    )
-    spec2 = StageSpec(
-        name="infer", config="inference", log_dir="output", dir_aliases=("results",)
-    )
-    result = generate_stage_flag_mapping([spec1, spec2])
-    assert result["output"] == "output"
-    assert result["out_dir"] == "output"
-    assert result["results"] == "output"
 
 
 def test_generate_stage_flag_mapping_log_dir_none():
@@ -363,22 +329,12 @@ def test_generate_stage_flag_mapping_log_dir_none():
     assert result == {}
 
 
-def test_generate_stage_flag_mapping_collision_alias_vs_another_canonical():
-    """Alias colliding with a different canonical key raises StageContractError."""
-    spec1 = StageSpec(name="train", config="training", log_dir="stats_dir")
-    spec2 = StageSpec(
-        name="decode",
-        config="inference",
-        log_dir="training_dir",
-        dir_aliases=("stats_dir",),
-    )
-    with pytest.raises(StageContractError, match="CLI flag name collision"):
-        generate_stage_flag_mapping([spec1, spec2])
+def test_generate_stage_flag_mapping_rejects_two_keys_spelling_one_flag():
+    """A dotted key and a plain one can spell the same flag name."""
+    specs = [
+        StageSpec(name="pack_demo", config="demo", log_dir="pack.out_dir"),
+        StageSpec(name="upload_demo", config="demo", log_dir="pack_out_dir"),
+    ]
 
-
-def test_generate_stage_flag_mapping_multiple_canonical_collision():
-    """Multiple canonicals mapping to flags that would collide."""
-    spec1 = StageSpec(name="a", config="role1", log_dir="dir1")
-    spec2 = StageSpec(name="b", config="role2", log_dir="dir2", dir_aliases=("dir1",))
     with pytest.raises(StageContractError, match="CLI flag name collision"):
-        generate_stage_flag_mapping([spec1, spec2])
+        generate_stage_flag_mapping(specs)
