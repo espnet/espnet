@@ -51,6 +51,7 @@ log() {
 stage=0
 stop_stage=5
 corpora=""            # comma separated corpus names; empty: adapters.training_corpora()
+                      # (new corpora need a Shinji ALLOW sheet in ${VAD_PROVENANCE_SHEETS}, db.sh)
 label_source=""       # with corpora empty: only the training corpora of this label source (e.g. A)
 download_jobs=8       # parallel downloads in stage 0
 v1_train="ami,chime6,notsofar,icsi"
@@ -99,6 +100,7 @@ log "$0 $*"
 . ./db.sh
 . ./cmd.sh
 
+export VAD_PROVENANCE_SHEETS=${VAD_PROVENANCE_SHEETS:-}
 [ -n "${VAD_CORPORA:-}" ] || {
     log "Set VAD_CORPORA (the root of the frontia_vad_v2 training corpora) in db.sh"
     exit 1

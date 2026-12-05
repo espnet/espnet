@@ -468,6 +468,15 @@ def samromur(root, writers, shard: int, nshards: int):
             writers["train"].skip(str(archive), f"{missing} files without metadata")
 
 
+MALROMUR_URL = re.compile(r"[^\s]+\.(is|com|net|org|eu)", re.IGNORECASE)
+
+
+def malromur_prompt_ok(prompt: str) -> bool:
+    """Return True if a Málrómur prompt is one word or one web address."""
+    p = prompt.strip()
+    return bool(p) and (len(p.split()) == 1 or MALROMUR_URL.fullmatch(p) is not None)
+
+
 @corpus("malromur", "malromur", "read", "A", "CC BY 4.0")
 def malromur(root, writers, shard: int, nshards: int):
     """Málrómur (malromur.zip): Icelandic prompts read into Android phones, 2011-12.
@@ -475,9 +484,12 @@ def malromur(root, writers, shard: int, nshards: int):
     The index (the .txt other than README.TXT) is CSV without header: name,
     environment, ?, gender, age, prompt, duration, classification. Only
     recordings classified "correct" are used; additional_speech/ is not read
-    (its recordings may hold speech beyond the prompt). The corpus has no
-    speaker ids; the dev split is by the name prefix before the timestamp
-    (device and session).
+    (its recordings may hold speech beyond the prompt). Only the prompts that
+    are a single word (names, places) or a web address are read
+    (malromur_prompt_ok); the sentence prompts come from news text with no
+    stated licence (Shinji 2026-11-26 and 2026-12-05: names and URLs only,
+    about 48 h). The corpus has no speaker ids; the dev split is by the name
+    prefix before the timestamp (device and session).
     """
     (path,) = archives(root)
     with zipfile.ZipFile(path) as z:
@@ -492,8 +504,9 @@ def malromur(root, writers, shard: int, nshards: int):
             for row in csv.reader(io.StringIO(text_of(z.read(n)))):
                 if len(row) < 8:
                     continue
-                if row[-1].strip() == "correct":
-                    text[re.sub(r"\.wav$", "", row[0].strip())] = ",".join(row[5:-2])
+                prompt = ",".join(row[5:-2])
+                if row[-1].strip() == "correct" and malromur_prompt_ok(prompt):
+                    text[re.sub(r"\.wav$", "", row[0].strip())] = prompt
         for n in names:
             if not n.lower().endswith(".wav") or "additional_speech/" in n:
                 continue

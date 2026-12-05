@@ -44,6 +44,7 @@ NOT_USED = {
     "children_hri_en": "no consent statement for the children, no transcripts",
     "holoassist": "on hold until the event timing is checked on 3 videos",
     "egomusic": "singing without timed vocal labels",
+    "zeroth_korean": "provenance DOWNLOAD_ONLY (Shinji 2026-12-05)",
 }
 
 # Corpora with few groups (speakers) whose short clips are packed: their packs
@@ -86,6 +87,58 @@ MAX_HOURS_PER_LANG = {
 }
 
 
-def training_corpora():
-    """Registered corpora that the training data uses, sorted."""
-    return sorted(set(ADAPTERS) - set(NOT_USED))
+# Corpora of the training lists on 2026-12-05. They stay in training without a
+# provenance sheet decided by Shinji; the conf/data_v2_2_clean*.conf files still
+# exclude some of them. A corpus not listed here enters training only with an
+# ALLOW sheet decided by Shinji (Shinji 2026-12-05).
+ESTABLISHED = frozenset(
+    """
+    adl_ambient aishell3 avp babycry basque_parliament bcn_night bcp berst birdvox
+    bsd10k bsd10k_quiet bsd35k_cs bsd35k_cs_quiet cavemove chime3_background
+    clarity_speech commonlanguage commonvoice coughvid crowdioset
+    dcase2025_bioacoustic dcase_bioacoustic designed_vocalizations droneaudioset
+    fleurs fsd50k fsd50k_quiet fsd50k_vocal fsdnoisy18k fuss german_kinect
+    harpervalleybank_a indic_diarbench kallaama keyboard_sound keyboard_sound_quiet
+    ksc libriheavy librispeech libriwasn locata lsx malromur maptask marmosetvox
+    mcvampire minds14 mls musan musan_noise nb_samtale npsc openmic2018 openyap
+    parczech4speech parlamentparla2 peoples_speech_clean primock57 realised realman
+    rixvox2 ruls samromur samromur_children simsamu slakh2100 speech_commands
+    speech_commands_background starss23 stortinget_ssc synth_lownoise
+    vocal_imitation vocalsketch voices voxpopuli_en waxal
+    """.split()
+)
+
+# Directory of the provenance sheets (<name>.json of data-provenance-check).
+SHEETS_ENV = "VAD_PROVENANCE_SHEETS"
+
+
+def shinji_allow(name: str, sheets=None) -> bool:
+    """Return True if the sheet of a corpus is ALLOW and decided by Shinji.
+
+    The sheet is <sheets>/<corpus directory>.json, else <sheets>/<name>.json.
+    Without a sheets directory, or without a sheet, the answer is False.
+    """
+    import json
+    import os
+    from pathlib import Path
+
+    sheets = sheets or os.environ.get(SHEETS_ENV)
+    if not sheets:
+        return False
+    for stem in (ADAPTERS[name].directory, name):
+        path = Path(sheets, f"{stem}.json")
+        if stem and path.is_file():
+            d = json.loads(path.read_text(encoding="utf-8"))
+            by = d.get("decided_by") or ""
+            return d.get("verdict") == "ALLOW" and by.startswith("Shinji")
+    return False
+
+
+def training_corpora(sheets=None):
+    """Registered corpora that the training data uses, sorted.
+
+    A corpus is used if it is not in NOT_USED and is in ESTABLISHED or has an
+    ALLOW sheet decided by Shinji (shinji_allow).
+    """
+    ready = set(ADAPTERS) - set(NOT_USED)
+    return sorted(c for c in ready if c in ESTABLISHED or shinji_allow(c, sheets))

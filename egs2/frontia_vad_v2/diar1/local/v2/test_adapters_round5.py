@@ -319,3 +319,51 @@ def test_raw_sample_cells_and_stereo_become_mono(tmp_path):
     stereo = np.stack([np.ones(100), np.zeros(100)], 1).astype(np.float32)
     x, rate = r5._decode_cell(FakeWriter(), "s", (stereo, 16000))
     assert x.shape == (100,) and float(x[0]) == 0.5
+
+
+def test_malromur_names_and_urls_only():
+    from adapters_read_vocal import malromur_prompt_ok
+
+    assert malromur_prompt_ok("Þórdís")
+    assert malromur_prompt_ok("seltjarnarnes.is")
+    assert malromur_prompt_ok("blog.is")
+    assert not malromur_prompt_ok("Eldur kviknaði í dýnu")
+    assert not malromur_prompt_ok("Klukkan fjögur")
+    assert not malromur_prompt_ok("")
+
+
+def test_zeroth_korean_out_of_training():
+    assert "zeroth_korean" in adapters.NOT_USED
+    assert "zeroth_korean" not in adapters.training_corpora()
+
+
+def test_new_corpus_needs_a_shinji_allow_sheet(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.delenv(adapters.SHEETS_ENV, raising=False)
+    name = "ruv"
+    monkeypatch.delitem(adapters.NOT_USED, name)
+    assert name not in adapters.training_corpora()
+    sheet = tmp_path / f"{ADAPTERS[name].directory}.json"
+    sheet.write_text(
+        json.dumps(
+            {"verdict": "ALLOW", "decided_by": "Claude (proposal, not yet decided)"}
+        )
+    )
+    assert name not in adapters.training_corpora(tmp_path)
+    sheet.write_text(
+        json.dumps({"verdict": "ALLOW", "decided_by": "Shinji Watanabe (2026-12-05)"})
+    )
+    assert name in adapters.training_corpora(tmp_path)
+    monkeypatch.setenv(adapters.SHEETS_ENV, str(tmp_path))
+    assert name in adapters.training_corpora()
+    sheet.write_text(
+        json.dumps({"verdict": "DOWNLOAD_ONLY", "decided_by": "Shinji Watanabe"})
+    )
+    assert name not in adapters.training_corpora(tmp_path)
+
+
+def test_established_corpora_need_no_sheet(monkeypatch):
+    monkeypatch.delenv(adapters.SHEETS_ENV, raising=False)
+    used = set(adapters.training_corpora())
+    assert used == adapters.ESTABLISHED - set(adapters.NOT_USED)
