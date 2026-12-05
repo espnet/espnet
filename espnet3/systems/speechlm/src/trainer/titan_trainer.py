@@ -386,25 +386,50 @@ class TitanTrainer:
                         "parallelism. Use a DCP checkpoint for pipeline parallelism."
                     )
                 state_dict = {}
+                load_error = None
                 if not dist.is_initialized() or dist.get_rank() == 0:
-                    checkpoint = safe_torch_load(resume_path, map_location="cpu")
-                    state_dict = (
-                        checkpoint.get("module", checkpoint)
-                        if isinstance(checkpoint, dict)
-                        else checkpoint
-                    )
-                    if (
-                        not isinstance(state_dict, dict)
-                        or not state_dict
-                        or not all(
-                            isinstance(value, torch.Tensor)
-                            for value in state_dict.values()
+                    try:
+                        checkpoint = safe_torch_load(resume_path, map_location="cpu")
+                        state_dict = (
+                            checkpoint.get("module", checkpoint)
+                            if isinstance(checkpoint, dict)
+                            else checkpoint
                         )
-                    ):
-                        raise ValueError(
-                            "Expected a nonempty state dict or a checkpoint with model "
-                            "tensors under 'module'."
+                        if (
+                            not isinstance(state_dict, dict)
+                            or not state_dict
+                            or not all(
+                                isinstance(value, torch.Tensor)
+                                for value in state_dict.values()
+                            )
+                        ):
+                            raise ValueError(
+                                "Expected a nonempty state dict or a checkpoint with "
+                                "model tensors under 'module'."
+                            )
+                    except Exception as exc:
+                        load_error = exc
+                if dist.is_initialized():
+                    status = [
+                        (
+                            (type(load_error).__name__, str(load_error))
+                            if load_error is not None
+                            else None
                         )
+                    ]
+                    dist.broadcast_object_list(status, src=0)
+                    if status[0] is not None:
+                        if load_error is not None:
+                            raise load_error
+                        exc_name, exc_msg = status[0]
+                        if exc_name == "ValueError":
+                            raise ValueError(exc_msg)
+                        raise RuntimeError(
+                            f"Rank 0 failed to load {resume_path}: "
+                            f"{exc_name}: {exc_msg}"
+                        )
+                elif load_error is not None:
+                    raise load_error
                 if dist.is_initialized():
                     set_model_state_dict(
                         self.model,
@@ -445,6 +470,17 @@ class TitanTrainer:
             state = {
                 "model": get_model_state_dict(self.model),
             }
+            if not is_resume:
+                metadata = dcp.FileSystemReader(checkpoint_dir).read_metadata()
+                checkpoint_keys = {
+                    key.removeprefix("model.")
+                    for key in metadata.state_dict_metadata
+                    if key.startswith("model.")
+                }
+                if not checkpoint_keys.intersection(state["model"]):
+                    raise ValueError(
+                        f"No compatible model weights found in {checkpoint_dir}"
+                    )
             if is_resume:
                 state["optimizer"] = get_optimizer_state_dict(
                     self.model,
@@ -574,15 +610,15 @@ class TitanTrainer:
             self.model.reset_loss_stats()
             stats = dict()
             for _micro in range(grad_accum):
-                is_last_micro = _micro == grad_accum - 1
-
                 # For HSDP with gradient accumulation: defer the all-reduce
                 # to the last micro-batch so that intermediate reduce-scatter
                 # outputs accumulate in float32 (partial_reduce_output) instead
                 # of being cast to bfloat16 and accumulated in sharded param's
                 # grad.  This reduces rounding error accumulation.
-                self.model.set_requires_all_reduce(is_last_micro)
-                self.model.set_is_last_backward(is_last_micro)
+                if self.parallel_dims.fsdp_enabled:
+                    is_last_micro = _micro == grad_accum - 1
+                    self.model.set_requires_all_reduce(is_last_micro)
+                    self.model.set_is_last_backward(is_last_micro)
 
                 try:
                     batch = next(data_iter)
@@ -599,7 +635,7 @@ class TitanTrainer:
                 dist.all_reduce(global_count, op=dist.ReduceOp.SUM, group=self.dp_pg)
                 batch["loss_scale"] = self.dp_size / (global_count * grad_accum)
 
-                loss = self.model(**batch)
+                loss = self._forward_batch(batch)
                 loss.backward()
 
                 # Accumulate raw-sum stats across micro-batches
@@ -644,6 +680,13 @@ class TitanTrainer:
 
             self.global_step += 1
 
+    def _forward_batch(self, batch):
+        """Apply the compute dtype when FSDP is absent on a single device."""
+        if self.parallel_dims.fsdp_enabled or self.dtype == self.storage_dtype:
+            return self.model(**batch)
+        with torch.autocast(self.device.type, dtype=self.dtype):
+            return self.model(**batch)
+
     def valid(self) -> None:
         """Run validation on all validation datasets."""
         self.model.eval()
@@ -667,7 +710,7 @@ class TitanTrainer:
                     batch = to_device(
                         batch, self.device, dtype=self.dtype, non_blocking=True
                     )
-                    self.model(**batch)
+                    self._forward_batch(batch)
 
                     for key, val in batch["data_stats"].items():
                         stats[key] = stats.get(key, 0.0) + val
