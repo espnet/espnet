@@ -11,7 +11,8 @@ splits.resolve(): official splits are kept, and corpora split by group get
 their dev groups there. Writes <out>/train and <out>/dev: wav.scp,
 utt2num_samples, utt2category, espnet_rttm, manifest.tsv (sorted; the Omni-IO
 entries keep pointing at the archives of the inputs), feats_type, and
-domains.tsv (recordings and hours per domain and corpus). A corpus without dev
+domains.tsv (recordings and hours per domain and corpus). With --categories,
+also categories_rttm, which every input dump must have. A corpus without dev
 recordings is reported on stderr (and in its corpus report).
 """
 
@@ -38,12 +39,18 @@ def main():
         help="comma separated corpora whose dev recordings are left out (train kept)",
     )
     parser.add_argument(
+        "--categories",
+        action="store_true",
+        help="also combine categories_rttm (an input dump without it is an error)",
+    )
+    parser.add_argument(
         "--dev_pick",
         choices=("units", "hours"),
         default="units",
         help="dev units of corpora split by group (splits.resolve)",
     )
     args = parser.parse_args()
+    rttms = ("espnet_rttm", "categories_rttm") if args.categories else ("espnet_rttm",)
     dev_exclude = {c for c in args.dev_exclude.split(",") if c}
     lines = {s: collections.defaultdict(list) for s in SPLITS}
     no_dev = []
@@ -65,10 +72,13 @@ def main():
                     split = final[key]
                     if split != "drop":
                         lines[split][name].append(line)
-            for line in (dump / "espnet_rttm").read_text().splitlines(keepends=True):
-                split = final[line.split()[1]]
-                if split != "drop":
-                    lines[split]["espnet_rttm"].append(line)
+            for name in rttms:
+                if not (dump / name).exists():
+                    raise FileNotFoundError(f"{dump / name}: missing")
+                for line in (dump / name).read_text().splitlines(keepends=True):
+                    split = final[line.split()[1]]
+                    if split != "drop":
+                        lines[split][name].append(line)
             # manifests written before a column was added get it empty
             for r in manifest_rows(dump):
                 split = final[r["rec_id"]]
@@ -89,7 +99,8 @@ def main():
             if dup:
                 raise ValueError(f"{split}/{name}: duplicate ids, e.g. {dup[:3]}")
             (out / name).write_text("".join(sorted(lines[split][name])))
-        (out / "espnet_rttm").write_text("".join(sorted(lines[split]["espnet_rttm"])))
+        for name in rttms:
+            (out / name).write_text("".join(sorted(lines[split][name])))
         (out / "manifest.tsv").write_text(
             header + "".join(sorted(lines[split]["manifest.tsv"]))
         )

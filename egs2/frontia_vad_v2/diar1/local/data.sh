@@ -94,6 +94,9 @@ dev_pick=units          # stage 5: dev units of corpora split by group (local/v2
                         # or about 2 % of the hours, at most 3 % (hours: v2.2)
 dev_exclude_corpora=""  # stage 5: comma separated corpora whose dev recordings are left out
                         # of ${raw_dir}/dev (their train recordings stay in train)
+categories_dir=""     # stage 5: combine categories_rttm too; a corpus dump without one is
+                      # mirrored here (symbolic links to its files) and backfilled there
+                      # (local/v2/categories.py backfill), so the reused dumps stay as they are
 
 log "$0 $*"
 . utils/parse_options.sh
@@ -252,7 +255,8 @@ if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
     corpus_dirs=$(find "${dumpdir}" -mindepth 1 -maxdepth 1 -type d \
         ! -name log ! -name reports ! -name q | sort | tr '\n' ' ')
     for reuse in ${reuse_dumpdir}; do
-        for d in $(find "${reuse}" -mindepth 1 -maxdepth 1 -type d \
+        # -H: a reused directory may be a symbolic link to another tree's dumps
+        for d in $(find -H "${reuse}" -mindepth 1 -maxdepth 1 -type d \
                 ! -name log ! -name reports ! -name q | sort); do
             [[ " ${corpus_dirs} " == *"/${d##*/} "* ]] || corpus_dirs+=" ${d}"
         done
@@ -265,17 +269,51 @@ if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
         log "left out of ${raw_dir}: ${exclude_corpora}"
         corpus_dirs=${kept_dirs}
     fi
+    # every corpus is a v1 meeting corpus or a training corpus of the provenance gate
+    # (adapters.training_corpora: NOT_USED left out, new corpora need a Shinji ALLOW)
+    # shellcheck disable=SC2086
+    python3 ${v2}/gate_check.py "${v1_train}" ${corpus_dirs} || exit 1
     # a transcribed dump must have been aligned
     for d in ${corpus_dirs}; do
         while read -r t; do
             [ -f "${t}/.aligned" ] || { log "${t} is not aligned: run stage 4"; exit 1; }
         done < <(find "${d}" -name text -not -path '*/before_align/*' -printf '%h\n')
     done
+    combine_opts=""
+    if [ -n "${categories_dir}" ]; then
+        combine_opts=--categories
+        mirrored=""
+        for d in ${corpus_dirs}; do
+            missing=$(find "${d}" -name espnet_rttm -not -path '*/before_align/*' -printf '%h\n' |
+                while read -r t; do [ -f "${t}/categories_rttm" ] || echo "${t}"; done)
+            if [ -z "${missing}" ]; then
+                mirrored+=" ${d}"
+                continue
+            fi
+            m=${categories_dir}/${d##*/}
+            if [ ! -f "${m}/.backfilled" ]; then
+                [ -e "${m}" ] && { log "${m}: incomplete mirror; remove it and rerun"; exit 1; }
+                mkdir -p "${categories_dir}"
+                cp -rs "$(realpath "${d}")" "${m}"
+                # shellcheck disable=SC2046
+                python3 ${v2}/categories.py backfill \
+                    $(find "${m}" -name espnet_rttm -not -path '*/before_align/*' -printf '%h\n' | sort)
+                touch "${m}/.backfilled"
+            fi
+            mirrored+=" ${m}"
+        done
+        corpus_dirs=${mirrored}
+    fi
     # the final train/dev split of each recording: official splits kept, the dev
     # groups of the other corpora chosen over all their groups (local/v2/splits.py)
     # shellcheck disable=SC2086
     python3 ${v2}/combine.py "${raw_dir}" ${corpus_dirs} --dev_exclude "${dev_exclude_corpora}" \
-        --dev_pick "${dev_pick}"
+        --dev_pick "${dev_pick}" ${combine_opts}
+    if [ -n "${categories_dir}" ]; then
+        # the default label map gives espnet_rttm back byte for byte
+        python3 ${v2}/categories.py check --map conf/label_map/v2x.yaml \
+            "${raw_dir}/train" "${raw_dir}/dev" || exit 1
+    fi
     for split in train dev; do
         # diar.sh skips stage 2 for a set marked done in <raw_dir>/org/<set>
         mkdir -p "${raw_dir}/org/${split}"
