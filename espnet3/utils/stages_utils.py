@@ -106,13 +106,16 @@ def _guard_existing_stage_node(
     the same resolved config, except training may explicitly add fit.ckpt_path
     to resume from a checkpoint.
     """
-    if rank != 0 or log_dir is None:
+    if log_dir is None:
         return
 
     directory = Path(log_dir)
     snapshot = directory / f"{stage}.yaml"
     completed = directory / f"{stage}.done"
 
+    # Completion markers are written only after a successful stage, so every
+    # rank can safely reject a completed node. This prevents rank 0 from
+    # failing while other ranks enter DDP and hang at rendezvous.
     if completed.exists():
         raise RuntimeError(
             f"Refusing to modify completed stage node: {directory}. "
@@ -125,6 +128,12 @@ def _guard_existing_stage_node(
             f"directory may be replaced by the retry, so verify the path before "
             f"removing the marker."
         )
+
+    # Rank 0 owns snapshot creation. On a first distributed run, non-zero
+    # ranks may observe the snapshot written moments earlier by rank 0; that
+    # must not be mistaken for a pre-existing incomplete experiment.
+    if rank != 0:
+        return
 
     if not snapshot.exists():
         return
