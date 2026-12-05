@@ -101,7 +101,6 @@ LJSPEECH=downloads
 LT_SPEECH_CMD=
 MUSAN=
 VAD_CORPORA= # Root of the frontia_vad_v2 training corpora, one directory per corpus (see egs2/frontia_vad_v2/diar1/local/v2/registry.py)
-VAD_PROVENANCE_SHEETS= # Directory of the data-provenance-check sheets (<corpus>.json); a corpus outside adapters.ESTABLISHED trains only with an ALLOW sheet decided by Shinji
 MUSDB18=downloads
 MUST_C=downloads
 MUSTARD=
