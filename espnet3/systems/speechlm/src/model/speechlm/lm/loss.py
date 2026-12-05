@@ -11,10 +11,13 @@ import torch
 import torch.nn.functional as F
 
 try:
+    # Keep model/configuration imports usable when the optional CUDA kernel is
+    # not installed.  The dependency is required only when a training forward
+    # actually computes the fused loss, and tests can still inject a CPU stub.
     from liger_kernel.ops.fused_linear_cross_entropy import (
         LigerFusedLinearCrossEntropyFunction,
     )
-except ImportError:  # pragma: no cover - optional training dependency
+except ImportError:  # pragma: no cover - exercised in minimal installations
     LigerFusedLinearCrossEntropyFunction = None
 from torch.distributed.tensor import Partial
 
