@@ -37,7 +37,7 @@ def _own_config_for(
         return parts[0]
     merged = {}
     for part in parts:
-        merged.update(OmegaConf.to_container(part, resolve=False))
+        _merge_top_level(merged, OmegaConf.to_container(part, resolve=False))
     return OmegaConf.create(merged)
 
 
@@ -83,6 +83,20 @@ def _top_level_differences(left: DictConfig, right: DictConfig) -> list[str]:
     b = OmegaConf.to_container(right, resolve=False)
     keys = set(a or {}) | set(b or {})
     return sorted(key for key in keys if (a or {}).get(key) != (b or {}).get(key))
+
+
+def _merge_top_level(target: dict, payload: Mapping) -> None:
+    """Merge top-level keys without erasing inherited values with null.
+
+    Recipe configs often leave a key present but empty to mean "inherit".
+    A child-stage null therefore does not replace a non-null value already
+    established by its selected parent stage. A concrete child value still
+    overrides the parent normally.
+    """
+    for key, value in payload.items():
+        if value is None and target.get(key) is not None:
+            continue
+        target[key] = value
 
 
 def _apply_overrides(config: DictConfig, overrides: Mapping[str, str]) -> None:
@@ -158,7 +172,9 @@ def resolve_stage_configs(
     context = {}
     for spec in specs:
         if own[spec.name] is not None:
-            context.update(OmegaConf.to_container(own[spec.name], resolve=False))
+            _merge_top_level(
+                context, OmegaConf.to_container(own[spec.name], resolve=False)
+            )
     explicit_context_keys = set(context)
     context_config = OmegaConf.create(context)
     _apply_overrides(context_config, overrides)
@@ -172,7 +188,9 @@ def resolve_stage_configs(
             if source is None:
                 source = own[spec.name]
             if source is not None:
-                running.update(OmegaConf.to_container(source, resolve=False))
+                _merge_top_level(
+                    running, OmegaConf.to_container(source, resolve=False)
+                )
             partial = OmegaConf.create(running)
             _apply_overrides(partial, overrides)
 
@@ -291,12 +309,14 @@ def resolve_stage_configs(
                 continue
             contribution = selected[previous_spec.name]
             if contribution is not None:
-                running.update(OmegaConf.to_container(contribution, resolve=False))
+                _merge_top_level(
+                    running, OmegaConf.to_container(contribution, resolve=False)
+                )
 
         contribution = selected[spec.name]
         if contribution is not None:
             payload = OmegaConf.to_container(contribution, resolve=False)
-            running.update(payload)
+            _merge_top_level(running, payload)
             own_keys[spec.name] = tuple(payload)
             available.add(spec.name)
         else:
