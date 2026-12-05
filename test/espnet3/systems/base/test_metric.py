@@ -48,9 +48,12 @@ class PathMetric(BaseMetric):
     def compute(self):
         return {"ok": 1}
 
-    def __call__(self, data, test_name, inference_dir):
-        assert data["ref"] == Path(inference_dir) / test_name / "ref.scp"
-        return super().__call__(data, test_name, inference_dir)
+    def __call__(self, data, test_name, output_dir=None):
+        assert data["ref"].is_file()
+        assert data["ref"].name == "ref.scp"
+        assert output_dir is not None
+        assert Path(output_dir).name == "metrics"
+        return super().__call__(data, test_name, output_dir)
 
 
 class NotMetric:
@@ -72,6 +75,7 @@ def _build_inputs(tmp_path: Path, **entries: list[str]) -> dict[str, Path]:
 
 def test_metric_uses_identity_inputs_and_writes_json(tmp_path):
     inference_dir = tmp_path / "infer"
+    metrics_dir = inference_dir / "metrics"
     test_name = "test_a"
     task_dir = inference_dir / test_name
     task_dir.mkdir(parents=True)
@@ -81,6 +85,7 @@ def test_metric_uses_identity_inputs_and_writes_json(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(metrics_dir),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -95,8 +100,9 @@ def test_metric_uses_identity_inputs_and_writes_json(tmp_path):
 
     expected_key = get_class_path(DummyMetric())
     assert results[expected_key][test_name] == {"count": 2}
-    metrics_path = inference_dir / "metrics.json"
+    metrics_path = metrics_dir / "metrics.json"
     assert metrics_path.is_file()
+    assert not (inference_dir / "metrics.json").exists()
     assert json.loads(metrics_path.read_text(encoding="utf-8")) == results
 
 
@@ -164,6 +170,7 @@ def test_metric_uses_config_inputs_mapping(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -191,6 +198,7 @@ def test_metric_passes_lazy_scp_inputs(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -218,6 +226,7 @@ def test_metric_discovers_test_sets_from_inference_dir(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "metrics": [
                 {
                     "metric": {"_target_": f"{__name__}.DummyMetric"},
@@ -305,6 +314,7 @@ def test_metric_rejects_non_metric_instance(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(tmp_path),
+            "metrics_dir": str(tmp_path / "metrics"),
             "dataset": {"test": [{"name": "test_a"}]},
             "metrics": [{"metric": {"_target_": f"{__name__}.NotMetric"}}],
         }
@@ -318,6 +328,7 @@ def test_metric_requires_inputs_in_config(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(tmp_path),
+            "metrics_dir": str(tmp_path / "metrics"),
             "dataset": {"test": [{"name": "test_a"}]},
             "metrics": [{"metric": {"_target_": f"{__name__}.NoKeyMetric"}}],
         }
@@ -366,6 +377,7 @@ def test_measure_rejects_a_metric_that_skipped_the_init_check(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [{"metric": {"_target_": f"{__name__}.SkipsSuperInitMetric"}}],
         }
@@ -389,6 +401,7 @@ def test_measure_succeeds_for_declared_metric_with_matching_output(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -429,6 +442,7 @@ def test_measure_rejects_non_number_metric_output(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -461,6 +475,7 @@ def test_measure_succeeds_for_wer_against_a_declared_inference_model(tmp_path):
     cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -519,6 +534,7 @@ def test_measure_succeeds_for_wer_with_dataset_and_scp_inputs(tmp_path):
     metrics_cfg = OmegaConf.create(
         {
             "inference_dir": str(inference_dir),
+            "metrics_dir": str(inference_dir / "metrics"),
             "dataset": {"test": [{"name": test_name}]},
             "metrics": [
                 {
@@ -533,3 +549,29 @@ def test_measure_succeeds_for_wer_with_dataset_and_scp_inputs(tmp_path):
 
     expected_key = get_class_path(WER())
     assert results[expected_key][test_name] == {"WER": 0.0}
+    assert (inference_dir / "metrics" / "metrics.json").is_file()
+
+
+def test_measure_requires_metrics_dir(tmp_path):
+    inference_dir = tmp_path / "infer"
+    test_name = "test_a"
+    task_dir = inference_dir / test_name
+    task_dir.mkdir(parents=True)
+    _write_scp(task_dir / "ref.scp", ["utt1 r1"])
+    _write_scp(task_dir / "hyp.scp", ["utt1 h1"])
+
+    cfg = OmegaConf.create(
+        {
+            "inference_dir": str(inference_dir),
+            "dataset": {"test": [{"name": test_name}]},
+            "metrics": [
+                {
+                    "metric": {"_target_": f"{__name__}.DummyMetric"},
+                    "inputs": {"ref": "ref", "hyp": "hyp"},
+                }
+            ],
+        }
+    )
+
+    with pytest.raises(ValueError, match="metrics_dir"):
+        measure(cfg, _INFERENCE_CFG)

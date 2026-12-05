@@ -239,6 +239,9 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
     test_sets = _resolve_test_sets(metrics_config)
     results = {}
     assert getattr(metrics_config, "metrics", None), "Please specify `metrics`!"
+    metrics_dir = metrics_config.get("metrics_dir")
+    if not metrics_dir:
+        raise ValueError("Please specify `metrics_dir` in metrics_config.")
 
     for idx, metric_config in enumerate(metrics_config.metrics):
         metric = instantiate(metric_config.metric)
@@ -258,11 +261,12 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
         results[get_class_path(metric)] = {}
         for test_name in test_sets:
             data = _resolve_inputs(inputs, metrics_config, test_name, inference_config)
-            metric_result = metric(data, test_name, metrics_config.inference_dir)
+            metric_result = metric(data, test_name, metrics_dir)
             check_metric_output(metric, metric_result)
             results[get_class_path(metric)].update({test_name: metric_result})
 
-    out_path = Path(metrics_config.inference_dir) / "metrics.json"
+    out_path = Path(metrics_dir) / "metrics.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
 
