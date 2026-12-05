@@ -197,7 +197,22 @@ These are historical baseline results, not a completed clean-checkout retraining
 of the current recipe. The historical run disabled per-epoch development
 validation; the current shared trainer is unmodified and validation is enabled.
 The scoring reproduction used Python 3.12.16 and PyTorch 2.11.0+cu126.
-No trained-model download is published yet.
+<!-- ##### ASVSPOOF5: historical checkpoint and matching configuration. ##### -->
+The historical epoch 20 checkpoint, its original saved configuration and a model
+card are available at [Alphawarheads/espnet-asvspoof5](https://huggingface.co/Alphawarheads/espnet-asvspoof5).
+The repository is currently private and requires authorized Hugging Face access;
+it is not yet a public model release. Download the matching files with:
+
+~~~bash
+hf download Alphawarheads/espnet-asvspoof5 20epoch.pth config.yaml \
+    --local-dir pretrained/asvspoof5
+~~~
+
+The checkpoint SHA256 is
+`52e8315124f806f4012f963c9567de4f079e14afa2eafe0d737037b90b9969d1`.
+The table above reports re-scoring of historical predictions. A fresh inference
+check of this checkpoint is in progress as of 2026-12-05; no new result is claimed.
+<!-- ##### END CHECKPOINT NOTE ##### -->
 
 A fresh official tools environment (Python 3.12.8, PyTorch 2.13.0+cu126,
 torchaudio 2.11.0+cu126) has passed installation and CUDA checks on a GTX 1080 Ti.
