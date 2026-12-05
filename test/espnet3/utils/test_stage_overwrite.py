@@ -30,6 +30,29 @@ def test_completed_inference_node_is_immutable(tmp_path):
         )
 
 
+def test_completed_node_error_explains_careful_done_marker_recovery(tmp_path):
+    node = tmp_path / "infer"
+    config = OmegaConf.create({"inference_dir": str(node)})
+    _write_snapshot(node, "infer", config)
+    done = node / "infer.done"
+    done.write_text("done\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError) as error:
+        _guard_existing_stage_node(
+            stage="infer",
+            log_dir=node,
+            config=config,
+            rank=0,
+        )
+
+    message = str(error.value)
+    assert f"rm {done}" in message
+    assert "carefully remove only the completion marker" in message
+    assert "same resolved config" in message
+    assert "create a new branch/directory" in message
+    assert "verify the path" in message
+
+
 def test_incomplete_node_can_retry_only_with_same_config(tmp_path):
     node = tmp_path / "infer"
     config = OmegaConf.create({"inference_dir": str(node), "model": {"beam_size": 10}})
