@@ -2,13 +2,13 @@
 
 import copy
 import logging
+import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
-from espnet2.train.preprocessor import AbsPreprocessor
 from espnet3.components.data.dataset import (
     CombinedDataset,
     DatasetWithTransform,
@@ -67,6 +67,16 @@ class DatasetConfig:
     data_src_args: Optional[Dict[str, Any]] = None
     transform: Optional[Dict[str, Any]] = None
     split: Optional[str] = None
+
+
+def _is_espnet2_preprocessor(cls: type) -> bool:
+    """Check the legacy two-argument interface without loading ESPnet2.
+
+    If a caller constructed or registered a subclass, importing that class
+    already loaded the module that defines its ABC.
+    """
+    module = sys.modules.get("espnet2.train.preprocessor")
+    return module is not None and issubclass(cls, module.AbsPreprocessor)
 
 
 def _merge_shared_preprocessor_config(shared_cfg, split_cfg):
@@ -353,14 +363,14 @@ class DataOrganizer:
                 train_preprocessor = self._instantiate_preprocessor_from_config(
                     preprocessor_cfg, train_mode
                 )
-                if isinstance(train_preprocessor, AbsPreprocessor):
+                if _is_espnet2_preprocessor(type(train_preprocessor)):
                     valid_preprocessor = self._instantiate_preprocessor_from_config(
                         preprocessor_cfg, False
                     )
                 else:
                     valid_preprocessor = train_preprocessor
                 test_preprocessor = valid_preprocessor
-        elif isinstance(preprocessor_cfg, AbsPreprocessor):
+        elif _is_espnet2_preprocessor(type(preprocessor_cfg)):
             # Keep the original instance for non-training splits so callers can
             # inspect its side effects.
             if train is not None:
@@ -440,8 +450,8 @@ class DataOrganizer:
                     dataset,
                     transform,
                     test_preprocessor,
-                    use_espnet_preprocessor=isinstance(
-                        test_preprocessor, AbsPreprocessor
+                    use_espnet_preprocessor=_is_espnet2_preprocessor(
+                        type(test_preprocessor)
                     ),
                 )
 
@@ -457,7 +467,7 @@ class DataOrganizer:
         is_espnet = (
             hasattr(partial_preprocessor, "func")
             and isinstance(partial_preprocessor.func, type)
-            and issubclass(partial_preprocessor.func, AbsPreprocessor)
+            and _is_espnet2_preprocessor(partial_preprocessor.func)
         )
         if is_espnet:
             if "train" in preprocessor_cfg:
@@ -498,7 +508,7 @@ class DataOrganizer:
         return CombinedDataset(
             datasets,
             transforms,
-            use_espnet_preprocessor=isinstance(preprocessor, AbsPreprocessor),
+            use_espnet_preprocessor=_is_espnet2_preprocessor(type(preprocessor)),
         )
 
     @property

@@ -123,7 +123,8 @@ readme = {file = ["README.md"], content-type = "text/markdown"}
 include = ["espnet*", "egs3*", "splet*"]
 
 [tool.setuptools.package-data]
-egs3 = ["egs3/TEMPLATE/**/*.yaml"]
+# Paths in this table are relative to the ``egs3`` package directory.
+egs3 = ["TEMPLATE/**/*.yaml", "bagpiper/**/*.yaml"]
 # Defaults of the `espnet3 snoar` command, read with importlib.resources.
 "espnet3.bin.snoar" = ["*.yaml"]
 # splet/egs/ is deliberately not shipped: it holds one example config to copy
@@ -459,6 +460,13 @@ ignore = ["E203", "E231", "E741"]
 "!{doc,espnet2,espnet3,splet,test,utils}/**" = ["D"]
 # Outside espnet3 and splet, only D205, D209, D210 and D212 apply.
 "!{espnet3,splet}/**" = [
+  "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
+  "D3", "D4",
+]
+# SpeechLM is a direct relocation of the legacy ESPnet2 engine. Keep its
+# established docstring policy while the implementation remains source-level
+# compatible with the original modules.
+"espnet3/systems/speechlm/src/**" = [
   "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
   "D3", "D4",
 ]

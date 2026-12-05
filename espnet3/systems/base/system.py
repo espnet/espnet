@@ -13,15 +13,19 @@ from espnet3.components.data.dataset_module import (
 )
 from espnet3.contract.stages import StageSpec, check_stage_contract
 from espnet3.parallel.parallel import set_parallel
-from espnet3.publication.demo.packing import pack_demo as _pack_demo
-from espnet3.publication.demo.packing import upload_demo as _upload_demo
-from espnet3.systems.base.inference import infer
-from espnet3.systems.base.metric import measure
-from espnet3.systems.base.training import collect_stats, train
-from espnet3.utils.publication_utils import pack_model as _pack_model
-from espnet3.utils.publication_utils import upload_model as _upload_model
 
 logger = logging.getLogger(__name__)
+
+# Resolved lazily on stage calls so importing BaseSystem does not eagerly load
+# stage-specific dependencies; tests may still monkeypatch these module hooks.
+collect_stats = None
+train = None
+infer = None
+measure = None
+_pack_model = None
+_upload_model = None
+_pack_demo = None
+_upload_demo = None
 
 
 class BaseSystem:
@@ -249,7 +253,11 @@ class BaseSystem:
             getattr(self.training_config, "exp_dir", None),
             getattr(self.training_config, "stats_dir", None),
         )
-        return collect_stats(self.training_config)
+        fn = collect_stats
+        if fn is None:
+            from espnet3.systems.base.training import collect_stats as fn
+
+        return fn(self.training_config)
 
     def train(self, *args, **kwargs):
         """Train the system model."""
@@ -264,7 +272,11 @@ class BaseSystem:
             getattr(self.training_config, "exp_dir", None),
             model_target or "<unknown>",
         )
-        return train(self.training_config)
+        fn = train
+        if fn is None:
+            from espnet3.systems.base.training import train as fn
+
+        return fn(self.training_config)
 
     def infer(self, *args, **kwargs):
         """Run inference on the configured datasets."""
@@ -273,7 +285,11 @@ class BaseSystem:
             "Inference start | inference_dir=%s",
             getattr(self.inference_config, "inference_dir", None),
         )
-        return infer(self.inference_config)
+        fn = infer
+        if fn is None:
+            from espnet3.systems.base.inference import infer as fn
+
+        return fn(self.inference_config)
 
     def measure(self, *args, **kwargs):
         """Compute evaluation metrics from hypothesis/reference outputs."""
@@ -282,7 +298,11 @@ class BaseSystem:
             "Metrics start | metrics_config=%s",
             self.metrics_config is not None,
         )
-        result = measure(self.metrics_config, inference_config=self.inference_config)
+        fn = measure
+        if fn is None:
+            from espnet3.systems.base.metric import measure as fn
+
+        result = fn(self.metrics_config, inference_config=self.inference_config)
         logger.info("results: %s", result)
         return result
 
@@ -292,7 +312,11 @@ class BaseSystem:
     def pack_model(self, *args, **kwargs):
         """Pack model artifacts into an espnet3 bundle."""
         self._reject_stage_args("pack_model", args, kwargs)
-        return _pack_model(
+        fn = _pack_model
+        if fn is None:
+            from espnet3.utils.publication_utils import pack_model as fn
+
+        return fn(
             training_config=self.training_config,
             publication_config=self.publication_config,
             inference_config=self.inference_config,
@@ -302,17 +326,29 @@ class BaseSystem:
     def upload_model(self, *args, **kwargs):
         """Upload model bundle to HuggingFace."""
         self._reject_stage_args("upload_model", args, kwargs)
-        return _upload_model(self)
+        fn = _upload_model
+        if fn is None:
+            from espnet3.utils.publication_utils import upload_model as fn
+
+        return fn(self)
 
     def pack_demo(self, *args, **kwargs):
         """Pack demo assets into a runnable demo directory."""
         self._reject_stage_args("pack_demo", args, kwargs)
-        return _pack_demo(self)
+        fn = _pack_demo
+        if fn is None:
+            from espnet3.publication.demo.packing import pack_demo as fn
+
+        return fn(self)
 
     def upload_demo(self, *args, **kwargs):
         """Upload demo bundle to HuggingFace."""
         self._reject_stage_args("upload_demo", args, kwargs)
-        return _upload_demo(self)
+        fn = _upload_demo
+        if fn is None:
+            from espnet3.publication.demo.packing import upload_demo as fn
+
+        return fn(self)
 
 
 # __init_subclass__ only fires for subclasses; check BaseSystem's own
