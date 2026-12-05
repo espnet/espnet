@@ -229,48 +229,37 @@ def _resolve_result_paths(
     metrics_config: DictConfig | None,
     inference_config: DictConfig | None,
 ) -> list[Path]:
-    """Return selected result files, primary first.
+    """Return user-selected result files, primary first.
 
-    Publication may explicitly select several metrics leaves with
-    pack_model.results. Each entry is either a metrics run directory or a
-    metrics.json path. The first result is the primary leaderboard result.
+    Publication never guesses which evaluation result is the one to report.
+    The user selects zero or more metrics leaves with pack_model.results.
+    Each entry is either a metrics run directory or a metrics.json path;
+    the first entry is the primary README/leaderboard result.
 
-    Without an explicit selection, preserve the single-result behavior by
-    looking at metrics_dir first and inference_dir only as a legacy fallback.
+    metrics_config and inference_config remain in the signature for API
+    compatibility, but they are intentionally not used to select results.
     """
+    del metrics_config, inference_config
+
     pack_cfg = (
         getattr(publication_config, "pack_model", None)
         if publication_config is not None
         else None
     )
-    # New publication configs make result selection explicit. An empty
-    # results list means "publish no evaluation result"; it must not silently
-    # fall back to whichever metrics config happened to be loaded last.
-    if pack_cfg is not None and "results" in pack_cfg:
-        selected = pack_cfg.results
-        if not selected:
-            return []
-        paths = [_result_file(value) for value in selected]
-        missing = [str(path) for path in paths if not path.is_file()]
-        if missing:
-            raise RuntimeError(
-                "Selected publication result(s) do not exist: " + ", ".join(missing)
-            )
-        return paths
+    if pack_cfg is None:
+        return []
 
-    # Backward compatibility for publication configs created before the
-    # explicit pack_model.results selector existed.
-    for cfg in (publication_config, metrics_config, inference_config):
-        if cfg is None:
-            continue
-        for key in ("metrics_dir", "inference_dir"):
-            directory = getattr(cfg, key, None)
-            if not directory:
-                continue
-            path = Path(directory) / "metrics.json"
-            if path.is_file():
-                return [path]
-    return []
+    selected = pack_cfg.get("results")
+    if not selected:
+        return []
+
+    paths = [_result_file(value) for value in selected]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        raise RuntimeError(
+            "Selected publication result(s) do not exist: " + ", ".join(missing)
+        )
+    return paths
 
 
 def _resolve_results(
