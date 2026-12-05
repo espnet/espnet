@@ -121,6 +121,24 @@ def test_launch_requires_config_or_saved_stage_directory(stub_config_loading):
         launch(_RecordingSystem, argv=["--stages", "train"])
 
 
+def test_launch_rejects_missing_later_stage_before_running_earlier_one(
+    stub_config_loading, tmp_path
+):
+    _RecordingSystem.instances.clear()
+    with pytest.raises(ConfigError, match="requested stage"):
+        launch(
+            _RecordingSystem,
+            argv=[
+                "--stages",
+                "train",
+                "infer",
+                "--training_config",
+                str(tmp_path / "training.yaml"),
+            ],
+        )
+    assert _RecordingSystem.instances == []
+
+
 def test_launch_dry_run_does_not_run_stages(stub_config_loading, tmp_path):
     _RecordingSystem.instances.clear()
     launch(
