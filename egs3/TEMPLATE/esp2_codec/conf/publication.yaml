@@ -8,8 +8,8 @@
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.
 # - `measure` writes `metrics.json` under its `${metrics_dir}` child node.
-# - If a metrics config is supplied, `pack_model` bundles its result
-#   and uses it when rendering the README.
+# - Results are never selected implicitly. Put the metrics leaves to publish
+#   in `pack_model.results`.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
@@ -57,9 +57,9 @@ pack_model:
   meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  # Optional publication selection. Entries are metrics run directories or
-  # metrics.json files. The first is copied to bundle-root metrics.json for
-  # leaderboard compatibility; additional results go under results/.
+  # User-selected result leaves. [] publishes no evaluation result.
+  # The first selected result becomes bundle-root metrics.json; additional
+  # results are retained under results/.
   results: []
   files:
     model_file: ${exp_dir}/last.ckpt
