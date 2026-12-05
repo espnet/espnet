@@ -80,6 +80,21 @@ def _is_explicit_training_resume(stage: str, config: Any) -> bool:
     return bool(ckpt_path)
 
 
+def _is_explicit_upload_update(stage: str, config: Any) -> bool:
+    """Return True only for an explicitly requested Hugging Face repo update."""
+    if stage != "upload_model" or config is None:
+        return False
+    upload = (
+        config.get("upload_model")
+        if hasattr(config, "get")
+        else getattr(config, "upload_model", None)
+    )
+    if not upload:
+        return False
+    update = upload.get("update", False) if hasattr(upload, "get") else False
+    return bool(update)
+
+
 def _same_saved_config(snapshot: Path, config: Any) -> bool:
     """Return whether an incomplete node is being retried unchanged."""
     if config is None:
@@ -116,6 +131,13 @@ def _guard_existing_stage_node(
     # Completion markers are written only after a successful stage, so every
     # rank can safely reject a completed node. This prevents rank 0 from
     # failing while other ranks enter DDP and hang at rendezvous.
+    if completed.exists() and _is_explicit_upload_update(stage, config):
+        logger.info(
+            "Re-running upload_model at %s because upload_model.update is true",
+            directory,
+        )
+        return
+
     if completed.exists():
         raise RuntimeError(
             f"Refusing to modify completed stage node: {directory}. "
