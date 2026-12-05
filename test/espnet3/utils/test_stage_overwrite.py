@@ -123,11 +123,25 @@ def test_completion_marker_is_written_only_after_success(tmp_path):
     assert (node / "measure.done").is_file()
 
 
-def test_nonzero_rank_does_not_treat_rank0_marker_as_preexisting_run(tmp_path):
+def test_nonzero_rank_rejects_completed_node_to_avoid_ddp_hang(tmp_path):
     node = tmp_path / "train"
     config = OmegaConf.create({"exp_dir": str(node)})
     _write_snapshot(node, "train", config)
     (node / "train.done").write_text("done\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="completed stage node"):
+        _guard_existing_stage_node(
+            stage="train",
+            log_dir=node,
+            config=config,
+            rank=1,
+        )
+
+
+def test_nonzero_rank_ignores_rank0_snapshot_for_incomplete_first_run(tmp_path):
+    node = tmp_path / "train"
+    config = OmegaConf.create({"exp_dir": str(node)})
+    _write_snapshot(node, "train", config)
 
     _guard_existing_stage_node(
         stage="train",
