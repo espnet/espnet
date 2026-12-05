@@ -463,8 +463,8 @@ def _build_results_note(results_path: Path | None, results_section: str) -> str:
     if results_path is None:
         return (
             "## Results\n\n"
-            "Metrics were not bundled. Run the `measure` stage before "
-            "`pack_model` to include evaluation results.\n"
+            "Metrics were not bundled. Select a completed metrics leaf in "
+            "`pack_model.results` to include evaluation results.\n"
         )
     return (
         "## Results\n\n"
@@ -609,6 +609,10 @@ def pack_model(
         exp_dir = recipe_root / exp_dir
     exp_dir = exp_dir.resolve()
 
+    # Validate selected metrics before touching an existing bundle. A missing
+    # leaf must not destroy a previously completed pack when overwrite is set.
+    result_paths = _resolve_result_paths(publication_config)
+
     # Create (or recreate) the output directory
     out_dir = Path(getattr(pack_cfg, "out_dir", exp_dir / "model_pack"))
     if not out_dir.is_absolute():
@@ -732,7 +736,6 @@ def pack_model(
     # Publication is a selection over metrics leaves, not another linear child.
     # Keep the primary result at the bundle root for leaderboard compatibility;
     # retain any additional selected results under results/.
-    result_paths = _resolve_result_paths(publication_config)
     results_path = result_paths[0] if result_paths else None
     if results_path is not None:
         primary_dest = out_dir / "metrics.json"
@@ -789,7 +792,7 @@ def pack_model(
         if not context.get("results_section"):
             logger.warning(
                 "README will not include a rendered results table. "
-                "Run the measure stage before pack_model to bundle metrics.json."
+                "Select a completed metrics leaf in pack_model.results."
             )
         readme_text = _render_readme(template_path.read_text(encoding="utf-8"), context)
         (out_dir / "README.md").write_text(readme_text, encoding="utf-8")
