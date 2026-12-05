@@ -170,6 +170,11 @@ def resolve_stage_configs(
     context_config = OmegaConf.create(context)
     _apply_overrides(context_config, overrides)
     context_source_index = {key: len(specs) for key in explicit_context_keys}
+    directory_owner = {
+        spec.log_dir: index
+        for index, spec in enumerate(specs)
+        if spec.log_dir is not None
+    }
 
     # Iterate because a child snapshot may reveal its parent's directory.
     # Example: measure.yaml -> inference_dir -> infer.yaml -> exp_dir -> train.yaml.
@@ -202,8 +207,16 @@ def resolve_stage_configs(
                 # start from any leaf directory.
                 child_context = OmegaConf.to_container(loaded[spec.name], resolve=False)
                 for key, value in child_context.items():
-                    if key in overrides or key in explicit_context_keys:
+                    if key in overrides:
                         continue
+
+                    owner_index = directory_owner.get(key)
+                    is_ancestor_directory = (
+                        owner_index is not None and owner_index < spec_index
+                    )
+                    if key in explicit_context_keys and not is_ancestor_directory:
+                        continue
+
                     # A later stage is a more specific provenance source for
                     # its ancestors. Never let an earlier-stage snapshot
                     # overwrite a directory recorded by a selected descendant.
@@ -216,14 +229,16 @@ def resolve_stage_configs(
     # keys for later stages because several stages share one config role; those
     # downstream hints are not provenance and must not prevent branching.
     spec_index = {spec.name: index for index, spec in enumerate(specs)}
-    directory_owner = {spec.log_dir: spec for spec in specs if spec.log_dir is not None}
+    directory_owner_specs = {
+        spec.log_dir: spec for spec in specs if spec.log_dir is not None
+    }
 
     for stage, snapshot in loaded.items():
         child_index = spec_index[stage]
 
         # If both a child and one of its saved ancestors are loaded, the
         # child's recorded parent directory must point at that exact ancestor.
-        for key, parent_spec in directory_owner.items():
+        for key, parent_spec in directory_owner_specs.items():
             parent_index = spec_index[parent_spec.name]
             if parent_index >= child_index:
                 continue
@@ -242,7 +257,7 @@ def resolve_stage_configs(
         # for a later-stage directory is a new child branch and is allowed.
         own_spec = specs[child_index]
         for key, value in overrides.items():
-            parent_spec = directory_owner.get(key)
+            parent_spec = directory_owner_specs.get(key)
             if parent_spec is None:
                 continue
             parent_index = spec_index[parent_spec.name]
