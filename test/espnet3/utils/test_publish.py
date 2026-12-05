@@ -12,11 +12,14 @@ from omegaconf import DictConfig, OmegaConf
 from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.utils import publication_utils as publish
-from espnet3.utils.publication_utils import (_build_results_table,
-                                             _infer_creator,
-                                             _infer_recipe_name,
-                                             _render_readme, _resolve_results,
-                                             _rewrite_paths_for_bundle)
+from espnet3.utils.publication_utils import (
+    _build_results_table,
+    _infer_creator,
+    _infer_recipe_name,
+    _render_readme,
+    _resolve_results,
+    _rewrite_paths_for_bundle,
+)
 
 
 def _make_system(

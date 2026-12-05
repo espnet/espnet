@@ -357,7 +357,7 @@ custom_path: ${exp_dir}/artifacts
     )
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _, __, bind_self_name=True: (
             load_config_with_defaults(str(template), resolve=False)
             if bind_self_name
@@ -395,7 +395,7 @@ custom_dir: ${exp_dir}/custom
     )
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _, __, bind_self_name=True: (
             load_config_with_defaults(str(template), resolve=False)
             if bind_self_name
@@ -432,7 +432,7 @@ exp_dir: ./exp/from_user
     )
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _, __, bind_self_name=True: (
             load_config_with_defaults(str(template), resolve=False)
             if bind_self_name
@@ -460,7 +460,7 @@ exp_name: ${self_name:}
     user = write_yaml("user.yaml", "{}\n")
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _, __, bind_self_name=True: (
             load_config_with_defaults(str(template), resolve=False)
             if bind_self_name
@@ -495,7 +495,7 @@ exp_dir: ./exp/from_user
     )
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _, __, bind_self_name=True: (
             load_config_with_defaults(str(template), resolve=False)
             if bind_self_name
@@ -680,7 +680,7 @@ def test_config_path_survives_merge_without_user_override(tmp_path, monkeypatch)
     user_cfg.write_text("recipe_dir: .\n")
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _name, _pkg, bind_self_name=True: load_config_with_defaults(
             str(template_cfg), resolve=False
         ),
@@ -714,7 +714,7 @@ def test_config_path_overridden_by_user_config(tmp_path, monkeypatch):
     user_cfg.write_text("readme: ${config_path:../src/custom.md}\n")
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _name, _pkg, bind_self_name=True: load_config_with_defaults(
             str(template_cfg), resolve=False
         ),
@@ -747,7 +747,7 @@ def test_config_path_independent_of_recipe_dir(tmp_path, monkeypatch):
     user_cfg.write_text("recipe_dir: /some/other/path\n")
 
     monkeypatch.setattr(
-        "espnet3.utils.config_utils._load_default_config",
+        "espnet3.utils.config_utils.load_default_config",
         lambda _name, _pkg, bind_self_name=True: load_config_with_defaults(
             str(template_cfg), resolve=False
         ),

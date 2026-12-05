@@ -9,8 +9,7 @@ from omegaconf import OmegaConf
 
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.systems.launch import launch
-from espnet3.utils.stage_configs import ConfigError
-from espnet3.utils.stage_configs import resolve_stage_configs
+from espnet3.utils.stage_configs import ConfigError, resolve_stage_configs
 
 _FIXTURES = (
     Path(__file__).resolve().parents[3]
