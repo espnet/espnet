@@ -67,7 +67,6 @@ def test_resolve_results_does_not_guess_from_publication_inference_dir(tmp_path)
 def test_resolve_results_does_not_guess_from_metrics_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    metrics = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     assert _resolve_results(None) is None
 
@@ -75,7 +74,6 @@ def test_resolve_results_does_not_guess_from_metrics_config(tmp_path):
 def test_resolve_results_does_not_guess_from_inference_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    inference = OmegaConf.create({"inference_dir": str(tmp_path)})
 
     assert _resolve_results(None) is None
 
@@ -102,7 +100,6 @@ def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
     publication = OmegaConf.create({"pack_model": {"results": []}})
-    metrics = OmegaConf.create({"inference_dir": str(tmp_path)})
 
     assert _resolve_result_paths(publication) == []
     assert _resolve_results(publication) is None
