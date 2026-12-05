@@ -5,6 +5,7 @@ from omegaconf import OmegaConf
 from omegaconf.errors import InterpolationKeyError
 
 from espnet3.utils.run_utils import (
+    ConfigError,
     apply_training_experiment_context,
     resolve_loaded_configs,
     validate_experiment_context,
@@ -420,3 +421,10 @@ def test_resolve_loaded_configs_resolves_publication_interpolations() -> None:
 
     assert publication.pack_model.out_dir == "./exp/train_debug/model_pack"
     assert publication.pack_model.inference_dir == "./exp/train_debug/inference"
+
+
+def test_resolve_loaded_configs_wraps_omegaconf_errors() -> None:
+    config = OmegaConf.create({"value": "${missing}"})
+
+    with pytest.raises(ConfigError, match="Failed to resolve config"):
+        resolve_loaded_configs(config)
