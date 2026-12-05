@@ -110,8 +110,10 @@ python run.py --stages measure \
   --metrics_config conf/metrics_wer.yaml
 ```
 
-A saved leaf is replayable directly; its config records the parent directories,
-so the resolver can recover the inference and training ancestors:
+A saved leaf records its parent directories, so downstream stages can recover
+the exact inference and training ancestors. A completed leaf is immutable and
+is not rerun. If a metrics run was interrupted before `measure.done` was
+written, the same leaf can be retried with the same resolved config:
 
 ```bash
 python run.py --stages measure \
