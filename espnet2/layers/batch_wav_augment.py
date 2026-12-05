@@ -18,7 +18,11 @@ per utterance on the CPU in the data loader workers. For each utterance:
 4. With probability ``music_apply_prob``, add a random recording of a second
    list (``music_scp``) the same way, at an SNR drawn from its own
    ``music_db_range``.
-5. With probability ``telephone_apply_prob``, pass it through a telephone
+5. With probability ``clipping_apply_prob``, clip it at quantiles drawn from
+   ``clipping_min_quantile_range`` and ``clipping_max_quantile_range``, following
+   URGENT's quantile clipping. The quantiles are measured on the window after
+   the leading context, and the whole row is clipped to the resulting interval.
+6. With probability ``telephone_apply_prob``, pass it through a telephone
    channel: band-limited to a cut-off drawn from ``telephone_cutoff_range``,
    resampled to 8 kHz, optionally high-passed at ``telephone_highpass_hz``,
    optionally companded to 8 bits (mu-law or A-law, 50/50) and resampled back.
@@ -26,11 +30,12 @@ per utterance on the CPU in the data loader workers. For each utterance:
    ITU-T G.712 and the companding of G.711 (see mu_law_8bit), with ideal
    zero-phase filters in the frequency domain. It does not model other codecs
    (e.g. AMR-NB, GSM, G.729), packet loss, echo or the phase response of a line.
-6. Otherwise, with probability ``lowpass_apply_prob``, low-pass it at a cut-off
+7. Otherwise, with probability ``lowpass_apply_prob``, low-pass it at a cut-off
    drawn from ``lowpass_cutoff_range`` at its own rate (no resampling): a band
    limit between telephone and full band, as in recordings made or stored at a
    reduced bandwidth (e.g. 4-6 kHz meeting and earnings-call audio).
-7. Divide the utterance by its peak when the peak exceeds 1.
+8. Divide the utterance by its peak when the peak exceeds 1, including after
+   clipping.
 
 Rotating banks: with ``noise_pool`` (or ``music_pool``) instead of a fixed list, the
 bank is a capped subset of a larger pool (espnet2.layers.rotating_bank.Pool: hours per
@@ -190,7 +195,8 @@ class BatchWavAugment(torch.nn.Module):
             each utterance.
         music_db_range: SNR range in dB of music_scp, ``"low_high"``.
         telephone_apply_prob: Probability of passing each utterance through the
-            telephone channel (after reverberation and the additive signals).
+            telephone channel (after reverberation, the additive signals and
+            clipping).
         telephone_cutoff_range: Low-pass cut-off range in Hz, ``"low_high"``,
             drawn per utterance; at most 4000 (the 8 kHz Nyquist frequency).
         telephone_highpass_hz: Cut-off of the optional high-pass in Hz.
@@ -215,6 +221,11 @@ class BatchWavAugment(torch.nn.Module):
             CommonPreprocessor does. "duration": in proportion to its length,
             so every second of the bank is equally likely and a few long
             recordings are not drawn as rarely as each of many short ones.
+        clipping_apply_prob: Probability of quantile clipping each utterance.
+        clipping_min_quantile_range: Range of lower quantiles, ``"low_high"``,
+            drawn per utterance.
+        clipping_max_quantile_range: Range of upper quantiles, ``"low_high"``,
+            drawn per utterance.
     """
 
     def __init__(
@@ -254,6 +265,9 @@ class BatchWavAugment(torch.nn.Module):
         rotate_log: Optional[str] = None,
         rotate_pin_memory: bool = False,
         additive_weighting: str = "file",
+        clipping_apply_prob: float = 0.0,
+        clipping_min_quantile_range: str = "0.0_0.1",
+        clipping_max_quantile_range: str = "0.9_1.0",
     ):
         """Check the options; the lists and pools are read at the first step."""
         super().__init__()
@@ -271,10 +285,11 @@ class BatchWavAugment(torch.nn.Module):
             and music_pool is None
             and telephone_apply_prob <= 0
             and lowpass_apply_prob <= 0
+            and clipping_apply_prob <= 0
         ):
             raise ValueError(
                 "give noise_scp, rir_scp, music_scp, telephone_apply_prob > 0 or "
-                "lowpass_apply_prob > 0"
+                "lowpass_apply_prob > 0 or clipping_apply_prob > 0"
             )
         self.noise_scp = noise_scp
         self.noise_apply_prob = noise_apply_prob if (noise_scp or noise_pool) else 0.0
@@ -322,6 +337,35 @@ class BatchWavAugment(torch.nn.Module):
                 f"lowpass_transition_hz must be > 0: {lowpass_transition_hz}"
             )
         self.lowpass_transition_hz = float(lowpass_transition_hz)
+        self.clipping_apply_prob = clipping_apply_prob
+        min_low, min_high = _db_range(
+            "clipping_min_quantile_range", clipping_min_quantile_range
+        )
+        max_low, max_high = _db_range(
+            "clipping_max_quantile_range", clipping_max_quantile_range
+        )
+        if clipping_apply_prob > 0:
+            if not 0 <= min_low <= min_high <= 1:
+                raise ValueError(
+                    "clipping_min_quantile_range must lie in [0, 1]: "
+                    f"{clipping_min_quantile_range}"
+                )
+            if not 0 <= max_low <= max_high <= 1:
+                raise ValueError(
+                    "clipping_max_quantile_range must lie in [0, 1]: "
+                    f"{clipping_max_quantile_range}"
+                )
+            if min_high >= max_low:
+                raise ValueError(
+                    "clipping_min_quantile_range must end below "
+                    "clipping_max_quantile_range: "
+                    f"{clipping_min_quantile_range}, "
+                    f"{clipping_max_quantile_range}"
+                )
+        self.clipping_min_quantile_low = min_low
+        self.clipping_min_quantile_high = min_high
+        self.clipping_max_quantile_low = max_low
+        self.clipping_max_quantile_high = max_high
         self.rir_scp = rir_scp
         self.rir_apply_prob = rir_apply_prob if rir_scp else 0.0
         self.rir_shift = rir_shift
@@ -408,7 +452,14 @@ class BatchWavAugment(torch.nn.Module):
             f"telephone_companding_prob={self.telephone_companding_prob}, "
             f"lowpass_apply_prob={self.lowpass_apply_prob}, "
             f"lowpass_cutoff_range=({self.lowpass_cutoff_low}, "
-            f"{self.lowpass_cutoff_high})"
+            f"{self.lowpass_cutoff_high}), "
+            f"clipping_apply_prob={self.clipping_apply_prob}, "
+            "clipping_min_quantile_range="
+            f"({self.clipping_min_quantile_low}, "
+            f"{self.clipping_min_quantile_high}), "
+            "clipping_max_quantile_range="
+            f"({self.clipping_max_quantile_low}, "
+            f"{self.clipping_max_quantile_high})"
         )
 
     def _load(self, kind: str) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -815,8 +866,9 @@ class BatchWavAugment(torch.nn.Module):
         snr (dB) on the CPU, and noise_offset on the device of ``lengths``; the
         same for music (music_snr), and the telephone choices (telephone_apply,
         telephone_cutoff, telephone_highpass, telephone_compand,
-        telephone_alaw), and the low-pass choices (lowpass_apply, lowpass_cutoff)
-        on the CPU. As in
+        telephone_alaw), the low-pass choices (lowpass_apply, lowpass_cutoff),
+        and the clipping choices (clipping_apply, clipping_min_quantile,
+        clipping_max_quantile) on the CPU. As in
         CommonPreprocessor, the noise is cut for each utterance by its own
         length: a noise at least as long as the utterance starts at any offset
         where the whole utterance fits (n_len - length + 1 offsets); a shorter
@@ -883,6 +935,16 @@ class BatchWavAugment(torch.nn.Module):
             draws["lowpass_apply"] = apply
             draws["lowpass_cutoff"] = torch.empty(batch_size).uniform_(
                 self.lowpass_cutoff_low, self.lowpass_cutoff_high
+            )
+        if self.clipping_apply_prob > 0:
+            draws["clipping_apply"] = torch.rand(batch_size) < self.clipping_apply_prob
+            draws["clipping_min_quantile"] = torch.empty(batch_size).uniform_(
+                self.clipping_min_quantile_low,
+                self.clipping_min_quantile_high,
+            )
+            draws["clipping_max_quantile"] = torch.empty(batch_size).uniform_(
+                self.clipping_max_quantile_low,
+                self.clipping_max_quantile_high,
             )
         return draws
 
@@ -998,6 +1060,47 @@ class BatchWavAugment(torch.nn.Module):
         gain = 0.5 - 0.5 * torch.cos(np.pi * f.clamp(0, 1))
         return torch.fft.irfft(spec * gain, n)[:, :t]
 
+    def _clip(self, x, valid, min_quantile, max_quantile):
+        """Clip each row to quantiles of its valid samples after the context.
+
+        Args:
+            x: Waveforms shaped (B, T).
+            valid: Boolean mask shaped (B, T).
+            min_quantile: Lower quantile for each row, shaped (B,).
+            max_quantile: Upper quantile for each row, shaped (B,).
+
+        Returns:
+            Waveforms shaped (B, T), with rows that have no valid sample after
+            the leading context left unchanged.
+        """
+        window = x[:, self.context :]
+        window_valid = valid[:, self.context :]
+        if window.size(1) == 0:
+            return x
+        count = window_valid.sum(1)
+        ordered = window.masked_fill(~window_valid, float("inf")).sort(1).values
+        # float64 as np.quantile, except on MPS, which has no float64
+        dtype = torch.float32 if x.device.type == "mps" else torch.float64
+        last = (count - 1).clamp(min=0).to(dtype)
+
+        def quantile(q):
+            position = q.to(x.device, dtype=dtype) * last
+            below = position.floor().long()
+            above = position.ceil().long()
+            fraction = position - below
+            lower = ordered.gather(1, below[:, None]).squeeze(1).to(dtype)
+            upper = ordered.gather(1, above[:, None]).squeeze(1).to(dtype)
+            has_samples = count > 0
+            lower = torch.where(has_samples, lower, torch.zeros_like(lower))
+            upper = torch.where(has_samples, upper, torch.zeros_like(upper))
+            return (lower + (upper - lower) * fraction).to(x.dtype)
+
+        low = quantile(min_quantile)
+        high = quantile(max_quantile)
+        clipped = torch.maximum(x, low[:, None])
+        clipped = torch.minimum(clipped, high[:, None])
+        return torch.where((count > 0)[:, None], clipped, x)
+
     def apply(
         self, speech: torch.Tensor, valid: torch.Tensor, draws: Dict
     ) -> torch.Tensor:
@@ -1046,6 +1149,18 @@ class BatchWavAugment(torch.nn.Module):
                 snr = draws["snr" if kind == "noise" else f"{kind}_snr"]
                 x = x + self._additive(kind, draws, snr, speech_power, valid, t)
 
+        if "clipping_apply" in draws and bool(draws["clipping_apply"].any()):
+            rows = draws["clipping_apply"].cpu().nonzero().squeeze(1)
+            rows_d = rows.to(device)
+            v = valid.index_select(0, rows_d)
+            y = self._clip(
+                x.index_select(0, rows_d),
+                v,
+                draws["clipping_min_quantile"].cpu()[rows],
+                draws["clipping_max_quantile"].cpu()[rows],
+            )
+            x = x.index_copy(0, rows_d, y * v)
+
         if "telephone_apply" in draws and bool(draws["telephone_apply"].any()):
             rows = draws["telephone_apply"].cpu().nonzero().squeeze(1)
             rows_d = rows.to(device)
@@ -1085,6 +1200,7 @@ class BatchWavAugment(torch.nn.Module):
             or self.music_apply_prob > 0
             or self.telephone_apply_prob > 0
             or self.lowpass_apply_prob > 0
+            or self.clipping_apply_prob > 0
         )
         if augment:
             if speech.dim() != 2:
