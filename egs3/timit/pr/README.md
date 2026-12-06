@@ -3,7 +3,7 @@
 Scores [PhoneticXeus](https://huggingface.co/changelinglab/PhoneticXeus), a
 multilingual phone recognizer that transcribes speech into IPA, on TIMIT.
 
-## Requirements
+## Data Preparation
 
 TIMIT is licensed by the LDC as [LDC93S1](https://catalog.ldc.upenn.edu/LDC93S1)
 and cannot be downloaded automatically; `create_dataset` reports where to put it.
@@ -16,8 +16,6 @@ export TIMIT=/path/to/TIMIT          # the directory holding TRAIN/ and TEST/
 export TIMIT_OUTPUT=/path/to/scratch # manifest location; defaults to data/
 ```
 
-## Test set
-
 All **6300** utterances -- both the TRAIN and TEST trees -- form a single
 evaluation set, so these scores are comparable to the `PR-tmt` results on the
 PRiSM benchmark. This is **not** the 1680-utterance TIMIT test split.
@@ -26,9 +24,15 @@ TIMIT's 61-symbol phone labels are converted to IPA with the table in
 `dataset/config.yaml`, reproducing the published `text.good` references for all
 6300 utterances exactly.
 
-## Quick start
+## Commands
+
+Run the following commands from `egs3/timit/pr/`. `path.sh` activates the tools
+environment and puts this checkout on `PYTHONPATH`. This recipe only scores a
+pretrained model, so there is no `train` stage.
 
 ```bash
+. ./path.sh
+
 python run.py --stages create_dataset --training_config conf/training.yaml
 
 python run.py --stages infer --inference_config conf/inference.yaml
@@ -40,12 +44,22 @@ python run.py --stages measure \
 
 ## Results
 
+### PhoneticXeus
+
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml` (inherits PER/PFER from
+  `egs3/TEMPLATE/pr/conf/metrics.yaml`)
+
 | TIMIT (6300 utterances) | PER | PFER |
 |---|---|---|
 | this recipe | 42.5 | 13.3 |
 | reported in the paper | -- | 13.3 |
 
 The paper reports PFER only.
+
+#### Pretrained model
+
+- [`changelinglab/PhoneticXeus`](https://huggingface.co/changelinglab/PhoneticXeus)
 
 ## Citation
 

@@ -9,9 +9,10 @@ from typing import Any, Dict, List
 
 import numpy as np
 import soundfile as sf
-from torch.utils.data import Dataset as TorchDataset
 
 from egs3.timit.pr.dataset.builder import TimitBuilder, resolve_data_root
+from espnet3.components.data.base_dataset import BaseDataset
+from espnet3.contract import Field
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")
@@ -49,7 +50,7 @@ def _read_manifest(manifest_path: Path) -> List[ManifestEntry]:
     return entries
 
 
-class TimitDataset(TorchDataset):
+class TimitDataset(BaseDataset):
     """TIMIT dataset that returns ``{"speech", "text"}`` samples.
 
     The audio is read straight from the TIMIT distribution, which ships NIST
@@ -59,14 +60,17 @@ class TimitDataset(TorchDataset):
     ``text`` is the IPA reference the builder derived from the ``.PHN`` labels.
     The sample deliberately carries no utterance id, because ESPnet passes the
     whole dictionary onward and unsupported fields break downstream stages; the
-    recipe's ``build_output`` uses the item index instead, and the manifest is
-    sorted so an index maps back to an id.
+    inference contract's ``hyp``/``tokens`` outputs use the item index instead
+    (as their sample identifier), and the manifest is sorted so an index maps
+    back to an id.
 
     Args:
         recipe_dir: Optional recipe root. When omitted, defaults to the current
             recipe directory inferred from this module.
 
     Raises:
+        RuntimeError: If the manifest was never built. Run the
+            ``create_dataset`` stage first.
         FileNotFoundError: If the manifest does not exist.
 
     Examples:
@@ -74,6 +78,8 @@ class TimitDataset(TorchDataset):
         >>> sorted(dataset[0].keys())
         ['speech', 'text']
     """
+
+    fields = (Field("speech", "audio"), Field("text", "text"))
 
     def __init__(self, recipe_dir: str | Path | None = None) -> None:
         recipe_root = (
@@ -84,10 +90,12 @@ class TimitDataset(TorchDataset):
         self.data_dir = resolve_data_root(recipe_root)
 
         builder = TimitBuilder()
-        if not builder.is_source_prepared(recipe_dir=recipe_root):
-            builder.prepare_source(recipe_dir=recipe_root)
         if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
+            raise RuntimeError(
+                f"TIMIT manifest not found under {self.data_dir}. Run the "
+                "create_dataset stage first: "
+                "`python run.py --stages create_dataset`."
+            )
 
         manifest_path = self.data_dir / _DATASET_CFG["manifest_path"]
         if not manifest_path.is_file():

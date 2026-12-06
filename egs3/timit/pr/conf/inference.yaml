@@ -8,13 +8,8 @@ dataset:
     - name: test
       data_src_args: {}
 
+# _target_, input_key, batch_size and the contract are inherited from
+# egs3/TEMPLATE/pr/conf/inference.yaml; only the real checkpoint identity is
+# recipe-specific.
 model:
-  _target_: src.inference.PhoneticXeus
   model_id: changelinglab/PhoneticXeus
-
-input_key: speech
-output_fn: src.inference.build_output
-
-# The model decodes one utterance at a time: the CNN frontend normalizes over
-# the whole input tensor, so a batch would change each result.
-batch_size: null
