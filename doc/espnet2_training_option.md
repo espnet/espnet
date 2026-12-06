@@ -472,6 +472,7 @@ training and validation, `--max_batch_size 16`, `--upsampling_factor 0.5`, and
 
 ```bash
 python -m espnet2.bin.lid_train --config egs2/geolid/lid1/conf/train.yaml \
+  --output_dir exp/lid_train \
   --train_data_path_and_name_and_type data/train/wav.scp,speech,sound \
   --train_data_path_and_name_and_type data/train/utt2lang,lid_labels,text \
   --valid_data_path_and_name_and_type data/valid/wav.scp,speech,sound \
@@ -506,6 +507,7 @@ scaling and maximum-batch options work as for `catpow`. To balance languages:
 
 ```bash
 python -m espnet2.bin.lid_train \
+  --output_dir exp/lid_train \
   --iterator_type category --batch_type catpow_balance_dataset \
   --category_upsampling_factor 0.5 \
   --dataset_upsampling_factor 0.5 --dataset_scaling_factor 1.2 \
@@ -533,7 +535,9 @@ the number of chunks in each category. Set `--iterator_type chunk` and
 iterator or without random access is rejected for training. The option applies
 only to training and is ignored for validation. Its default is `None`, which
 keeps every chunk once. A value in `[0, 1]` enables category balancing: `1` keeps
-every chunk once, while `0` gives every category an equal share.
+every chunk once, while `0` gives every category an equal share. These statements
+describe one full sampler pass; with `--num_iters_per_epoch`, an epoch can be
+part of a pass or span several passes.
 
 The sampler reads `utt2category` beside the first data file, with one utterance ID
 and category per line. A language category balances languages. The diarization
@@ -541,6 +545,7 @@ recipe copies `data/<set>/reco2category` to the dumped data's `utt2category`.
 
 ```bash
 python -m espnet2.bin.diar_train \
+  --output_dir exp/diar_train --num_spk 2 \
   --iterator_type chunk --chunk_random_access true \
   --chunk_length 16000 --chunk_upsampling_factor 0.5 \
   --batch_size 16 \
