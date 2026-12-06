@@ -117,7 +117,11 @@ def check_inference(serial: Path, parallel: Path) -> list[str]:
             f"{parallel}: no test set was split into two or more shards, so the "
             "parallel path was not exercised"
         )
-    metrics_a, metrics_b = serial / "metrics.json", parallel / "metrics.json"
+    # measure writes metrics.json under metrics_dir, which defaults to
+    # ${inference_dir}/metrics (conf/metrics.yaml's own self_name:), not
+    # directly under inference_dir.
+    metrics_a = serial / "metrics" / "metrics.json"
+    metrics_b = parallel / "metrics" / "metrics.json"
     if not (metrics_a.is_file() and metrics_b.is_file()):
         failures.append("metrics.json missing from one of the runs")
     elif json.loads(metrics_a.read_text()) != json.loads(metrics_b.read_text()):
