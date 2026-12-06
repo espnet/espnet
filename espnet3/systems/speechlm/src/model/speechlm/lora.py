@@ -31,7 +31,8 @@ class _LoRALinear(nn.Module):
 
     def forward(self, inputs):
         residual = F.linear(self.dropout(inputs), self.lora_A)
-        return F.linear(inputs, self.weight, self.bias) + self.lora_scale * F.linear(
+        scale = self.lora_scale.to(dtype=residual.dtype)
+        return F.linear(inputs, self.weight, self.bias) + scale * F.linear(
             residual, self.lora_B
         )
 
@@ -63,7 +64,13 @@ def apply_lora(model, *, target_modules, rank, alpha, dropout=0.0):
     ):
         raise ValueError("LoRA target_modules must be a nonempty list of names")
 
-    layers = model.model.layers
+    inner = getattr(model, "model", None)
+    layers = getattr(inner, "layers", None)
+    if not isinstance(layers, nn.Module):
+        raise ValueError(
+            "LoRA is unsupported for this model architecture: "
+            "expected transformer layers at model.model.layers"
+        )
     targets = {
         name: module
         for name, module in layers.named_modules()

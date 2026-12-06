@@ -191,7 +191,7 @@ class OmniIODialogueLoader(OmniIOTextReader):
         self,
     ) -> Iterator[List[Tuple[str, str, Union[str, Tuple[np.ndarray, int]]]]]:
         """Return iterator over validated dialogue values."""
-        for key in self.data:
+        for key in self.keys():
             yield self[key]
 
     def items(
@@ -200,5 +200,5 @@ class OmniIODialogueLoader(OmniIOTextReader):
         Tuple[str, List[Tuple[str, str, Union[str, Tuple[np.ndarray, int]]]]]
     ]:
         """Return iterator over (id, validated_dialogue) pairs."""
-        for key in self.data:
+        for key in self.keys():
             yield key, self[key]

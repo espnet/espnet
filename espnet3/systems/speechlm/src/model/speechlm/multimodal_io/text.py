@@ -9,10 +9,10 @@ import numpy as np
 import torch
 from transformers import AutoConfig, AutoTokenizer
 
-from .abs_io import AbsIO
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.base_io import BaseIO
 
 
-class HuggingFaceTextIO(AbsIO):
+class HuggingFaceTextIO(BaseIO):
     """Text I/O using HuggingFace tokenizers.
 
     This class provides text tokenization using HuggingFace's pretrained

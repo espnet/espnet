@@ -35,10 +35,10 @@ from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import (
     init_parallel_dims,
     parallel_strategies,
 )
-from espnet3.systems.speechlm.src.utils.checkpoint import latest_checkpoint
-from espnet3.systems.speechlm.src.utils.data import to_device
-from espnet3.systems.speechlm.src.utils.model_summary import model_summary
-from espnet3.systems.speechlm.src.utils.safe_torch_load import safe_torch_load
+from espnet3.systems.speechlm.src.utils.checkpoint_utils import latest_checkpoint
+from espnet3.systems.speechlm.src.utils.data_utils import to_device
+from espnet3.systems.speechlm.src.utils.model_summary_utils import model_summary
+from espnet3.systems.speechlm.src.utils.safe_torch_load_utils import safe_torch_load
 
 logger = logging.getLogger(__name__)
 
@@ -565,7 +565,7 @@ class TitanTrainer:
                 raise ValueError(
                     f"{checkpoint_dir} contains unmerged LoRA adapters. "
                     "Resume with the saved LoRA config, or use "
-                    "espnet3.systems.speechlm.src.bin.export_checkpoint to merge "
+                    "espnet3 speechlm export-checkpoint to merge "
                     "the weights and initialize a new dense experiment from the "
                     "exported file."
                 )
@@ -645,13 +645,14 @@ class TitanTrainer:
         for key in sorted(stats):
             if not isinstance(stats[key], torch.Tensor):
                 stats[key] = torch.tensor(stats[key], device=self.device)
-            handle = dist.all_reduce(
-                stats[key],
-                op=dist.ReduceOp.SUM,
-                group=self.dp_pg,
-                async_op=True,
-            )
-            handles.append((key, handle))
+            if self.dp_pg is not None:
+                handle = dist.all_reduce(
+                    stats[key],
+                    op=dist.ReduceOp.SUM,
+                    group=self.dp_pg,
+                    async_op=True,
+                )
+                handles.append((key, handle))
 
         for key, handle in handles:
             if handle is not None:

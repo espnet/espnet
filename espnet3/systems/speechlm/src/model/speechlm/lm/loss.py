@@ -27,7 +27,26 @@ def memory_efficient_load_balancing_loss(
     num_experts=None,
     top_k=2,
 ):
-    """Compute the router loss without allocating token-by-expert one-hot masks."""
+    """Compute the router loss without allocating token-by-expert one-hot masks.
+
+    Args:
+        gate_logits: Tuple of per-layer router logit tensors of shape
+            ``[num_tokens, num_experts]``.
+        num_experts: Total number of experts in each MoE layer.
+        top_k: Number of experts selected per token.
+
+    Returns:
+        Scalar load-balancing loss tensor.
+
+    Examples:
+        >>> import torch
+        >>> gate_logits = (torch.randn(8, 4), torch.randn(8, 4))
+        >>> loss = memory_efficient_load_balancing_loss(
+        ...     gate_logits, num_experts=4, top_k=2
+        ... )
+        >>> loss.ndim
+        0
+    """
     if (
         gate_logits is None
         or not isinstance(gate_logits, tuple)
@@ -88,6 +107,22 @@ def fused_cross_entropy_loss(
         (ce_sum scalar, count scalar, stats dict)
         ce_sum and stats['z_loss'] are raw sums (not divided by count).
         The caller is responsible for normalization.
+
+    Examples:
+        >>> import torch
+        >>> hidden = torch.randn(2, 5, 1, 16, device="cuda", dtype=torch.bfloat16)
+        >>> input_ids = torch.randint(1, 32, (2, 5, 1), device="cuda")
+        >>> loss_mask = torch.ones(2, 5, 1, device="cuda")
+        >>> weight = torch.randn(32, 16, device="cuda", dtype=torch.bfloat16)
+        >>> ce_sum, count, stats = fused_cross_entropy_loss(
+        ...     hidden_states=hidden,
+        ...     input_ids=input_ids,
+        ...     loss_mask=loss_mask,
+        ...     lm_head_weight=weight,
+        ...     multimodal_vocab_range=None,
+        ...     num_stream=1,
+        ...     training=True,
+        ... )
     """
     if LigerFusedLinearCrossEntropyFunction is None:
         raise ImportError(

@@ -109,11 +109,12 @@ def ParallelHFModel(model_hf_tag, **kwargs):
     Returns:
         Instantiated parallel LLM model with multimodal capabilities
     """
-    model_class = build_parallel_hf_class(model_hf_tag)
+    config_kwargs = {k: kwargs[k] for k in ("revision", "subfolder") if k in kwargs}
+    model_class = build_parallel_hf_class(model_hf_tag, **config_kwargs)
     return model_class.from_pretrained(model_hf_tag, **kwargs)
 
 
-def build_parallel_hf_class(model_hf_tag):
+def build_parallel_hf_class(model_hf_tag, **config_kwargs):
     """Dynamically create a parallel LLM class based on HuggingFace architecture.
 
     Creates a subclass of the original HF model with added multimodal support,
@@ -121,12 +122,13 @@ def build_parallel_hf_class(model_hf_tag):
 
     Args:
         model_hf_tag: HuggingFace model identifier to determine base architecture
+        **config_kwargs: Optional Hub config kwargs (e.g. revision, subfolder)
 
     Returns:
         ParallelLLM class inheriting from the original HF architecture
     """
 
-    config = AutoConfig.from_pretrained(model_hf_tag)
+    config = AutoConfig.from_pretrained(model_hf_tag, **config_kwargs)
     architecture = config.architectures[0]
     architecture = getattr(transformers, architecture)
 
@@ -182,12 +184,13 @@ def build_parallel_hf_class(model_hf_tag):
             # Inference packs nothing, and sdpa is fine there - which is what
             # lets a checkpoint be run on a GPU that has no FlashAttention.
             attn_impl = getattr(model.config, "_attn_implementation", "")
-            assert not is_train or "flash_attention" in attn_impl, (
-                f"Training OpusLM requires Flash Attention "
-                f"(got attn_implementation={attn_impl!r}). "
-                f"Set attn_implementation: flash_attention_2 or "
-                f"flash_attention_3 in model_conf."
-            )
+            if is_train and "flash_attention" not in attn_impl:
+                raise ValueError(
+                    f"Training OpusLM requires Flash Attention "
+                    f"(got attn_implementation={attn_impl!r}). "
+                    f"Set attn_implementation: flash_attention_2 or "
+                    f"flash_attention_3 in model_conf."
+                )
 
             model = configure_moe_model(model)
 

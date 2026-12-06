@@ -19,10 +19,10 @@ def test_native_speechlm_imports_without_espnet2():
             "from espnet3.systems.speechlm.src.model import _all_job_types\n"
             "from espnet3.systems.speechlm.src.model.speechlm.multimodal_io "
             "import audio\n"
-            "from espnet3.systems.speechlm import system\n"
+            "from espnet3.systems.speechlm import inference\n"
             "assert 'speechlm' in _all_job_types\n"
             "assert audio.DiscreteAudioIO.__module__.startswith('espnet3.')\n"
-            "assert system.SpeechLMSystem.__module__.startswith('espnet3.')\n",
+            "assert inference.BagpiperInference.__module__.startswith('espnet3.')\n",
         ],
         check=True,
     )

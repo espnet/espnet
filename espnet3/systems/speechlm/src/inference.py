@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run a SpeechLM checkpoint on one request, served or loaded.
 
-This is the single-sample sibling of `espnet3.systems.speechlm.src.bin.inference`,
+This is the single-sample sibling of `espnet3.bin.speechlm.inference`
+(`espnet3 speechlm inference`),
 which runs the same models over a dataset: same job template, same
 checkpoints, same decoding configs, one dialogue at a time and no
 manifests. Use that one to evaluate a test set, and this one to answer a
@@ -39,7 +40,7 @@ checkpoint with this package's own `espnet3.systems.speechlm.src` and calls the 
 in process. Every release ships exactly what that path takes - a train
 config, `model.pt` as `{"module": state_dict}`, and the decoding configs
 this module uses as its defaults - and each model card names
-the native `espnet3.systems.speechlm.src.bin.inference` batch command as its runtime.
+the native `espnet3 speechlm inference` batch command as its runtime.
 These 8B models include an audio encoder and a codec. Expect an 18 GB
 download and a large GPU.
 
@@ -470,7 +471,7 @@ class ServedBagpiper(Bagpiper):
 class LocalBagpiper(Bagpiper):
     """A Bagpiper checkpoint, loaded here.
 
-    This is the single-sample sibling of `espnet3.systems.speechlm.src.bin.inference`:
+    This is the single-sample sibling of `espnet3.bin.speechlm.inference`:
     same job template, same checkpoint, same decoding configs, one dialogue
     at a time and no manifests. Build it with `from_pretrained()`.
 
@@ -516,6 +517,7 @@ class LocalBagpiper(Bagpiper):
         checkpoint: Optional[Union[str, Path]] = None,
         allow_base: bool = False,
         attn_implementation: Optional[str] = None,
+        tts_system: Optional[str] = AUTO,
     ) -> "LocalBagpiper":
         """Load a published checkpoint, downloading it if it is a tag.
 
@@ -539,6 +541,10 @@ class LocalBagpiper(Bagpiper):
                 is Hopper-only: on anything else - A100, A10G, a consumer
                 card - this has to be something that GPU has, such as
                 `sdpa`, or the load fails inside transformers.
+            tts_system: Override the generation system prompt. Defaults to
+                ``AUTO``, which uses ``RELEASES`` for Hub tags, an explicit
+                ``tts_system`` key in the config, or infers ``None`` for a
+                local ``bagpiper-tts-sft`` release layout.
 
         Returns:
             A LocalBagpiper with the model already loaded and in eval mode.
@@ -551,8 +557,8 @@ class LocalBagpiper(Bagpiper):
         import torch
         import yaml
 
-        from espnet3.systems.speechlm.src.bin.inference import load_checkpoint
         from espnet3.systems.speechlm.src.model import _all_job_types
+        from espnet3.systems.speechlm.src.utils.checkpoint_utils import load_checkpoint
 
         directory = _resolve(tag_or_dir)
         train_path = Path(train_config) if train_config else _one_yaml(directory)
@@ -583,6 +589,9 @@ class LocalBagpiper(Bagpiper):
         model.prepare_inference()
         model = model.to(device=device, dtype=torch_dtype).eval()
 
+        resolved_tts_system = _resolve_tts_system(
+            directory, release, config, tts_system
+        )
         return cls(
             model=model,
             preprocessor=template.build_preprocessor(),
@@ -590,7 +599,7 @@ class LocalBagpiper(Bagpiper):
             audio_config=audio_config,
             device=device,
             dtype=torch_dtype,
-            tts_system=release.get("system", TTS_SYSTEM),
+            tts_system=resolved_tts_system,
         )
 
     def _chat(self, messages, audio_out, decoding):
@@ -630,7 +639,7 @@ class LocalBagpiper(Bagpiper):
             The assistant text and, when emitted, a (waveform, sample rate)
             pair. The waveform is a float32 NumPy array.
         """
-        from espnet3.systems.speechlm.src.utils.data import to_device
+        from espnet3.systems.speechlm.src.utils.data_utils import to_device
 
         config = self._config(audio_out, decoding)
         batch = self.preprocessor.collate_fn(
@@ -849,6 +858,31 @@ def _one_checkpoint(directory: Path) -> Path:
             f"{[p.name for p in found]}; pass checkpoint="
         )
     return found[0]
+
+
+def _resolve_tts_system(
+    directory: Path,
+    release: Mapping[str, Any],
+    config: Mapping[str, Any],
+    tts_system: Any,
+) -> Optional[str]:
+    """Determine the generation system prompt for a Hub tag or local release."""
+    if tts_system is not AUTO:
+        return tts_system
+    if "system" in release:
+        return release["system"]
+    if "tts_system" in config:
+        return config["tts_system"]
+    has_split_configs = (directory / "inference_text.yaml").is_file() or (
+        directory / "inference_audio.yaml"
+    ).is_file()
+    if (directory / "inference.yaml").is_file() and not has_split_configs:
+        # Local copy of bagpiper-tts-sft (ships a single inference.yaml and no
+        # generation system prompt).
+        return None
+    if "bagpiper-tts" in directory.name.lower():
+        return None
+    return TTS_SYSTEM
 
 
 def _decoding_config(directory: Path, name: str) -> Dict[str, Any]:

@@ -11,10 +11,10 @@ import numpy as np
 import torch
 import torchaudio
 
-from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import AbsIO
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.base_io import BaseIO
 
 
-class DiscreteAudioIO(AbsIO):
+class DiscreteAudioIO(BaseIO):
     """Discrete audio I/O using an Xcodec tokenizer."""
 
     def __init__(
@@ -49,7 +49,7 @@ class DiscreteAudioIO(AbsIO):
                 tokens (default: False)
             device: Device to run models on (default: "cpu")
         """
-        # Initialize parent class (AbsIO which inherits from both ABC and Module)
+        # Initialize parent class (BaseIO which inherits from Module)
         super().__init__(modality="audio", is_discrete=True)
 
         self.codec_choice = codec_choice
@@ -182,8 +182,8 @@ class DiscreteAudioIO(AbsIO):
                     f"number of streams ({total_streams}). "
                     f"Expected: {self.codec_n_streams} codec weights"
                 )
-            if any(w <= 0 for w in self.stream_weights):
-                raise ValueError("All weights must be positive values")
+            if any(not math.isfinite(w) or w <= 0 for w in self.stream_weights):
+                raise ValueError("All weights must be finite positive values")
             # Convert to list if it isn't already (in case tuple was passed)
             self.stream_weights = list(self.stream_weights)
 
@@ -576,7 +576,7 @@ class DiscreteAudioIO(AbsIO):
         return codes
 
 
-class ContinuousAudioIO(AbsIO):
+class ContinuousAudioIO(BaseIO):
     """Continuous audio I/O for feature extraction.
 
     This class handles continuous audio representations using neural encoders

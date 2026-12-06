@@ -2,6 +2,7 @@ exp_dir: exp/bagpiper_sft
 inference_dir: ${exp_dir}/generation
 model:
   mode: generate
+  tag_or_dir: ${oc.env:BAGPIPER_MODEL,espnet/bagpiper-sft}
 input_key:
   - prompt
   - system
@@ -15,7 +16,7 @@ output_artifacts:
 dataset:
   test:
     - name: valid
-      data_src: egs3.bagpiper.speechlm.src.requests
+      data_src: egs3.bagpiper.speechlm.dataset
       data_src_args:
-        manifest: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}/generation/valid.json
+        manifest: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}/generation/valid_requests.jsonl
         mode: generate

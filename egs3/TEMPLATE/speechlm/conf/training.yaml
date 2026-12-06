@@ -1,14 +1,74 @@
+##########################################################
+#           SPEECHLM SYSTEM: TRAINING DEFAULTS           #
+##########################################################
+# Quick usage (from a recipe directory):
+#   python run.py --stages create_dataset collect_stats train \
+#     --training_config conf/<training>.yaml
+#
+# `SpeechLMSystem` wraps the native SpeechLM engine:
+# - `create_dataset` runs the recipe's `DatasetBuilder` declared under `dataset`.
+# - `collect_stats` calls `espnet3 speechlm prepare-length-stats` to write
+#   per-example sequence length JSONL files into `${stats_dir}`.
+# - `train` launches `torch.distributed.run --module espnet3.bin.main speechlm train`
+#   with `${num_device}` workers on a single node.
+
+##########################################################
+#                    PATHS AND OUTPUTS                   #
+##########################################################
 recipe_dir: .
-exp_dir: ${recipe_dir}/exp/speechlm
+exp_tag: ${self_name:}
+data_dir: ${recipe_dir}/data
+exp_dir: ${recipe_dir}/exp/${exp_tag}
 stats_dir: ${recipe_dir}/exp/stats
+
+##########################################################
+#              DATASET PREPARATION (OPTIONAL)            #
+##########################################################
+# Used by `create_dataset` to invoke the recipe's `DatasetBuilder`.
+# Example:
+# dataset:
+#   train:
+#     - data_src: egs3.<corpus>.speechlm.dataset
+create_dataset:
+  recipe_dir: ${recipe_dir}
+dataset: null
+
+##########################################################
+#                NATIVE ENGINE CONFIGURATION             #
+##########################################################
+# Path to the native SpeechLM model/trainer YAML (multimodal_io, model,
+# preprocessor, data_loading, trainer). Required for `collect_stats` and `train`.
 speechlm_config: null
+
+# Number of GPUs per node launched by `train` via torch.distributed.run.
 num_device: 1
+
+# Number of CPU worker processes used by `collect_stats`.
 stats_num_workers: 1
+
+# Native SpeechLM data specifiers consumed by `collect_stats` and `train`.
+# - Registered format:   "task:name[:factor]"
+# - Unregistered format: "task:name:/path/to/manifest.json[:factor]"
 train_registered_specifier: []
 train_unregistered_specifier: []
 valid_registered_specifier: []
 valid_unregistered_specifier: []
+
+##########################################################
+#             CHECKPOINTING AND LOGGING                  #
+##########################################################
+# When true (for fine-tuning), a fresh run without any completed checkpoint
+# under `${exp_dir}/checkpoints/step_*` requires `resume_path` to be set to
+# initial weights. Retries automatically resume from `${exp_dir}/checkpoints`.
 require_checkpoint: false
+
+# Optional path to initial weights (`.pt` file or complete DCP directory)
+# passed as `--resume-path` on a fresh launch.
 resume_path: null
+
+# Save per-rank batching state under `${exp_dir}/loader_state/` so resumed
+# runs preserve the data order.
 save_loader_state: true
+
+# Weights & Biases logging mode: online, offline, or disabled.
 wandb_mode: disabled

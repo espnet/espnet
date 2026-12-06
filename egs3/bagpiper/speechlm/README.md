@@ -1,6 +1,6 @@
 # Bagpiper SpeechLM recipe
 
-Fine-tune Bagpiper-Base on the released audio generation and understanding dialogues. The ESPnet3 launcher runs `collect_stats`, `train` and `infer`. Both full-parameter and LoRA training use the same audio preprocessing, vocabulary, assistant-turn loss and native TorchTitan trainer.
+Fine-tune Bagpiper-Base on the released audio generation and understanding dialogues. The ESPnet3 launcher runs `create_dataset`, `collect_stats`, `train`, `infer`, `measure`, `pack_model` and `upload_model`. Both full-parameter and LoRA training use the same audio preprocessing, vocabulary, assistant-turn loss and native TorchTitan trainer.
 
 ## Data Preparation
 
@@ -14,13 +14,10 @@ Point `BAGPIPER_PREPARED` at your existing prepared data if available. The recip
 
 ```bash
 python -m pip install zstandard
-revision=643639bcd57d2cd4a66dbe4e081e2ff678da0ac4
-hf download espnet/Bagpiper_SFT_Data_ESPnet prepare_espnet.py \
-    --repo-type dataset --revision "$revision" --local-dir data/tools
-python data/tools/prepare_espnet.py --repo-id espnet/Bagpiper_SFT_Data_ESPnet \
-    --revision "$revision" --data-root "$PWD/data/sft" \
-    --partition generation --partition understanding
+python run.py --stages create_dataset --training_config conf/training_full.yaml
 ```
+
+The `create_dataset` stage downloads `prepare_espnet.py` from the pinned release (`643639bcd57d2cd4a66dbe4e081e2ff678da0ac4`) when the source splits are absent, prepares `{generation,understanding}/{train,valid}.json`, and validates the evaluation splits once to write `{generation,understanding}/valid_requests.jsonl`. To download a small subset directly instead, run `prepare_espnet.py` with `--partition generation --max-shards 2` and `--partition understanding --max-shards 1`, then run `create_dataset` (it skips downloading and builds the validated request JSONLs).
 
 ## Commands
 
@@ -70,7 +67,7 @@ run_dir=exp/bagpiper_lora   # or exp/bagpiper_full
 step=2500
 export BAGPIPER_MODEL="$PWD/models/$(basename "$run_dir")-step-$step"
 mkdir -p "$BAGPIPER_MODEL"
-python -m espnet3.systems.speechlm.src.bin.export_checkpoint \
+espnet3 speechlm export-checkpoint \
     --checkpoint-dir "$run_dir/checkpoints/step_$step" \
     --output "$BAGPIPER_MODEL/model.pt" --dtype bfloat16
 cp "$run_dir/train.yaml" "$BAGPIPER_MODEL/train.yaml"
@@ -87,6 +84,24 @@ python run.py --stages infer --inference_config conf/inference_generation.yaml
 ```
 
 Understanding writes `exp/bagpiper_sft/understanding/valid/text.scp`. Generation writes `exp/bagpiper_sft/generation/valid/{text,audio}.scp` and WAV files. Both commands recompute their outputs on each run. Choose a new `inference_dir` to keep results from two checkpoints side by side.
+
+### Packaging and publishing
+
+Export the merged checkpoint into `${exp_dir}/model.pt` alongside `${exp_dir}/train.yaml` and the inference YAMLs, then pack a portable bundle loadable with `espnet3.publication.InferenceModel.from_packed()` or `from_pretrained()`:
+
+```bash
+export BAGPIPER_MODEL="$PWD/exp/bagpiper_lora"
+espnet3 speechlm export-checkpoint \
+    --checkpoint-dir "$BAGPIPER_MODEL/checkpoints/step_$step" \
+    --output "$BAGPIPER_MODEL/model.pt" --dtype bfloat16
+hf download espnet/bagpiper-sft inference_text.yaml inference_audio.yaml \
+    --revision 5646600302bf2670214c601721e44f6d36145c26 \
+    --local-dir "$BAGPIPER_MODEL"
+python run.py --stages pack_model \
+    --training_config conf/training_lora.yaml \
+    --inference_config conf/inference.yaml \
+    --publication_config conf/publication.yaml
+```
 
 ## Results
 

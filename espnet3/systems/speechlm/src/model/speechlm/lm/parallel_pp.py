@@ -114,12 +114,13 @@ def build_parallel_pp_hf_class(model_hf_tag):
             # (0b) PP bypasses HF's causal mask creation and relies on
             # Flash Attention to infer the mask from position_ids.
             attn_impl = kwargs.get("attn_implementation", "")
-            assert not is_train or "flash_attention" in attn_impl, (
-                f"Training with pipeline parallelism requires Flash Attention "
-                f"(got attn_implementation={attn_impl!r}). "
-                f"Set attn_implementation: flash_attention_2 or "
-                f"flash_attention_3 in model_conf."
-            )
+            if is_train and "flash_attention" not in attn_impl:
+                raise ValueError(
+                    f"Training with pipeline parallelism requires Flash Attention "
+                    f"(got attn_implementation={attn_impl!r}). "
+                    f"Set attn_implementation: flash_attention_2 or "
+                    f"flash_attention_3 in model_conf."
+                )
 
             # (1) Extract PP / DP topology
             pp_mesh = parallel_dims.get_mesh("pp")
@@ -228,9 +229,14 @@ def build_parallel_pp_hf_class(model_hf_tag):
             the remaining parameters to real tensors via broadcast.
             """
             config = AutoConfig.from_pretrained(pretrained_model_name_or_path)
+            attn_kwargs = (
+                {"attn_implementation": kwargs["attn_implementation"]}
+                if "attn_implementation" in kwargs
+                else {}
+            )
 
             with torch.device("meta"):
-                hf_model = AutoModelForCausalLM.from_config(config)
+                hf_model = AutoModelForCausalLM.from_config(config, **attn_kwargs)
 
             model = hf_model
             model.__class__ = cls

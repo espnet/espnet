@@ -46,20 +46,27 @@ def _is_complete_checkpoint(
 
 
 class SpeechLMSystem(BaseSystem):
-    """Train SpeechLM from prepared manifests and run ESPnet3 inference.
+    """Train SpeechLM from prepared manifests, run inference, and publish bundles.
 
     The training config points to the engine's YAML with ``speechlm_config``.
-    Both stages accept the engine's registered and unregistered data specifiers
-    as lists, one per split and specifier type. The engine owns data sharding,
-    model construction, training, and checkpoints. Fine-tuning recipes can
-    set ``require_checkpoint`` to require initial weights on a fresh run and
-    resume from the experiment's checkpoint on subsequent launches.
+    ``collect_stats`` and ``train`` accept the engine's registered and
+    unregistered data specifiers as lists, one per split and specifier type,
+    and invoke the ``espnet3 speechlm`` CLI subcommands. ``create_dataset``,
+    ``infer``, ``measure``, ``pack_model``, and ``upload_model`` use the
+    standard ESPnet3 stage runners from :class:`BaseSystem`. Fine-tuning
+    recipes can set ``require_checkpoint`` to require initial weights on a
+    fresh run and resume from the experiment's checkpoint on subsequent
+    launches.
     """
 
     stages: ClassVar[tuple[StageSpec, ...]] = (
+        StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
         StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="pack_model", config=("training", "publication")),
+        StageSpec(name="upload_model", config="publication"),
     )
 
     def _native_args(self, *, require_both_splits):
@@ -134,7 +141,9 @@ class SpeechLMSystem(BaseSystem):
             [
                 sys.executable,
                 "-m",
-                "espnet3.systems.speechlm.src.bin.prepare_length_stats",
+                "espnet3.bin.main",
+                "speechlm",
+                "prepare-length-stats",
                 "--output-dir",
                 str(config.stats_dir),
                 "--num-workers",
@@ -194,7 +203,9 @@ class SpeechLMSystem(BaseSystem):
                 "--nproc_per_node",
                 str(config.num_device),
                 "--module",
-                "espnet3.systems.speechlm.src.bin.train",
+                "espnet3.bin.main",
+                "speechlm",
+                "train",
                 "--output-dir",
                 str(config.exp_dir),
                 "--stats-dir",

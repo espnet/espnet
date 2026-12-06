@@ -62,7 +62,7 @@ MODULES = [
 EXTRA_MODULES = {
     "speechlm": [
         "espnet2.speechlm.bin.inference",
-        "espnet3.systems.speechlm.src.bin.inference",
+        "espnet3.bin.speechlm.inference",
         "espnet3.systems.speechlm.inference",
     ],
 }

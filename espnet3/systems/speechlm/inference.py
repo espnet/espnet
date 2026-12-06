@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.speechlm.src.inference import (
+    AUTO,
     DEFAULT_TAG,
     LocalBagpiper,
     local_decoding_options,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class BagpiperInference:
@@ -29,6 +33,8 @@ class BagpiperInference:
         allow_base: Allow inference from the pretraining checkpoint.
         decoding: Overrides for the selected checkpoint's decoding YAML.
             Use ``max_steps`` for the maximum length of each decoded segment.
+        tts_system: Override the generation system prompt passed to
+            :meth:`LocalBagpiper.from_pretrained`. Defaults to ``AUTO``.
     """
 
     def __init__(
@@ -42,12 +48,19 @@ class BagpiperInference:
         attn_implementation: str | None = None,
         allow_base: bool = False,
         decoding: Mapping | None = None,
+        tts_system: str | None = AUTO,
     ) -> None:
         """Load the native decoder with the requested generation settings."""
         if mode not in ("understand", "generate"):
             raise ValueError("Bagpiper mode must be 'understand' or 'generate'")
         self.generate_audio = mode == "generate"
         self.decoding = local_decoding_options(decoding)
+        logger.warning(
+            "BagpiperInference loads the checkpoint locally in-process via "
+            "LocalBagpiper. For high-throughput serving, use "
+            "espnet3.systems.speechlm.src.inference.from_server() with the "
+            "ESPnet vLLM server."
+        )
         self.model = LocalBagpiper.from_pretrained(
             tag_or_dir,
             device=device,
@@ -56,6 +69,7 @@ class BagpiperInference:
             checkpoint=checkpoint,
             allow_base=allow_base,
             attn_implementation=attn_implementation,
+            tts_system=tts_system,
         )
 
     def __call__(

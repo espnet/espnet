@@ -44,6 +44,16 @@ def _load(recipe, name):
     )
 
 
+def test_training_configs_are_self_contained():
+    source = Path(__file__).resolve().parents[4] / "egs3/bagpiper/speechlm/conf"
+    for name in ("training.yaml", "training_full.yaml", "training_lora.yaml"):
+        raw = yaml.safe_load((source / name).read_text(encoding="utf-8"))
+        assert "defaults" not in raw, f"{name} must be self-contained without defaults"
+        assert "exp_dir" in raw
+        assert "speechlm_config" in raw
+        assert "dataset" in raw
+
+
 def test_full_and_lora_use_the_same_checkpoint_and_sft_data(recipe, monkeypatch):
     weights = recipe / "base.pt"
     weights.touch()

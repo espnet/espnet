@@ -1,6 +1,16 @@
-from .audio_loader import KaldiAudioReader, LhotseAudioReader, OmniIOAudioReader
-from .dialogue_loader import DialogueReader, OmniIODialogueLoader
-from .text_loader import OmniIOTextReader, TextReader
+from espnet3.systems.speechlm.src.dataloader.multimodal_loader.audio_loader import (
+    KaldiAudioReader,
+    LhotseAudioReader,
+    OmniIOAudioReader,
+)
+from espnet3.systems.speechlm.src.dataloader.multimodal_loader.dialogue_loader import (
+    DialogueReader,
+    OmniIODialogueLoader,
+)
+from espnet3.systems.speechlm.src.dataloader.multimodal_loader.text_loader import (
+    OmniIOTextReader,
+    TextReader,
+)
 
 ALL_DATA_LOADERS = {
     "lhotse_audio": LhotseAudioReader,

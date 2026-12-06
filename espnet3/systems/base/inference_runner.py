@@ -24,7 +24,7 @@ from espnet3.utils.scp_utils import check_utt_id
 from espnet3.utils.writer_utils import write_artifact
 
 
-def is_out_of_memory_error(exc: BaseException) -> bool:
+def _is_out_of_memory_error(exc: BaseException) -> bool:
     """Return whether an exception or its cause reports accelerator OOM."""
     oom_cls = getattr(torch, "OutOfMemoryError", torch.cuda.OutOfMemoryError)
     seen = 0
@@ -385,7 +385,7 @@ class InferenceRunner(BaseRunner):
         try:
             result = model(**inputs_dict, **dict(model_kwargs))
         except Exception as exc:  # noqa: BLE001
-            if not batched or not is_out_of_memory_error(exc):
+            if not batched or not _is_out_of_memory_error(exc):
                 raise
             raise RuntimeError(
                 f"Batched inference ran out of memory on {len(indices)} "

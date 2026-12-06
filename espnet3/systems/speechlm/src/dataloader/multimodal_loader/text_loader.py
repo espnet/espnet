@@ -10,13 +10,18 @@ from pathlib import Path
 from typing import Iterator, Tuple
 
 import pyarrow as pa
-from omniio.text.read import text_read_local
+
+try:
+    from omniio.text.read import text_read_local
+except ImportError:
+    text_read_local = None
 
 try:
     import duckdb
 except ImportError:
     raise ImportError(
-        "duckdb is not installed. Please install it with: pip install duckdb"
+        "duckdb is not installed. Please install it with: "
+        'pip install "espnet[speechlm]"'
     )
 
 
@@ -36,6 +41,10 @@ class OmniIOTextReader:
         parquet_path: str,
         valid_ids: list = None,
     ):
+        if text_read_local is None:
+            raise ImportError(
+                'omniio is not installed. Please install it with: pip install "omniio"'
+            )
         # Use a dedicated connection to avoid polluting global state
         conn = duckdb.connect()
 

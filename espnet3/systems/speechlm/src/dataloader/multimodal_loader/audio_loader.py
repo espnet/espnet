@@ -9,21 +9,28 @@ from typing import Iterator, Tuple
 
 import numpy as np
 import pyarrow as pa
-from omniio import kaldi as kaldi_io
-from omniio.interface import audio_read
+
+try:
+    from omniio import kaldi as kaldi_io
+    from omniio.interface import audio_read
+except ImportError:
+    kaldi_io = None
+    audio_read = None
 
 try:
     import duckdb
 except ImportError:
     raise ImportError(
-        "duckdb is not installed. Please install it with: pip install duckdb"
+        "duckdb is not installed. Please install it with: "
+        'pip install "espnet[speechlm]"'
     )
 
 try:
     from lhotse import CutSet, RecordingSet
 except ImportError:
     raise ImportError(
-        "lhotse is not installed. Please install it with: pip install lhotse"
+        "lhotse is not installed. Please install it with: "
+        'pip install "espnet[speechlm]"'
     )
 
 
@@ -47,6 +54,10 @@ class OmniIOAudioReader:
         parquet_path: str,
         valid_ids: list = None,
     ):
+        if audio_read is None:
+            raise ImportError(
+                'omniio is not installed. Please install it with: pip install "omniio"'
+            )
         # Use a dedicated connection to avoid polluting global state
         conn = duckdb.connect()
 
@@ -91,7 +102,10 @@ class OmniIOAudioReader:
             end_time=end_time,
         )
 
-        return data.array.T, data.sample_rate
+        waveform = data.array.T
+        if waveform.ndim == 1:
+            waveform = waveform[None, :]
+        return waveform, data.sample_rate
 
     def __contains__(self, key: str) -> bool:
         """Check if ID exists in manifest."""
@@ -228,6 +242,10 @@ class KaldiAudioReader:
         index_path: str,
         valid_ids: list = None,
     ):
+        if kaldi_io is None:
+            raise ImportError(
+                'omniio is not installed. Please install it with: pip install "omniio"'
+            )
         self.index = {}
 
         valid_ids_set = set(valid_ids) if valid_ids is not None else None

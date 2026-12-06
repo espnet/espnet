@@ -35,7 +35,8 @@ from torchtitan.distributed import utils as dist_utils
 
 from espnet3.systems.speechlm.src.model.speechlm.parallel_utils import build_pipeline
 from espnet3.systems.speechlm.src.trainer.titan_trainer import TitanTrainer
-from espnet3.systems.speechlm.src.utils.data import to_device
+from espnet3.systems.speechlm.src.utils.checkpoint_utils import latest_checkpoint
+from espnet3.systems.speechlm.src.utils.data_utils import to_device
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +55,18 @@ class TitanPPTrainer(TitanTrainer):
     computes the loss).
     """
 
+    def _ensure_pp_topology(self) -> None:
+        """Populate PP mesh attributes before checkpoint loading or stepping."""
+        if hasattr(self, "pp_rank"):
+            return
+        pp_mesh = self.parallel_dims.get_mesh("pp")
+        self.pp_pg = pp_mesh.get_group()
+        self.pp_degree = pp_mesh.size()
+        self.pp_rank = pp_mesh.get_local_rank()
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._ensure_pp_topology()
 
         if not isinstance(self.model, nn.ModuleList):
             self.model = nn.ModuleList([self.model])
@@ -68,18 +79,13 @@ class TitanPPTrainer(TitanTrainer):
             n_microbatches=self.gradient_accumulation_steps,
         )
 
-        pp_mesh = self.parallel_dims.get_mesh("pp")
-        self.pp_pg = pp_mesh.get_group()
-        self.pp_degree = pp_mesh.size()
-        self.pp_rank = pp_mesh.get_local_rank()
-
     def train(self) -> None:
         """PP training: schedule.step() handles microbatching and backward."""
         self.model.train()
         n_microbatches = self.gradient_accumulation_steps
 
         iterator = self.train_data_factory.build_iter(
-            global_step=self.global_step,
+            global_step=self.global_step * n_microbatches,
             length=self.save_interval * n_microbatches,
         )
         data_iter = iter(iterator)
@@ -105,7 +111,10 @@ class TitanPPTrainer(TitanTrainer):
             for mb in kwarg_mbs:
                 local_count = (mb["loss_masks"][:, :, 0] != 0).float().sum()
                 global_count = local_count.clone()
-                dist.all_reduce(global_count, op=dist.ReduceOp.SUM, group=self.dp_pg)
+                if self.dp_pg is not None:
+                    dist.all_reduce(
+                        global_count, op=dist.ReduceOp.SUM, group=self.dp_pg
+                    )
                 mb["loss_scale"] = self.dp_size / (global_count * len(kwarg_mbs))
 
                 for key, val in mb.get("data_stats", {}).items():
@@ -208,7 +217,14 @@ class TitanPPTrainer(TitanTrainer):
         fsdp dimensions so all DP ranks for this PP stage participate.
         """
         if self.parallel_dims.dp_replicate_enabled:
-            return self.parallel_dims.get_mesh(["dp_replicate", "fsdp"]).get_group()
+            loss_mesh = self.parallel_dims.get_optional_mesh("loss")
+            if loss_mesh is not None:
+                return loss_mesh.get_group()
+            return (
+                self.parallel_dims.get_mesh(["dp_replicate", "fsdp"])
+                ._flatten()
+                .get_group()
+            )
         return self.parallel_dims.get_mesh("fsdp").get_group()
 
     def _save_checkpoint(self, step: int) -> None:
@@ -238,25 +254,31 @@ class TitanPPTrainer(TitanTrainer):
         if self.global_rank == 0:
             logger.info(f"Saved PP checkpoint to {checkpoint_dir}")
 
-    def _load_checkpoint(self, resume_path: Optional[Path]) -> None:
+    def _load_checkpoint(
+        self,
+        resume_path: Optional[Path],
+        *,
+        resume_checkpoint: Optional[Path] = None,
+    ) -> None:
         """Load per-PP-stage DCP checkpoint."""
+        self._ensure_pp_topology()
         checkpoint_dir = None
 
-        if resume_path and resume_path.exists():
+        if resume_path is not None:
+            resume_path = Path(resume_path)
+            if not resume_path.exists():
+                raise FileNotFoundError(f"PP checkpoint does not exist: {resume_path}")
+            if not resume_path.is_dir():
+                raise ValueError(
+                    f"PP checkpoint must be a DCP directory, got file: {resume_path}"
+                )
             checkpoint_dir = resume_path
-        elif (self.output_dir / "checkpoints").exists():
-            ckpt_base = self.output_dir / "checkpoints"
-            checkpoints = [
-                d
-                for d in ckpt_base.iterdir()
-                if d.is_dir() and d.name.startswith("step_")
-            ]
-            if checkpoints:
-                checkpoint_dir = sorted(
-                    checkpoints,
-                    key=lambda x: int(x.name.split("step_")[-1]),
-                    reverse=True,
-                )[0]
+        elif resume_checkpoint is not None:
+            checkpoint_dir = Path(resume_checkpoint)
+        else:
+            checkpoint_dir = latest_checkpoint(
+                self.output_dir, pp_degree=self.pp_degree
+            )
 
         if checkpoint_dir is None or not checkpoint_dir.is_dir():
             logger.info("No checkpoint found, starting from step 0")

@@ -3,8 +3,10 @@
 
 """Data iterator factory for creating batch iterators in SpeechLM training."""
 
+import hashlib
 import json
 import logging
+import math
 import random
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -171,8 +173,9 @@ class DataIteratorFactory:
 
                 data_list = all_subsets[data_name]
                 data_list = [(task, data_name, example_id) for example_id in data_list]
-                # Create deterministic seed for reproducible resampling
-                resample_seed = self.seed + hash((task, data_name)) % 100000
+                # Create deterministic, process-independent seed for resampling
+                digest = hashlib.sha256(f"{task}\0{data_name}".encode("utf-8")).digest()
+                resample_seed = self.seed + int.from_bytes(digest[:8], "big") % 100000
                 resampled_data_list = _resample(data_list, factor, seed=resample_seed)
                 all_examples.extend(resampled_data_list)
 
@@ -443,7 +446,13 @@ def _load_stats(
                     raise ValueError(f"Line {line_num} in {stat_file} is not a dict")
 
                 for example_id, length in data.items():
-                    if not isinstance(length, (int, float)):
+                    if (
+                        isinstance(length, bool)
+                        or not isinstance(length, (int, float))
+                        or not math.isfinite(length)
+                        or length < 0
+                        or (isinstance(length, float) and not length.is_integer())
+                    ):
                         raise ValueError(
                             f"Invalid length value for '{example_id}' "
                             f"at line {line_num}: {length}"

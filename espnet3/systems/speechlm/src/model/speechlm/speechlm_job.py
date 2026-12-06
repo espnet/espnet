@@ -11,25 +11,25 @@ from typing import Any, Callable, Dict
 import numpy as np
 import torch
 
-from espnet3.systems.speechlm.src.model.abs_job import AbsJobTemplate
+from espnet3.systems.speechlm.src.model.base_job import BaseJobTemplate
 
 # Main speechlm model
 from espnet3.systems.speechlm.src.model.speechlm.lm.parallel import ParallelHFModel
 from espnet3.systems.speechlm.src.model.speechlm.lm.parallel_pp import ParallelPPHFModel
-
-# Multimodal IOs
-from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.abs_io import AbsIO
 from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import (
     ContinuousAudioIO,
     DiscreteAudioIO,
 )
+
+# Multimodal IOs
+from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.base_io import BaseIO
 from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import (
     HuggingFaceTextIO,
 )
 from espnet3.systems.speechlm.src.model.speechlm.task_conf_speechlm import (
     SPEECHLM_TASK_CONFIGS,
 )
-from espnet3.systems.speechlm.src.utils.data import pad_list
+from espnet3.systems.speechlm.src.utils.data_utils import pad_list
 
 _multimodal_ios = {
     "text": HuggingFaceTextIO,
@@ -40,7 +40,7 @@ _multimodal_ios = {
 _lms = {"parallel": ParallelHFModel, "parallel_pp": ParallelPPHFModel}
 
 
-class SpeechLMJobTemplate(AbsJobTemplate):
+class SpeechLMJobTemplate(BaseJobTemplate):
     """Job template for SpeechLM training tasks.
 
     This class implements the specific model and data processing
@@ -76,7 +76,7 @@ class SpeechLMJobTemplate(AbsJobTemplate):
         self.multimodal_io = dict()
         for io_name, io_kwargs in io_config.items():
             multimodal_io_class = _multimodal_ios[io_name]
-            assert issubclass(multimodal_io_class, AbsIO)
+            assert issubclass(multimodal_io_class, BaseIO)
             if issubclass(multimodal_io_class, ContinuousAudioIO):
                 # Fetching the encoder's weights means all of an omni model
                 # of which the encoder is 1.8%; a strict checkpoint load

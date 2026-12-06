@@ -1,7 +1,19 @@
-defaults:
-  - training
-  - _self_
-
 exp_dir: exp/bagpiper_lora
+stats_dir: exp/sft_stats
 speechlm_config: ${oc.env:BAGPIPER_LORA_CONFIG,${config_path:train_lora.yaml}}
+prepared_dir: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}
 num_device: ${oc.decode:${oc.env:BAGPIPER_LORA_NGPU,1}}
+require_checkpoint: true
+resume_path: ${oc.env:BAGPIPER_INIT,null}
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  prepared_dir: ${prepared_dir}
+dataset:
+  train:
+    - data_src: egs3.bagpiper.speechlm.dataset
+train_unregistered_specifier:
+  - dialogue:generation_train:${prepared_dir}/generation/train.json
+  - dialogue:understanding_train:${prepared_dir}/understanding/train.json
+valid_unregistered_specifier:
+  - dialogue:generation_valid:${prepared_dir}/generation/valid.json
+  - dialogue:understanding_valid:${prepared_dir}/understanding/valid.json

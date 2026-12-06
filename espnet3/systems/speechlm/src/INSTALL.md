@@ -20,7 +20,7 @@ pip install torch torchaudio torchvision --index-url https://download.pytorch.or
 
 ## 2. Install SpeechLM dependencies
 
-For training (includes `wandb` from the `train` extra used by `bin/train.py`):
+For training (includes `wandb` from the `train` extra used by `espnet3 speechlm train`):
 
 ```bash
 pip install -e ".[train,speechlm]"
@@ -95,5 +95,5 @@ MODEL_PATH=/path/to/bagpiper-vllm HOST=127.0.0.1 PORT=8000 \
     bash examples/espnet/serve_bagpiper.sh
 ```
 
-See the [Bagpiper](../../../../egs3/bagpiper/speechlm/README.md) recipe for training and inference.
-fine-tuning, and checkpoint export instructions.
+See the [Bagpiper](../../../../egs3/bagpiper/speechlm/README.md) recipe for
+training, inference, fine-tuning, and checkpoint export instructions.

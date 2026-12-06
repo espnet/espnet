@@ -1,5 +1,6 @@
 """Exercise Bagpiper's ESPnet3 contracts with a small native decoder stand-in."""
 
+import logging
 from unittest.mock import Mock
 
 import numpy as np
@@ -170,3 +171,11 @@ def test_bad_decoding_fails_before_loading(native, overrides, message):
     with pytest.raises(ValueError, match=message):
         BagpiperInference("generate", decoding=overrides)
     LocalBagpiper.from_pretrained.assert_not_called()
+
+
+def test_bagpiper_inference_logs_server_warning_and_forwards_tts_system(native, caplog):
+    with caplog.at_level(logging.WARNING):
+        BagpiperInference("generate", tag_or_dir="local/model", tts_system=None)
+    assert "from_server()" in caplog.text
+    kwargs = LocalBagpiper.from_pretrained.call_args.kwargs
+    assert kwargs["tts_system"] is None
