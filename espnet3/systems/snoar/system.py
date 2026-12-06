@@ -87,8 +87,8 @@ class SNOARSystem(BaseSystem):
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="export", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+        StageSpec(name="pack_model", config="publication"),
         StageSpec(name="upload_model", config="publication"),
     )
 

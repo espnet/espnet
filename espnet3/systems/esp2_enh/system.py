@@ -8,19 +8,9 @@ logger = logging.getLogger(__name__)
 
 
 class ESP2EnhSystem(BaseSystem):
-    """Speech enhancement system."""
+    """Speech enhancement system.
 
-    def __init__(
-        self,
-        training_config=None,
-        inference_config=None,
-        metrics_config=None,
-        **kwargs,
-    ) -> None:
-        """Initialize the enhancement system with stage-specific configurations."""
-        super().__init__(
-            training_config=training_config,
-            inference_config=inference_config,
-            metrics_config=metrics_config,
-            **kwargs,
-        )
+    Examples:
+        >>> [s.name for s in ESP2EnhSystem.stages[:3]]
+        ['create_dataset', 'collect_stats', 'train']
+    """

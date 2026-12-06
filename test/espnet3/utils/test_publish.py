@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from huggingface_hub.errors import HfHubHTTPError
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 
+from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.utils import publication_utils as publish
 from espnet3.utils.publication_utils import (
@@ -46,6 +47,19 @@ def _make_system(
     )
 
 
+def _make_upload_model_system(
+    *, exp_dir, recipe_dir, publication_config: DictConfig
+) -> BaseSystem:
+    """A real BaseSystem exposing ``publication_config`` via ``stage_configs``."""
+    training_config = OmegaConf.create(
+        {"exp_dir": str(exp_dir), "recipe_dir": str(recipe_dir)}
+    )
+    return BaseSystem(
+        configs={"training": training_config, "publication": publication_config},
+        exp_dir=exp_dir,
+    )
+
+
 # ---------------------------------------------------------------------------
 # _resolve_results
 # ---------------------------------------------------------------------------
@@ -58,7 +72,7 @@ def test_resolve_results_returns_none_when_all_configs_none():
 def test_resolve_results_finds_metrics_in_publication_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     result = _resolve_results(cfg, None, None)
 
@@ -68,7 +82,7 @@ def test_resolve_results_finds_metrics_in_publication_config(tmp_path):
 def test_resolve_results_finds_metrics_in_metrics_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     result = _resolve_results(None, cfg, None)
 
@@ -78,20 +92,20 @@ def test_resolve_results_finds_metrics_in_metrics_config(tmp_path):
 def test_resolve_results_finds_metrics_in_inference_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     result = _resolve_results(None, None, cfg)
 
     assert result == metrics_path
 
 
-def test_resolve_results_returns_none_when_inference_dir_has_no_metrics(tmp_path):
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+def test_resolve_results_returns_none_when_metrics_dir_has_no_metrics(tmp_path):
+    cfg = OmegaConf.create({"metrics_dir": str(tmp_path)})
 
     assert _resolve_results(cfg, None, None) is None
 
 
-def test_resolve_results_returns_none_when_no_inference_dir():
+def test_resolve_results_returns_none_when_no_metrics_dir():
     cfg = OmegaConf.create({"other_key": "value"})
 
     assert _resolve_results(cfg, None, None) is None
@@ -106,8 +120,8 @@ def test_resolve_results_prioritises_publication_over_metrics(tmp_path):
     met_metrics = met_dir / "metrics.json"
     pub_metrics.write_text("{}", encoding="utf-8")
     met_metrics.write_text("{}", encoding="utf-8")
-    pub_cfg = OmegaConf.create({"inference_dir": str(pub_dir)})
-    met_cfg = OmegaConf.create({"inference_dir": str(met_dir)})
+    pub_cfg = OmegaConf.create({"metrics_dir": str(pub_dir)})
+    met_cfg = OmegaConf.create({"metrics_dir": str(met_dir)})
 
     result = _resolve_results(pub_cfg, met_cfg, None)
 
@@ -499,15 +513,16 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     exp_dir = recipe_dir / "exp"
     exp_dir.mkdir()
     inference_dir = exp_dir / "inference"
-    inference_dir.mkdir()
+    metrics_dir = inference_dir / "metrics"
+    metrics_dir.mkdir(parents=True)
     (inference_dir / "hyp.scp").write_text("utt1 foo\n", encoding="utf-8")
-    (inference_dir / "metrics.json").write_text(
+    (metrics_dir / "metrics.json").write_text(
         json.dumps({"WER": {"test": {"WER": 5.0}}}), encoding="utf-8"
     )
     out_dir = tmp_path / "model_pack"
     publication_config = OmegaConf.create(
         {
-            "inference_dir": str(inference_dir),
+            "metrics_dir": str(metrics_dir),
             "upload_model": {"hf_repo": "espnet/test-repo"},
             "pack_model": {
                 "out_dir": str(out_dir),
@@ -779,9 +794,12 @@ def test_pack_model_writes_bundle_config_with_relative_paths(tmp_path):
     )
     publication_config = OmegaConf.create({"pack_model": {"out_dir": str(out_dir)}})
     system = ASRSystem(
-        training_config=training_config,
-        inference_config=inference_config,
-        publication_config=publication_config,
+        configs={
+            "training": training_config,
+            "inference": inference_config,
+            "publication": publication_config,
+        },
+        exp_dir=exp_dir,
     )
 
     out_dir = system.pack_model()
@@ -828,9 +846,12 @@ def test_pack_model_includes_extra_data_dir(tmp_path):
         }
     )
     system = ASRSystem(
-        training_config=training_config,
-        inference_config=inference_config,
-        publication_config=publication_config,
+        configs={
+            "training": training_config,
+            "inference": inference_config,
+            "publication": publication_config,
+        },
+        exp_dir=exp_dir,
     )
 
     out_dir = system.pack_model()
@@ -882,9 +903,12 @@ def test_pack_model_expands_globbed_include_paths(tmp_path):
         }
     )
     system = ASRSystem(
-        training_config=training_config,
-        inference_config=inference_config,
-        publication_config=publication_config,
+        configs={
+            "training": training_config,
+            "inference": inference_config,
+            "publication": publication_config,
+        },
+        exp_dir=exp_dir,
     )
 
     out_dir = system.pack_model()
@@ -930,9 +954,12 @@ def test_pack_model_preserves_symlink_name(tmp_path):
         }
     )
     system = ASRSystem(
-        training_config=training_config,
-        inference_config=inference_config,
-        publication_config=publication_config,
+        configs={
+            "training": training_config,
+            "inference": inference_config,
+            "publication": publication_config,
+        },
+        exp_dir=exp_dir,
     )
 
     out_dir = system.pack_model()
@@ -1270,6 +1297,7 @@ def test_upload_model_uses_hf_api_and_resolves_relative_pack_dir(tmp_path, monke
     recipe_dir = tmp_path / "recipe"
     pack_dir = recipe_dir / "artifacts" / "pack"
     pack_dir.mkdir(parents=True)
+    monkeypatch.chdir(recipe_dir)
     publication_config = OmegaConf.create(
         {
             "pack_model": {"out_dir": "artifacts/pack"},
@@ -1280,8 +1308,8 @@ def test_upload_model_uses_hf_api_and_resolves_relative_pack_dir(tmp_path, monke
             },
         }
     )
-    system = _make_system(
-        exp_dir="exp/run",
+    system = _make_upload_model_system(
+        exp_dir=recipe_dir / "exp" / "run",
         recipe_dir=recipe_dir,
         publication_config=publication_config,
     )
@@ -1296,7 +1324,7 @@ def test_upload_model_uses_hf_api_and_resolves_relative_pack_dir(tmp_path, monke
 
     monkeypatch.setattr(publish, "HfApi", lambda: DummyApi())
 
-    publish.upload_model(system)
+    system.upload_model()
 
     assert calls == [
         (
@@ -1324,6 +1352,7 @@ def test_upload_model_passes_private_flag_to_create_repo(tmp_path, monkeypatch):
     recipe_dir = tmp_path / "recipe"
     pack_dir = recipe_dir / "artifacts" / "pack"
     pack_dir.mkdir(parents=True)
+    monkeypatch.chdir(recipe_dir)
     publication_config = OmegaConf.create(
         {
             "pack_model": {"out_dir": "artifacts/pack"},
@@ -1334,8 +1363,8 @@ def test_upload_model_passes_private_flag_to_create_repo(tmp_path, monkeypatch):
             },
         }
     )
-    system = _make_system(
-        exp_dir="exp/run",
+    system = _make_upload_model_system(
+        exp_dir=recipe_dir / "exp" / "run",
         recipe_dir=recipe_dir,
         publication_config=publication_config,
     )
@@ -1350,7 +1379,7 @@ def test_upload_model_passes_private_flag_to_create_repo(tmp_path, monkeypatch):
 
     monkeypatch.setattr(publish, "HfApi", lambda: DummyApi())
 
-    publish.upload_model(system)
+    system.upload_model()
 
     assert create_calls == [
         {
@@ -1372,7 +1401,7 @@ def test_upload_model_surfaces_repo_name_hint_on_create_error(tmp_path, monkeypa
             "upload_model": {"hf_repo": "other-user/bad-repo", "private": True},
         }
     )
-    system = _make_system(
+    system = _make_upload_model_system(
         exp_dir=recipe_dir / "exp" / "run",
         recipe_dir=recipe_dir,
         publication_config=publication_config,
@@ -1396,7 +1425,7 @@ def test_upload_model_surfaces_repo_name_hint_on_create_error(tmp_path, monkeypa
     with pytest.raises(
         RuntimeError, match="Failed to create Hugging Face repo"
     ) as exc_info:
-        publish.upload_model(system)
+        system.upload_model()
 
     message = str(exc_info.value)
     assert "publication_config.upload_model.hf_repo" in message
@@ -1415,7 +1444,7 @@ def test_upload_model_raises_on_existing_repo_without_update(tmp_path, monkeypat
             "upload_model": {"hf_repo": "espnet/existing-repo", "update": False},
         }
     )
-    system = _make_system(
+    system = _make_upload_model_system(
         exp_dir=recipe_dir / "exp" / "run",
         recipe_dir=recipe_dir,
         publication_config=publication_config,
@@ -1437,7 +1466,7 @@ def test_upload_model_raises_on_existing_repo_without_update(tmp_path, monkeypat
     monkeypatch.setattr(publish, "HfApi", lambda: DummyApi())
 
     with pytest.raises(RuntimeError, match="already exists") as exc_info:
-        publish.upload_model(system)
+        system.upload_model()
 
     assert "upload_model.update: true" in str(exc_info.value)
 
@@ -1456,7 +1485,7 @@ def test_upload_model_empty_delete_patterns_passes_none(tmp_path, monkeypatch):
             },
         }
     )
-    system = _make_system(
+    system = _make_upload_model_system(
         exp_dir=recipe_dir / "exp" / "run",
         recipe_dir=recipe_dir,
         publication_config=publication_config,
@@ -1472,9 +1501,70 @@ def test_upload_model_empty_delete_patterns_passes_none(tmp_path, monkeypatch):
 
     monkeypatch.setattr(publish, "HfApi", lambda: DummyApi())
 
-    publish.upload_model(system)
+    system.upload_model()
 
     assert upload_calls[0]["delete_patterns"] is None
+
+
+# ---------------------------------------------------------------------------
+# upload_model against a real BaseSystem (regression: reads stage_configs,
+# not the removed system.publication_config / system.training_config)
+# ---------------------------------------------------------------------------
+
+
+def test_upload_model_reads_the_upload_model_stage_config(tmp_path, monkeypatch):
+    pack_dir = tmp_path / "exp" / "model_pack"
+    pack_dir.mkdir(parents=True)
+    training_config = OmegaConf.create(
+        {"exp_dir": str(tmp_path / "exp"), "recipe_dir": str(tmp_path)}
+    )
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {"out_dir": str(pack_dir)},
+            "upload_model": {
+                "hf_repo": "espnet/test-repo",
+                "update": True,
+                "delete_patterns": ["*"],
+            },
+        }
+    )
+    system = BaseSystem(
+        configs={"training": training_config, "publication": publication_config},
+        exp_dir=tmp_path / "exp",
+    )
+    calls = []
+
+    class DummyApi:
+        def create_repo(self, **kwargs):
+            calls.append(("create_repo", kwargs))
+
+        def upload_folder(self, **kwargs):
+            calls.append(("upload_folder", kwargs))
+
+    monkeypatch.setattr(publish, "HfApi", lambda: DummyApi())
+
+    system.upload_model()
+
+    assert calls == [
+        (
+            "create_repo",
+            {
+                "repo_id": "espnet/test-repo",
+                "repo_type": "model",
+                "private": False,
+                "exist_ok": True,
+            },
+        ),
+        (
+            "upload_folder",
+            {
+                "repo_id": "espnet/test-repo",
+                "repo_type": "model",
+                "folder_path": str(pack_dir.resolve()),
+                "delete_patterns": ["*"],
+            },
+        ),
+    ]
 
 
 def test_meta_records_a_system_only_when_the_task_path_names_one():
@@ -1648,3 +1738,40 @@ def test_creator_does_not_fall_back_to_the_account_name(monkeypatch):
     monkeypatch.setenv("USER", "jdoe")
     monkeypatch.setenv("USERNAME", "jdoe")
     assert _infer_creator(OmegaConf.create({}), None) == ""
+
+
+def test_pack_model_leaves_stage_snapshots_out_of_the_bundle(tmp_path):
+    """A `<stage>_resolved.yaml` belongs to the checkout that made it.
+
+    Each executed stage writes one into its own log directory, with every
+    path resolved on that machine. `pack_model` copies `exp_dir` wholesale,
+    so without this the bundle would publish the packer's absolute paths.
+    The configs under `conf/` carry the same settings, rewritten to
+    bundle-relative paths.
+    """
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+    (exp_dir / "last.ckpt").write_text("ckpt", encoding="utf-8")
+    (exp_dir / "train_resolved.yaml").write_text(
+        f"exp_dir: {exp_dir}\nrecipe_dir: {recipe_dir}\n", encoding="utf-8"
+    )
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {"pack_model": {"out_dir": str(out_dir), "allow_overwrite": True}}
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (result / "exp" / "last.ckpt").exists()
+    assert not (result / "exp" / "train_resolved.yaml").exists()
+    packed = [path for path in result.rglob("*") if path.is_file()]
+    assert packed, "nothing was packed"
+    for path in packed:
+        assert str(recipe_dir) not in path.read_text(encoding="utf-8", errors="ignore")

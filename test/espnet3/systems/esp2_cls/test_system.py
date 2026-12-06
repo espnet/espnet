@@ -8,7 +8,7 @@ import soundfile as sf
 from omegaconf import OmegaConf
 
 import espnet3.systems.esp2_cls.system as sysmod
-from espnet3.contract.stages import stage_log_dir
+from espnet3.contract.stages import resolve_stage_log_dir, stage_spec
 from espnet3.systems.esp2_cls.system import ESP2CLSSystem
 
 # ===============================================================
@@ -415,5 +415,9 @@ def test_stage_log_dirs_cover_both_stages(tmp_path):
     )
     system = ESP2CLSSystem(training_config=config)
 
-    assert stage_log_dir(system, "remove_long_short") == tmp_path / "filtered"
-    assert stage_log_dir(system, "prepare_labels") == tmp_path / "data"
+    for stage, expected in (
+        ("remove_long_short", tmp_path / "filtered"),
+        ("prepare_labels", tmp_path / "data"),
+    ):
+        spec = stage_spec(ESP2CLSSystem, stage)
+        assert resolve_stage_log_dir(system.stage_configs[stage], spec) == expected

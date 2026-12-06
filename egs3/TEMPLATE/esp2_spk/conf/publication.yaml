@@ -7,8 +7,8 @@
 #
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.
-# - `measure` writes `metrics.json` under `${inference_dir}`.
-# - If `${inference_dir}` contains that `metrics.json`, `pack_model` bundles it
+# - `measure` writes `metrics.json` under `${metrics_dir}`.
+# - If `${metrics_dir}` contains that `metrics.json`, `pack_model` bundles it
 #   and uses it when rendering the README.
 
 ##########################################################
@@ -23,7 +23,11 @@ recipe_dir: .
 #
 # Override `inference_dir` only when publication should read results from a
 # different inference output directory.
-exp_tag: ${self_name:}
+# `exp_tag` is left empty so that it keeps the training run's tag: giving
+# it `${self_name:}` here would name this config instead, and the bundle
+# would publish as `<corpus>_<system>_publication` rather than under the
+# run it was packed from.
+exp_tag:
 exp_dir: exp/${exp_tag}
 inference_dir: ${exp_dir}/inference
 data_dir: ${recipe_dir}/data
