@@ -22,8 +22,15 @@ def _write_metadata(path: Path, rows: list[dict]) -> None:
         lines.append(
             ",".join(
                 str(row.get(key, ""))
-                for key in ("filename", "fold", "target", "category", "esc10",
-                            "src_file", "take")
+                for key in (
+                    "filename",
+                    "fold",
+                    "target",
+                    "category",
+                    "esc10",
+                    "src_file",
+                    "take",
+                )
             )
         )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -36,9 +43,15 @@ def _write_valid_source(root: Path, filenames: list[str]) -> None:
     _write_metadata(
         root / builder._CFG["metadata_path"],
         [
-            {"filename": name, "fold": str((i % 5) + 1), "target": i,
-             "category": f"class{(i % 5) + 1}", "esc10": "True", "src_file": i,
-             "take": "A"}
+            {
+                "filename": name,
+                "fold": str((i % 5) + 1),
+                "target": i,
+                "category": f"class{(i % 5) + 1}",
+                "esc10": "True",
+                "src_file": i,
+                "take": "A",
+            }
             for i, name in enumerate(filenames)
         ],
     )
