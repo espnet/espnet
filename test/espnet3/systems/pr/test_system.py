@@ -5,14 +5,16 @@
 |---|---|
 | test_pr_system_is_a_base_system | Subclasses BaseSystem, not ASRSystem |
 | test_pr_system_has_no_tokenizer_stage | The family exposes no train_tokenizer stage |
+| test_pr_system_has_no_train_stage | The family only scores pretrained models |
 | test_pr_system_accepts_inference_only_configs | Builds with no training config |
 | test_pr_system_resolves_stage_log_dirs | Stage log directories come from the configs |
 """
 
 from omegaconf import OmegaConf
 
-from espnet3.systems.asr.system import ASRSystem
+from espnet3.contract.stages import stage_log_dir
 from espnet3.systems.base.system import BaseSystem
+from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.systems.pr.system import PRSystem
 
 
@@ -24,6 +26,13 @@ def test_pr_system_is_a_base_system():
 def test_pr_system_has_no_tokenizer_stage():
     # A phone inventory is fixed by the phone set, so there is nothing to train.
     assert not hasattr(PRSystem, "train_tokenizer")
+    assert "train_tokenizer" not in [s.name for s in PRSystem.stages]
+
+
+def test_pr_system_has_no_train_stage():
+    # This PR has not added a training/task API for the family: it only
+    # scores pretrained models.
+    assert [s.name for s in PRSystem.stages] == ["create_dataset", "infer", "measure"]
 
 
 def test_pr_system_accepts_inference_only_configs(tmp_path):
@@ -51,5 +60,5 @@ def test_pr_system_resolves_stage_log_dirs(tmp_path):
         ),
     )
 
-    assert system.stage_log_dirs["infer"] == inference_dir
-    assert system.stage_log_dirs["measure"] == inference_dir
+    assert stage_log_dir(system, "infer") == inference_dir
+    assert stage_log_dir(system, "measure") == inference_dir

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Dict
+from typing import Dict, Sequence
 
 from espnet3.components.metrics.base_metric import BaseMetric
+from espnet3.contract import Field
 from espnet3.systems.pr.metrics.scoring_utils import (
     clean_ipa_text,
     get_distance,
@@ -32,53 +32,62 @@ class PFER(BaseMetric):
         metrics:
           - metric:
               _target_: espnet3.systems.pr.metrics.pfer.PFER
+            inputs:
+              ref: dataset:text
+              hyp: hyp
+
+    Examples:
+        >>> [f.name for f in PFER().inputs]
+        ['ref', 'hyp']
     """
 
-    def __init__(self, ref_key: str = "ref", hyp_key: str = "hyp") -> None:
-        """Initialize the PFER metric.
+    inputs = (Field("ref", "text"), Field("hyp", "text"))
+    outputs = (Field("PFER", "number"),)
+
+    def __init__(self) -> None:
+        """Initialize the PFER metric's distance/phone-count totals."""
+        super().__init__()
+        self.add_state("total_distance", 0.0, "sum")
+        self.add_state("total_phones", 0, "sum")
+
+    def update(self, *, ref: Sequence[str], hyp: Sequence[str]) -> None:
+        """Add the feature-edit distances of one batch to the state.
 
         Args:
-            ref_key: Key name for reference transcript entries, resolved to
-                ``<inference_dir>/<test_name>/<ref_key>.scp``.
-            hyp_key: Key name for hypothesis transcript entries.
-        """
-        self.ref_key = ref_key
-        self.hyp_key = hyp_key
-
-    def __call__(
-        self,
-        data: Dict[str, Path],
-        test_name: str,
-        inference_dir: Path,
-    ) -> Dict[str, float]:
-        """Compute PFER and return the score.
-
-        Args:
-            data: Mapping with ``data[self.ref_key]`` and ``data[self.hyp_key]``
-                SCP files, aligned by utterance ID.
-            test_name: Test set name. Unused, accepted for the metric contract.
-            inference_dir: Base inference directory. Unused, accepted for the
-                metric contract.
-
-        Returns:
-            ``{"PFER": <percentage>}``, or ``{"PFER": 0.0}`` when no reference
-            phone is recognizable at all.
+            ref: Reference IPA transcripts, one per utterance.
+            hyp: Hypothesis IPA transcripts, aligned with ``ref``.
 
         Raises:
             RuntimeError: If ``panphon`` is not installed.
-            AssertionError: If the two SCP files are not aligned by utterance ID.
+
+        Examples:
+            >>> metric = PFER()
+            >>> metric.update(ref=["ðɪs"], hyp=["ðɪz"])
         """
         distance = get_distance()
-        total_distance = 0.0
-        total_phones = 0
-        for _, row in self.iter_inputs(data, self.ref_key, self.hyp_key):
-            ref = clean_ipa_text(row[self.ref_key])
-            hyp = clean_ipa_text(row[self.hyp_key])
+        for ref_text, hyp_text in zip(ref, hyp):
+            ref_clean = clean_ipa_text(ref_text)
+            hyp_clean = clean_ipa_text(hyp_text)
             # feature_edit_distance segments internally, so it takes the
             # normalized strings while the denominator needs explicit phones.
-            total_distance += distance.feature_edit_distance(hyp, ref)
-            total_phones += len(segment_ipa(ref))
+            self.total_distance += distance.feature_edit_distance(
+                hyp_clean, ref_clean
+            )
+            self.total_phones += len(segment_ipa(ref_clean))
 
-        if total_phones == 0:
+    def compute(self) -> Dict[str, float]:
+        """Return the PFER of everything added so far, from the summed totals.
+
+        Returns:
+            ``{"PFER": <percentage>}``, or ``{"PFER": 0.0}`` when no reference
+            phone was recognizable at all.
+
+        Examples:
+            >>> metric = PFER()
+            >>> metric.update(ref=["ðɪs"], hyp=["ðɪs"])
+            >>> metric.compute()
+            {'PFER': 0.0}
+        """
+        if self.total_phones == 0:
             return {"PFER": 0.0}
-        return {"PFER": round(total_distance / total_phones * 100, 1)}
+        return {"PFER": round(self.total_distance / self.total_phones * 100, 1)}

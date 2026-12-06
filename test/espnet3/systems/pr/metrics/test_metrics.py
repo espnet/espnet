@@ -6,12 +6,16 @@
 | test_clean_ipa_text_normalizes | Spaces, punctuation and Latin g are normalized away |
 | test_clean_ipa_text_strips_angle_brackets | Special tokens must go first |
 | test_segment_ipa_keeps_diacritics_together | Multi-codepoint phones stay one segment |
+| test_per_declares_typed_contract | PER declares ref/hyp inputs, PER output |
+| test_pfer_declares_typed_contract | PFER declares ref/hyp inputs, PFER output |
 | test_per_scores_and_writes_alignment | PER on a known pair, plus its alignment file |
 | test_per_is_zero_for_identical_transcripts | Identical input scores 0 |
 | test_per_ignores_tokenization_differences | Tokenization does not matter |
+| test_per_update_compute_across_chunks | update() accumulates state across chunks |
 | test_pfer_is_below_per_for_near_miss | Feature distance gives partial credit |
 | test_pfer_is_zero_for_identical_transcripts | Identical input scores 0 |
 | test_pfer_handles_unscorable_reference | Empty reference yields 0 |
+| test_pfer_update_compute_across_chunks | update() accumulates state across chunks |
 | test_metrics_reject_misaligned_scp | iter_inputs enforces matching utterance ids |
 | test_metrics_require_panphon | A clear error when the optional dependency is absent |
 """
@@ -57,6 +61,16 @@ def test_segment_ipa_keeps_diacritics_together():
     assert segment_ipa("") == []
 
 
+def test_per_declares_typed_contract():
+    assert [f.name for f in PER().inputs] == ["ref", "hyp"]
+    assert [f.name for f in PER().outputs] == ["PER"]
+
+
+def test_pfer_declares_typed_contract():
+    assert [f.name for f in PFER().inputs] == ["ref", "hyp"]
+    assert [f.name for f in PFER().outputs] == ["PFER"]
+
+
 def test_per_scores_and_writes_alignment(tmp_path: Path):
     # One substitution against a three-phone reference.
     data = _build_inputs(tmp_path, ["utt1 ðɪs"], ["utt1 ðɪz"])
@@ -81,6 +95,15 @@ def test_per_ignores_tokenization_differences(tmp_path: Path):
     assert PER()(data, "test", tmp_path) == {"PER": 0.0}
 
 
+def test_per_update_compute_across_chunks():
+    # Two update() chunks for the same utterances the whole-set __call__
+    # would score in one pass must give the same corpus-level result.
+    metric = PER()
+    metric.update(ref=["ðɪs"], hyp=["ðɪs"])
+    metric.update(ref=["ðɪz"], hyp=["ðɪs"])
+    assert metric.compute() == {"PER": pytest.approx(16.7)}
+
+
 def test_pfer_is_below_per_for_near_miss(tmp_path: Path):
     # s and z differ only in voicing, so the feature distance is a fraction of
     # the flat cost PER charges.
@@ -101,6 +124,19 @@ def test_pfer_handles_unscorable_reference(tmp_path: Path):
     # "..." normalizes to the empty string, so there is no phone to divide by.
     data = _build_inputs(tmp_path, ["utt1 ..."], ["utt1 ..."])
     assert PFER()(data, "test", tmp_path) == {"PFER": 0.0}
+
+
+def test_pfer_update_compute_across_chunks():
+    # Two update() chunks must accumulate into the same corpus-level total
+    # a single whole-set update would produce.
+    metric = PFER()
+    metric.update(ref=["ðɪs"], hyp=["ðɪs"])
+    metric.update(ref=["ðɪs"], hyp=["ðɪz"])
+    merged = metric.compute()
+
+    single = PFER()
+    single.update(ref=["ðɪs", "ðɪs"], hyp=["ðɪs", "ðɪz"])
+    assert merged == single.compute()
 
 
 @pytest.mark.parametrize("metric_cls", [PER, PFER])

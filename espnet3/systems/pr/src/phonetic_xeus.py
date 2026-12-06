@@ -1,20 +1,19 @@
-"""PhoneticXeus inference for the TIMIT phone recognition recipe."""
+"""PhoneticXeus backend model for the phone recognition system."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Dict, List
 
 import numpy as np
 import torch
-from huggingface_hub import hf_hub_download
-
 from espnet2.asr.ctc import CTC
 from espnet2.asr.encoder.e_branchformer_encoder import EBranchformerEncoder
 from espnet2.asr.frontend.cnn import CNNFrontend
 from espnet2.asr.preencoder.linear import LinearProjection
 from espnet2.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
+from huggingface_hub import hf_hub_download
 
 _FRONTEND_CONF = dict(
     norm_mode="layer_norm",
@@ -88,10 +87,11 @@ class PhoneticXeus(torch.nn.Module):
             or if the encoder would not apply the intermediate CTC feedback.
 
     Examples:
-        Selected from ``conf/inference.yaml`` with::
+        Selected from ``conf/inference.yaml`` (inherited from
+        ``egs3/TEMPLATE/pr/conf/inference.yaml``) with::
 
             model:
-              _target_: src.inference.PhoneticXeus
+              _target_: espnet3.systems.pr.src.phonetic_xeus.PhoneticXeus
               model_id: changelinglab/PhoneticXeus
     """
 
@@ -100,6 +100,13 @@ class PhoneticXeus(torch.nn.Module):
         model_id: str = "changelinglab/PhoneticXeus",
         device: str = "cpu",
     ) -> None:
+        """Load the published vocabulary and weights and build the model.
+
+        Args:
+            model_id: Hugging Face repository holding the vocabulary and
+                checkpoint.
+            device: Torch device string, injected by the inference provider.
+        """
         super().__init__()
         self.token_list = _load_vocab(model_id)
         self.blank_id = self.token_list.index("<blank>")
@@ -215,29 +222,3 @@ class PhoneticXeus(torch.nn.Module):
         tokens = [self.token_list[i] for i in ids[keep].tolist()]
         phones = [t for t in tokens if not (t.startswith("<") and t.endswith(">"))]
         return {"hyp": "".join(phones).strip(), "tokens": "/".join(tokens)}
-
-
-def build_output(data: Any, model_output: Any, idx: Any) -> Any:
-    """Shape one inference result into the fields written to SCP files.
-
-    Args:
-        data: The dataset sample, or a list of them when batched.
-        model_output: The model's return value, matching ``data``.
-        idx: The dataset index, or a list of them when batched.
-
-    Returns:
-        A mapping with ``utt_id``, ``hyp`` and ``ref``, or a list of them.
-
-    Notes:
-        ``ref`` comes from the dataset sample: the framework writes no
-        reference file of its own. ``utt_id`` is the item index because recipe
-        samples must not carry one; the manifest is sorted, so an index maps
-        back to an utterance id.
-    """
-    if isinstance(data, list):
-        return [build_output(d, o, i) for d, o, i in zip(data, model_output, idx)]
-    return {
-        "utt_id": str(idx),
-        "hyp": model_output["hyp"],
-        "ref": data["text"],
-    }
