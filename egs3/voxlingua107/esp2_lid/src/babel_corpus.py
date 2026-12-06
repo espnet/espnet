@@ -53,7 +53,7 @@ def main():
     """Read raw audio/transcription directories; no LDC download is attempted.
 
     Example:
-        python -m egs3.voxlingua107.esp2_lid.src.babel_prepare \
+        python -m egs3.voxlingua107.esp2_lid.src.babel_corpus \
             --source-dir /corpora/babel/dev --language asm --output-dir data/babel
     """
     argparser = parser(__doc__)

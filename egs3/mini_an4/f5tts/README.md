@@ -25,3 +25,11 @@ python run.py \
 
 `infer` downloads the default Vocos vocoder; nothing else is downloaded.
 No pretrained model is provided.
+
+## Results
+
+### Tiny F5-TTS (one batch)
+
+- Training configuration: [`conf/training.yaml`](conf/training.yaml), a tiny F5-TTS model trained for one batch.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.

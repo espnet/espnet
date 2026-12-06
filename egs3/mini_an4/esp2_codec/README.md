@@ -22,3 +22,11 @@ python run.py --stages create_dataset collect_stats train infer measure \
 ```
 
 No pretrained model is provided.
+
+## Results
+
+### Tiny EnCodec (one batch)
+
+- Training configuration: [`conf/training.yaml`](conf/training.yaml), a tiny EnCodec trained for one batch.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.
