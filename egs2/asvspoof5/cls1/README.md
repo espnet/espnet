@@ -212,8 +212,7 @@ Earlier re-scoring of saved predictions gave the same EER and minDCF
 <!-- ##### ASVSPOOF5: historical checkpoint and matching configuration. ##### -->
 The historical epoch 20 checkpoint, its original saved configuration and a model
 card are available at [Alphawarheads/espnet-asvspoof5](https://huggingface.co/Alphawarheads/espnet-asvspoof5).
-The repository is currently private and requires authorized Hugging Face access;
-it is not yet a public model release. Download the matching files with:
+The model repository is public. Download the matching files with:
 
 ~~~bash
 hf download Alphawarheads/espnet-asvspoof5 20epoch.pth config.yaml \

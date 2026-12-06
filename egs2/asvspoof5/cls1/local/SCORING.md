@@ -13,7 +13,7 @@ cached files. Official code is never modified. Python, NumPy, SciPy and pandas
 are required.
 
 local/convert_scores.py only converts inputs:
-- CLS probabilities, ordered using the model token list, become
+- CLS probabilities, ordered using the inference model config.yaml token list, become
   log(P_bonafide)-log(P_spoof), with higher values indicating bonafide.
 - The ten-column public protocol becomes filename/label pairs.
 - Outputs are tab-separated scores.tsv and keys.tsv with official headers.
@@ -43,6 +43,16 @@ and test splits are scored, with duplicates removed. Path overrides are honored.
 
 The shared cls.sh, its native stage-8 metrics, and all model/training code
 remain unchanged. Input conversion does not rerun inference.
+
+## Configuration and token order
+
+The scoring pass uses the same explicit recipe defaults, `--config` files and
+command-line overrides as the shared CLS pipeline. Configuration files are read
+first, then explicit options take precedence, following the official parser.
+
+The converter reads `token_list` from the inference model's `config.yaml`.
+A token-list filename is resolved from the working directory, matching CLSTask.
+The explicit `--token-list` converter option remains available for standalone use.
 
 ## Python command overrides
 

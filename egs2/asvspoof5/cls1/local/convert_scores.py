@@ -1,21 +1,35 @@
 #!/usr/bin/env python3
-# ##### ASVSPOOF5: format conversion only; all metrics are computed by evaluation.py. #####
+# ASVSPOOF5: format conversion only; all metrics are computed by evaluation.py.
 import argparse
 import math
 import sys
 from pathlib import Path
 
+import yaml
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--scores", type=Path, required=True)
-parser.add_argument("--token-list", type=Path, required=True)
+token_source = parser.add_mutually_exclusive_group(required=True)
+token_source.add_argument("--token-list", type=Path)
+token_source.add_argument("--train-config", type=Path)
 parser.add_argument("--protocol", type=Path, required=True)
 parser.add_argument("--output-dir", type=Path, required=True)
 args = parser.parse_args()
-# ##### ASVSPOOF5: floor exact zeros only; preserve all positive scores. #####
+# ASVSPOOF5: floor exact zeros only; preserve all positive scores.
 # Smallest positive normal float64; do not clip valid positive probabilities.
 probability_floor = sys.float_info.min
 zero_count = 0
-tokens = [t for t in args.token_list.read_text().splitlines() if t != "<unk>"]
+# ASVSPOOF5: use inference model order, including token-list file references.
+if args.train_config is not None:
+    tokens = yaml.safe_load(args.train_config.read_text())["token_list"]
+    if isinstance(tokens, str):
+        # Match CLSTask: relative token paths resolve from the working directory.
+        tokens = Path(tokens).read_text(encoding="utf-8").splitlines()
+else:
+    tokens = args.token_list.read_text(encoding="utf-8").splitlines()
+if not isinstance(tokens, list) or not all(isinstance(t, str) for t in tokens):
+    raise ValueError("Expected a token list or token-list file in model config")
+tokens = [t for t in tokens if t != "<unk>"]
 if len(tokens) != 2 or set(tokens) != {"bonafide", "spoof"}:
     raise ValueError("Expected bonafide/spoof token list")
 labels = {}

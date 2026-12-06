@@ -18,7 +18,7 @@ storage_dir=. # change this to where you have space, if needed
 mkdir -p "${storage_dir}"
 
 ##### ASVSPOOF5: existing audio, batching and inference options; no MELD-specific overrides. #####
-./cls.sh \
+cls_options=(
     --cls_tag "${mynametag}" \
     --datadir "${storage_dir}/data" \
     --dumpdir "${storage_dir}/dump" \
@@ -36,6 +36,8 @@ mkdir -p "${storage_dir}"
     --train_set "${train_set}" \
     --valid_set "${valid_set}" \
     --test_sets "${test_sets}" "$@"
+)
+./cls.sh "${cls_options[@]}"
 ##### END ASVSPOOF5 OPTIONS #####
 
 
@@ -44,6 +46,8 @@ mkdir -p "${storage_dir}"
 stage=1
 stop_stage=10000
 skip_eval=false
+# Retained for sourced configs and the official option parser.
+# shellcheck disable=SC2034
 datadir=${storage_dir}/data
 expdir=${storage_dir}/exp
 cls_tag=${mynametag}
@@ -51,6 +55,8 @@ cls_args=
 download_model=
 python=python3
 output_all_probabilities=true
+##### ASVSPOOF5: replay the same explicit defaults, configs and CLI precedence. #####
+set -- "${cls_options[@]}"
 score_options=()
 while [ $# -gt 0 ]; do
     ##### ASVSPOOF5: normalize option aliases exactly as parse_options.sh does. #####
@@ -63,7 +69,7 @@ while [ $# -gt 0 ]; do
         --help|-h)
             exit 0
             ;;
-        --stage|--stop_stage|--skip_eval|--datadir|--expdir|--cls_tag|--cls_config|--cls_args|--valid_set|--test_sets|--download_model|--python|--output_all_probabilities)
+        --config|--stage|--stop_stage|--skip_eval|--datadir|--expdir|--cls_tag|--cls_config|--cls_args|--valid_set|--test_sets|--download_model|--python|--output_all_probabilities)
             score_options+=("$1" "$2")
             shift
             ;;
@@ -102,9 +108,11 @@ if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
         /*) ;;
         */*) python="${PWD}/${python}" ;;
     esac
-    export COVERAGE_FILE="$(realpath -m "${COVERAGE_FILE:-.coverage}")"
+    COVERAGE_FILE="$(realpath -m "${COVERAGE_FILE:-.coverage}")"
+    export COVERAGE_FILE
     if [ -n "${COVERAGE_RCFILE:-}" ]; then
-        export COVERAGE_RCFILE="$(realpath -m "${COVERAGE_RCFILE}")"
+        COVERAGE_RCFILE="$(realpath -m "${COVERAGE_RCFILE}")"
+        export COVERAGE_RCFILE
     fi
     # shellcheck disable=SC2086
     ${python} local/download_scoring.py --output-dir "${official_dir}"
@@ -122,7 +130,7 @@ if ! "${skip_eval}" && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
         ##### ASVSPOOF5: convert inputs, then call the unchanged official Track 1 entry point. #####
         # shellcheck disable=SC2086
         ${python} local/convert_scores.py \
-            --token-list "${datadir}/token_list" \
+            --train-config "${cls_exp}/config.yaml" \
             --scores "${cls_exp}/cls_${dset}/score" \
             --protocol "${protocol}" \
             --output-dir "${cls_exp}/cls_${dset}/scoring_asvspoof5"
