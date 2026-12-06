@@ -1,0 +1,20 @@
+exp_dir: exp/bagpiper_sft
+inference_dir: ${exp_dir}/understanding
+model:
+  mode: understand
+  tag_or_dir: ${oc.env:BAGPIPER_MODEL,espnet/bagpiper-sft}
+input_key:
+  - prompt
+  - speech
+  - system
+contract:
+  inputs:
+    speech:
+      kind: audio
+dataset:
+  test:
+    - name: valid
+      data_src: egs3.bagpiper.speechlm.dataset
+      data_src_args:
+        manifest: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}/understanding/valid_requests.jsonl
+        mode: understand
