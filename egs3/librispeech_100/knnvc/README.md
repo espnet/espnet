@@ -214,11 +214,50 @@ single-process training is supported.
 `conf/inference.yaml` converts 200 dev-clean utterances with the average of the 3 best
 checkpoints by validation mel loss (`valid.mel_loss.ave_3best.pth`), `k=4`.
 
-No WER/CER or UTMOS result of this recipe has been verified yet, so none is listed here.
+UTMOS (VERSA, UTMOS22 strong; higher is better) of the vocoder resynthesizing the
+prematched WavLM-Large layer-6 features of each LibriSpeech split. These are
+resynthesis scores, **not** voice-conversion outputs. No WER, CER or speaker metric of
+this recipe has been measured.
+
+| split (utterances) | official `prematch_g_02500000` | final (epoch 1800) | mel-loss 3-best average (the default above) | average of epochs 1400/1500/1700 (UTMOS top 3) |
+| --- | --- | --- | --- | --- |
+| dev-clean (2703) | 3.944 | 3.915 | 3.678 | 3.971 |
+| dev-other (2864) | 3.569 | 3.544 | 3.407 | 3.624 |
+| test-clean (2620) | 3.946 | 3.949 | 3.669 | 4.003 |
+| test-other (2939) | 3.422 | 3.357 | 3.222 | 3.449 |
+
+How these were obtained:
+
+- One run of 1800 epochs on train-clean-100 with `conf/training.yaml`, except for batch
+  size 128 on one GPU (the authors use 16), so this is not a hyperparameter-identical
+  reproduction.
+- Mel loss ranks the checkpoints poorly here: the default 3-best average is clearly the
+  lowest column, so consider selecting by UTMOS instead (see "Selecting checkpoints by
+  UTMOS" above).
+- The last column averages the generators of the epoch-1400, 1500 and 1700 snapshots,
+  the three with the highest dev-clean UTMOS among the snapshots scored (epochs 214,
+  567 and 600 to 1800 in steps of 100). The snapshots were saved every 100 epochs and
+  averaged by hand, not by `UTMOSValidationCallback`. Its dev-clean value is therefore
+  optimistic; the other three splits took no part in the selection.
 
 #### Pretrained model
 
-None is published yet.
+- [`espnet/librispeech_100_knnvc_hifigan`](https://huggingface.co/espnet/librispeech_100_knnvc_hifigan):
+  the average of the epoch-1400, 1500 and 1700 generators (last column above).
+
+```python
+from espnet3.publication import InferenceModel
+
+model = InferenceModel.from_pretrained(
+    "espnet/librispeech_100_knnvc_hifigan", trust_user_code=True
+)
+result = model({"speech": source_wav, "reference_speech": [ref_wav, ...]})
+converted = result["wav"]  # 16 kHz mono; `target_speaker` is an optional cache key
+```
+
+`trust_user_code=True` is needed because the bundle registers the `reference_audio`
+kind (see "Publishing"). The WavLM-Large checkpoint is not in the repository; it is
+downloaded from the kNN-VC release on first use.
 
 #### Differences from the official recipe
 
