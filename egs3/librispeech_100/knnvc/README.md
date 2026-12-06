@@ -172,6 +172,37 @@ converted = result["wav"]
 Raw `*.ckpt` training states and the prematched feature directory are excluded
 from the bundle; regenerate features with `prepare_features`.
 
+### Selecting checkpoints by UTMOS
+
+By default the 3 checkpoints with the lowest validation mel loss are kept and
+averaged. Mel loss tracks perceived quality loosely, so the recipe can rank
+checkpoints by UTMOS instead. `UTMOSValidationCallback` scores the waveforms
+that validation already generates for the mel loss (nothing is synthesized
+twice) and logs the mean as `valid/utmos`; ESPnet3 then keeps the top 3 by
+UTMOS and averages them into `exp/<tag>/valid.utmos.ave_3best.pth`.
+
+Install [VERSA](https://github.com/wavlab-speech/versa), which is not on PyPI,
+into the training environment first (`tools/installers/install_versa.sh`), then
+add to the training config:
+
+```yaml
+trainer:
+  callbacks:
+    - _target_: espnet3.systems.knnvc.src.utmos_callback.UTMOSValidationCallback
+  check_val_every_n_epoch: 100   # 50 to 100 is recommended
+best_model_criterion:
+  - - valid/utmos
+    - 3
+    - max
+```
+
+Scoring the 2703 dev-clean utterances took about 45 seconds on one GPU in a
+2-epoch smoke test, on top of the validation itself, so validate every 50 to
+100 epochs rather than every epoch. Training stops at start-up when VERSA is
+missing, instead of after the first validation epoch. The validation set must
+use `dataloader.valid.batch_size: 1` (the default here), and only
+single-process training is supported.
+
 ## Results
 
 ### HiFi-GAN vocoder trained on prematched WavLM features

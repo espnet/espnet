@@ -110,6 +110,26 @@ schedulers:
 ##########################################################
 #                OTHER TRAINING SETTING                  #
 ##########################################################
+# Checkpoints are ranked by validation mel loss. To rank them by UTMOS instead,
+# which tracks perceived quality better than mel loss does, add the callback
+# below under `trainer:` and name `valid/utmos` here:
+#
+#   trainer:
+#     callbacks:
+#       - _target_: espnet3.systems.knnvc.src.utmos_callback.UTMOSValidationCallback
+#     check_val_every_n_epoch: 100
+#   best_model_criterion:
+#     - - valid/utmos
+#       - 3
+#       - max
+#
+# The callback scores the waveforms that validation already generates for the
+# mel loss, so nothing is synthesized twice, but scoring takes tens of seconds
+# per validation epoch: validate every 50 to 100 epochs
+# (`trainer.check_val_every_n_epoch`), not every epoch. It needs VERSA
+# (tools/installers/install_versa.sh) and `dataloader.valid.batch_size: 1`.
+# ESPnet3 then keeps the top-K checkpoints by UTMOS and averages them into
+# `valid.utmos.ave_<K>best.pth`.
 best_model_criterion:
   - - valid/mel_loss
     - 3
@@ -144,6 +164,9 @@ dataloader:
     pin_memory: true
   valid:
     iter_factory:
+    # Whole utterances, one per batch, as in the official validation loop. The
+    # model ignores sequence lengths, so a padded batch would change the mel
+    # loss, and `UTMOSValidationCallback` writes each waveform unpadded.
     batch_size: 1
     shuffle: false
     num_workers: 1
@@ -161,7 +184,7 @@ trainer:
   num_nodes: ${num_nodes}
   strategy: auto
   max_epochs: 100
-  check_val_every_n_epoch: 1
+  check_val_every_n_epoch: 1   # 50-100 when `valid/utmos` is scored, see best_model_criterion
   log_every_n_steps: 100
   logger:
     - _target_: lightning.pytorch.loggers.TensorBoardLogger
