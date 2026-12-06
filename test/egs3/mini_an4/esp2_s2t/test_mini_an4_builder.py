@@ -39,8 +39,14 @@ def test_parse_transcript_drops_the_sentence_markers_and_lowercases(tmp_path):
 
 
 @pytest.mark.execution_timeout(60)
-@pytest.mark.xfail(reason=
-    "Pre-existing: the installed openai-whisper version's Tokenizer has no '.tokenizer' attribute (espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every path through it raises AttributeError. Surfaced by wiring test/egs3 into CI for issue #7138; not introduced by this change. Needs its own fix/issue.",
+@pytest.mark.xfail(
+    reason=(
+        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
+        "'.tokenizer' attribute "
+        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
+        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
+        "for issue #7138; not introduced by this change. Needs its own fix/issue."
+    ),
     strict=True,
 )
 def test_build_makes_multi_speaker_groups_out_of_single_speaker_audio(
@@ -80,8 +86,14 @@ def test_build_makes_multi_speaker_groups_out_of_single_speaker_audio(
 
 
 @pytest.mark.execution_timeout(60)
-@pytest.mark.xfail(reason=
-    "Pre-existing: the installed openai-whisper version's Tokenizer has no '.tokenizer' attribute (espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every path through it raises AttributeError. Surfaced by wiring test/egs3 into CI for issue #7138; not introduced by this change. Needs its own fix/issue.",
+@pytest.mark.xfail(
+    reason=(
+        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
+        "'.tokenizer' attribute "
+        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
+        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
+        "for issue #7138; not introduced by this change. Needs its own fix/issue."
+    ),
     strict=True,
 )
 def test_the_token_list_holds_the_separator_it_serialized_with(tmp_path, monkeypatch):

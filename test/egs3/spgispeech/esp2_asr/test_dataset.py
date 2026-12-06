@@ -9,11 +9,13 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from egs3.spgispeech.esp2_asr.dataset import (Dataset, DatasetBuilder,
-                                              gather_training_text)
+from egs3.spgispeech.esp2_asr.dataset import (
+    Dataset,
+    DatasetBuilder,
+    gather_training_text,
+)
 from egs3.spgispeech.esp2_asr.dataset.builder import SPGISpeechBuilder
-from egs3.spgispeech.esp2_asr.dataset.dataset import (SPGISpeechDataset,
-                                                      normalize_text)
+from egs3.spgispeech.esp2_asr.dataset.dataset import SPGISpeechDataset, normalize_text
 from espnet3.components.data.base_dataset import BaseDataset
 
 _TRAIN_ROWS = [(f"aaaa/{i}.wav", "100", f"Hello, World {i}!") for i in range(10)]

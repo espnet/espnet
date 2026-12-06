@@ -2,8 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from espnet3.utils.config_utils import (load_and_merge_config,
-                                        load_default_config)
+from espnet3.utils.config_utils import load_and_merge_config, load_default_config
 
 
 def test_load_default_config_train_contains_expected_targets() -> None:
@@ -17,7 +16,12 @@ def test_load_default_config_train_contains_expected_targets() -> None:
 
 
 @pytest.mark.xfail(
-    reason="Pre-existing: egs3/TEMPLATE/esp2_asr/conf/inference.yaml's inference runner target and demo app path have drifted from what this test expects. Surfaced by wiring test/egs3 into CI for issue #7138; not introduced by this change. Needs its own fix/issue.",
+    reason=(
+        "Pre-existing: egs3/TEMPLATE/esp2_asr/conf/inference.yaml's inference "
+        "runner target and demo app path have drifted from what this test "
+        "expects. Surfaced by wiring test/egs3 into CI for issue #7138; not "
+        "introduced by this change. Needs its own fix/issue."
+    ),
     strict=True,
 )
 def test_load_default_config_infer_contains_expected_targets() -> None:
@@ -61,7 +65,12 @@ optimizer:
 
 
 @pytest.mark.xfail(
-    reason="Pre-existing: egs3/TEMPLATE/esp2_asr/conf/inference.yaml's inference runner target and demo app path have drifted from what this test expects. Surfaced by wiring test/egs3 into CI for issue #7138; not introduced by this change. Needs its own fix/issue.",
+    reason=(
+        "Pre-existing: egs3/TEMPLATE/esp2_asr/conf/inference.yaml's inference "
+        "runner target and demo app path have drifted from what this test "
+        "expects. Surfaced by wiring test/egs3 into CI for issue #7138; not "
+        "introduced by this change. Needs its own fix/issue."
+    ),
     strict=True,
 )
 def test_load_and_merge_demo_config_inherits_template_readme(
