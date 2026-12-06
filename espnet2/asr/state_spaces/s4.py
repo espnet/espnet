@@ -610,7 +610,12 @@ def combination(measures, N, R, S, **ssm_args):
 
 
 class OptimModule(nn.Module):
-    """Interface for Module that allows registering buffers/parameters with configurable optimizer hyperparameters. # noqa"""
+    """Module that registers buffers/parameters with optimizer hyperparameters.
+
+    A parameter registered with an explicit lr carries that learning rate, and
+    every registered parameter carries weight_decay=0.0, in its `_optim`
+    attribute for the optimizer setup to read.
+    """
 
     def register(self, name, tensor, lr=None):
         """Register a tensor with a configurable learning rate and 0 weight decay."""
@@ -667,7 +672,7 @@ class SSKernelNPLR(OptimModule):
         self.L = 2 * self.L if double_length else self.L + L  # Preserve type/device
 
     def _omega(self, L, dtype, device, cache=True):
-        """Calculate (and cache) FFT nodes and their "unprocessed" version with the bilinear transform. # noqa
+        """Calculate (and cache) FFT nodes and their bilinear-transformed version.
 
         This should be called everytime the internal length self.L changes
         """
@@ -1318,7 +1323,7 @@ class SSKernelDiag(OptimModule):
             C = C * num * r  # [C H N]
             K = contract("chn,hnl->chl", C, S).float()
         else:
-            assert False, f"{self.disc} not supported"
+            raise AssertionError(f"{self.disc} not supported")
 
         K = K.view(-1, self.channels, self.H, L)  # (1+B C H L)
         if state is not None:
@@ -1720,7 +1725,7 @@ class S4(nn.Module):
                 isinstance(lengths, torch.Tensor)
                 and lengths.ndim == 1
                 and lengths.size(0) in [1, u.size(0)]
-            ), print(f"l:{lengths.ndim}, {lengths.size()}, {u.size()}")
+            ), f"l:{lengths.ndim}, {lengths.size()}, {u.size()}"
             mask = torch.where(
                 torch.arange(L, device=lengths.device) < lengths[:, None, None],
                 1.0,

@@ -483,7 +483,7 @@ def test_aggregate():
     vs = [Average(0.1), Average(0.3)]
     assert aggregate(vs) == 0.2
     vs = []
-    assert aggregate(vs) is np.nan
+    assert np.isnan(aggregate(vs))
     with pytest.raises(NotImplementedError):
         vs = [DummyReportedValue()]
         aggregate(vs)

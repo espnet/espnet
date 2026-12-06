@@ -15,9 +15,6 @@ $ pip install -e ".[all]"
 $ pip install -e ".[doc]"
 $ conda install conda-forge::ffmpeg
 $ conda install conda-forge::nodejs==22.6.0
-
-# (Optional requirement) To use flake8-docstrings
-$ pip install -U flake8-docstrings
 ```
 
 If you used the above clean conda environment, you have write your own `. tools/activate_python.sh`.
@@ -29,32 +26,15 @@ The example will be:
 . <conda_root>/miniconda/etc/profile.d/conda.sh && conda activate <espnet_root>/envs
 ```
 
-## Style check using flake8-docstrings
+## Docstring style check
 
-You can check that your docstring style is correct by `ci/test_flake8.sh` using [flake8-docstrings](https://pypi.org/project/flake8-docstrings/).
-Note that many existing files have been added to **the black list** in the script to avoid this check by default.
-You can freely remove files that you wanna improve.
+`ci/test_ruff.sh` checks docstrings with ruff's pydocstyle rules (`D`). They apply in full to
+`espnet3/` and `splet/`; `espnet2/`, `test/` and `utils/` are held to the layout rules D205,
+D209, D210 and D212 only. The rules are in `[tool.ruff]` in `pyproject.toml`.
 
 ```bash
-# in ci/test_flake8.sh
-
-# you can improve poorly written docstrings from here
-flake8_black_list="\
-espnet/__init__.py
-espnet/asr/asr_mix_utils.py
-espnet/asr/asr_utils.py
-espnet/asr/chainer_backend/asr.py
-...
-"
-
-# --extend-ignore for wip files for flake8-docstrings
-flake8 --extend-ignore=D test utils doc ${flake8_black_list}
-
-# white list of files that should support flake8-docstrings
-flake8 espnet --exclude=${flake8_black_list//$'\n'/,}
+bash ci/test_ruff.sh
 ```
-
-DO NOT ADD NEW FILES TO THIS BLACK LIST!
 
 ## Generate HTML
 
