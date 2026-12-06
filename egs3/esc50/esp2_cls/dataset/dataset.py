@@ -71,6 +71,7 @@ class ESC50Dataset(BaseDataset):
             current recipe directory inferred from this module.
 
     Raises:
+        RuntimeError: If the dataset has not been built yet.
         ValueError: If ``split`` is unknown.
         FileNotFoundError: If the manifest for ``split`` does not exist.
 
@@ -83,6 +84,7 @@ class ESC50Dataset(BaseDataset):
     fields = (Field("speech", "audio"), Field("label", "text"))
 
     def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
+        """Load the split's examples from the recipe's data directory."""
         self.split = str(split)
         recipe_root = (
             Path(recipe_dir).resolve()
@@ -91,11 +93,13 @@ class ESC50Dataset(BaseDataset):
         )
         self.data_dir = resolve_data_root(recipe_root)
 
-        builder = ESC50Builder()
-        if not builder.is_source_prepared(recipe_dir=recipe_root):
-            builder.prepare_source(recipe_dir=recipe_root)
-        if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
+        # The create_dataset stage (BaseSystem.create_dataset) prepares the
+        # source and builds the manifests; building it here instead would let
+        # concurrent DataLoader workers race to build it at once.
+        if not ESC50Builder().is_built(recipe_dir=recipe_root):
+            raise RuntimeError(
+                "ESC-50 dataset is not built yet. Run --stages create_dataset first."
+            )
 
         if self.split not in _SPLIT_MANIFEST_PATHS:
             known = ", ".join(sorted(_SPLIT_MANIFEST_PATHS))

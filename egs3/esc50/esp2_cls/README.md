@@ -56,6 +56,7 @@ Run the following commands from `egs3/esc50/esp2_cls/`. Every stage reads
 `ESC50_FOLD`, so one fold is one pass through the pipeline:
 
 ```bash
+. ./path.sh
 export ESC50_FOLD=1
 
 # 1) Resample, write manifests, filter, build the label list
