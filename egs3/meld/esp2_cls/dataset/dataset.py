@@ -80,6 +80,7 @@ class MELDDataset(BaseDataset):
     fields = (Field("speech", "audio"), Field("label", "text"))
 
     def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
+        """Load the split's examples from the recipe's data directory."""
         self.split = str(split)
         recipe_root = (
             Path(recipe_dir).resolve()
@@ -105,9 +106,11 @@ class MELDDataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         return {
