@@ -17,7 +17,9 @@ local/convert_scores.py only converts inputs:
   log(P_bonafide)-log(P_spoof), with higher values indicating bonafide.
 - The ten-column public protocol becomes filename/label pairs.
 - Outputs are tab-separated scores.tsv and keys.tsv with official headers.
-- Duplicate IDs, incomplete coverage and invalid/zero probabilities are rejected.
+- Duplicate IDs, incomplete coverage and invalid probabilities are rejected.
+<!-- ##### ASVSPOOF5: exact zeros use the documented finite floor. ##### -->
+- Exact zero probabilities are accepted and handled as described below.
 
 The official command, run inside each split's scoring_asvspoof5 directory, is:
 

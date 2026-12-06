@@ -136,8 +136,8 @@ The current full-data verification uses one statistics job (`--nj 1`),
 `--ngpu 1` and 32 data-loading workers with eight allocated CPU cores. This is a
 site-specific execution choice, not a requirement or a universal performance
 recommendation. Shape collection still reads and decodes audio, and its speed
-depends on storage and CPU resources. The full run is in progress; these settings
-are not a claim of completed full-data training or evaluation. Training retains
+depends on storage and CPU resources. Full-data shape collection has completed;
+the separate full-data retraining run is still in progress. Training retains
 `conf/train.yaml`, including 20 epochs, batch size 16 and four workers.
 
 Reuse the completed statistics directory when restarting stage 6 with the same
@@ -179,13 +179,17 @@ CLLR and actDCF are calibration-sensitive; these baseline scores are uncalibrate
 
 ## Results
 
-The following results were obtained by re-scoring the existing epoch 20 baseline
-predictions on all 680,774 evaluation utterances through run.sh stage 8 and the
-official ASVspoof5 entry point.
+<!-- ##### ASVSPOOF5: verified epoch 20 inference and scoring scope. ##### -->
+The historical epoch 20 checkpoint was evaluated again on all 680,774 evaluation
+utterances on 2026-12-05. Inference used the official
+`espnet2.bin.cls_inference` entry point in two GPU shards, with batch size 1 and
+32 data-loading workers per shard. An external Slurm script merged the outputs
+into the standard prediction directory, then ran `run.sh --stage 8 --stop_stage 8`
+for native CLS metrics and the unchanged official ASVspoof5 scorer.
 
 | Split | EER (%) | minDCF | CLLR (bits) | actDCF |
 | --- | ---: | ---: | ---: | ---: |
-| eval | 7.024373391 | 0.18495160599037502 | 2.883316007 | 0.19919914663257338 |
+| eval | 7.024373391 | 0.1849608025882688 | 2.883361802 | 0.1992091569964971 |
 
 Native CLS metrics on the same predictions:
 
@@ -193,10 +197,18 @@ Native CLS metrics on the same predictions:
 | --- | ---: | ---: | ---: |
 | eval | 87.25 | 81.77 | 95.05 |
 
-These are historical baseline results, not a completed clean-checkout retraining
-of the current recipe. The historical run disabled per-epoch development
-validation; the current shared trainer is unmodified and validation is enabled.
-The scoring reproduction used Python 3.12.16 and PyTorch 2.11.0+cu126.
+This verifies full evaluation-set inference and recipe stage-8 scoring. It does
+not establish a full-data run through the shared stage-7 job launcher. The
+separate full-data retraining run with development validation is still in
+progress; these numbers are from the historical checkpoint, not that new run.
+The historical run disabled per-epoch development validation; the current shared
+trainer is unmodified and validation is enabled.
+
+The new inference and scoring used Python 3.12.8 and PyTorch 2.13.0+cu126.
+Earlier re-scoring of saved predictions gave the same EER and minDCF
+0.18495160599037502; the table above reports the fresh inference result.
+<!-- ##### END VERIFICATION NOTE ##### -->
+
 <!-- ##### ASVSPOOF5: historical checkpoint and matching configuration. ##### -->
 The historical epoch 20 checkpoint, its original saved configuration and a model
 card are available at [Alphawarheads/espnet-asvspoof5](https://huggingface.co/Alphawarheads/espnet-asvspoof5).
@@ -210,10 +222,6 @@ hf download Alphawarheads/espnet-asvspoof5 20epoch.pth config.yaml \
 
 The checkpoint SHA256 is
 `52e8315124f806f4012f963c9567de4f079e14afa2eafe0d737037b90b9969d1`.
-The table above reports re-scoring of historical predictions. A fresh inference
-check of this checkpoint is in progress as of 2026-12-05; no new result is claimed.
+These files support explicit `cls_inference` arguments as shown in the model
+card; they are not an ESPnet model-zoo archive for `--download_model`.
 <!-- ##### END CHECKPOINT NOTE ##### -->
-
-A fresh official tools environment (Python 3.12.8, PyTorch 2.13.0+cu126,
-torchaudio 2.11.0+cu126) has passed installation and CUDA checks on a GTX 1080 Ti.
-Full real-data training and evaluation in that environment remain to be verified.
