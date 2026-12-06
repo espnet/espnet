@@ -21,7 +21,7 @@ pack_model:
     - inference
     - inference_*
     - last.ckpt
-    - "**/step*.ckpt"
+    - "**/*.ckpt"
     - "**/*.log"
     - "**/tensorboard/**"
     - "**/wandb/**"

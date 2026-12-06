@@ -1,13 +1,12 @@
 """Tests for the prepare_features environment provider."""
 
-from test.espnet3.systems.knnvc import fixtures
-
 import pytest
 from omegaconf import OmegaConf
 
 from espnet3.parallel.parallel import set_parallel
 from espnet3.systems.knnvc.src.prepare_features_provider import PrepareFeaturesProvider
 from espnet3.systems.knnvc.src.prepare_features_runner import PoolFeatureCache
+from test.espnet3.systems.knnvc import fixtures
 
 # ===============================================================
 # Test Case Summary

@@ -1,7 +1,6 @@
 """Tests for the ESPnet3 VC system stage hooks."""
 
 from pathlib import Path
-from test.espnet3.systems.knnvc import fixtures
 
 import numpy as np
 import pytest
@@ -10,6 +9,7 @@ from omegaconf import OmegaConf
 from espnet3.contract.stages import stage_log_dir, stage_names
 from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.knnvc.system import KNNVCSystem
+from test.espnet3.systems.knnvc import fixtures
 
 # ===============================================================
 # Test Case Summary

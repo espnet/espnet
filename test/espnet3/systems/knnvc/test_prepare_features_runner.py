@@ -2,7 +2,6 @@
 
 import threading
 from pathlib import Path
-from test.espnet3.systems.knnvc import fixtures
 
 import numpy as np
 import pytest
@@ -17,6 +16,7 @@ from espnet3.systems.knnvc.src.prepare_features_runner import (
     PoolFeatureCache,
     PrepareFeaturesRunner,
 )
+from test.espnet3.systems.knnvc import fixtures
 
 # ===============================================================
 # Test Case Summary

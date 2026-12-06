@@ -1,7 +1,6 @@
 """Tests for kNN-VC generator checkpoint conversion and loading."""
 
 import re
-from test.espnet3.systems.knnvc.tiny import TINY_GENERATOR
 
 import pytest
 import torch
@@ -13,6 +12,7 @@ from espnet3.systems.knnvc.src.checkpoint import (
     load_state_dict_from_path_or_url,
 )
 from espnet3.systems.knnvc.src.vocoder import KNNVCGenerator
+from test.espnet3.systems.knnvc.tiny import TINY_GENERATOR
 
 # ===============================================================
 # Test Case Summary

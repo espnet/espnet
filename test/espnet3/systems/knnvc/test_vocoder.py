@@ -1,12 +1,5 @@
 """Tests for the kNN-VC HiFi-GAN training model."""
 
-from test.espnet3.systems.knnvc.tiny import (
-    TINY_DISCRIMINATOR,
-    TINY_GENERATOR,
-    TINY_HOP,
-    TINY_MEL,
-)
-
 import torch
 
 from espnet3.components.modeling.optimization_spec import OptimizationStep
@@ -16,6 +9,12 @@ from espnet3.systems.knnvc.src.vocoder import (
     KNNVCVocoderModel,
     LogMelSpectrogram,
     build_generator_params,
+)
+from test.espnet3.systems.knnvc.tiny import (
+    TINY_DISCRIMINATOR,
+    TINY_GENERATOR,
+    TINY_HOP,
+    TINY_MEL,
 )
 
 # ===============================================================

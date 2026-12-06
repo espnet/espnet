@@ -1,8 +1,5 @@
 """Tests for the kNN-VC inference model (with a stub encoder)."""
 
-from test.espnet3.systems.knnvc import fixtures
-from test.espnet3.systems.knnvc.tiny import TINY_GENERATOR, TINY_HOP
-
 import numpy as np
 import pytest
 import torch
@@ -10,6 +7,8 @@ import torch
 import espnet3.systems.knnvc.src.model as model_module
 from espnet3.systems.knnvc.src.model import KNNVCModel
 from espnet3.systems.knnvc.src.vocoder import KNNVCGenerator
+from test.espnet3.systems.knnvc import fixtures
+from test.espnet3.systems.knnvc.tiny import TINY_GENERATOR, TINY_HOP
 
 # ===============================================================
 # Test Case Summary

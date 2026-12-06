@@ -65,7 +65,8 @@ model:
       bias: true
       downsample_scales: [2, 1]
       nonlinear_activation: LeakyReLU
-      nonlinear_activation_params: {negative_slope: 0.1}
+      nonlinear_activation_params:
+        negative_slope: 0.1
     period_discriminator_params:
       in_channels: 1
       out_channels: 1
@@ -75,7 +76,8 @@ model:
       max_downsample_channels: 8
       bias: true
       nonlinear_activation: LeakyReLU
-      nonlinear_activation_params: {negative_slope: 0.1}
+      nonlinear_activation_params:
+        negative_slope: 0.1
       use_weight_norm: true
       use_spectral_norm: false
   mel:

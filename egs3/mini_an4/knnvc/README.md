@@ -15,9 +15,17 @@ The corpus is the an4 sample that ships with the repository;
 
 For the real thing, see `egs3/librispeech_100/knnvc`.
 
-## Quick start
+## Data Preparation
+
+Nothing to download: `create_dataset` extracts the bundled an4 archive into
+`downloads/`.
+
+## Commands
+
+Run the following commands from `egs3/mini_an4/knnvc/`.
 
 ```bash
+. ./path.sh
 python run.py --stages create_dataset prepare_features train infer \
     --training_config conf/training.yaml \
     --inference_config conf/inference.yaml
@@ -26,7 +34,7 @@ python run.py --stages create_dataset prepare_features train infer \
 That is the same sequence `ci/test_integration_espnet3.sh` runs, and it takes
 about ten seconds.
 
-## What the stages do here
+### What the stages do here
 
 | Stage | |
 |---|---|
@@ -40,3 +48,8 @@ One an4 speaker has a single utterance, so the run also covers the case where a
 prematching pool has nothing to match against and the features are written
 unmatched. One utterance (`cen7-fash-b`) ships without a transcript, so it is
 only ever a reference, never a conversion source.
+
+## Results
+
+This fixture is a CI smoke test and reports no results. It trains 2 batches of a tiny
+vocoder behind a stub encoder, so its output is not a voice conversion.

@@ -64,7 +64,8 @@ class ASRIntelligibility(BaseMetric):
 
             metrics:
               - metric:
-                  _target_: espnet3.systems.knnvc.metrics.intelligibility.ASRIntelligibility  # noqa: E501
+                  _target_: >-
+                    espnet3.systems.knnvc.metrics.intelligibility.ASRIntelligibility
                   asr: espnet/some_librispeech_asr_model
                   device: cuda
                 inputs:
