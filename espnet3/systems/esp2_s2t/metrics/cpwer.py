@@ -24,6 +24,7 @@ except ImportError:
     cp_word_error_rate = None
 
 from espnet2.text.cleaner import TextCleaner
+
 from espnet3.components.metrics.base_metric import BaseMetric
 from espnet3.contract import Field
 
