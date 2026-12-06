@@ -42,7 +42,7 @@ def main():
     """Download selected splits and materialize their embedded audio.
 
     Example:
-        python -m egs3.voxlingua107.esp2_lid.src.ml_superb2_prepare \
+        python -m egs3.voxlingua107.esp2_lid.src.ml_superb2_corpus \
             --source-dir download/ml_superb2 --output-dir data/ml_superb2
     """
     argparser = parser(__doc__)
