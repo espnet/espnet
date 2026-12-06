@@ -53,36 +53,60 @@ def tsv(rows):
     return head + "".join(f"{c}\t{p}\t{s}\n" for c, p, s in rows)
 
 
-def test_cv13_validated_without_test_and_skipped_locales(tmp_path):
+def cv13_locale(base, loc, validated, test, extra=()):
+    """Omni-IO lists and blob of one locale; 1 s clips."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
+    t = base / "text" / "commonvoice_13_0" / loc
+    t.mkdir(parents=True)
+    (t / "validated.tsv").write_text(tsv(validated))
+    (t / "test.tsv").write_text(tsv(test))
+    a = base / "audio" / "commonvoice_13_0" / loc
+    a.mkdir(parents=True)
+    blob, rows = b"", []
+    for k, c in enumerate([p for _, p, _ in validated] + list(extra)):
+        data = audio(seed=k)
+        rows.append(
+            dict(id=f"{r6.CV13_RELEASE}/{loc}/clips/{c}", bin_index=0,
+                 start_byte=len(blob), end_byte=len(blob) + len(data), duration=1.0)
+        )  # fmt: skip
+        blob += data
+    (a / "blob_0.bin").write_bytes(blob)
+    pq.write_table(pa.Table.from_pylist(rows), a / "metadata.parquet")
+
+
+def test_cv13_validated_without_test_and_skipped_locales(tmp_path):
     base = tmp_path / "OMNIIO"
     for loc in ("cy", "ia"):
-        t = base / "text" / "commonvoice_13_0" / loc
-        t.mkdir(parents=True)
         clips = [f"common_voice_{loc}_{k}.mp3" for k in (1, 2, 3)]
-        (t / "validated.tsv").write_text(
-            tsv([("s1", clips[0], "un"), ("s2", clips[1], "dau"), ("s3", clips[2], "")])
-        )
-        (t / "test.tsv").write_text(tsv([("s2", clips[1], "dau")]))
-        a = base / "audio" / "commonvoice_13_0" / loc
-        a.mkdir(parents=True)
-        blob, rows = b"", []
-        for k, c in enumerate(clips + [f"common_voice_{loc}_9.mp3"]):  # 9: other.tsv
-            data = audio(seed=k)
-            rows.append(
-                dict(id=f"{r6.CV13_RELEASE}/{loc}/clips/{c}", bin_index=0,
-                     start_byte=len(blob), end_byte=len(blob) + len(data))
-            )  # fmt: skip
-            blob += data
-        (a / "blob_0.bin").write_bytes(blob)
-        pq.write_table(pa.Table.from_pylist(rows), a / "metadata.parquet")
+        cv13_locale(
+            base, loc,
+            [("s1", clips[0], "un"), ("s2", clips[1], "dau"), ("s3", clips[2], "")],
+            [("s2", clips[1], "dau")],
+            extra=[f"common_voice_{loc}_9.mp3"],  # in other.tsv, not validated
+        )  # fmt: skip
     w = run("commonvoice_13_0", tmp_path, skip_locales=("ia",))
     # validated, not in test.tsv, with a sentence; ia left out
     got = [(x["rec_id"], x["text"], x["lang_sym"]) for x in w.added()]
     assert got == [("cy-common_voice_cy_1", "un", "<cym>")]
     assert round(w.added()[0]["seconds"], 2) == 1.0
+
+
+def test_cv13_reads_a_locale_up_to_its_budget(tmp_path):
+    clips = [(f"s{k}", f"common_voice_cy_{k}.mp3", "un") for k in range(5)]
+    cv13_locale(tmp_path / "OMNIIO", "cy", clips, [])
+    w = run("commonvoice_13_0", tmp_path, read_hours_per_locale=2 / 3600)
+    assert len(w.added()) == 2  # 1 s clips, 2 s read
+    w = run("commonvoice_13_0", tmp_path, read_hours_per_locale=None)
+    assert len(w.added()) == 5
+
+
+def test_cv13_cap_and_cv27_locales():
+    assert adapters.MAX_HOURS_PER_LANG["commonvoice_13_0"] == r6.CV13_HOURS_PER_LANG
+    # the clean6 "commonvoice" (Common Voice 27.0) locales
+    assert set(r6.CV13_SKIP_LOCALES) == set("ba bas en gn ky mrj nl ps skr".split())
+    assert r6.CV13_READ_FACTOR > 1
 
 
 def test_emns_complete_rows_only(tmp_path):

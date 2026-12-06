@@ -11,7 +11,7 @@ import adapters_farfield_read  # noqa: F401
 import adapters_nonspeech  # noqa: F401
 import adapters_parliament  # noqa: F401
 import adapters_round5  # noqa: F401
-import adapters_round6  # noqa: F401
+import adapters_round6
 import adapters_read_vocal  # noqa: F401
 import adapters_synthetic  # noqa: F401
 from registry import ADAPTERS, DOMAINS  # noqa: F401
@@ -89,6 +89,7 @@ MAX_HOURS_PER_LANG = {
     corpus: 300
     for corpus in ("commonvoice", "fleurs", "minds14", "commonlanguage", "waxal")
 }
+MAX_HOURS_PER_LANG["commonvoice_13_0"] = adapters_round6.CV13_HOURS_PER_LANG
 
 
 # Corpora of the training lists on 2026-12-05. They stay in training without a

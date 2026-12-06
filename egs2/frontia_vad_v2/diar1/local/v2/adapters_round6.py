@@ -34,7 +34,18 @@ from sources import decode
 CV13_RELEASE = "cv-corpus-13.0-2023-03-09"
 # Locales that the Common Voice 27.0 corpus (commonvoice) holds: left out here,
 # so that no clip or speaker is in both corpora.
-CV13_SKIP_LOCALES: Tuple[str, ...] = ()
+# (the "lang" values of corpus commonvoice in the clean6 training lists)
+CV13_SKIP_LOCALES: Tuple[str, ...] = (
+    "ba", "bas", "en", "gn", "ky", "mrj", "nl", "ps", "skr",
+)  # fmt: skip
+# Training hours per language (adapters.MAX_HOURS_PER_LANG): the largest cap
+# with which the validated clips without test.tsv of the other locales sum to
+# 2,000 h at most (43.0 h, measured from metadata.parquet durations on ABCI).
+CV13_HOURS_PER_LANG = 43.0
+# A shard stops reading a locale once the clips it read sum to this factor times
+# its share of the cap (dev clips and the per-language sum of locales such as
+# zh-CN/zh-HK/zh-TW stay below it); the writers apply the cap itself.
+CV13_READ_FACTOR = 1.25
 
 
 def cv13_rows(validated: str, test: str) -> Dict[str, Tuple[str, str]]:
@@ -53,7 +64,12 @@ def cv13_rows(validated: str, test: str) -> Dict[str, Tuple[str, str]]:
 
 @corpus("commonvoice_13_0", "commonvoice_13_0", "read", "A", "CC0-1.0")
 def commonvoice_13_0(
-    root, writers, shard: int, nshards: int, skip_locales=CV13_SKIP_LOCALES
+    root,
+    writers,
+    shard: int,
+    nshards: int,
+    skip_locales=CV13_SKIP_LOCALES,
+    read_hours_per_locale: Optional[float] = CV13_READ_FACTOR * CV13_HOURS_PER_LANG,
 ):
     """Common Voice 13.0 (cv-corpus-13.0-2023-03-09), from its Omni-IO copy.
 
@@ -63,8 +79,15 @@ def commonvoice_13_0(
     original MP3. Only validated clips are used, without those of test.tsv;
     locales in skip_locales and locales without an OWSM language are left
     out. Clips are the shard units; train/dev by speaker (client_id). The
-    hours per language are capped by adapters.MAX_HOURS_PER_LANG.
+    hours per language are capped by adapters.MAX_HOURS_PER_LANG; a shard
+    reads a locale's clips only until their metadata durations sum to
+    read_hours_per_locale / nshards (None: all clips).
     """
+    budget = (
+        None
+        if read_hours_per_locale is None
+        else read_hours_per_locale * 3600.0 / nshards
+    )
     base = Path(root) / "OMNIIO"
     for tdir in sorted((base / "text" / "commonvoice_13_0").iterdir()):
         loc = tdir.name
@@ -79,13 +102,17 @@ def commonvoice_13_0(
             (tdir / "test.tsv").read_text(encoding="utf-8"),
         )
         adir = base / "audio" / "commonvoice_13_0" / loc
-        cols = ["id", "bin_index", "start_byte", "end_byte"]
+        cols = ["id", "bin_index", "start_byte", "end_byte", "duration"]
         blobs = {}
+        read = 0.0
         try:
             for r in _parquet_rows(adir / "metadata.parquet", cols):
                 clip = r["id"].rsplit("/", 1)[-1]
                 if clip not in listed or not mine_key(clip, shard, nshards):
                     continue
+                if budget is not None and read >= budget:
+                    break
+                read += r["duration"]
                 client, text = listed[clip]
                 w = writers[split_by_hash(client)]
                 k = r["bin_index"]
