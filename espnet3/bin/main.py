@@ -16,14 +16,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     Returns:
         The process exit code. Expected user errors (missing or existing
-        paths, invalid recipe names) are reported without a traceback and
-        return 1.
+        paths, invalid recipe names, unusable audio for ``snoar``) are
+        reported without a traceback and return 1.
 
     Examples:
         >>> main(["clone", "--list"])  # doctest: +SKIP
         0
     """
     from espnet3.bin.clone.command import add_arguments as add_clone_arguments
+    from espnet3.bin.snoar.command import add_arguments as add_snoar_arguments
 
     parser = argparse.ArgumentParser(
         prog="espnet3", description="ESPnet3 command-line interface."
@@ -31,6 +32,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
     subparsers.required = True
     add_clone_arguments(subparsers)
+    add_snoar_arguments(subparsers)
 
     args = parser.parse_args(argv)
     try:

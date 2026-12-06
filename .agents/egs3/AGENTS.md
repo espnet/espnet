@@ -65,7 +65,10 @@ egs3/<corpus_name>/<system_name>/
 ```
 
 Use stage nouns for config filenames (`training.yaml`, `inference.yaml`,
-`metrics.yaml`) and keep variants identifiable with a suffix. Keep both
+`metrics.yaml`) and keep variants identifiable with a suffix. The TEMPLATE
+sets `exp_tag: ${self_name:}`, so a variant's experiment directory already
+follows its filename; override `exp_tag` only for a deliberately shorter name,
+and use that name in the README results and publication configs. Keep both
 `dataset/` and `src/` importable with their `__init__.py` files so recipe
 datasets and config-wired helpers can be resolved by Python.
 
@@ -134,6 +137,14 @@ training fields can break downstream consumers. Put corpus paths, split names,
 and other builder-specific settings in `dataset/config.yaml` when that matches
 the existing recipe pattern, and load them using the shared config helper
 rather than hard-coding them in builder logic.
+
+Code that depends on one corpus or one recipe's data layout (a corpus cache
+builder, a recipe-specific remixing dataset) belongs in that recipe's
+`dataset/` package, not in the System. A second dataset class a recipe needs,
+such as a whole-recording dataset for `infer`, is exported from the recipe's
+`dataset/` package and named by its class path in `data_src`
+(`egs3.<corpus>.<system>.dataset.<ClassName>`) rather than through an alias
+module.
 
 External dataset libraries (for example Lhotse or Hugging Face Datasets) can
 be used behind a normal importable `Dataset` class selected through the
