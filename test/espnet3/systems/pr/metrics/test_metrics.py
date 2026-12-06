@@ -14,7 +14,8 @@
 | test_per_update_compute_across_chunks | update() accumulates state across chunks |
 | test_pfer_is_below_per_for_near_miss | Feature distance gives partial credit |
 | test_pfer_is_zero_for_identical_transcripts | Identical input scores 0 |
-| test_pfer_handles_unscorable_reference | Empty reference yields 0 |
+| test_pfer_raises_when_nothing_to_score | Empty reference raises, not a misleading 0 |
+| test_per_raises_when_nothing_to_score | Scoring nothing raises the same way |
 | test_pfer_update_compute_across_chunks | update() accumulates state across chunks |
 | test_metrics_reject_misaligned_scp | iter_inputs enforces matching utterance ids |
 | test_metrics_require_panphon | A clear error when the optional dependency is absent |
@@ -120,10 +121,24 @@ def test_pfer_is_zero_for_identical_transcripts(tmp_path: Path):
     assert PFER()(data, "test", tmp_path) == {"PFER": 0.0}
 
 
-def test_pfer_handles_unscorable_reference(tmp_path: Path):
+def test_pfer_raises_when_nothing_to_score(tmp_path: Path):
     # "..." normalizes to the empty string, so there is no phone to divide by.
+    # A 0.0 score here would be indistinguishable from a perfect match, so
+    # this must raise instead of silently reporting one (PER raises on the
+    # analogous "nothing was scored" case; see
+    # test_per_raises_when_nothing_to_score).
     data = _build_inputs(tmp_path, ["utt1 ..."], ["utt1 ..."])
-    assert PFER()(data, "test", tmp_path) == {"PFER": 0.0}
+    with pytest.raises(ValueError, match="nothing to score"):
+        PFER()(data, "test", tmp_path)
+
+
+def test_per_raises_when_nothing_to_score():
+    # Unlike PFER, PER's "." placeholder for an unrecognizable transcript
+    # still counts as one scoreable phone (see PER._tokenize), so this
+    # condition only arises when compute() is called having scored nothing
+    # at all, not merely on an empty/unscoreable reference string.
+    with pytest.raises(ValueError, match="nothing to score"):
+        PER().compute()
 
 
 def test_pfer_update_compute_across_chunks():

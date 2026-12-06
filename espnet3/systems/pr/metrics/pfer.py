@@ -79,8 +79,14 @@ class PFER(BaseMetric):
         """Return the PFER of everything added so far, from the summed totals.
 
         Returns:
-            ``{"PFER": <percentage>}``, or ``{"PFER": 0.0}`` when no reference
-            phone was recognizable at all.
+            Dict[str, float]: ``{"PFER": <percentage>}``, rounded to 1 place.
+
+        Raises:
+            ValueError: If the references have no phones. A 0.0 PFER would
+                otherwise be indistinguishable from "every reference was
+                matched exactly," so an unscoreable corpus must be reported
+                as an error instead, the same way :meth:`PER.compute` raises
+                when nothing was scored.
 
         Examples:
             >>> metric = PFER()
@@ -89,5 +95,5 @@ class PFER(BaseMetric):
             {'PFER': 0.0}
         """
         if self.total_phones == 0:
-            return {"PFER": 0.0}
+            raise ValueError("nothing to score: the references have no phones")
         return {"PFER": round(self.total_distance / self.total_phones * 100, 1)}
