@@ -159,6 +159,8 @@ def _rewrite_paths_for_bundle(
     path already copied into the bundle with a ``${recipe_dir}/...`` reference,
     so the packed config works portably without absolute paths.
 
+    Every path a bundle names is copied into it, the bundle root included, so
+    a rewritten config holds no path from the machine that packed it.
     """
     if isinstance(value, (DictConfig, ListConfig)):
         value = OmegaConf.to_container(value, resolve=False)
@@ -331,14 +333,38 @@ def _infer_recipe_name(recipe_root: Path) -> str:
         return recipe_root.as_posix()
 
 
-def _infer_creator() -> str:
-    """Return a best-effort creator name for README metadata."""
-    return (
-        os.environ.get("GIT_AUTHOR_NAME")
-        or os.environ.get("USER")
-        or os.environ.get("USERNAME")
-        or ""
-    )
+def _infer_creator(
+    publication_config: DictConfig | None = None,
+    git_author: str | None = None,
+) -> str:
+    """Return the creator name for the model card, or an empty string.
+
+    ``publication_config.creator`` wins, then ``GIT_AUTHOR_NAME``, then the
+    repository's configured ``user.name``. There is no fall back to ``USER``:
+    a model card is published, and a local account name is not something its
+    owner chose to publish, whereas a git identity is already attached to
+    every commit they push.
+
+    An empty result drops the card's ``Creator`` line, since
+    :func:`_render_readme` drops a line whose placeholder is empty.
+
+    Args:
+        publication_config: The publication config, for an explicit
+            ``creator``.
+        git_author: ``user.name`` for the recipe's repository, as
+            ``get_git_metadata`` reports it.
+
+    Returns:
+        The name to credit, or ``""`` when none was given.
+
+    Examples:
+        >>> _infer_creator(OmegaConf.create({"creator": "A. Researcher"}))
+        'A. Researcher'
+    """
+    configured = getattr(publication_config, "creator", None)
+    if configured:
+        return str(configured)
+    return os.environ.get("GIT_AUTHOR_NAME") or git_author or ""
 
 
 def _describe_pack_strategy(pack_cfg: DictConfig) -> str:
@@ -455,7 +481,7 @@ def _build_readme_context(
 
     return {
         "corpus": recipe_root.parent.name,
-        "creator": _infer_creator(),
+        "creator": _infer_creator(publication_config, git_meta.get("author")),
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "description": (
             f"Packed model bundle generated from `{_infer_recipe_name(recipe_root)}`."
@@ -491,6 +517,8 @@ def _render_readme(template: str, context: dict[str, str]) -> str:
 
     """
     safe = {k: "" if v is None else str(v) for k, v in context.items()}
+    safe.setdefault("usage_repo", safe.get("hf_repo") or "<your-hf-repo>")
+    safe.setdefault("usage_model_args", json.dumps(safe["usage_repo"]))
     pattern = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
     lines = []
     for line in template.splitlines():
@@ -574,7 +602,11 @@ def pack_model(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
-    copied_sources: dict[Path, Path] = {}
+    # The bundle root is `${recipe_dir}` in a packed config, and it is
+    # registered first because the default out_dir sits under exp_dir: a value
+    # inside the bundle must match here rather than through the copy of
+    # exp_dir.
+    copied_sources: dict[Path, Path] = {out_dir: out_dir}
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
@@ -587,8 +619,19 @@ def pack_model(
             if isinstance(exclude_cfg, (list, tuple, ListConfig))
             else [str(exclude_cfg)]
         )
-    # Copy exp_dir and any extra include paths into the bundle.
+    # Copy exp_dir, the README template and any extra include paths into the
+    # bundle. The template is copied like an include so that the packed
+    # config's `pack_model.readme` resolves inside the bundle: it lives in the
+    # packer's checkout, and a published bundle should carry no path of theirs.
     raw_pack_paths: list[str] = [str(exp_dir)]
+    readme_template_path = getattr(pack_cfg, "readme", None)
+    template_path = (
+        _resolve_readme_template_path(readme_template_path)
+        if readme_template_path
+        else None
+    )
+    if template_path is not None:
+        raw_pack_paths.append(str(template_path))
     include_cfg = getattr(pack_cfg, "include", None)
     if include_cfg:
         raw_pack_paths += (
@@ -605,13 +648,17 @@ def pack_model(
         try:
             dest = out_dir / path.absolute().relative_to(recipe_root)
         except ValueError:
-            logger.warning(
-                "Include path is outside recipe root and will be placed at the "
-                "bundle root as '%s', losing its original directory structure. "
-                "Consider using a symlink under the recipe directory instead: %s",
-                path.name,
-                path,
-            )
+            # The README template lives in the checkout by design, so it is
+            # placed at the bundle root without complaint.
+            if template_path is None or path != template_path:
+                logger.warning(
+                    "Include path is outside recipe root and will be placed at "
+                    "the bundle root as '%s', losing its original directory "
+                    "structure. Consider using a symlink under the recipe "
+                    "directory instead: %s",
+                    path.name,
+                    path,
+                )
             dest = out_dir / path.name
         ignore = _build_pack_ignore(path, excludes) if path.is_dir() else None
         _copy_path(src=path, dst=dest, ignore=ignore)
@@ -653,10 +700,8 @@ def pack_model(
     if results_path and results_path.exists():
         shutil.copy2(results_path, out_dir / results_path.name)
 
-    # Render and write README.md from template if configured
-    readme_template_path = getattr(pack_cfg, "readme", None)
-    if readme_template_path:
-        template_path = _resolve_readme_template_path(readme_template_path)
+    # Render and write README.md from the template copied in above
+    if template_path is not None:
         context = _build_readme_context(
             training_config=training_config,
             publication_config=publication_config,
@@ -664,6 +709,30 @@ def pack_model(
             results_path=results_path,
         )
         context.update(dict(getattr(pack_cfg, "readme_context", {}) or {}))
+        inference_path = yaml_files.get("inference_config")
+        if inference_path:
+            from espnet3.publication.inference_model import (
+                _get_bundled_module_names,
+                _load_inference_config,
+                _validate_untrusted_config,
+            )
+
+            packed_config = _load_inference_config(out_dir / inference_path, out_dir)
+            try:
+                _validate_untrusted_config(
+                    packed_config, _get_bundled_module_names(out_dir)
+                )
+            except ValueError:
+                repo = context.get("usage_repo") or context.get("hf_repo")
+                context["usage_model_args"] = (
+                    f'{json.dumps(str(repo or "<your-hf-repo>"))}, '
+                    "trust_user_code=True"
+                )
+        else:
+            logger.warning(
+                "Cannot determine whether the README example needs "
+                "trust_user_code: the bundle has no inference config."
+            )
         if not context.get("results_section"):
             logger.warning(
                 "README will not include a rendered results table. "
@@ -692,7 +761,7 @@ def upload_model(system) -> None:
         RuntimeError: If required config values are missing or upload fails.
 
     Examples:
-        >>> upload_model(system)
+        >>> upload_model(system)  # doctest: +SKIP
     """
     publication_cfg = system.publication_config
     upload_cfg = publication_cfg.upload_model

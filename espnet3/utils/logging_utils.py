@@ -276,7 +276,12 @@ def set_stage_log_handler(
     formatter = logging.Formatter(fmt=LOG_FORMAT, datefmt=DATE_FORMAT)
     if target.exists():
         rotated = _get_next_rotated_log_path(target)
-        os.replace(target, rotated)
+        try:
+            os.replace(target, rotated)
+        except FileNotFoundError:
+            # Another process rotated the same file first; its content is
+            # preserved under `rotated`, so there is nothing left to move.
+            pass
 
     file_handler = logging.FileHandler(target)
     file_handler.setFormatter(formatter)
@@ -320,6 +325,7 @@ def get_git_metadata(cwd: Path | None = None) -> dict[str, str]:
             - "branch": Current branch name.
             - "worktree": "clean", "dirty", or "unknown".
             - "origin_url": URL of the `origin` remote, if set.
+            - "author": `user.name` as configured for this repository.
     """
     cwd = cwd or Path.cwd()
     status = _run_git_command(["git", "status", "--short"], cwd)
@@ -335,6 +341,7 @@ def get_git_metadata(cwd: Path | None = None) -> dict[str, str]:
         "short_commit": _run_git_command(["git", "rev-parse", "--short", "HEAD"], cwd),
         "branch": _run_git_command(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd),
         "origin_url": _run_git_command(["git", "remote", "get-url", "origin"], cwd),
+        "author": _run_git_command(["git", "config", "user.name"], cwd),
     }
     meta["worktree"] = dirty
     return meta
