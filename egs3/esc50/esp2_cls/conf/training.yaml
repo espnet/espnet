@@ -1,7 +1,7 @@
 # Port of egs2/esc50/asr1/conf/beats_classification.yaml to CLSTask.
 # One fold per run; ESC50_FOLD picks it. ESPnet2 reports 94.8 over five folds.
 
-task: espnet3.systems.cls.task.CLSTask
+task: espnet3.systems.esp2_cls.task.CLSTask
 data_dir: ${oc.env:ESC50_OUTPUT,./data}/fold${oc.env:ESC50_FOLD,1}
 exp_tag: train_cls_beats_iter3_fold${oc.env:ESC50_FOLD,1}
 # Per-fold, unlike the TEMPLATE default: each fold has its own 1600-clip train

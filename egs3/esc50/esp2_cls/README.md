@@ -5,13 +5,13 @@ Classifies each 5-second clip into one of 50 everyday sound categories (`dog`,
 encoder and a linear head. Port of `egs2/esc50/asr1`, which predates ESPnet's
 classification task and had to express the problem through `asr.sh`.
 
+## Data Preparation
+
 [ESC-50](https://github.com/karolpiczak/ESC-50) ships 2,000 clips at 44.1 kHz
 while BEATs needs 16 kHz, so `create_dataset` resamples each clip once into
 `ESC50_OUTPUT` and writes one manifest per split. `ffmpeg` must be on `PATH`.
 The corpus itself is only ever read, so a read-only mount is fine;
 `create_dataset` reports where to put it rather than downloading it.
-
-## Requirements
 
 - ESC-50, holding `meta/esc50.csv` and `audio/`.
 - The `BEATs_iter3` checkpoint from
@@ -28,7 +28,7 @@ export BEATS_CKPT=/path/to/BEATs_iter3.pt
 320 MB. `BEATS_CKPT` is written into `${exp_dir}/config.yaml` at training time
 and read again by `infer`, so it must resolve wherever inference runs.
 
-## Splits
+### Splits
 
 ESC-50 ships five cross-validation folds. This recipe reproduces
 `egs2/esc50/asr1/local/data_prep_multi_folds.py`: one fold is held out and the
@@ -50,9 +50,10 @@ The resampled audio does not depend on the fold, so the five folds share one
 `${ESC50_OUTPUT}/wav` directory and the clips are converted once. Manifests,
 `token_list`, and `exp/` are per fold.
 
-## Quick start
+## Commands
 
-Every stage reads `ESC50_FOLD`, so one fold is one pass through the pipeline:
+Run the following commands from `egs3/esc50/esp2_cls/`. Every stage reads
+`ESC50_FOLD`, so one fold is one pass through the pipeline:
 
 ```bash
 export ESC50_FOLD=1
@@ -95,7 +96,7 @@ done
 python - <<'EOF'
 import json, pathlib
 wa = [
-    json.loads(p.read_text())["espnet3.systems.cls.metrics.wa.WA"]["test"]["WA"]
+    json.loads(p.read_text())["espnet3.systems.esp2_cls.metrics.wa.WA"]["test"]["WA"]
     for p in sorted(
         pathlib.Path("exp").glob("train_cls_beats_iter3_fold*/inference/metrics.json")
     )
@@ -121,6 +122,12 @@ and 646.
 
 ## Results
 
+### BEATs and linear head
+
+- Training config: `conf/training.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+
 `measure` writes all five metrics to `${inference_dir}/metrics.json` per fold.
 
 | Fold | WA | UA | Macro F1 | mAP | AUC | ESPnet2 WA |
@@ -144,3 +151,7 @@ Lightning.
 
 Each fold's peak `valid/acc` equals its test WA exactly, because `valid` and
 `test` are the same clips.
+
+#### Pretrained model
+
+No pretrained checkpoint is published for this recipe yet.
