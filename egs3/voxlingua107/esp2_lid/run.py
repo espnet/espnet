@@ -1,4 +1,5 @@
 """Entry point for the VoxLingua107 ESP2LID recipe."""
+
 from espnet3.systems.esp2_lid.system import ESP2LIDSystem
 from espnet3.systems.launch import launch
 
