@@ -12,6 +12,7 @@ from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.metric import measure
 from espnet3.systems.knnvc.metrics.intelligibility import ASRIntelligibility
 from espnet3.systems.knnvc.src.inference_runner import KNNVCInferenceRunner
+from espnet3.utils.config_utils import load_default_config
 
 # ===============================================================
 # Test Case Summary
@@ -31,20 +32,12 @@ from espnet3.systems.knnvc.src.inference_runner import KNNVCInferenceRunner
 # |                          | ref to dataset:text keyed by pair_id.           |
 
 SR = 16000
-CONTRACT = {
-    "imports": ["egs3.TEMPLATE.knnvc.src.contracts"],
-    "inputs": {
-        "speech": {"kind": "audio", "sample_rate": SR, "channels": 1},
-        "reference_speech": {
-            "kind": "reference_audio",
-            "sample_rate": SR,
-            "channels": 1,
-        },
-        "target_speaker": {"kind": "text"},
-    },
-    "outputs": {"wav": {"kind": "audio", "sample_rate": SR, "channels": 1}},
-}
-INPUT_KEY = ["speech", "reference_speech", "target_speaker"]
+# The contract and input keys the TEMPLATE ships, so these tests cannot drift
+# from `inference.yaml` (a hand-written copy once declared `target_speaker`
+# required while the config documented it as optional).
+_SHIPPED = load_default_config("inference.yaml", "egs3.TEMPLATE.knnvc")
+CONTRACT = OmegaConf.to_container(_SHIPPED.contract, resolve=True)
+INPUT_KEY = list(_SHIPPED.input_key)
 
 
 class FakeKNNVC:
@@ -136,6 +129,30 @@ def test_forward_checks_both_sides_of_the_boundary():
     assert isinstance(result["wav"], Audio)
     assert result["wav"].rate == SR and result["wav"].channels == 1
     assert result["wav"].array.shape == speech.shape
+
+
+@pytest.mark.parametrize("target_speaker", ["absent", None])
+def test_forward_runs_without_target_speaker(target_speaker):
+    """``target_speaker`` is only a cache key: leaving it out must still convert."""
+    model = FakeKNNVC()
+    item = _item()
+    if target_speaker == "absent":
+        del item["target_speaker"]
+    else:
+        item["target_speaker"] = None
+
+    result = KNNVCInferenceRunner.forward(
+        0,
+        dataset=[item],
+        model=model,
+        input_key=INPUT_KEY,
+        inference_contract=CONTRACT,
+        idx_key="pair_id",
+    )
+
+    ((_speech, _references, speaker),) = model.calls
+    assert speaker is None
+    assert isinstance(result["wav"], Audio)
 
 
 @pytest.mark.parametrize(

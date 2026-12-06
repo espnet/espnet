@@ -81,6 +81,9 @@ contract:
     target_speaker:
       kind: text
       label: Target speaker id
+      # Only a cache key for the reference features: leave it out and the
+      # references are encoded on every call.
+      optional: true
   outputs:
     wav:
       kind: audio
