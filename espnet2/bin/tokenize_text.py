@@ -10,6 +10,7 @@ from typeguard import typechecked
 
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.text.build_tokenizer import build_tokenizer
+from espnet2.text.char_tokenizer import split_symbol_and_index
 from espnet2.text.cleaner import TextCleaner
 from espnet2.text.phoneme_tokenizer import g2p_choices
 from espnet2.utils.types import str2bool, str_or_none
@@ -144,12 +145,15 @@ def tokenize(
     added_symbols = []
     for symbol_and_id in add_symbol + add_nonsplit_symbol:
         # e.g symbol="<blank>:0"
-        try:
-            symbol, idx = symbol_and_id.split(":")
-            idx = int(idx)
-        except ValueError:
+        symbol, idx = split_symbol_and_index(symbol_and_id)
+        if idx is None:
             raise RuntimeError(f"Format error: e.g. '<blank>:0': {symbol_and_id}")
-        added_symbols.append((symbol.strip(), idx))
+        if symbol == "":
+            raise RuntimeError(
+                f"Empty symbol name in --add_symbol or --add_nonsplit_symbol: "
+                f"{symbol_and_id!r}"
+            )
+        added_symbols.append((symbol, idx))
     added_symbol_names = {symbol for symbol, idx in added_symbols}
     if len(added_symbol_names) != len(added_symbols):
         seen = set()
@@ -177,12 +181,29 @@ def tokenize(
             raise RuntimeError(f"vocabulary_size is too small: {vocabulary_size}")
         words_and_counts = words_and_counts[: vocabulary_size - len(added_symbols)]
 
+    # Each index is the symbol's position in the final list, independent of
+    # the order of the arguments. A negative index counts from the end.
+    num_tokens = len(words_and_counts) + len(added_symbols)
+    positions = {}
     for symbol, idx in added_symbols:
-        # e.g. idx=0  -> append as the first symbol
-        # e.g. idx=-1 -> append as the last symbol
-        if idx < 0:
-            idx = len(words_and_counts) + 1 + idx
-        words_and_counts.insert(idx, (symbol, None))
+        position = idx if idx >= 0 else num_tokens + idx
+        if not 0 <= position < num_tokens:
+            raise RuntimeError(
+                f"The index of {symbol}:{idx} is out of range for a token list "
+                f"of {num_tokens} tokens"
+            )
+        if position in positions:
+            other, other_idx = positions[position]
+            raise RuntimeError(
+                f"{other}:{other_idx} and {symbol}:{idx} are both placed at "
+                f"position {position} of the token list"
+            )
+        positions[position] = (symbol, idx)
+    remaining_words = iter(words_and_counts)
+    words_and_counts = [
+        (positions[i][0], None) if i in positions else next(remaining_words)
+        for i in range(num_tokens)
+    ]
 
     # Write words
     for w, c in words_and_counts:
@@ -291,14 +312,20 @@ def get_parser() -> argparse.ArgumentParser:
         type=str,
         default=[],
         action="append",
-        help="Append symbol e.g. --add_symbol '<blank>:0' --add_symbol '<unk>:1'",
+        help="Add a symbol at the given position of the token list, "
+        "e.g. --add_symbol '<blank>:0' --add_symbol '<unk>:1'. The index is the "
+        "symbol's position in the final list (a negative index counts from the "
+        "end), whatever the order of the arguments. The index is taken after the "
+        "last ':', so the symbol may contain ':'. An out-of-range index or two "
+        "symbols at the same position raise an error.",
     )
     group.add_argument(
         "--add_nonsplit_symbol",
         type=str,
         default=[],
         action="append",
-        help="Append symbol that is nonsplit e.g. --add_nonsplit_symbol '<sc>:2",
+        help="Same as --add_symbol, and the symbol is also kept as one token "
+        "when it appears in the text, e.g. --add_nonsplit_symbol '<sc>:2'",
     )
 
     return parser
