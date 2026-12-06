@@ -8,7 +8,7 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 - Language pair: **en-de** (English speech, German translation), matching
   `src_lang`/`tgt_lang` in `egs2/must_c/st1/run.sh`. It is the builder's
   default (`dataset/config.yaml`) and is named explicitly in
-  `conf/tuning/train_st_conformer.yaml`. One cache holds one pair; pass
+  `conf/tuning/training_st_conformer.yaml`. One cache holds one pair; pass
   `tgt_lang` to read another, and point `cache.cache_dir` at that pair's
   cache.
 - Corpus version: **v1** (`MUSTC_v1.0_en-de.tar.gz` from
@@ -44,7 +44,7 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 - Each example returns three keys: `speech` (float32 waveform, native MuST-C
   sample rate), `text` (the target text selected by `task`, default `"st"` →
   target-language translation; `task="asr"` → English transcript), and
-  `src_text` (English). Passing `return_utt_id=True` adds `utt_id`, which
+  `src_text` (English). Passing `inference=True` adds `utt_id`, which
   `conf/inference.yaml` does for its test entries.
 
   Training cannot carry `utt_id`: `CommonCollateFn` pads and stacks every value
@@ -83,92 +83,7 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 
 - Scope: this module reproduces the **egs2 ST recipe** (`egs2/must_c/st1`).
 
-## Commands
-
-### Conformer ST
-
-Run these commands from `egs3/must_c/esp2_st/` after preparing the corpus:
-
-```bash
-python run.py --stages create_dataset train_tokenizer collect_stats \
-    --training_config conf/tuning/train_st_conformer.yaml
-
-python run.py --stages train \
-    --training_config conf/tuning/train_st_conformer.yaml
-
-python run.py --stages infer measure \
-    --training_config conf/tuning/train_st_conformer.yaml \
-    --inference_config conf/inference.yaml \
-    --metrics_config conf/metrics.yaml
-```
-
-## Results
-
-### Conformer ST
-
-- Training config: `conf/tuning/train_st_conformer.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-
-MuST-C en-de, conformer ST (`conf/tuning/train_st_conformer.yaml`), trained on
-the **v1** release (`dataset/config.yaml: version: v1`), decoded with
-`conf/inference.yaml` (beam 10) and scored with `conf/metrics.yaml`
-(sacreBLEU, `tok:13a`). This is both passes `st.sh` runs: case-sensitive, and
-case-insensitive after `remove_punctuation.pl` (suffix `_lc`). All twelve
-numbers were checked against the egs2 shell pipeline itself and match exactly.
-
-Converged model: `valid.acc.ave_10best`, the average of the ten best-`valid.acc`
-checkpoints (epochs 53-74) after the full 80 epochs. Lower is better for TER.
-
-| test set | utts | BLEU | chrF2 | TER | BLEU_lc | chrF2_lc | TER_lc | 1/2/3/4-gram precision | BP |
-|---|---|---|---|---|---|---|---|---|---|
-| tst-COMMON | 2,641 | **24.22** | 50.76 | 61.80 | 23.54 | 51.44 | 57.85 | 61.0 / 33.2 / 20.5 / 13.3 | 0.889 |
-| tst-HE | 600 | **22.85** | 49.35 | 66.16 | 21.07 | 49.80 | 62.76 | 58.8 / 31.9 / 19.8 / 12.5 | 0.876 |
-
-Reproduce with:
-
-```bash
-python run.py --stages infer measure \
-    --training_config conf/tuning/train_st_conformer.yaml \
-    --inference_config conf/inference.yaml \
-    --metrics_config conf/metrics.yaml
-```
-
-#### Pretrained model
-
-The converged model is published at
-**<https://huggingface.co/espnet/must_c_esp2_st_train_st_conformer>**, packed with
-`--stages pack_model upload_model` and `conf/publication.yaml`. The bundle
-carries the averaged checkpoint, BOTH BPE vocabularies (an ST bundle missing
-either side cannot be loaded), the `global_mvn` statistics the config
-references, and `metrics.json` for the numbers above.
-
-```python
-from espnet3.publication.inference_model import InferenceModel
-
-model = InferenceModel.from_pretrained(
-    "espnet/must_c_esp2_st_train_st_conformer",
-    trust_user_code=True,
-)
-print(model("utt.wav")["text"])
-```
-
-`trust_user_code=True` is required because the packed inference config names
-this recipe's own dataset modules; the bundle carries them alongside the
-checkpoint.
-
-
-#### Comparison
-
-`egs2/must_c/st1` publishes no results, so there is no like-for-like reference.
-The nearest published number is `egs2/must_c_v2/st1`'s `decode_st_conformer`
-row -- the same architecture and the same `valid.acc.ave_10best` selection --
-at **25.7** BLEU on tst-COMMON, against **24.22** here. That row is MuST-C
-**v2**, a larger release than the **v1.2** this recipe uses, so the gap is not
-a like-for-like deficit -- treat it as indicative rather than a target.
-
-
-## Dataset usage
+### Dataset usage
 
 ```python
 from egs3.must_c.esp2_st.dataset import Dataset, DatasetBuilder
@@ -190,3 +105,88 @@ train = Dataset(split="train", recipe_dir=".", cache=cache, tgt_lang="de")  # 22
 test = Dataset(split="test", recipe_dir=".", cache=cache, tgt_lang="de")    # 2,641,
                                                             # aliased to tst-COMMON
 ```
+
+## Commands
+
+### Conformer ST
+
+Run these commands from `egs3/must_c/esp2_st/` after preparing the corpus:
+
+```bash
+. ./path.sh
+python run.py --stages create_dataset train_tokenizer collect_stats \
+    --training_config conf/tuning/training_st_conformer.yaml
+
+python run.py --stages train \
+    --training_config conf/tuning/training_st_conformer.yaml
+
+python run.py --stages infer measure \
+    --training_config conf/tuning/training_st_conformer.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+```
+
+## Results
+
+### Conformer ST
+
+- Training config: `conf/tuning/training_st_conformer.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+
+MuST-C en-de, conformer ST (`conf/tuning/training_st_conformer.yaml`), trained on
+the **v1** release (`dataset/config.yaml: version: v1`), decoded with
+`conf/inference.yaml` (beam 10) and scored with `conf/metrics.yaml`
+(sacreBLEU, `tok:13a`). This is both passes `st.sh` runs: case-sensitive, and
+case-insensitive after `remove_punctuation.pl` (suffix `_lc`). All twelve
+numbers were checked against the egs2 shell pipeline itself and match exactly.
+
+Converged model: `valid.acc.ave_10best`, the average of the ten best-`valid.acc`
+checkpoints (epochs 53-74) after the full 80 epochs. Lower is better for TER.
+
+| test set | utts | BLEU | chrF2 | TER | BLEU_lc | chrF2_lc | TER_lc | 1/2/3/4-gram precision | BP |
+|---|---|---|---|---|---|---|---|---|---|
+| tst-COMMON | 2,641 | **24.22** | 50.76 | 61.80 | 23.54 | 51.44 | 57.85 | 61.0 / 33.2 / 20.5 / 13.3 | 0.889 |
+| tst-HE | 600 | **22.85** | 49.35 | 66.16 | 21.07 | 49.80 | 62.76 | 58.8 / 31.9 / 19.8 / 12.5 | 0.876 |
+
+Reproduce with:
+
+```bash
+python run.py --stages infer measure \
+    --training_config conf/tuning/training_st_conformer.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+```
+
+#### Pretrained model
+
+The converged model is published at
+**<https://huggingface.co/espnet/must_c_esp2_st_training_st_conformer>**, packed with
+`--stages pack_model upload_model` and `conf/publication.yaml`. The bundle
+carries the averaged checkpoint, BOTH BPE vocabularies (an ST bundle missing
+either side cannot be loaded), the `global_mvn` statistics the config
+references, and `metrics.json` for the numbers above.
+
+```python
+from espnet3.publication.inference_model import InferenceModel
+
+model = InferenceModel.from_pretrained(
+    "espnet/must_c_esp2_st_training_st_conformer",
+    trust_user_code=True,
+)
+print(model("utt.wav")["text"])
+```
+
+`trust_user_code=True` is required because the packed inference config names
+this recipe's own dataset modules; the bundle carries them alongside the
+checkpoint.
+
+
+#### Comparison
+
+`egs2/must_c/st1` publishes no results, so there is no like-for-like reference.
+The nearest published number is `egs2/must_c_v2/st1`'s `decode_st_conformer`
+row -- the same architecture and the same `valid.acc.ave_10best` selection --
+at **25.7** BLEU on tst-COMMON, against **24.22** here. That row is MuST-C
+**v2**, a larger release than the **v1.2** this recipe uses, so the gap is not
+a like-for-like deficit -- treat it as indicative rather than a target.

@@ -63,7 +63,7 @@ def test_create_dataset_stage_is_given_the_pair():
     # BaseSystem.create_dataset forwards this block and nothing else, so the
     # `tgt_lang` in the dataset entries never reaches the builder.
     config = yaml.safe_load(
-        (RECIPE_DIR / "conf" / "tuning" / "train_st_conformer.yaml").read_text()
+        (RECIPE_DIR / "conf" / "tuning" / "training_st_conformer.yaml").read_text()
     )
     assert config["create_dataset"]["tgt_lang"] == "de"
 

@@ -136,7 +136,7 @@ def main():
     """Download annotations/audio and preserve train/dev/test split membership.
 
     Example:
-        python -m egs3.voxlingua107.esp2_lid.src.voxpopuli_prepare \
+        python -m egs3.voxlingua107.esp2_lid.src.voxpopuli_corpus \
             --source-dir download/voxpopuli --languages en --output-dir data/voxpopuli
     """
     argparser = parser(__doc__)

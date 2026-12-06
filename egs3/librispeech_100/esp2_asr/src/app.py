@@ -82,6 +82,7 @@ def build_demo(
 
 
 def main() -> None:
+    """Parse CLI arguments and launch the packed demo UI."""
     parser = argparse.ArgumentParser(description="Launch an ESPnet3 demo.")
     parser.add_argument(
         "--demo-dir",
