@@ -91,6 +91,16 @@ Follow the existing public contract for dataset samples and inference outputs.
 Do not add metadata fields to samples or outputs without checking every consumer,
 including metrics, runners, publication bundles, and demos.
 
+## Command-line entry points
+
+A user-facing command goes under `espnet3/bin/<command>/` and is registered
+with the `espnet3` entry point in `espnet3/bin/main.py` (see
+`espnet3/bin/clone/`), so it runs as `espnet3 <command> ...`. Keep ESPnet2
+independent of ESPnet3: `espnet2/bin/` must not import `espnet3`. Defaults a
+command reads at run time live next to it and are declared as package data in
+`pyproject.toml`, not in a recipe `TEMPLATE`. Report user-fixable problems
+with an exception that `espnet3/bin/main.py` prints without a traceback.
+
 ## Tests and changes
 
 Place tests alongside the corresponding `test/espnet3/` or recipe test area.
