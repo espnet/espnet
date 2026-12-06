@@ -10,8 +10,8 @@ Replaces doc/make_release_note_from_milestone.py, which only generated notes.
     # check, and print the notes
     python doc/make_release.py <github_token> <milestone>
 
-    # also write version.txt and the README entry, and create or update
-    # the draft release
+    # also write version.txt, the README entry and the docker default
+    # version, and create or update the draft release
     python doc/make_release.py <github_token> <milestone> --apply
 
 Everything this does is reversible. It never creates a tag and never uploads
@@ -52,6 +52,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import github
+from packaging.version import Version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO_ROOT / "version.txt"
@@ -61,6 +62,28 @@ PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish_python_package
 # What the What's new entry says until a person writes the real summary. A
 # release that still carries it has a README that says nothing about itself.
 README_PLACEHOLDER = "TODO: what this release is about, in one or two lines."
+
+# What the Overview of the notes says until a person writes it.
+OVERVIEW_PLACEHOLDER = (
+    "<!-- Replace this paragraph. What is the release actually about? The "
+    "sections below are mechanical; this is the part that needs a person. "
+    "Lead with the requirement changes if there are any - a date-based "
+    "version number gives no hint of them. -->\n"
+)
+
+# The Overview in the notes: the heading render() writes, the text under it,
+# and the heading that follows.
+OVERVIEW = re.compile(r"(## Overview\n)(.*?)(\n## Important PRs\n)", re.S)
+
+# Files that name the current release themselves, because what reads them
+# cannot read version.txt: a `docker build` run by hand takes the Dockerfile's
+# default, and the README shows the command to copy. Each entry is a file and
+# a pattern whose one group is the version. 202610.post1 and 202610.post2 both
+# went out with these still saying 202610.
+VERSION_PINS = [
+    (REPO_ROOT / "docker" / "inference.dockerfile", r"^ARG ESPNET_VERSION=(\S+)$"),
+    (REPO_ROOT / "docker" / "README.md", r"--build-arg ESPNET_VERSION=(\S+)"),
+]
 
 # The labels the notes are grouped under, in the order they appear.
 PICKUP_LABELS = [
@@ -124,6 +147,41 @@ def release_version(milestone_title):
     """The version this milestone releases, or None if it names no release."""
     version = version_of(milestone_title)
     return version if RELEASE_VERSION.fullmatch(version) else None
+
+
+# The tags ESPnet has released under: v.YYYYMM with .postN or, before 202610,
+# -patchN, and the v.0.x.y series before that. Matching the shape first keeps
+# out tags that PEP 440 would parse but that name no release, such as
+# v.202610.1, which would otherwise sort above v.202610.post2.
+RELEASE_TAG = re.compile(
+    r"v\.(?:[0-9]{6}(?:\.post[0-9]+|-patch[0-9]+)?|0\.[0-9]+\.[0-9]+)"
+)
+
+
+def tag_version(name):
+    """The release a tag names, as a Version, or None if it names none.
+
+    The tags before 202610 spell a patch -patchN, which is not PEP 440, so it
+    is read as the .postN it stands for. A tag outside RELEASE_TAG - the
+    untagged-<hash> a draft release can leave behind - is not a release.
+    """
+    if not RELEASE_TAG.fullmatch(name):
+        return None
+    return Version(re.sub(r"-patch([0-9]+)$", r".post\1", version_of(name)))
+
+
+def previous_release(tags, version):
+    """The tag of the newest release before this one, or None.
+
+    By version and not by the order GitHub lists tags in: that order put
+    v.202610 ahead of v.202610.post2, so the 202611 notes compared against the
+    wrong release, and the search for merged pull requests without a milestone
+    started from the wrong date.
+    """
+    current = Version(version)
+    earlier = [(tag_version(t.name), t) for t in tags]
+    earlier = [(v, t) for v, t in earlier if v is not None and v < current]
+    return max(earlier, key=lambda pair: pair[0])[1] if earlier else None
 
 
 def pypi_has(version):
@@ -215,10 +273,7 @@ def merged_without_milestone(client, slug, repo, version):
     no milestone is invisible to them. Finding those at release time is the
     last chance; assign_milestone.yml is what stops them happening.
     """
-    previous = next(
-        (t for t in repo.get_tags() if t.name != f"v.{version}"),
-        None,
-    )
+    previous = previous_release(repo.get_tags(), version)
     if previous is None:
         return []
     since = previous.commit.commit.author.date.date().isoformat()
@@ -350,6 +405,57 @@ def update_readme(version):
     print("  replace its placeholder line with what the release is about")
 
 
+def pinned_versions():
+    """What each of VERSION_PINS says, as (path, versions); an empty list if none."""
+    found = []
+    for path, pattern in VERSION_PINS:
+        text = path.read_text() if path.is_file() else ""
+        found.append((path, re.findall(pattern, text, re.M)))
+    return found
+
+
+def pins_up_to_date(version, will_apply):
+    """The files in VERSION_PINS have to name this release.
+
+    A file the pattern no longer finds anything in is a problem even under
+    --apply, because --apply would not find it either.
+    """
+    problems = []
+    for path, versions in pinned_versions():
+        where = path.relative_to(REPO_ROOT)
+        if not versions:
+            problems.append(
+                f"{where} no longer names a release where this script looks - "
+                "update VERSION_PINS in doc/make_release.py"
+            )
+        elif not will_apply and any(v != version for v in versions):
+            problems.append(
+                f"{where} says {', '.join(sorted(set(versions)))}, not {version} "
+                "(--apply writes it)"
+            )
+    return problems
+
+
+def update_pins(version):
+    """Write this release into every file in VERSION_PINS."""
+
+    def replace(match):
+        start, end = match.span(1)
+        offset = match.start()
+        return (
+            match.group(0)[: start - offset] + version + match.group(0)[end - offset :]
+        )
+
+    for path, pattern in VERSION_PINS:
+        if not path.is_file():
+            continue
+        text = path.read_text()
+        updated = re.sub(pattern, replace, text, flags=re.M)
+        if updated != text:
+            path.write_text(updated)
+            print(f"wrote {path.relative_to(REPO_ROOT)}: ESPNET_VERSION = {version}")
+
+
 def preflight(client, slug, repo, milestone, version, open_items, will_apply):
     """Everything that has to be true before a release can go out.
 
@@ -390,6 +496,7 @@ def preflight(client, slug, repo, milestone, version, open_items, will_apply):
         problems.append("could not reach PyPI to check whether this version exists")
 
     problems += readme_up_to_date(version, will_apply)
+    problems += pins_up_to_date(version, will_apply)
     problems += next_milestone_exists(repo, version)
     problems += merged_without_milestone(client, slug, repo, version)
     problems += trusted_publishing_ready()
@@ -440,12 +547,7 @@ def render(milestone, grouped, contributors, merged, previous_tag):
     version = version_of(milestone.title)
     out.append("# Summary\n")
     out.append("## Overview\n")
-    out.append(
-        "<!-- Replace this paragraph. What is the release actually about? The "
-        "sections below are mechanical; this is the part that needs a person. "
-        "Lead with the requirement changes if there are any - a date-based "
-        "version number gives no hint of them. -->\n"
-    )
+    out.append(OVERVIEW_PLACEHOLDER)
 
     out.append("## Important PRs\n")
     for label in PICKUP_LABELS + ["Others"]:
@@ -475,28 +577,223 @@ def render(milestone, grouped, contributors, merged, previous_tag):
     return "\n".join(out) + "\n"
 
 
+def keep_overview(notes, body):
+    """notes, with the Overview a person wrote in body in place of the placeholder.
+
+    body is what the release says now. --apply is run again to pin the draft
+    after the Overview may already be written, and sending the notes as
+    rendered would replace it with the placeholder.
+
+    Returns None if body has text but no Overview section between the headings
+    render() writes: there is then no telling what in it a person wrote.
+    """
+    if not body or not body.strip():
+        return notes
+    # GitHub stores a body edited in the browser with \r\n line ends
+    written = OVERVIEW.search(body.replace("\r\n", "\n"))
+    if written is None:
+        return None
+    if written.group(2).strip() == OVERVIEW_PLACEHOLDER.strip():
+        return notes
+    return OVERVIEW.sub(
+        lambda match: match.group(1) + written.group(2) + match.group(3),
+        notes,
+        count=1,
+    )
+
+
+def release_commit(version):
+    """The sha to pin the release to: HEAD, if HEAD is the release; else None.
+
+    HEAD is the release once version.txt there names it and nothing is left
+    uncommitted. Before that - the run that writes version.txt - the commit to
+    release does not exist yet, and pinning HEAD would tag the commit before it.
+
+    Exits if HEAD is the release but is not master on origin: a commit that was
+    never pushed is not a target GitHub can tag, and a checkout behind origin
+    would pin an older commit than the one being released.
+    """
+    head = sh("git", "rev-parse", "HEAD")
+    # version.txt is read from the sha itself, so the commit checked is the
+    # commit returned even if HEAD moves in between.
+    if sh("git", "show", f"{head}:version.txt") != version:
+        return None
+    changes = sh("git", "status", "--porcelain")
+    if changes != "":
+        print(
+            f"  HEAD is the {version} release, but the working tree is not clean, "
+            "so the draft is not pinned to it. Commit or remove these, then "
+            f"re-run --apply:\n{changes}"
+        )
+        return None
+    remote = sh("git", "ls-remote", "origin", "refs/heads/master")
+    origin_master = remote.split()[0] if remote else None
+    if head != origin_master:
+        sys.exit(
+            f"HEAD ({head}) is not master on origin ({origin_master}). Pull or "
+            "push until they match, then re-run --apply, so the draft is pinned "
+            "to the commit that is released."
+        )
+    return head
+
+
+def find_release(repo, tag, title):
+    """The release for this tag, including a draft that no longer says its tag.
+
+    A draft can come back from GitHub with tag_name untagged-<hash>, as the
+    v.202611 one did. Looking it up by tag alone would miss it and create a
+    second draft, so a draft carrying this release's title counts too. The
+    title is the fallback: a release with the exact tag always wins, even when
+    GitHub lists a stray draft with the same title before it.
+
+    Exits when two releases carry the tag, or (with none carrying it) two
+    drafts carry the title: picking one would update a draft that may not be
+    the one later published.
+    """
+    releases = list(repo.get_releases())
+    for matches, what in (
+        ([r for r in releases if r.tag_name == tag], f"tag_name {tag!r}"),
+        ([r for r in releases if r.draft and r.name == title], f"title {title!r}"),
+    ):
+        if len(matches) > 1:
+            urls = "\n  ".join(r.html_url for r in matches)
+            sys.exit(
+                f"{len(matches)} releases have {what}:\n  {urls}\nDelete the "
+                "stray drafts on GitHub so that one is left, then re-run."
+            )
+        if matches:
+            return matches[0]
+    return None
+
+
 def apply_changes(repo, milestone, version, notes):
-    """The reversible half: version.txt, and a draft release holding the notes."""
+    """The reversible half: version.txt, and a draft release holding the notes.
+
+    Returns (release, pinned): the release as GitHub reports it after the
+    write, and whether a draft targets the release commit. A draft that is not
+    pinned must not be published (remaining_steps says so).
+    """
     if VERSION_FILE.read_text().strip() != version:
         VERSION_FILE.write_text(version + "\n")
         print(f"wrote version.txt = {version}")
         print("  commit it, open a pull request, and merge before tagging")
 
     update_readme(version)
+    update_pins(version)
 
+    tag = f"v.{version}"
     title = f"ESPnet version {version}"
-    for release in repo.get_releases():
-        if release.tag_name == f"v.{version}":
-            release.update_release(
-                name=title, message=notes, draft=release.draft, prerelease=False
+    # The tag and the commit are always sent, not left to what the release
+    # already says: publishing a draft whose tag_name has become
+    # untagged-<hash> creates a tag of that name - one was left on the
+    # 202610.post1 commit - and no v.YYYYMM tag, so nothing is uploaded.
+    # A published release only has its notes updated and is sent no commit,
+    # so only a draft is checked against HEAD and origin.
+    release = find_release(repo, tag, title)
+    sha = release_commit(version) if release is None or release.draft else None
+    target = {"target_commitish": sha} if sha else {}
+    if release is not None:
+        kept = keep_overview(notes, release.body)
+        if kept is None:
+            print(
+                "  the notes of the release have no Overview section between "
+                "'## Overview' and '## Important PRs', so they are left as they are"
             )
-            print(f"updated the existing release for v.{version}: {release.html_url}")
-            return
-    draft = repo.create_git_release(
-        tag=f"v.{version}", name=title, message=notes, draft=True
+            notes = release.body
+        elif kept != notes:
+            print("  kept the Overview already written in the release")
+            notes = kept
+    if release is None:
+        release = repo.create_git_release(
+            tag=tag, name=title, message=notes, draft=True, **target
+        )
+        print(f"created a draft release: {release.html_url}")
+        print("  a draft creates no tag; publishing it does")
+    elif release.draft:
+        release.update_release(
+            name=title,
+            message=notes,
+            draft=True,
+            prerelease=False,
+            tag_name=tag,
+            **target,
+        )
+        print(f"updated the draft release for {tag}: {release.html_url}")
+    else:
+        # Published: the tag exists, and moving it is not this script's job.
+        release.update_release(name=title, message=notes, draft=False)
+        print(f"updated the published release for {tag}: {release.html_url}")
+
+    # Read back rather than trust the response to the write: the v.202611
+    # draft was created with its tag and lost it later.
+    release = repo.get_release(release.id)
+    if release.tag_name != tag:
+        sys.exit(
+            f"the release at {release.html_url} says tag_name "
+            f"{release.tag_name!r}, not {tag!r}. Do not publish it: that would "
+            "create the wrong tag and upload nothing. Set its tag, then re-run."
+        )
+    if sha and release.draft and release.target_commitish != sha:
+        sys.exit(
+            f"the draft release targets {release.target_commitish!r}, not HEAD "
+            f"({sha}). Do not publish it until it targets the release commit."
+        )
+    if release.draft and not sha:
+        print(
+            "  not pinned to a commit. Re-run --apply on a clean master whose HEAD "
+            "is the merged version bump, and it pins that commit."
+        )
+    return release, bool(sha) and release.draft
+
+
+def remaining_steps(version, release=None, pinned=False):
+    """The steps left to do by hand, for the state --apply left the release in.
+
+    release is None without --apply. A draft that is not pinned gets no step
+    to publish it, only the way to pin it, and nothing that comes after
+    publishing.
+    """
+    steps = (
+        "\nRemaining, by hand:\n"
+        "  1. Write the README What's new summary, and merge it with the\n"
+        "     version.txt bump - the same pull request carries both.\n"
+        "  2. Fill in the Overview in the draft release.\n"
     )
-    print(f"created a draft release: {draft.html_url}")
-    print("  a draft creates no tag; publishing it does")
+    if release is not None and release.draft and not pinned:
+        return steps + (
+            "  3. Do NOT publish the draft yet: it is not pinned to the release\n"
+            "     commit, so publishing it would tag whatever its target is then.\n"
+            "     Merge step 1, pull master so that HEAD is the merge, and re-run\n"
+            "     --apply: it pins the draft and prints the steps to publish it."
+        )
+    upload = (
+        "     publish_python_package.yml and uploads to PyPI. It cannot be undone.\n"
+    )
+    if release is None:
+        publish = (
+            f"  3. Publish the draft. That creates tag v.{version}, which triggers\n"
+            + upload
+        )
+    elif release.draft:
+        publish = (
+            f"  3. Publish the draft (tag_name {release.tag_name}, target\n"
+            f"     {release.target_commitish}). Check both first. That creates the\n"
+            f"     tag {release.tag_name}, which triggers\n" + upload
+        )
+    else:
+        publish = (
+            f"  3. Nothing to publish: the release is published (tag\n"
+            f"     {release.tag_name}); only its notes were updated.\n"
+        )
+    return (
+        steps
+        + publish
+        + "  4. Check the run: gh run list --workflow publish_python_package.yml\n"
+        "     Both 202604 tags failed here silently. Do not assume it worked.\n"
+        "  5. Move anything still open to the next milestone and close this one.\n"
+        "  6. Create the milestone after that, so assign_milestone.yml has\n"
+        "     somewhere to put the pull requests opened from now on."
+    )
 
 
 def main():
@@ -506,7 +803,8 @@ def main():
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="also write version.txt and create or update the draft release",
+        help="also write version.txt, the README entry and the docker default "
+        "version, and create or update the draft release",
     )
     parser.add_argument(
         "--force",
@@ -563,8 +861,8 @@ def main():
             file=sys.stderr,
         )
 
-    tags = [t.name for t in repo.get_tags()]
-    previous_tag = next((t for t in tags if t != f"v.{version}"), None)
+    previous = previous_release(repo.get_tags(), version)
+    previous_tag = previous.name if previous else None
     notes = render(milestone, grouped, contributors, merged, previous_tag)
 
     if args.output:
@@ -573,23 +871,10 @@ def main():
     elif not args.apply:
         print(notes)
 
+    release, pinned = None, False
     if args.apply:
-        apply_changes(repo, milestone, version, notes)
-
-    print(
-        "\nRemaining, by hand:\n"
-        "  1. Write the README What's new summary, and merge it with the\n"
-        "     version.txt bump - the same pull request carries both.\n"
-        "  2. Fill in the Overview in the draft release.\n"
-        f"  3. Publish the draft. That creates tag v.{version}, which triggers\n"
-        "     publish_python_package.yml and uploads to PyPI. It cannot be undone.\n"
-        "  4. Check the run: gh run list --workflow publish_python_package.yml\n"
-        "     Both 202604 tags failed here silently. Do not assume it worked.\n"
-        "  5. Move anything still open to the next milestone and close this one.\n"
-        "  6. Create the milestone after that, so assign_milestone.yml has\n"
-        "     somewhere to put the pull requests opened from now on.",
-        file=sys.stderr,
-    )
+        release, pinned = apply_changes(repo, milestone, version, notes)
+    print(remaining_steps(version, release, pinned), file=sys.stderr)
 
 
 if __name__ == "__main__":

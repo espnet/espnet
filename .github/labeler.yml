@@ -39,7 +39,7 @@ ASR:
           - "espnet2/asr_transducer/**"
           - "espnet2/tasks/asr*.py"
           - "espnet2/bin/asr_*"
-          - "espnet3/systems/asr/**"
+          - "espnet3/systems/esp2_asr/**"
           - "test/espnet2/asr/**"
           - "egs2/*/asr1/**"
           - "egs2/*/asr2/**"
@@ -47,7 +47,7 @@ ASR:
           - "egs2/*/sot_asr1/**"
           - "egs2/*/diar_asr1/**"
           - "egs2/*/enh_asr1/**"
-          - "egs3/*/asr/**"
+          - "egs3/*/esp2_asr/**"
 
 RNNT:
   - changed-files:
@@ -67,11 +67,11 @@ TTS:
           - "espnet2/tasks/gan_tts.py"
           - "espnet2/bin/tts*_*"
           - "espnet2/bin/gan_tts_*"
-          - "espnet3/systems/tts/**"
+          - "espnet3/systems/f5tts/**"
           - "test/espnet2/tts/**"
           - "egs2/*/tts1/**"
           - "egs2/*/tts2/**"
-          - "egs3/*/tts/**"
+          - "egs3/*/f5tts/**"
 
 SE:
   - changed-files:
@@ -142,6 +142,8 @@ SID:
           - "espnet2/bin/spk_*"
           - "test/espnet2/spk/**"
           - "egs2/*/spk1/**"
+          - "espnet3/systems/esp2_spk/**"
+          - "egs3/*/esp2_spk/**"
 
 Diarization:
   - changed-files:
@@ -207,6 +209,8 @@ OWSM:
           - "espnet2/tasks/s2t*.py"
           - "espnet2/bin/s2t_*"
           - "egs2/*/s2t1/**"
+          - "espnet3/systems/esp2_s2t/**"
+          - "egs3/*/esp2_s2t/**"
 
 Unsupervise:
   - changed-files:
@@ -241,8 +245,10 @@ Streaming:
 Force alignment:
   - changed-files:
       - any-glob-to-any-file:
+          - "espnet2/bin/align.py"
           - "espnet2/bin/asr_align.py"
-          - "espnet2/bin/s2t_ctc_align.py"
+          - "espnet2/bin/ctc_segment.py"
+          - "espnet2/bin/s2t_align.py"
 
 # --- infrastructure ------------------------------------------------------
 CI:

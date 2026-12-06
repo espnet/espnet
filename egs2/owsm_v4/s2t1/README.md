@@ -59,6 +59,60 @@ The CTC segmentation algorithm assigns a score to each utterance, which indicate
 
 Finally, we convert the filtered data into Kaldi format using `local/convert_to_kaldi.py`. The resulting data is stored in `data`.
 
+## Open ASR Leaderboard evaluation
+
+The 7 public English short-form datasets averaged by the [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) (`openasr_ami_cleaned`, `openasr_earnings22_chunked`, `openasr_gigaspeech_cleaned`, `openasr_monsoon_en_in`, `openasr_spgispeech`, `openasr_urgent2024`, `openasr_voxpopuli_cleaned_aa`) are integrated directly into `run.sh` and `local/data.sh` using standard ESPnet stages (stage 1 → 3 → 12 → 13).
+
+### Prerequisites
+
+```bash
+pip install datasets openai-whisper
+```
+
+(`openai-whisper` is optional for stage 13: if absent, `local/score.sh` logs a warning and skips Open ASR Leaderboard scoring without failing `sclite`.)
+
+### Running via `run.sh`
+
+```bash
+# Stage 1: prepare the 7 public Open ASR Leaderboard test sets in Kaldi format
+./run.sh --stage 1 --stop_stage 1 \
+    --local_data_opts "--stage 5 --stop_stage 5"
+
+# Stages 3, 12, 13: dump features, decode with a pretrained checkpoint, and score
+OPENASR_SETS="openasr_ami_cleaned openasr_earnings22_chunked openasr_gigaspeech_cleaned openasr_monsoon_en_in openasr_spgispeech openasr_urgent2024 openasr_voxpopuli_cleaned_aa"
+
+# Encoder-decoder (OWSM v4 medium 1B, hybrid CTC/attention beam search)
+./run.sh --stage 3 --stop_stage 13 --skip_train true \
+    --download_model espnet/owsm_v4_medium_1B \
+    --test_sets "${OPENASR_SETS}" \
+    --inference_config conf/decode_openasr.yaml \
+    --batch_size 64 \
+    --inference_nj 8
+
+# CTC-only (OWSM-CTC v4 1B, best-path decode_long)
+./run.sh --stage 3 --stop_stage 13 --skip_train true \
+    --download_model espnet/owsm_ctc_v4_1B \
+    --test_sets "${OPENASR_SETS}" \
+    --inference_config conf/decode_openasr.yaml \
+    --batch_size 16 \
+    --inference_nj 8
+```
+
+Stage 13 runs `local/score.sh` after `sclite` to compute Open ASR Leaderboard WER on the 7 `openasr_*` test sets (Whisper's `EnglishTextNormalizer`, empty normalized references dropped, session-level merge for `openasr_earnings22_chunked`, corpus WER), writing `<s2t_exp>/<inference_tag>/<set>/score_open_asr/result.txt` and `<s2t_exp>/RESULTS_open_asr.md`. Because `openasr_earnings22_chunked` has full-session references rather than per-chunk references (`utt2session` / `session_text`), stage 13 skips per-utterance `sclite` (`RESULTS.md`) for it; check `RESULTS_open_asr.md` for its session-merged WER.
+
+### H200 Benchmark Results (`float32`, WER % / RTFx)
+
+| Dataset | `owsm_ctc_v4_1B` (`decode_long`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.1, bs=64`) | `owsm_v4_medium_1B` (`beam=5, ctc=0.0, bs=32`) |
+| :--- | ---: | ---: | ---: |
+| `openasr_ami_cleaned` | 10.09 (72.7x) | 10.55 (7.8x) | 10.63 (4.4x) |
+| `openasr_earnings22_chunked` | 9.94 (286.0x) | 9.33 (34.1x) | 9.61 (35.8x) |
+| `openasr_gigaspeech_cleaned` | 9.55 (132.1x) | 9.35 (21.3x) | 9.48 (14.9x) |
+| `openasr_monsoon_en_in` | 5.68 (189.4x) | 6.84 (15.5x) | 6.96 (13.5x) |
+| `openasr_spgispeech` | 2.40 (178.9x) | 2.20 (33.2x) | 2.21 (35.6x) |
+| `openasr_urgent2024` | 16.31 (136.4x) | 16.39 (25.9x) | 16.71 (17.7x) |
+| `openasr_voxpopuli_cleaned_aa` | 4.14 (221.7x) | 3.90 (29.2x) | 4.14 (34.9x) |
+| **7-dataset average** | **8.30%** | **8.37%** | **8.53%** |
+
 ## OWSM series
 
 ### Encoder-decoder OWSM
@@ -82,6 +136,14 @@ Finally, we convert the filtered data into Kaldi format using `local/convert_to_
 | OWSM-CTC v3.2 medium | 1.01B | https://huggingface.co/espnet/owsm_ctc_v3.2_ft_1B |
 | OWSM-CTC v4 medium | 1.01B | https://huggingface.co/espnet/owsm_ctc_v4_1B |
 
+
+### vLLM inference
+
+The [ESPnet vLLM fork](https://github.com/espnet/vllm) runs encoder-decoder OWSM with ESPnet's own frontend and encoder and a vLLM decoder with paged KV caches. Export a native checkpoint and run it by following the fork's [OWSM guide](https://github.com/espnet/vllm/blob/main/examples/espnet/OWSM.md). Before you use it, note these limits from that guide:
+
+- **Checkpoints.** The fork checks nine public checkpoints on H100 in float32 with `TRITON_ATTN`: v1, v2, v2 E-Branchformer, v3, v3.1 E-Branchformer small, v3.2, and v4 base/small/medium. BF16 with FlashAttention has not matched native tokens and log-probabilities. CTC-based OWSM is a different architecture, and the fork rejects it.
+- **Decoding.** The fork supports greedy autoregressive decoding and sampling, but it does not implement hybrid CTC/attention beam search, external language-model fusion, timestamp pairing filters, or long-form segmentation. It is therefore not a drop-in replacement for every native decoding configuration. Its reported greedy-token agreement under the validated settings does not establish equivalence to the decoding settings used for the results above.
+- **Input length.** By default, clips are padded to the 30-second training window, and longer clips are rejected. Split long recordings first.
 
 
 ### Citations
