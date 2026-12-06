@@ -24,6 +24,7 @@ dataset:
     - name: test
       data_src_args:
         split: test
+        inference: true
 
 ##########################################################
 #                    MODEL AND OUTPUT                    #

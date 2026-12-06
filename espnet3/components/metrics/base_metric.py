@@ -19,10 +19,7 @@ from typing import (
 )
 
 from espnet3.contract import Field
-from espnet3.contract.metrics import (
-    check_metric_batch,
-    check_metric_contract,
-)
+from espnet3.contract.metrics import check_metric_batch, check_metric_contract
 
 #: How a state combines across chunks and ranks: ``"sum"`` adds numbers,
 #: ``"cat"`` concatenates lists.
@@ -177,6 +174,11 @@ class BaseMetric(ABC):
     #: True; a plain ``update``/``compute`` (a training callback) leaves it False
     #: and keeps no text. Not a state: it never appears in :meth:`state`.
     collect_artifacts: bool = False
+    #: The ``data`` argument of the ``__call__`` currently running, or ``None``
+    #: outside of one. Lets :meth:`write_artifacts` recover each row's
+    #: utterance id via :meth:`iter_inputs` without :meth:`__call__` itself
+    #: needing an override just to keep ``data`` around.
+    _scored_data: Optional[Dict[str, Path]] = None
 
     def __init__(self) -> None:
         """Check this instance's declared contract.
@@ -392,6 +394,14 @@ class BaseMetric(ABC):
         and then, only when ``output_dir`` is given, calls
         :meth:`write_artifacts` with ``output_dir / test_name``.
 
+        Every SCP value is a string; a declared input of kind ``number``
+        is parsed with ``float`` before it reaches :meth:`update`, since
+        ``measure`` never knows a metric's own kinds. ``data`` itself is
+        kept as :attr:`_scored_data` for the duration of the call, so a
+        :meth:`write_artifacts` override that needs each row's utterance
+        id (:meth:`iter_inputs` again, over the same ``data``) does not
+        need its own ``__call__`` override just to keep it.
+
         Args:
             data (Dict[str, Path]): Mapping of declared input names to SCP
                 files, such as ``ref.scp`` and ``hyp.scp``; the metrics
@@ -409,13 +419,19 @@ class BaseMetric(ABC):
         """
         self.reset()
         self.collect_artifacts = output_dir is not None
+        self._scored_data = data
         try:
-            names = [f.name for f in self.inputs if f.name in data]
+            fields = {f.name: f for f in self.inputs}
+            names = [name for name in fields if name in data]
             if names:
-                chunk: Dict[str, List[str]] = {name: [] for name in names}
+                number_names = {name for name in names if fields[name].kind == "number"}
+                chunk: Dict[str, List[Any]] = {name: [] for name in names}
                 for _, row in self.iter_inputs(data, *names):
                     for name in names:
-                        chunk[name].append(row[name])
+                        value = row[name]
+                        if name in number_names:
+                            value = float(value)
+                        chunk[name].append(value)
                     if len(chunk[names[0]]) == self.chunk_size:
                         self.update(**chunk)
                         chunk = {name: [] for name in names}
@@ -428,6 +444,7 @@ class BaseMetric(ABC):
                 self.write_artifacts(test_dir)
             return result
         finally:
+            self._scored_data = None
             self.collect_artifacts = False
 
     def write_artifacts(self, test_dir: Path) -> None:

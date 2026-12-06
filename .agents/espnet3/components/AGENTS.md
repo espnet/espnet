@@ -64,6 +64,16 @@ Every metric class must inherit the current `BaseMetric` and support both uses:
    callback can accumulate and calculate the same metric without SCP files.
    Register state through the base contract so `reset` clears it correctly.
 
+A subclass does not need to override `__call__` to keep a row's utterance id
+for `write_artifacts`, or to parse a declared `number` input's SCP string
+before `update` sees it: `__call__` itself keeps `data` as `_scored_data`
+while it runs, and coerces a `number`-kind SCP value with `float` before
+it reaches `update`. The one narrow exception is a metric whose scoring
+itself does file I/O under `output_dir` (an external-process scorer, such
+as VERSA's), because that needs the output directory before `compute` runs,
+not after it, the way `write_artifacts` assumes; such a metric may override
+`__call__`, documenting why in its own docstring.
+
 Test the SCP-based call and incremental updates against the same expected
 results, including multiple batches and reset between independent runs.
 
