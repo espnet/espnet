@@ -29,13 +29,21 @@ ${model_detail_section}
 ## Usage
 
 ```python
+import numpy as np
+
 from espnet3.publication import InferenceModel
 
 model = InferenceModel.from_pretrained(${usage_model_args})
-# `sample` holds the phoneme label "label" ((times, phones)), the music score
-# "score" ((tempo, notes)) and the singer id "sids", as an item of the recipe
-# dataset does. `result["wav"]` is the synthesized waveform.
-result = model(sample)
+# Two notes in the form an item of the recipe dataset holds them: the phoneme
+# label is (start/end times in seconds, phonemes), and the music score is
+# (tempo, notes of [start, end, lyric, MIDI pitch, phonemes]).
+label = (
+    np.array([[0.0, 0.09], [0.09, 0.23], [0.23, 0.26], [0.26, 0.39]]),
+    ["y", "v", "l", "in"],
+)
+score = (59, [[0.0, 0.23, "y_v", 60, "y_v"], [0.23, 0.39, "l_in", 62, "l_in"]])
+output = model({"label": label, "score": score, "sids": 0})
+audio = output["wav"]  # an Audio: audio.array (float32) at audio.rate
 ```
 
 ## Packaging
