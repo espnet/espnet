@@ -396,7 +396,10 @@ class BaseMetric(ABC):
 
         Every SCP value is a string; a declared input of kind ``number``
         is parsed with ``float`` before it reaches :meth:`update`, since
-        ``measure`` never knows a metric's own kinds. ``data`` itself is
+        ``measure`` never knows a metric's own kinds. A value that does
+        not parse is left as the raw string, so ``update``'s own
+        contract check rejects it the same way a bad non-SCP batch
+        would. ``data`` itself is
         kept as :attr:`_scored_data` for the duration of the call, so a
         :meth:`write_artifacts` override that needs each row's utterance
         id (:meth:`iter_inputs` again, over the same ``data``) does not
@@ -430,7 +433,14 @@ class BaseMetric(ABC):
                     for name in names:
                         value = row[name]
                         if name in number_names:
-                            value = float(value)
+                            try:
+                                value = float(value)
+                            except (TypeError, ValueError):
+                                # Left as the raw string: check_metric_batch
+                                # (run by update()'s own wrapper) rejects it
+                                # with the same message a bad non-SCP batch
+                                # would get, instead of a bare ValueError here.
+                                pass
                         chunk[name].append(value)
                     if len(chunk[names[0]]) == self.chunk_size:
                         self.update(**chunk)
