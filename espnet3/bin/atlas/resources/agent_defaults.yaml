@@ -16,7 +16,7 @@ codex:
 claude:
   executable: claude
   model: null
-  permission_mode: bypassPermissions
+  permission_mode: auto
   effort: null
   allowed_tools: []
   disallowed_tools: []

@@ -32,7 +32,7 @@ def build_agent_config(config) -> DictConfig:
 
     Example:
         >>> build_agent_config({"provider": "Claude"}).claude.permission_mode
-        'bypassPermissions'
+        'auto'
     """
     merged = OmegaConf.merge(load_agent_defaults(), config or {})
     provider = str(merged.provider or "").lower()

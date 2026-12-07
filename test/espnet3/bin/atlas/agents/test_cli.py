@@ -96,7 +96,7 @@ def test_build_agent_config_fills_defaults_and_keeps_overrides():
     assert config.codex.model == "local"
     assert config.codex.sandbox == "workspace-write"
     assert config.codex.args == ["--full-auto"]
-    assert config.claude.permission_mode == "bypassPermissions"
+    assert config.claude.permission_mode == "auto"
 
 
 def test_unknown_provider_is_rejected():

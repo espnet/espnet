@@ -88,7 +88,7 @@ def test_build_command_defaults():
         "stream-json",
         "--verbose",
         "--permission-mode",
-        "bypassPermissions",
+        "auto",
     ]
 
 

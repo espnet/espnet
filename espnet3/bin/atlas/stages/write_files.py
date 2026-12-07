@@ -36,10 +36,20 @@ def parse_file_blocks(text: str) -> list[tuple[str, str]]:
     ]
 
 
-def _is_allowed(rel_path: str, allowed_dirs: list[str]) -> bool:
-    """Whether ``rel_path`` is inside (or equal to) one of ``allowed_dirs``."""
+def _is_allowed(
+    rel_path: str, allowed_dirs: list[str], recipe_dir: Path | None = None
+) -> bool:
+    """Whether ``rel_path`` resolves inside one of ``allowed_dirs``."""
     p = Path(rel_path)
-    return any(p == Path(d) or Path(d) in p.parents for d in allowed_dirs)
+    if p.is_absolute():
+        return False
+    root = (recipe_dir if recipe_dir is not None else Path(".")).resolve()
+    dest = (root / p).resolve()
+    for d in allowed_dirs:
+        allowed_root = (root / d).resolve()
+        if dest == allowed_root or dest.is_relative_to(allowed_root):
+            return True
+    return False
 
 
 def _read_files(recipe_dir: Path, allowed_dirs: list[str]) -> str:
@@ -96,7 +106,8 @@ def _fetch_doc_urls(urls: list[str], cache_dir: Path) -> str:
     cache_dir.mkdir(parents=True, exist_ok=True)
     parts: list[str] = []
     for url in urls:
-        safe_name = re.sub(r"[^\w.-]", "_", url.lstrip("https://"))[:80] + ".txt"
+        stripped_url = url.removeprefix("https://").removeprefix("http://")
+        safe_name = re.sub(r"[^\w.-]", "_", stripped_url)[:80] + ".txt"
         cache_path = cache_dir / safe_name
         if not cache_path.exists():
             content = _fetch_url(url)
@@ -367,18 +378,23 @@ class WriteFilesStage(BaseStage):
         skipped: list[str] = []
         backup_dir = iter_dir / "backup"
 
+        recipe_root = context.recipe_dir.resolve()
         for rel_path, content in file_blocks:
-            if not _is_allowed(rel_path, allowed_dirs):
+            if not _is_allowed(rel_path, allowed_dirs, recipe_dir=recipe_root):
                 skipped.append(rel_path)
                 continue
-            full_path = context.recipe_dir / rel_path
+            full_path = (recipe_root / rel_path).resolve()
+            if full_path.is_dir():
+                skipped.append(rel_path)
+                continue
+            normalized_rel = full_path.relative_to(recipe_root)
             full_path.parent.mkdir(parents=True, exist_ok=True)
             if full_path.exists():
-                backup_path = backup_dir / rel_path
+                backup_path = backup_dir / normalized_rel
                 backup_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(full_path, backup_path)
             full_path.write_text(content, encoding="utf-8")
-            written.append(rel_path)
+            written.append(str(normalized_rel))
 
         save_yaml(
             iter_dir / "result.yaml",

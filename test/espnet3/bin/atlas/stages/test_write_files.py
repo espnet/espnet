@@ -85,15 +85,27 @@ def test_parse_file_blocks_extracts_paths_and_contents_in_order():
     assert write_files.parse_file_blocks("no blocks") == []
 
 
-def test_is_allowed_accepts_only_paths_inside_allowed_dirs():
+def test_is_allowed_accepts_only_paths_inside_allowed_dirs(tmp_path):
     allowed = ["src", "tests/unit"]
-    assert write_files._is_allowed("src/m.py", allowed)
-    assert write_files._is_allowed("src/deep/m.py", allowed)
-    assert write_files._is_allowed("tests/unit/t.py", allowed)
-    assert write_files._is_allowed("src", allowed)
-    assert not write_files._is_allowed("other/m.py", allowed)
-    assert not write_files._is_allowed("srcx/m.py", allowed)
-    assert not write_files._is_allowed("tests/t.py", allowed)
+    assert write_files._is_allowed("src/m.py", allowed, recipe_dir=tmp_path)
+    assert write_files._is_allowed("src/deep/m.py", allowed, recipe_dir=tmp_path)
+    assert write_files._is_allowed("tests/unit/t.py", allowed, recipe_dir=tmp_path)
+    assert write_files._is_allowed("src", allowed, recipe_dir=tmp_path)
+    assert not write_files._is_allowed("other/m.py", allowed, recipe_dir=tmp_path)
+    assert not write_files._is_allowed("srcx/m.py", allowed, recipe_dir=tmp_path)
+    assert not write_files._is_allowed("tests/t.py", allowed, recipe_dir=tmp_path)
+    assert not write_files._is_allowed(
+        "src/../conf/training.yaml", allowed, recipe_dir=tmp_path
+    )
+    assert not write_files._is_allowed("/etc/passwd", allowed, recipe_dir=tmp_path)
+
+    (tmp_path / "src").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "src" / "escape").symlink_to(outside)
+    assert not write_files._is_allowed(
+        "src/escape/evil.py", allowed, recipe_dir=tmp_path
+    )
 
 
 def test_read_files_renders_blocks_and_skips_pycache_and_binary(tmp_path):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -76,6 +77,25 @@ def _collect_usage_objects(value: Any) -> list[dict[str, Any]]:
     return found
 
 
+def _copy_private_file(source: Path, destination: Path) -> None:
+    """Copy ``source`` to ``destination`` with owner-only (0600) permissions."""
+    try:
+        fd = os.open(
+            destination,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+    except FileExistsError:
+        return
+    try:
+        os.fchmod(fd, 0o600)
+        with source.open("rb") as src, os.fdopen(fd, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
+
 class CodexProvider(Provider):
     """Call ``codex exec`` and read its JSON-lines output."""
 
@@ -127,8 +147,14 @@ class CodexProvider(Provider):
         return Invocation(command, stdin=prompt)
 
     def build_env(self, recipe_dir: Path) -> dict[str, str]:
-        """Give Codex a workspace-local home while retaining user credentials."""
-        codex_home = recipe_dir / ".codex"
+        """Give Codex a private user-cache home while retaining user credentials."""
+        cache_root = Path(
+            os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")
+        )
+        recipe_hash = hashlib.sha256(
+            str(recipe_dir.resolve()).encode("utf-8")
+        ).hexdigest()[:16]
+        codex_home = cache_root / "espnet-atlas" / "codex" / recipe_hash
         paths = {
             "CODEX_HOME": codex_home,
             "HOME": codex_home / ".home",
@@ -137,13 +163,18 @@ class CodexProvider(Provider):
         }
         for path in paths.values():
             path.mkdir(parents=True, exist_ok=True)
+            os.chmod(path, 0o700)
 
         user_codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
         for name in ("auth.json", "config.toml", "installation_id", "version.json"):
             source = user_codex_home / name
             destination = codex_home / name
-            if source.is_file() and not destination.exists():
-                shutil.copyfile(source, destination)
+            if (
+                source.is_file()
+                and not destination.exists()
+                and source.resolve() != destination.resolve()
+            ):
+                _copy_private_file(source, destination)
         return {name: str(path) for name, path in paths.items()}
 
     def parse(self, stdout: str, output_path: Path) -> ParsedOutput:

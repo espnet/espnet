@@ -168,22 +168,33 @@ def test_collect_usage_objects_finds_nested_usage_and_token_fields():
     assert _collect_usage_objects("scalar") == []
 
 
-def test_build_env_creates_workspace_home_and_copies_credentials(tmp_path, monkeypatch):
-    """Copy auth files once into a recipe-local CODEX_HOME."""
+def test_build_env_creates_private_cache_home_and_copies_credentials(
+    tmp_path, monkeypatch
+):
+    """Copy auth files once into a 0700 user-cache CODEX_HOME with 0600 mode."""
+    import stat
+
     user_home = tmp_path / "user"
     user_home.mkdir()
     (user_home / "auth.json").write_text("secret")
+    cache_home = tmp_path / "xdg_cache"
     monkeypatch.setenv("CODEX_HOME", str(user_home))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache_home))
     recipe = tmp_path / "recipe"
     recipe.mkdir()
 
     env = _provider().build_env(recipe)
 
-    assert env["CODEX_HOME"] == str(recipe / ".codex")
-    assert (recipe / ".codex" / "auth.json").read_text() == "secret"
+    codex_home = Path(env["CODEX_HOME"])
+    assert codex_home.is_relative_to(cache_home / "espnet-atlas" / "codex")
+    assert not (recipe / ".codex").exists()
+    assert stat.S_IMODE(codex_home.stat().st_mode) == 0o700
+    auth_file = codex_home / "auth.json"
+    assert auth_file.read_text() == "secret"
+    assert stat.S_IMODE(auth_file.stat().st_mode) == 0o600
     (user_home / "auth.json").write_text("new")
     _provider().build_env(recipe)
-    assert (recipe / ".codex" / "auth.json").read_text() == "secret"
+    assert auth_file.read_text() == "secret"
 
 
 def test_parse_without_any_message_returns_empty_content(tmp_path):
