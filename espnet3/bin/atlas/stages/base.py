@@ -45,8 +45,11 @@ class BaseStage(ABC):
         success_path = marker_dir / ".stage_success.json"
         failure_path = marker_dir / ".stage_failure.json"
         started_path = marker_dir / ".stage_started.json"
-        if success_path.exists() and not bool(context.config.get("force", False)):
+        force = bool(context.config.get("force", False))
+        if success_path.exists() and not force:
             return StageResult.from_json(success_path.read_text(encoding="utf-8"))
+        if force and success_path.exists():
+            success_path.unlink()
         write_text_atomically(started_path, f'{{"started_at": "{get_utc_now()}"}}')
         if self.study_lock_name is None:
             result = self.run(context)

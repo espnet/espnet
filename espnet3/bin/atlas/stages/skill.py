@@ -93,7 +93,9 @@ class SkillStage(BaseStage):
                 "study_dir": str(context.study_dir),
                 "recipe_dir": str(context.recipe_dir),
                 "trial_dir": str(trial_dir),
-                "current_trial": json.dumps(asdict(trial), indent=2) if trial else "",
+                "current_trial": (
+                    json.dumps(asdict(trial), indent=2, default=str) if trial else ""
+                ),
                 "skill_context": json.dumps(node.skill_context, indent=2),
                 "code_edit_config": json.dumps(
                     to_plain_data(getattr(context.config.atlas, "code_edit", {})),

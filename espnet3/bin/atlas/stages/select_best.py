@@ -67,6 +67,7 @@ class SelectBestStage(BaseStage):
                         "decision": trial.decision or "",
                     }
                 )
+        best_config_path = context.study_dir / "best_config.yaml"
         if best is not None:
             save_yaml(
                 context.study_dir / "best_trial.yaml",
@@ -81,10 +82,14 @@ class SelectBestStage(BaseStage):
                 best.resolved_config_path is not None
                 and best.resolved_config_path.exists()
             ):
-                (context.study_dir / "best_config.yaml").write_text(
+                best_config_path.write_text(
                     best.resolved_config_path.read_text(encoding="utf-8"),
                     encoding="utf-8",
                 )
+            elif best_config_path.exists():
+                best_config_path.unlink()
+        elif best_config_path.exists():
+            best_config_path.unlink()
         return StageResult(
             status="success",
             message="Best trial selected",

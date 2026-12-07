@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,10 @@ def _extract_from_pattern(path: Path, pattern: str) -> float:
             file.
     """
     regex = re.compile(
-        re.escape(pattern).replace(r"\{value\}", r"(?P<value>[-+]?\d*\.?\d+)")
+        re.escape(pattern).replace(
+            r"\{value\}",
+            r"(?P<value>[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)(?![\d.eE])",
+        )
     )
     match = regex.search(path.read_text(encoding="utf-8", errors="replace"))
     if match is None:
@@ -115,14 +119,25 @@ def _extract_metrics(trial_dir: Path, extraction_rules) -> dict[str, Any]:
 
 
 def _resolve_primary_score(metrics: dict[str, Any], score_name: str) -> float:
-    """Return ``metrics[score_name]`` as a float.
+    """Return ``metrics[score_name]`` as a finite float.
 
     Raises:
-        AtlasError: If ``score_name`` was not extracted.
+        AtlasError: If ``score_name`` was not extracted, is not numeric, or
+            is NaN/Inf.
     """
     if score_name not in metrics:
         raise AtlasError(f"Score metric '{score_name}' was not extracted.")
-    return float(metrics[score_name])
+    try:
+        score = float(metrics[score_name])
+    except (TypeError, ValueError) as exc:
+        raise AtlasError(
+            f"Score metric '{score_name}' is not numeric: {metrics[score_name]!r}"
+        ) from exc
+    if not math.isfinite(score):
+        raise AtlasError(
+            f"Score metric '{score_name}' must be finite, got {metrics[score_name]!r}"
+        )
+    return score
 
 
 class CollectResultStage(BaseStage):

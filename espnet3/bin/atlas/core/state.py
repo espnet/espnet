@@ -52,6 +52,9 @@ class StateStore:
         path = self._get_table_path(table)
         if not path.exists():
             return []
+        file_size = path.stat().st_size
+        if file_size > csv.field_size_limit():
+            csv.field_size_limit(file_size)
         with path.open(newline="", encoding="utf-8") as f:
             return [
                 {key: json.loads(value) for key, value in row.items() if value != ""}

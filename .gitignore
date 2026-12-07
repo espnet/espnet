@@ -47,6 +47,10 @@ core
 !espnet3/bin/atlas/core/**
 espnet3/bin/atlas/core/**/__pycache__/
 espnet3/bin/atlas/core/**/*.pyc
+!test/espnet3/bin/atlas/core/
+!test/espnet3/bin/atlas/core/**
+test/espnet3/bin/atlas/core/**/__pycache__/
+test/espnet3/bin/atlas/core/**/*.pyc
 
 out/config.yaml
 hub/
