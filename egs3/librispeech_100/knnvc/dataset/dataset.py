@@ -1,4 +1,4 @@
-"""LibriSpeech 100h dataset for the kNN-VC recipe (three item kinds).
+"""LibriSpeech 100h dataset for the knnvc recipe (three item kinds).
 
 The same corpus index serves three stages, selected by ``kind``:
 
@@ -127,7 +127,7 @@ def _read_audio(path: Path) -> np.ndarray:
 
 
 class LibriSpeech100Dataset(BaseDataset):
-    """LibriSpeech dataset for the kNN-VC recipe.
+    """LibriSpeech dataset for the knnvc recipe.
 
     Args:
         split: LibriSpeech split directory name such as ``train-clean-100``.

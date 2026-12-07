@@ -25,7 +25,7 @@ import torch
 # ``resblocks`` are flattened identically in both (upsample-major order), and
 # every conv sits at index 1 of an ``(activation, conv)`` Sequential on the
 # espnet side, hence the inserted ``.1.``.
-_KNN_VC_KEY_RULES = (
+_KNNVC_KEY_RULES = (
     (re.compile(r"^lin_pre\.(.+)$"), r"input_projection.\1"),
     (re.compile(r"^conv_pre\.(.+)$"), r"hifigan.input_conv.\1"),
     (re.compile(r"^ups\.(\d+)\.(.+)$"), r"hifigan.upsamples.\1.1.\2"),
@@ -90,7 +90,7 @@ def load_state_dict_from_path_or_url(
         ) from err
 
 
-def _convert_knn_vc_generator_state_dict(
+def _convert_knnvc_generator_state_dict(
     state_dict: Mapping[str, torch.Tensor],
 ) -> Dict[str, torch.Tensor]:
     """Rename official kNN-VC generator keys to :class:`KNNVCGenerator` names.
@@ -111,12 +111,12 @@ def _convert_knn_vc_generator_state_dict(
 
     Examples:
         >>> official = torch.load("prematch_g_02500000.pt", map_location="cpu")
-        >>> converted = _convert_knn_vc_generator_state_dict(official["generator"])
+        >>> converted = _convert_knnvc_generator_state_dict(official["generator"])
         >>> generator.load_state_dict(converted)
     """
     converted: Dict[str, torch.Tensor] = {}
     for key, value in state_dict.items():
-        for pattern, replacement in _KNN_VC_KEY_RULES:
+        for pattern, replacement in _KNNVC_KEY_RULES:
             if pattern.match(key):
                 converted[pattern.sub(replacement, key)] = value
                 break
@@ -128,7 +128,7 @@ def _convert_knn_vc_generator_state_dict(
     return converted
 
 
-def _is_knn_vc_generator_state_dict(state_dict: Mapping[str, Any]) -> bool:
+def _is_knnvc_generator_state_dict(state_dict: Mapping[str, Any]) -> bool:
     """Return whether ``state_dict`` uses the official kNN-VC generator layout."""
     return any(key.startswith(("lin_pre.", "conv_pre.")) for key in state_dict)
 
@@ -144,7 +144,7 @@ def load_generator_state_dict(
 
     1. Official kNN-VC release files (``prematch_g_02500000.pt``,
        ``g_02500000.pt``): ``{"generator": <original HiFi-GAN state dict>}``. Keys are
-       converted with :func:`_convert_knn_vc_generator_state_dict`.
+       converted with :func:`_convert_knnvc_generator_state_dict`.
     2. Lightning checkpoints written by the ESPnet3 ``train`` stage
        (``exp/<tag>/*.ckpt``): ``{"state_dict": {"generator.*": ...,
        "discriminator.*": ...}, ...}``. Only ``generator.*`` is kept and the
@@ -172,13 +172,13 @@ def load_generator_state_dict(
 
     if "generator" in obj and isinstance(obj["generator"], Mapping):
         inner = obj["generator"]
-        if _is_knn_vc_generator_state_dict(inner):
-            return _convert_knn_vc_generator_state_dict(inner)
+        if _is_knnvc_generator_state_dict(inner):
+            return _convert_knnvc_generator_state_dict(inner)
         return dict(inner)
 
     state_dict = obj["state_dict"] if "state_dict" in obj else obj
-    if _is_knn_vc_generator_state_dict(state_dict):
-        return _convert_knn_vc_generator_state_dict(state_dict)
+    if _is_knnvc_generator_state_dict(state_dict):
+        return _convert_knnvc_generator_state_dict(state_dict)
 
     prefixed = {
         key[len(_GENERATOR_PREFIX) :]: value

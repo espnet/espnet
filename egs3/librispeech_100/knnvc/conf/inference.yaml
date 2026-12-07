@@ -1,5 +1,5 @@
 ##########################################################
-#        kNN-VC conversion with the trained vocoder      #
+#        knnvc conversion with the trained vocoder      #
 ##########################################################
 #   python run.py --stages infer \
 #       --training_config conf/training.yaml --inference_config conf/inference.yaml

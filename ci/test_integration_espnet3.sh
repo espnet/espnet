@@ -95,9 +95,9 @@ cd "${cwd}" || exit
 
 cd ./egs3/mini_an4/knnvc || exit
 gen_dummy_coverage
-echo "==== [ESPnet3] kNN-VC ===="
+echo "==== [ESPnet3] knnvc ===="
 source path.sh
-# The shipped kNN-VC recipe needs LibriSpeech and a 1.2 GB WavLM checkpoint, so
+# The shipped knnvc recipe needs LibriSpeech and a 1.2 GB WavLM checkpoint, so
 # this one stands a stub encoder (src/stub_encoder.py) and a tiny HiFi-GAN in
 # for them. Everything else is the real pipeline, and nothing is downloaded.
 ${python} run.py \

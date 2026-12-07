@@ -1,6 +1,6 @@
 # mini_an4 knnvc recipe
 
-A CI fixture for the ESPnet3 kNN-VC stages, not a voice-conversion system. It uses six AN4 utterances, a fixed random projection (`src/stub_encoder.py`) in place of WavLM-Large, and a tiny HiFi-GAN (16 channels, two upsampling stages) for a two-batch run on CPU. For a recipe intended to produce results, see [LibriSpeech 100h](../../librispeech_100/knnvc/README.md).
+A CI fixture for the ESPnet3 knnvc stages, not a voice-conversion system. It uses six AN4 utterances, a fixed random projection (`src/stub_encoder.py`) in place of WavLM-Large, and a tiny HiFi-GAN (16 channels, two upsampling stages) for a two-batch run on CPU. For a recipe intended to produce results, see [LibriSpeech 100h](../../librispeech_100/knnvc/README.md).
 
 ## Data Preparation
 
@@ -19,4 +19,4 @@ python run.py --stages create_dataset prepare_features train infer \
 
 The `measure` stage scores the converted WAVs with an ASR model that it downloads, so CI skips it.
 
-This two-batch vocoder behind a stub encoder checks that the kNN-VC pipeline runs. The converted audio is not a voice conversion, the scores are not meaningful, and no pretrained model is provided.
+This two-batch vocoder behind a stub encoder checks that the knnvc pipeline runs. The converted audio is not a voice conversion, the scores are not meaningful, and no pretrained model is provided.

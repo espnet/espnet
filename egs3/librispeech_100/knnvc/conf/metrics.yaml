@@ -1,5 +1,5 @@
 ##########################################################
-#         METRIC SCORING FOR THE kNN-VC RECIPE           #
+#         METRIC SCORING FOR THE knnvc RECIPE           #
 ##########################################################
 # Quick usage:
 #   python run.py --stages measure \

@@ -1,4 +1,4 @@
-# ESPnet3 kNN-VC template
+# ESPnet3 knnvc template
 
 ## Overview
 

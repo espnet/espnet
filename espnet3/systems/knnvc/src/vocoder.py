@@ -1,4 +1,4 @@
-"""HiFi-GAN vocoder on WavLM features: the trainable component of kNN-VC.
+"""HiFi-GAN vocoder on WavLM features: the trainable component of knnvc.
 
 kNN-VC keeps the encoder (WavLM) frozen and the converter (kNN) is
 non-parametric, so the vocoder is the only part that is trained. This module
@@ -71,7 +71,7 @@ def _apply_official_period_output_kernel(
 
 
 class KNNVCGenerator(torch.nn.Module):
-    """kNN-VC generator: linear feature projection + HiFi-GAN V1.
+    """knnvc generator: linear feature projection + HiFi-GAN V1.
 
     The official kNN-VC ``Generator`` differs from stock HiFi-GAN by one
     ``Linear(hubert_dim, hifi_dim)`` applied to the WavLM features before the
@@ -194,7 +194,7 @@ class LogMelSpectrogram(torch.nn.Module):
 
 
 class KNNVCVocoderModel(torch.nn.Module):
-    """HiFi-GAN generator + discriminator training model for kNN-VC.
+    """HiFi-GAN generator + discriminator training model for knnvc.
 
     Forward returns the **discriminator** :class:`OptimizationStep` first and
     the **generator** one second, which is the order ESPnet3 backwards and

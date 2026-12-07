@@ -1,5 +1,5 @@
 ##########################################################
-#           PUBLICATION SETTING (kNN-VC vocoder)         #
+#           PUBLICATION SETTING (knnvc vocoder)         #
 ##########################################################
 #   python run.py --stages pack_model \
 #       --training_config conf/training.yaml \

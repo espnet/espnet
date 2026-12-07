@@ -7,7 +7,7 @@
 # Based on fairseq code bases
 # https://github.com/pytorch/fairseq
 # --------------------------------------------------------
-"""Vendored WavLM model definition used by the kNN-VC voice conversion system.
+"""Vendored WavLM model definition used by the knnvc voice conversion system.
 
 Merged copy of ``wavlm/modules.py`` and ``wavlm/WavLM.py`` from the official
 kNN-VC repository (https://github.com/bshall/knn-vc), which itself carries

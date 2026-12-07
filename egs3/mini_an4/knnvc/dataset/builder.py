@@ -1,4 +1,4 @@
-"""Dataset builder for the mini_an4 kNN-VC recipe.
+"""Dataset builder for the mini_an4 knnvc recipe.
 
 The corpus ships with the repository as ``downloads.tar.gz`` (a symlink to the
 one in ``egs3/mini_an4/asr``), so ``create_dataset`` only has to extract it.

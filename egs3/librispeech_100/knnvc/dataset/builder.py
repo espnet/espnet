@@ -1,4 +1,4 @@
-"""LibriSpeech 100h dataset builder for the kNN-VC recipe.
+"""LibriSpeech 100h dataset builder for the knnvc recipe.
 
 Raw-passthrough builder: kNN-VC reads the original LibriSpeech directory
 layout directly (``train-clean-100`` for vocoder training, ``dev-clean`` for
@@ -116,7 +116,7 @@ def _missing_required_splits(source_root: Path) -> list[str]:
 
 
 class LibriSpeech100Builder(DatasetBuilder):
-    """Validate LibriSpeech source availability for the kNN-VC recipe.
+    """Validate LibriSpeech source availability for the knnvc recipe.
 
     ``is_built``/``build`` delegate to the source checks because the recipe
     has no build artifacts of its own; features come from ``prepare_features``.

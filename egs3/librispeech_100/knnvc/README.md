@@ -1,4 +1,4 @@
-# LibriSpeech 100h kNN-VC recipe
+# LibriSpeech 100h knnvc recipe
 
 This recipe is an **ESPnet3 integration of kNN-VC** ("Voice Conversion With
 Just Nearest Neighbors", Matthew Baas, Benjamin van Niekerk and Herman Kamper,

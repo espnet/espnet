@@ -1,4 +1,4 @@
-"""End-to-end kNN-VC inference model (WavLM encoder -> kNN -> HiFi-GAN)."""
+"""End-to-end knnvc inference model (WavLM encoder -> kNN -> HiFi-GAN)."""
 
 from __future__ import annotations
 

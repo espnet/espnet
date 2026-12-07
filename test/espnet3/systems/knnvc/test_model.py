@@ -1,4 +1,4 @@
-"""Tests for the kNN-VC inference model (with a stub encoder)."""
+"""Tests for the knnvc inference model (with a stub encoder)."""
 
 import numpy as np
 import pytest

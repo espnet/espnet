@@ -29,7 +29,7 @@ from espnet3.systems.knnvc.src.wavlm_encoder import WavLMEncoder
 #
 # Building a real WavLMEncoder needs the 1.2 GB WavLM-Large checkpoint, so the
 # forward path is covered by the integration script and by
-# `scripts/verify_knn_vc_port.py` (which compares features against the
+# `scripts/verify_knnvc_port.py` (which compares features against the
 # original kNN-VC implementation) rather than here.
 
 # A minimal WavLM config: two transformer layers is enough for the guards

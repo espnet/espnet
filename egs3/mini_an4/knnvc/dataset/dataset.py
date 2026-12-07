@@ -1,4 +1,4 @@
-"""Dataset for the mini_an4 kNN-VC recipe.
+"""Dataset for the mini_an4 knnvc recipe.
 
 The same three ``kind``s as ``egs3/librispeech_100/knnvc``, over the an4 audio
 that ships with the repository: ``audio`` for ``prepare_features``, ``vocoder``
@@ -75,7 +75,7 @@ def _read_audio(path: Path) -> np.ndarray:
 
 
 class MiniAn4KNNVCDataset(BaseDataset):
-    """an4 utterances served in the three kNN-VC stage views.
+    """an4 utterances served in the three knnvc stage views.
 
     Args:
         kind: ``"audio"``, ``"vocoder"`` or ``"conversion"``; the declared

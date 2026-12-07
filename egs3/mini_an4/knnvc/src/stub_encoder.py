@@ -1,6 +1,6 @@
 """Tiny stand-in for WavLM, so this recipe runs on CPU without a download.
 
-The real kNN-VC encoder is WavLM-Large: a 1.2 GB checkpoint and far too slow
+The real knnvc encoder is WavLM-Large: a 1.2 GB checkpoint and far too slow
 for the smoke recipe this corpus exists for. :class:`StubEncoder` has the same
 surface that :class:`~espnet3.systems.knnvc.system.KNNVCSystem` and
 :class:`~espnet3.systems.knnvc.src.model.KNNVCModel` require of an encoder --

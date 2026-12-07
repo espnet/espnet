@@ -1,5 +1,5 @@
 ##########################################################
-#          kNN-VC HiFi-GAN vocoder on LibriSpeech 100h   #
+#          knnvc HiFi-GAN vocoder on LibriSpeech 100h   #
 ##########################################################
 # Reproduces the "prematched" HiFi-GAN of "Voice Conversion With Just Nearest
 # Neighbors" (Baas et al., Interspeech 2023): WavLM-Large layer-6 features of

@@ -1,5 +1,5 @@
 ##########################################################
-#           kNN-VC smoke inference on mini_an4           #
+#           knnvc smoke inference on mini_an4           #
 ##########################################################
 #   python run.py --stages infer \
 #       --training_config conf/training.yaml \

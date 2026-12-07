@@ -1,1 +1,1 @@
-"""Recipe-local code for the mini_an4 kNN-VC recipe."""
+"""Recipe-local code for the mini_an4 knnvc recipe."""

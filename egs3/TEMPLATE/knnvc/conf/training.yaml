@@ -57,7 +57,7 @@ create_dataset:
 ##########################################################
 #                FEATURE PREPARATION SETTING             #
 ##########################################################
-# Consumed by `KNNVCSystem.prepare_features` (the kNN-VC "prematching" step).
+# Consumed by `KNNVCSystem.prepare_features` (the knnvc "prematching" step).
 # - `features_dir`: where `<feature_name>.npy` files and `feats.<name>.scp`
 #   manifests are written; point the vocoder dataset entries at the same path.
 # - `dataset`: list of dataset reference entries producing audio items. The

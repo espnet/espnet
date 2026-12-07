@@ -1,4 +1,4 @@
-"""Tiny HiFi-GAN hyperparameters shared by the kNN-VC unit tests."""
+"""Tiny HiFi-GAN hyperparameters shared by the knnvc unit tests."""
 
 TINY_GENERATOR = {
     "in_channels": 6,

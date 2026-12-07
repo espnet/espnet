@@ -33,7 +33,7 @@ from espnet3.components.metrics.versa import VersaMetric
 
 logger = logging.getLogger(__name__)
 
-# VERSA's UTMOS predictor, the one used throughout the kNN-VC recipe.
+# VERSA's UTMOS predictor, the one used throughout the knnvc recipe.
 _UTMOS_SCORE_CONFIG = [
     {
         "name": "pseudo_mos",

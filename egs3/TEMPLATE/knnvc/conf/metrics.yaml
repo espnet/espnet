@@ -6,7 +6,7 @@
 #       --training_config conf/training.yaml \
 #       --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
 #
-# Shared default merged under every kNN-VC recipe's metrics config. The
+# Shared default merged under every knnvc recipe's metrics config. The
 # `infer` stage writes `wav.scp` (the converted audio) per test set; the
 # source transcript a metric scores against is the test set's own `text`
 # column, read from the data as `dataset:text` and written to

@@ -1,4 +1,4 @@
-"""WavLM feature encoder for kNN-VC.
+"""WavLM feature encoder for knnvc.
 
 kNN-VC represents speech with the hidden states of one intermediate WavLM-Large
 layer (layer 6 in the paper); the same features are used as the kNN matching

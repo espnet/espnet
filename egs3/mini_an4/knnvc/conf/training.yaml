@@ -1,7 +1,7 @@
 ##########################################################
-#        kNN-VC smoke recipe on the mini_an4 corpus      #
+#        knnvc smoke recipe on the mini_an4 corpus      #
 ##########################################################
-# Exercises every kNN-VC stage on CPU in seconds, with no download. The
+# Exercises every knnvc stage on CPU in seconds, with no download. The
 # encoder is a stub standing in for WavLM (src/stub_encoder.py) and the
 # HiFi-GAN is deliberately tiny, so this recipe checks that the pipeline runs,
 # not that it converts voices. Use egs3/librispeech_100/knnvc for that.

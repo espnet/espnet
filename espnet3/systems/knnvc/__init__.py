@@ -1,4 +1,4 @@
-"""kNN-VC: WavLM encoder, kNN matcher, HiFi-GAN vocoder, inference model.
+"""knnvc: WavLM encoder, kNN matcher, HiFi-GAN vocoder, inference model.
 
 ESPnet3 integration of kNN-VC by Matthew Baas, Benjamin van Niekerk and Herman
 Kamper, "Voice Conversion With Just Nearest Neighbors", Interspeech 2023

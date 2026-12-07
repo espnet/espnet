@@ -1,4 +1,4 @@
-"""Tests for the LibriSpeech 100h kNN-VC recipe dataset and builder."""
+"""Tests for the LibriSpeech 100h knnvc recipe dataset and builder."""
 
 import numpy as np
 import pytest

@@ -1,4 +1,4 @@
-"""Tests for the kNN-VC HiFi-GAN training model."""
+"""Tests for the knnvc HiFi-GAN training model."""
 
 import torch
 

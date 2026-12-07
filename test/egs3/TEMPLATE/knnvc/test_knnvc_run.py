@@ -1,4 +1,4 @@
-"""The kNN-VC TEMPLATE: launcher stages and the shared default configs."""
+"""The knnvc TEMPLATE: launcher stages and the shared default configs."""
 
 from hydra.utils import instantiate
 from omegaconf import OmegaConf

@@ -259,7 +259,7 @@ cls = [
   "espnet-s3prl>=2026.5.14",  # fork of s3prl/s3prl
 ]
 
-# kNN-VC (espnet3/systems/knnvc, egs3/*/knnvc): training needs the `train`
+# knnvc (espnet3/systems/knnvc, egs3/*/knnvc): training needs the `train`
 # extra. `measure` and selecting checkpoints by UTMOS during training need
 # VERSA, which is not on PyPI and so cannot be declared here (PyPI rejects
 # direct references): install it with tools/installers/install_versa.sh, and

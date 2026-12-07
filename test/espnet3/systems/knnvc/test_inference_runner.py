@@ -1,4 +1,4 @@
-"""The kNN-VC runner behind the shared inference contract."""
+"""The knnvc runner behind the shared inference contract."""
 
 from pathlib import Path
 

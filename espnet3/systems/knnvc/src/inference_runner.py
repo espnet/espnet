@@ -1,4 +1,4 @@
-"""The kNN-VC inference runner: checked inputs in, converted waveform out."""
+"""The knnvc inference runner: checked inputs in, converted waveform out."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ class KNNVCInferenceRunner(InferenceRunner):
         >>> runner_cls = KNNVCInferenceRunner
         >>> runner_cls.prepare_model_inputs({"speech": [audio_a, audio_b]})
         Traceback (most recent call last):
-        ValueError: kNN-VC converts one pair per call ...
+        ValueError: knnvc converts one pair per call ...
     """
 
     @staticmethod
@@ -48,7 +48,7 @@ class KNNVCInferenceRunner(InferenceRunner):
         """
         if isinstance(inputs.get("speech"), list):
             raise ValueError(
-                "kNN-VC converts one pair per call, as reference sets differ in "
+                "knnvc converts one pair per call, as reference sets differ in "
                 "size; set `batch_size: null` in the inference config"
             )
         prepared = dict(inputs)

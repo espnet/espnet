@@ -5,7 +5,7 @@
 #   python run.py --stages infer \
 #       --training_config conf/training.yaml --inference_config conf/inference.yaml
 #
-# Shared default merged under every kNN-VC recipe's inference config. Each
+# Shared default merged under every knnvc recipe's inference config. Each
 # test entry yields conversion pairs (the recipe dataset's `kind: conversion`
 # view). `KNNVCInferenceRunner` hands the checked item fields to the model and
 # names its converted waveform `wav`; the contract below checks it and the
@@ -34,7 +34,7 @@ parallel:
   env: local
   n_workers: 1
 
-# The inference model. kNN-VC builds its frozen encoder from
+# The inference model. knnvc builds its frozen encoder from
 # `wavlm_checkpoint`/`wavlm_layer` above; add an `encoder:` block with a
 # `_target_` to run on a different self-supervised encoder, which must be the
 # same one the vocoder was trained on. A recipe adds `vocoder_checkpoint` and
@@ -82,7 +82,7 @@ batch_size:
 # `speech` is one 16 kHz mono utterance: a known rate is resampled, a bare
 # array is taken to be at 16 kHz, stereo is refused. `reference_speech` is a
 # non-empty *list* of such utterances (the built-in
-# `reference_audio` kind): kNN-VC trims and encodes each one on its
+# `reference_audio` kind): knnvc trims and encodes each one on its
 # own, so they are not concatenated into one `audio` field. The model
 # returns a bare array, which `wav` turns into 16 kHz mono audio.
 contract:
