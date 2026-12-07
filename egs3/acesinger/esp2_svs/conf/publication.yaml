@@ -12,7 +12,6 @@
 
 pack_model:
   include:
-    - ${recipe_dir}/src
     - ${recipe_dir}/dataset
     - ${data_dir}/token_list/phn_none/tokens.txt
   # The bundle keeps config.yaml, the averaged checkpoint and the feature

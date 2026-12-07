@@ -19,7 +19,6 @@
 #   python run.py --stages collect_stats train \
 #       --training_config conf/tuning/train_visinger2.yaml
 
-task: espnet2.tasks.gan_svs.GANSVSTask
 num_device: 4
 
 ##########################################################
@@ -73,8 +72,6 @@ dataset:
         manifest_path: ${remove_long_short.save_path}/valid.tsv
         collect_feats_dir: ${stats_dir}/valid/collect_feats
   preprocessor:
-    _target_: espnet2.train.preprocessor.SVSPreprocessor
-    token_type: phn
     token_list: ${create_token_list.save_path}/${create_token_list.filename}
     fs: 44100
     hop_length: 512
@@ -254,7 +251,6 @@ model:
 ##########################################################
 # AdamW and ExponentialLR for both networks come from the template, as in
 # egs2/acesinger/svs1/conf/tuning/train_visinger2.yaml.
-generator_first: true
 
 # [DEVIATION] egs2 decodes the last epoch; the template keeps the 5 best
 # checkpoints by validation generator loss and decodes their average.
@@ -307,6 +303,8 @@ trainer:
   check_val_every_n_epoch: 1
   log_every_n_steps: 50
   strategy: ddp_find_unused_parameters_true
+  gan:
+    generator_first: true
   logger:
     - _target_: lightning.pytorch.loggers.TensorBoardLogger
       save_dir: ${exp_dir}/tensorboard

@@ -13,8 +13,8 @@
 ##########################################################
 #                   DATASET DEFINITION                   #
 ##########################################################
-# The score and the singer id are the model inputs; the waveform is only
-# used as the reference for the measure stage.
+# The label, the score and the singer id are the model inputs; the recorded
+# singing (`wav_path`) is the reference of the measure stage.
 dataset:
   test:
     - name: test
@@ -27,21 +27,7 @@ dataset:
 ##########################################################
 # Decoding settings follow egs2/acesinger/svs1/conf/tuning/decode_vits.yaml.
 model:
-  _target_: espnet2.bin.svs_inference.SingingGenerate
-  train_config: ${exp_dir}/config.yaml
   model_file: ${exp_dir}/valid.generator.loss.ave_5best.pth
-  svs_task: gan_svs
   noise_scale: 0.667
   noise_scale_dur: 0.8
   use_teacher_forcing: false
-  device: cuda
-
-##########################################################
-#                 INPUT / OUTPUT SETTING                 #
-##########################################################
-input_key: [text, sids]
-output_fn: src.inference.build_output
-output_artifacts:
-  wav:
-    type: wav
-    sample_rate: 44100

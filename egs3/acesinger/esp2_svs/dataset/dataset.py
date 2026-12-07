@@ -9,11 +9,14 @@ from typing import Any
 
 import numpy as np
 import soundfile as sf
-from torch.utils.data import Dataset as TorchDataset
 
+import espnet3.systems.esp2_svs.src.contracts  # noqa: F401  (registers svs_* kinds)
+from egs3.acesinger.esp2_svs.dataset.builder import (
+    manifest_path as default_manifest_path,
+)
 from espnet2.fileio.npy_scp import NpyScpReader
-
-from .builder import manifest_path as default_manifest_path
+from espnet3.components.data.base_dataset import BaseDataset
+from espnet3.contract import Field
 
 logger = logging.getLogger(__name__)
 
@@ -61,14 +64,18 @@ def parse_score(score: str) -> tuple[int, list[list[Any]]]:
     return score_dict["tempo"], score_dict["note"]
 
 
-class ACEOpencpopDataset(TorchDataset):
+class ACEOpencpopDataset(BaseDataset):
     """ACE-Opencpop dataset returning the inputs of ``GANSVSTask``.
 
     Each sample carries the fields that ``SVSPreprocessor`` turns into model
     inputs: ``text`` (phonemes), ``singing`` (waveform), ``label`` (phoneme
-    timing), ``score`` (music score) and ``sids`` (singer id). Once
-    ``collect_stats`` has dumped them to ``collect_feats_dir``, ``feats`` and
-    ``pitch`` are added too, as ``--write_collected_feats true`` does in egs2.
+    timing, ``svs_label``), ``score`` (music score, ``svs_score``) and
+    ``sids`` (singer id). Once ``collect_stats`` has dumped them to
+    ``collect_feats_dir``, ``feats`` and ``pitch`` are added too, as
+    ``--write_collected_feats true`` does in egs2. In ``inference`` mode the
+    sample also carries ``utt_id``, which heads every inference output, and
+    ``wav_path``, the recording the ``measure`` stage scores against
+    (``dataset:wav_path`` in ``conf/metrics.yaml``).
 
     Example:
         Declared in the training config through ``DataOrganizer``:
@@ -82,6 +89,16 @@ class ACEOpencpopDataset(TorchDataset):
                     manifest_path: ${remove_long_short.save_path}/train.tsv
                     collect_feats_dir: ${stats_dir}/train/collect_feats
     """
+
+    fields = (
+        Field("text", "text"),
+        Field("label", "svs_label"),
+        Field("score", "svs_score"),
+        Field("sids", "number"),
+        Field("singing", "audio"),
+        Field("utt_id", "text", optional=True),
+        Field("wav_path", "text", optional=True),
+    )
 
     def __init__(
         self,
@@ -98,8 +115,8 @@ class ACEOpencpopDataset(TorchDataset):
             manifest_path: Manifest to read instead, such as a filtered one.
             collect_feats_dir: Directory of the features dumped by
                 ``collect_stats``. Not used until they exist.
-            inference: Return the inputs of ``SingingGenerate`` instead, plus
-                ``utt_id``, ``wav_path`` and ``raw_text`` for the infer stage.
+            inference: Add ``utt_id`` and ``wav_path`` to each sample, for
+                the infer and measure stages.
 
         Raises:
             ValueError: If *split* is unknown and no *manifest_path* is given.
@@ -126,6 +143,10 @@ class ACEOpencpopDataset(TorchDataset):
             if feats_scp.is_file() and pitch_scp.is_file():
                 self.feats_reader = NpyScpReader(feats_scp)
                 self.pitch_reader = NpyScpReader(pitch_scp)
+                self.fields = self.fields + (
+                    Field("feats", "svs_feats"),
+                    Field("pitch", "svs_feats"),
+                )
             else:
                 logger.warning(
                     "%s has no collected features; fbank and pitch will be "
@@ -141,25 +162,19 @@ class ACEOpencpopDataset(TorchDataset):
         """Return the sample of the ``idx``-th utterance."""
         idx = int(idx)
         utt_id, wav_path, text, singer, label, score = self.rows[idx]
-        sids = np.array([int(singer)], dtype=np.int64)
-
-        if self.inference:
-            return {
-                "text": {"label": parse_label(label), "score": parse_score(score)},
-                "sids": sids,
-                "utt_id": utt_id,
-                "wav_path": wav_path,
-                "raw_text": text,
-            }
-
         singing, _ = sf.read(wav_path, dtype="float32")
         sample = {
             "text": text,
             "label": parse_label(label),
             "score": parse_score(score),
-            "sids": sids,
+            "sids": int(singer),
             "singing": singing,
         }
+        if self.inference:
+            sample["utt_id"] = utt_id
+            sample["wav_path"] = wav_path
+            return sample
+
         if self.feats_reader is not None:
             # collect_stats keys its dumps by the dataset index (see
             # espnet3.components.data.collect_stats.collect_stats_batch), so

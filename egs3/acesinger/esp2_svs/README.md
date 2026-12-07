@@ -63,11 +63,15 @@ from espnet3.publication import InferenceModel
 model = InferenceModel.from_pretrained(
     "jjiang4/acesinger_svs_train_visinger2", trust_user_code=True
 )
-# One item of the recipe dataset built with `inference: true`: the music
-# score under "text" and the singer id "sids".
-sample = Dataset(split="test", inference=True)[0]
-wav = model(sample)["wav"]  # 44.1 kHz
+# The phoneme label, the music score and the singer id of one test item.
+item = Dataset(split="test", inference=True)[0]
+sample = {"label": item["label"], "score": item["score"], "sids": item["sids"]}
+wav = model(sample)["wav"]
 ```
+
+`trust_user_code=True` is needed because the bundle's inference config
+imports `espnet3.systems.esp2_svs.src.contracts`, which registers the label
+and score kinds. The output `wav` is an `Audio` at 44.1 kHz.
 
 ## Differences from the egs2 recipe
 

@@ -1,1 +1,1 @@
-"""SVS metric implementations for inference and evaluation."""
+"""Metrics of the SVS system."""

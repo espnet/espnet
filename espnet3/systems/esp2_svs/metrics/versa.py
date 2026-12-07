@@ -1,211 +1,183 @@
-"""VERSA metrics for synthesized singing."""
+"""VERSA metric that scores a test set with several VERSA processes."""
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import subprocess
-import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Sequence
 
-import numpy as np
-import yaml
-from omegaconf import OmegaConf
-
-try:
-    import versa
-except ImportError:
-    versa = None
-
-from espnet3.components.metrics.base_metric import BaseMetric
+from espnet3.components.metrics.versa import _VERSA_FAILURE_MARKERS, VersaMetric
 
 logger = logging.getLogger(__name__)
 
 
-class VersaMetric(BaseMetric):
-    """Score ``infer`` outputs with VERSA.
+def _option_index(cmd: List[str], option: str) -> int:
+    """Return the index of the value of ``option`` in the scorer command."""
+    return cmd.index(option) + 1
 
-    Runs ``versa.bin.scorer`` (https://github.com/wavlab-speech/versa) on the
-    synthesized waveforms and returns the average of every numeric score it
-    reports. As in ``egs2/TEMPLATE/svs1/svs.sh``, the wav SCP is split into
-    ``nj`` shards scored by separate jobs; with ``use_gpu``, job ``i`` runs on
-    GPU ``i % num_gpus``. Per-utterance scores and job logs are written to
-    ``<output_dir>/<test_name>/versa/``.
+
+class ShardedVersaMetric(VersaMetric):
+    """Shared :class:`VersaMetric` that splits the scoring over ``nj`` processes.
+
+    The SVS metrics are slow: ``mcd_f0`` with DTW takes about five seconds
+    per utterance at 44.1 kHz, so a single VERSA process needs hours for a
+    test set of a few thousand utterances. VERSA's own ``--num_workers`` is
+    CPU-only, and with SingMOS loaded it hangs. As in
+    ``egs2/TEMPLATE/svs1/svs.sh``, the utterances are instead split into
+    ``nj`` shards, each scored by its own ``versa.bin.scorer`` process
+    (``--rank`` picks its GPU), and the per-utterance records are joined
+    into the one result file the shared metric aggregates. The first
+    utterance is scored alone before the shards start, so the models are
+    downloaded once rather than by every process at the same time. Everything
+    else, the declared inputs and outputs, ``update``/``compute``, the
+    averages and the check that every configured metric produced a score, is
+    the shared metric's. Each shard's output goes to ``versa.<shard>.log``
+    next to the result file.
 
     Example:
-        The default of ``egs3/TEMPLATE/esp2_svs/conf/metrics.yaml``:
+        Declared in a recipe's ``conf/metrics.yaml``:
 
         .. code-block:: yaml
 
             metrics:
               - metric:
-                  _target_: espnet3.systems.esp2_svs.metrics.versa.VersaMetric
+                  _target_: espnet3.systems.esp2_svs.metrics.versa.ShardedVersaMetric
                   score_config:
                     - name: mcd_f0
                       f0min: 40
                       f0max: 800
                       dtw: true
-                    - name: pseudo_mos
-                      predictor_types: [singmos]
+                  outputs: [mcd, f0rmse, f0corr]
+                  nj: 32
                 inputs:
                   wav: wav
-                  ref: ref
+                  ref: dataset:wav_path
     """
 
     def __init__(
         self,
-        score_config: List[dict],
+        score_config,
+        outputs: Sequence[str],
         wav_key: str = "wav",
-        ref_key: Optional[str] = "ref",
-        text_key: Optional[str] = None,
+        ref_key: str = "ref",
+        text_key: str | None = None,
+        use_gpu: bool = True,
+        io: str = "soundfile",
         nj: int = 1,
-        use_gpu: bool = False,
     ) -> None:
-        """Initialize the VERSA metric.
+        """Store the shared metric's settings and the number of processes.
 
         Args:
-            score_config: VERSA metric definitions, as in a VERSA config file.
-            wav_key: Input alias of the synthesized wav SCP.
-            ref_key: Input alias of the reference wav SCP, or ``None`` when no
-                metric needs a reference.
-            text_key: Input alias of a transcript SCP, or ``None`` when no
-                metric needs text.
-            nj: Number of scoring jobs.
-            use_gpu: Run the jobs on GPU.
-        """
-        if OmegaConf.is_config(score_config):
-            score_config = OmegaConf.to_container(score_config, resolve=True)
-        self.score_config = score_config
-        self.wav_key = wav_key
-        self.ref_key = ref_key
-        self.text_key = text_key
-        self.nj = nj
-        self.use_gpu = use_gpu
-
-    def _ensure_versa(self) -> None:
-        """Raise an error if VERSA is not installed.
+            score_config: As in :class:`VersaMetric`.
+            outputs: As in :class:`VersaMetric`.
+            wav_key: As in :class:`VersaMetric`.
+            ref_key: As in :class:`VersaMetric`.
+            text_key: As in :class:`VersaMetric`.
+            use_gpu: As in :class:`VersaMetric`. Shard ``i`` runs on GPU
+                ``i % <number of GPUs>``.
+            io: As in :class:`VersaMetric`.
+            nj: Number of VERSA processes. ``1`` runs the shared metric's
+                single process.
 
         Raises:
-            RuntimeError: If ``versa`` is not installed.
+            ValueError: If ``nj`` is below 1.
         """
-        if versa is None:
-            raise RuntimeError(
-                "VERSA is required to compute VersaMetric. "
-                "Please install it with `cd tools && make versa.done`."
-            )
+        if nj < 1:
+            raise ValueError(f"nj must be at least 1, got {nj}")
+        super().__init__(
+            score_config=score_config,
+            outputs=outputs,
+            wav_key=wav_key,
+            ref_key=ref_key,
+            text_key=text_key,
+            use_gpu=use_gpu,
+            io=io,
+        )
+        self.nj = nj
 
-    def __call__(
-        self, data: Dict[str, Path], test_name: str, output_dir: Path
-    ) -> Dict[str, float]:
-        """Score one test set and return the average of each VERSA score.
+    def _run_scorer(self, cmd: List[str]) -> List[str]:
+        """Run the scorer command over ``nj`` shards and join their records.
 
         Args:
-            data: Mapping of input aliases to the SCP files written by
-                ``infer``.
-            test_name: Test set name.
-            output_dir: Inference directory. Results are written to
-                ``<output_dir>/<test_name>/versa/``.
+            cmd: The single-process command :meth:`VersaMetric.compute`
+                built; its ``--pred`` SCP is split into shards.
 
         Returns:
-            The average of every numeric field VERSA reports, e.g. ``mcd``,
-            ``f0rmse``, ``f0corr`` and ``singmos``.
+            The output lines that reported a failed metric, in order.
 
         Raises:
-            RuntimeError: If VERSA is not installed, a job fails or no
-                utterance is scored.
+            subprocess.CalledProcessError: If a shard's scorer exits non-zero.
         """
-        self._ensure_versa()
-        # VERSA saves the models it downloads in its working directory, so the
-        # jobs run in eval_dir and every path they get is absolute.
-        eval_dir = (Path(output_dir) / test_name / "versa").resolve()
-        eval_dir.mkdir(parents=True, exist_ok=True)
-        options = self._write_shared_inputs(data, eval_dir)
+        if self.nj == 1:
+            return VersaMetric._run_scorer(cmd)
 
-        utterances = self._read_wav_scp(data, self.wav_key)
-        nj = min(self.nj, len(utterances))
-        if nj > 1:
-            # Score one utterance first, so that the models are downloaded
-            # once instead of by every job at the same time.
-            self._run_jobs(eval_dir, {"warmup": utterances[:1]}, options)
+        pred_path = Path(cmd[_option_index(cmd, "--pred")])
+        result_file = Path(cmd[_option_index(cmd, "--output_file")])
+        with pred_path.open(encoding="utf-8") as f:
+            lines = [line for line in f if line.strip()]
 
-        shards = {}
-        for rank in range(nj):
-            shards[str(rank)] = utterances[rank::nj]
-        logger.info("VERSA: %d utterances, %d job(s)", len(utterances), nj)
-        self._run_jobs(eval_dir, shards, options)
+        rest = lines[1:]
+        shards = [lines[:1]]
+        for rank in range(min(self.nj, len(rest))):
+            shards.append(rest[rank :: self.nj])
+        logger.info("VERSA: %d utterances, %d process(es)", len(lines), len(shards) - 1)
 
-        scores = []
-        for name in shards:
-            with open(eval_dir / f"result.{name}.jsonl", encoding="utf-8") as f:
-                for line in f:
-                    if line.strip():
-                        scores.append(json.loads(line))
-        if len(scores) == 0:
-            raise RuntimeError(f"VERSA scored no utterance for {test_name}")
+        failures = self._run_shards(cmd, [0], shards)
+        failures += self._run_shards(cmd, list(range(1, len(shards))), shards)
 
-        averages = {}
-        for key, value in scores[0].items():
-            if isinstance(value, (int, float)):
-                values = [score[key] for score in scores]
-                averages[key] = float(np.nanmean(values))
-        return averages
-
-    def _read_wav_scp(self, data: Dict[str, Path], key: str) -> List[str]:
-        """Read the wav SCP ``data[key]`` as lines with absolute wav paths."""
-        lines = []
-        for utt_id, row in self.iter_inputs(data, key):
-            lines.append(f"{utt_id} {Path(row[key]).resolve()}\n")
-        return lines
-
-    def _write_shared_inputs(self, data: Dict[str, Path], eval_dir: Path) -> List[str]:
-        """Write the inputs every job reads and return their scorer options."""
-        config_path = eval_dir / "score_config.yaml"
-        with open(config_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(self.score_config, f)
-        options = ["--score_config", str(config_path), "--io", "soundfile"]
-
-        if self.ref_key is not None:
-            gt_path = eval_dir / "gt.scp"
-            with open(gt_path, "w", encoding="utf-8") as f:
-                f.writelines(self._read_wav_scp(data, self.ref_key))
-            options += ["--gt", str(gt_path)]
-        if self.text_key is not None:
-            options += ["--text", str(Path(data[self.text_key]).resolve())]
-        if self.use_gpu:
-            options.append("--use_gpu")
-        return options
+        with result_file.open("w", encoding="utf-8") as joined:
+            for index in range(len(shards)):
+                shard_file = self._shard_path(result_file, index)
+                joined.write(shard_file.read_text(encoding="utf-8"))
+        return failures
 
     @staticmethod
-    def _run_jobs(
-        eval_dir: Path, shards: Dict[str, List[str]], options: List[str]
-    ) -> None:
-        """Score each shard with its own ``versa.bin.scorer`` process."""
-        processes = {}
-        for rank, (name, lines) in enumerate(shards.items()):
-            pred_path = eval_dir / f"pred.{name}.scp"
-            with open(pred_path, "w", encoding="utf-8") as f:
-                f.writelines(lines)
-            command = [sys.executable, "-m", "versa.bin.scorer"]
-            command += ["--pred", str(pred_path), "--rank", str(rank)]
-            command += ["--output_file", f"result.{name}.jsonl"] + options
-            with open(eval_dir / f"versa.{name}.log", "w") as log:
-                processes[name] = subprocess.Popen(
-                    command,
-                    cwd=eval_dir,
+    def _shard_path(path: Path, index: int) -> Path:
+        """Return ``<dir>/<stem>.<index><suffix>``, the shard's copy of ``path``."""
+        return path.with_name(f"{path.stem}.{index}{path.suffix}")
+
+    def _run_shards(
+        self, cmd: List[str], indices: List[int], shards: List[List[str]]
+    ) -> List[str]:
+        """Score the shards ``indices`` in parallel and return their failure lines."""
+        pred_index = _option_index(cmd, "--pred")
+        result_index = _option_index(cmd, "--output_file")
+        pred_path = Path(cmd[pred_index])
+        result_file = Path(cmd[result_index])
+
+        processes = []
+        for index in indices:
+            shard_pred = self._shard_path(pred_path, index)
+            with shard_pred.open("w", encoding="utf-8") as f:
+                f.writelines(shards[index])
+            shard_cmd = list(cmd)
+            shard_cmd[pred_index] = str(shard_pred)
+            shard_cmd[result_index] = str(self._shard_path(result_file, index))
+            shard_cmd += ["--rank", str(index)]
+            log_path = result_file.parent / f"versa.{index}.log"
+            with log_path.open("w", encoding="utf-8") as log:
+                process = subprocess.Popen(
+                    shard_cmd,
                     stdout=log,
                     stderr=subprocess.STDOUT,
-                    # One thread per job: the jobs share the CPUs.
+                    # One thread per process: the shards share the CPUs.
                     env={**os.environ, "OMP_NUM_THREADS": "1"},
                 )
+            processes.append((index, process, log_path))
 
-        failed = []
-        for name, process in processes.items():
-            if process.wait() != 0:
-                failed.append(name)
-        if failed:
-            raise RuntimeError(
-                f"VERSA failed on shard(s) {', '.join(failed)}; "
-                f"see {eval_dir}/versa.*.log"
-            )
+        # Wait for every shard before raising, so none is left running.
+        for index, process, log_path in processes:
+            process.wait()
+        for index, process, log_path in processes:
+            if process.returncode != 0:
+                raise subprocess.CalledProcessError(process.returncode, process.args)
+
+        failures: List[str] = []
+        for index, process, log_path in processes:
+            with log_path.open(encoding="utf-8") as log:
+                for line in log:
+                    if any(marker in line for marker in _VERSA_FAILURE_MARKERS):
+                        failures.append(line.strip())
+        return failures

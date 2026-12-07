@@ -31,10 +31,10 @@ ${model_detail_section}
 ```python
 from espnet3.publication import InferenceModel
 
-${usage_load_call}
-# `sample` is one item of the recipe dataset built with `inference: true`:
-# the music score under "text" ({"label": (times, phones), "score": (tempo,
-# notes)}) plus the singer id "sids". `result["wav"]` is the waveform.
+model = InferenceModel.from_pretrained(${usage_model_args})
+# `sample` holds the phoneme label "label" ((times, phones)), the music score
+# "score" ((tempo, notes)) and the singer id "sids", as an item of the recipe
+# dataset does. `result["wav"]` is the synthesized waveform.
 result = model(sample)
 ```
 

@@ -15,9 +15,11 @@ dataset:
 
 # VERSA's SVS metrics: MCD, F0 RMSE (Hz) and F0 correlation from `mcd_f0`, and
 # SingMOS. See https://github.com/wavlab-speech/versa/blob/main/egs/demo/svs.yaml
+# `outputs` are the scores these promise; `measure` fails if VERSA drops one.
+# `nj` VERSA processes share the test set.
 metrics:
   - metric:
-      _target_: espnet3.systems.esp2_svs.metrics.versa.VersaMetric
+      _target_: espnet3.systems.esp2_svs.metrics.versa.ShardedVersaMetric
       score_config:
         - name: mcd_f0
           f0min: 40
@@ -25,6 +27,15 @@ metrics:
           dtw: true
         - name: pseudo_mos
           predictor_types: [singmos]
+      outputs:
+        - mcd
+        - f0rmse
+        - f0corr
+        - singmos
+      wav_key: wav
+      ref_key: ref
+      use_gpu: true
+      nj: 1
     inputs:
-      wav: wav
-      ref: ref
+      wav: wav               # the model's output -> <test_name>/wav.scp
+      ref: dataset:wav_path  # the recorded singing, a column of the test set
