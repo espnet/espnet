@@ -124,7 +124,7 @@ tokenizer:
       - corpus: librispeech
         split: train
   nlsyms:
-    _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.nlsyms
+    _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.list_nlsyms
   sample_size: null
   sample_seed: 0
   # Unless this is set the unigram trainer indexes its suffix array with a
@@ -164,10 +164,10 @@ dataloader:
     pin_memory: true
     prefetch_factor: 2
 
-# Governs every run_parallel call site and overrides the per-corpus `workers`
-# in the sub-dataset configs. One local worker by default; scale up with
+# espnet3's parallel stages, such as collect_stats, run on this block. One
+# local worker by default; scale up with
 #   OWSM_PARALLEL_WORKERS=128                            (one CPU node)
-#   OWSM_PARALLEL_ENV=slurm OWSM_PARALLEL_WORKERS=64     (create_dataset)
+#   OWSM_PARALLEL_ENV=slurm OWSM_PARALLEL_WORKERS=64     (a Slurm cluster)
 # A Slurm cluster takes its account, partition and walltime from the dask
 # config (DASK_CONFIG), not from here, because they are machine-local.
 parallel:

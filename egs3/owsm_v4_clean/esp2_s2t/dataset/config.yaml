@@ -1,4 +1,4 @@
-# Settings every OWSM sub-dataset shares. sub_dataset_config merges each
+# Settings every OWSM sub-dataset shares. load_sub_dataset_config merges each
 # sub-dataset's own config.yaml over this file, so a sub-dataset overrides
 # any of them by setting it again.
 

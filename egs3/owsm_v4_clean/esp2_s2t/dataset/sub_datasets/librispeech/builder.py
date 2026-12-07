@@ -16,14 +16,14 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 from egs3.owsm_v4_clean.esp2_s2t.dataset.builder import BaseOWSMBuilder
-from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
+from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import load_sub_dataset_config
+from egs3.owsm_v4_clean.esp2_s2t.dataset.utterances import (
     Utterance,
     generate_long_utterances,
-    sub_dataset_config,
 )
 from espnet3.utils.download_utils import download_url, extract_targz
 
-_CONFIG = sub_dataset_config(__name__)
+_CONFIG = load_sub_dataset_config(__name__)
 _BUILDER = _CONFIG["builder"]
 
 LANG = str(_CONFIG["dataset"]["lang"])

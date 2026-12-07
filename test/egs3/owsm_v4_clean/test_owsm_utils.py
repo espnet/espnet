@@ -7,12 +7,13 @@ side surfaces instead of the two silently diverging.
 
 This is the one part of the recipe where a regression would be invisible
 downstream: every other step is caught by the dump comparison, but a rounding
-change in ``time2token`` produces plausible-looking wrong data.
+change in ``format_time_token`` produces plausible-looking wrong data.
 """
 
 from __future__ import annotations
 
 import ast
+import importlib
 import importlib.util
 import random
 import sys
@@ -75,6 +76,11 @@ def _load(path: Path, name: str):
 @pytest.fixture(scope="module")
 def ours():
     return _load(RECIPE_DIR / "dataset" / "utils.py", "_owsm_ours")
+
+
+@pytest.fixture(scope="module")
+def packing():
+    return importlib.import_module("egs3.owsm_v4_clean.esp2_s2t.dataset.utterances")
 
 
 @pytest.fixture(scope="module")
@@ -143,14 +149,14 @@ def test_language_keys_and_order_match(ours, egs2):
     assert set(ours.LANGUAGES) == set(ours.TO_ISO_LANGUAGE_CODE)
 
 
-def test_time2token_matches_over_a_dense_grid(ours, egs2):
+def test_format_time_token_matches_over_a_dense_grid(packing, egs2):
     for step in range(0, 30_001):
         value = step * 0.001
-        assert ours.time2token(value) == egs2.time2token(value), value
+        assert packing.format_time_token(value) == egs2.time2token(value), value
 
 
 def test_nlsyms_iso_layout(ours):
-    symbols = ours.nlsyms()
+    symbols = ours.list_nlsyms()
     assert len(symbols) == 1681
     assert symbols[:2] == [ours.SYMBOL_NA, ours.SYMBOL_NOSPEECH]
     assert symbols[2] == "<abk>"
@@ -160,22 +166,24 @@ def test_nlsyms_iso_layout(ours):
 
 
 def test_lang_and_task_tokens_use_iso639_3(ours):
-    assert ours.lang_token("en") == "<eng>"
-    assert ours.task_token("asr") == "<asr>"
-    assert ours.task_token("st", "de") == "<st_deu>"
+    assert ours.format_lang_token("en") == "<eng>"
+    assert ours.format_task_token("asr") == "<asr>"
+    assert ours.format_task_token("st", "de") == "<st_deu>"
 
 
 def test_unknown_language_is_rejected(ours):
     with pytest.raises(ValueError):
-        ours.lang_token("qq")
+        ours.format_lang_token("qq")
 
 
-def test_packing_matches_including_dropped_segments(ours, egs2):
+def test_packing_matches_including_dropped_segments(ours, packing, egs2):
     rng = random.Random(PACKING_SEED)
     saw_a_drop = False
     for case in range(PACKING_CASES):
         fields = _recording(rng, rng.randint(1, 40))
-        mine = ours.generate_long_utterances([ours.Utterance(**f) for f in fields])
+        mine = packing.generate_long_utterances(
+            [packing.Utterance(**f) for f in fields]
+        )
         ref = egs2.generate_long_utterances([egs2.Utterance(**f) for f in fields])
         assert len(mine) == len(ref), f"case {case}"
         for a, b in zip(mine, ref):
@@ -203,18 +211,20 @@ def test_fixed_symbols_and_timestamps_are_in_the_release(ours, released_symbols)
 
 def test_emitted_language_tokens_are_in_the_release(ours, released_symbols):
     missing = [
-        code for code in REQUIRED_LANGS if ours.lang_token(code) not in released_symbols
+        code
+        for code in REQUIRED_LANGS
+        if ours.format_lang_token(code) not in released_symbols
     ]
-    assert not missing, [f"{c} -> {ours.lang_token(c)}" for c in missing]
+    assert not missing, [f"{c} -> {ours.format_lang_token(c)}" for c in missing]
 
 
 def test_emitted_task_tokens_are_in_the_release(ours, released_symbols):
     missing = [
         code
         for code in REQUIRED_ST_TARGETS
-        if ours.task_token("st", code) not in released_symbols
+        if ours.format_task_token("st", code) not in released_symbols
     ]
-    assert not missing, [f"{c} -> {ours.task_token('st', c)}" for c in missing]
+    assert not missing, [f"{c} -> {ours.format_task_token('st', c)}" for c in missing]
 
 
 def test_nlsyms_equals_the_release_inventory(ours, released_symbols):
@@ -227,7 +237,7 @@ def test_nlsyms_equals_the_release_inventory(ours, released_symbols):
     vocabulary sized to today's corpora would have to be rebuilt, and every
     model retrained, the first time a corpus arrived with an unseen language.
     """
-    emitted = set(ours.nlsyms())
+    emitted = set(ours.list_nlsyms())
     extra = sorted(emitted - released_symbols)
     missing = sorted(released_symbols - emitted)
     assert not extra, f"{len(extra)} symbols we emit are not in v4: {extra[:8]}"
@@ -236,20 +246,20 @@ def test_nlsyms_equals_the_release_inventory(ours, released_symbols):
 
 def test_nlsyms_order_matches_the_release(ours, released_symbols):
     """Token ids follow this order, so a reordering changes every id."""
-    emitted = ours.nlsyms()
+    emitted = ours.list_nlsyms()
     assert emitted == sorted(emitted, key=_RELEASE_ORDER.__getitem__)
 
 
 def test_iso_codes_pass_through_so_a_corpus_needs_no_shared_edit(ours):
     """Adding a corpus should mean adding a directory, not editing this file."""
-    assert ours.lang_token("kea") == "<kea>"
-    assert ours.task_token("st", "jpn") == "<st_jpn>"
+    assert ours.format_lang_token("kea") == "<kea>"
+    assert ours.format_task_token("st", "jpn") == "<st_jpn>"
     # The two-letter corpus codes still resolve through the table.
-    assert ours.lang_token("en") == "<eng>"
-    assert ours.task_token("st", "de") == "<st_deu>"
+    assert ours.format_lang_token("en") == "<eng>"
+    assert ours.format_task_token("st", "de") == "<st_deu>"
     # Norwegian is the one the release actually settles: it ships <nob> and
     # <nno> but not the macrolanguage <nor>.
-    assert ours.lang_token("no") == "<nob>"
+    assert ours.format_lang_token("no") == "<nob>"
 
 
 def test_no_builder_imports_its_dataset():

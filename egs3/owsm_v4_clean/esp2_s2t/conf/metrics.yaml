@@ -17,7 +17,7 @@
 # nlsyms is the same inventory the tokenizer was built from, so the scorer
 # strips exactly the symbols the data can contain.
 nlsyms:
-  _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.nlsyms
+  _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.list_nlsyms
 
 metrics:
   - metric:

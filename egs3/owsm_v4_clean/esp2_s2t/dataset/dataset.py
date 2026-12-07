@@ -10,10 +10,10 @@ import soundfile as sf
 from datasets import load_from_disk
 
 from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
-    cache_root,
-    lang_token,
-    sub_dataset_config,
-    task_token,
+    format_lang_token,
+    format_task_token,
+    load_sub_dataset_config,
+    resolve_cache_root,
 )
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
@@ -114,7 +114,7 @@ class BaseOWSMDataset(BaseDataset):
     def __init_subclass__(cls, **kwargs) -> None:
         """Read the subclass's ``config.yaml``, as :class:`BaseOWSMBuilder` does."""
         super().__init_subclass__(**kwargs)
-        config = sub_dataset_config(cls.__module__)
+        config = load_sub_dataset_config(cls.__module__)
         if config is None:
             return
         cls.SPLITS = tuple(str(split) for split in config["splits"])
@@ -154,7 +154,9 @@ class BaseOWSMDataset(BaseDataset):
             if recipe_dir is not None
             else Path(__file__).resolve().parents[1]
         )
-        split_dir = cache_root(recipe_root, cache, self.CACHE_SUBDIR) / self.split
+        split_dir = (
+            resolve_cache_root(recipe_root, cache, self.CACHE_SUBDIR) / self.split
+        )
         if not split_dir.is_dir():
             raise FileNotFoundError(
                 f"{self.CACHE_SUBDIR} split '{self.split}' is not built: "
@@ -181,7 +183,7 @@ class BaseOWSMDataset(BaseDataset):
         row = self._rows[int(idx) * self.stride]
         # The prefix is composed here rather than stored, so the ISO 639-3
         # spelling can change without rebuilding the cache.
-        prefix = lang_token(row["lang"]) + task_token(
+        prefix = format_lang_token(row["lang"]) + format_task_token(
             row["task"], row["tgt_lang"] or None
         )
         return {
@@ -219,7 +221,7 @@ def iter_text(recipe_dir, cache: dict | None, entries: list) -> Iterator[str]:
     """
     for entry in entries:
         corpus, split = entry["corpus"], entry["split"]
-        split_dir = cache_root(recipe_dir, cache, corpus) / split
+        split_dir = resolve_cache_root(recipe_dir, cache, corpus) / split
         if not split_dir.is_dir():
             raise FileNotFoundError(
                 f"{corpus} split '{split}' is not built: {split_dir}. "
@@ -235,4 +237,6 @@ def iter_text(recipe_dir, cache: dict | None, entries: list) -> Iterator[str]:
             for lang, task, target, text in zip(
                 batch["lang"], batch["task"], batch["tgt_lang"], batch["text"]
             ):
-                yield lang_token(lang) + task_token(task, target or None) + text
+                yield format_lang_token(lang) + format_task_token(
+                    task, target or None
+                ) + text

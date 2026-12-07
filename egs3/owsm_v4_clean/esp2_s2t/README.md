@@ -63,8 +63,10 @@ each training config: `create_dataset.corpora`, `dataset.train`/`valid` and
 or every shape key after the change is invalidated. The shared layer carries
 the rest:
 
-- `dataset/utils.py`: the egs2 utterance layer (`merge_short_utterances`,
-  `generate_long_utterances`), the ISO tables, and `nlsyms()`.
+- `dataset/utterances.py`: the egs2 utterance layer (`merge_short_utterances`,
+  `generate_long_utterances`).
+- `dataset/utils.py`: the symbol and ISO tables, `list_nlsyms()` and the cache
+  schema.
 - `dataset/builder.py`: `BaseOWSMBuilder`, with source resolution, split selection,
   atomic writes and per-file failure logging.
 - `dataset/dataset.py`: `BaseOWSMDataset`, which loads a split, composes the
@@ -160,7 +162,7 @@ The text is gathered by streaming the built cache. `tokenizer.sample_size`
 `collect_stats`: the gather reads the cache, and the preprocessor needs
 `tokens.txt` before it can turn `text` into `text_shape`.
 
-`nlsyms()` returns the **full** published v4 inventory of 1,681 symbols: `<na>`,
+`list_nlsyms()` returns the **full** published v4 inventory of 1,681 symbols: `<na>`,
 `<nospeech>`, 151 languages, `<asr>`, 25 translation directions and 1,502
 timestamps, not just what the wired-up corpora emit. A vocabulary sized to
 today's corpora would have to be rebuilt, and every model retrained, the first
@@ -185,8 +187,8 @@ differences from published numbers.
 
 ### Parallelism
 
-One `parallel` block governs every `run_parallel` call site, chosen by
-environment because the right answer differs by stage:
+espnet3's parallel stages, such as `collect_stats`, run on the `parallel`
+block, chosen by environment because the right answer differs by stage:
 
 ```yaml
 parallel:
@@ -195,8 +197,8 @@ parallel:
   options: {}
 ```
 
-The default is one local process. For training on a whole CPU node, export
-`OWSM_PARALLEL_WORKERS=128`. For `create_dataset` and `collect_stats`, export
+The default is one local process; export `OWSM_PARALLEL_WORKERS=128` to use a
+whole CPU node. For `collect_stats` over a large mixture, export
 `OWSM_PARALLEL_ENV=slurm` and `OWSM_PARALLEL_WORKERS=64`, and the work fans
 out as a dask-jobqueue cluster, one Slurm job per worker. The account, partition and walltime are
 machine-local, so they come from the dask config that `DASK_CONFIG` points at,

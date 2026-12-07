@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
-    cache_root,
     check_cache_row,
-    sub_dataset_config,
+    load_sub_dataset_config,
+    resolve_cache_root,
 )
 from espnet3.components.data.dataset_builder import DatasetBuilder
 
@@ -51,7 +51,7 @@ class BaseOWSMBuilder(DatasetBuilder):
         the subclass, so the base can find it.
         """
         super().__init_subclass__(**kwargs)
-        config = sub_dataset_config(cls.__module__)
+        config = load_sub_dataset_config(cls.__module__)
         if config is None:
             return
         cls.CONFIG = config
@@ -168,7 +168,7 @@ class BaseOWSMBuilder(DatasetBuilder):
 
     def is_built(self, recipe_dir, cache=None, corpora=None, **_kwargs) -> bool:
         """Check that every requested split has a cache directory."""
-        root = cache_root(recipe_dir, cache, self.CACHE_SUBDIR)
+        root = resolve_cache_root(recipe_dir, cache, self.CACHE_SUBDIR)
         options = self.corpus_options(corpora)
         return all((root / split).is_dir() for split in self.requested_splits(options))
 
@@ -182,7 +182,7 @@ class BaseOWSMBuilder(DatasetBuilder):
 
         options = self.corpus_options(corpora)
         source_root = self.resolve_source_root(options.get("source_dir"))
-        root = cache_root(recipe_dir, cache, self.CACHE_SUBDIR)
+        root = resolve_cache_root(recipe_dir, cache, self.CACHE_SUBDIR)
         root.mkdir(parents=True, exist_ok=True)
 
         row_options = {

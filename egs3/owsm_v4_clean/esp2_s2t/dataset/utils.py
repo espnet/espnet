@@ -1,30 +1,23 @@
-"""OWSM utterance layer shared by every sub-dataset.
+"""OWSM symbol tables and the cache schema shared by every sub-dataset.
 
-Port of ``egs2/owsm_v1/s2t1/local/utils.py``. The merge/packing functions are
-copied rather than rewritten so that output stays byte-comparable with the
-espnet2 dumps; do not refactor them.
+Port of ``egs2/owsm_v1/s2t1/local/utils.py``; the utterance packing it also
+holds lives in :mod:`.utterances`.
 
 One thing the v1 script does not cover: OWSM v3 onwards rewrites the language
 tag in the *text* stream to ISO 639-3 (``egs2/owsm_v3/s2t1/local/filter_lang_id.py``)
 while the utterance id keeps the two-letter code minted earlier by
-:func:`merge_short_utterances`. A v4 row therefore reads::
+``merge_short_utterances``. A v4 row therefore reads::
 
     MuST-C_v1.2_ted_767_000012750_000041270_en_asr   <eng><asr><0.00> I'm going...
 
-:func:`lang_token` and :func:`task_token` produce the text-side spelling;
-utterance ids must keep using the corpus's own code.
+:func:`format_lang_token` and :func:`format_task_token` produce the text-side
+spelling; utterance ids must keep using the corpus's own code.
 """
 
 from __future__ import annotations
 
-import logging
-import os
-from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
-
-logger = logging.getLogger(__name__)
 
 SYMBOL_NA: str = "<na>"
 SYMBOL_NOSPEECH: str = "<nospeech>"
@@ -258,37 +251,6 @@ TO_ISO_LANGUAGE_CODE = {
 }
 
 
-def iso3(code: str) -> str:
-    """Return the ISO 639-3 code the text stream uses for ``code``.
-
-    An ISO 639-3 code passes straight through, so a sub-dataset whose corpus
-    labels data in ISO form needs no entry in the two-letter table -- which is
-    what keeps a new corpus confined to its own directory.
-    """
-    if code in _ISO_CODES:
-        return code
-    try:
-        return TO_ISO_LANGUAGE_CODE[code]
-    except KeyError:
-        raise ValueError(f"No ISO 639-3 code for language {code!r}") from None
-
-
-def lang_token(code: str) -> str:
-    """``"en"`` -> ``"<eng>"``, the spelling the v4 text stream uses."""
-    return f"<{iso3(code)}>"
-
-
-def task_token(task: str, target: Optional[str] = None) -> str:
-    """``("asr", None)`` -> ``"<asr>"``; ``("st", "de")`` -> ``"<st_deu>"``."""
-    if task == "asr":
-        return "<asr>"
-    if task != "st":
-        raise ValueError(f"Unknown task {task!r}; expected 'asr' or 'st'")
-    if target is None:
-        raise ValueError("task='st' requires a target language")
-    return f"<st_{iso3(target)}>"
-
-
 # The languages the published owsm_v4_medium_1B model carries, in its own order
 # (alphabetical by ISO 639-3). Frozen rather than derived: the token ids a model
 # trains with depend on this order, and no script in the repo emits it -- v1's
@@ -479,130 +441,10 @@ ST_TARGETS_ISO: List[str] = [
 ]
 
 
-#: Lets iso3() pass an ISO 639-3 code straight through.
+#: Lets _convert_to_iso3() pass an ISO 639-3 code straight through.
 _ISO_CODES = frozenset(LANGUAGES_ISO)
 
-
-def nlsyms() -> List[str]:
-    """Return the OWSM special symbols, in the order the vocabulary wants them.
-
-    Reproduces the published owsm_v4_medium_1B inventory exactly -- 1681
-    symbols: ``<na>``, ``<nospeech>``, 151 languages, ``<asr>``, 25 translation
-    directions, and 1502 timestamps. A test asserts set equality and ordering
-    against that model, so this cannot drift from it silently.
-
-    Giving the full inventory rather than only what the wired-up corpora emit is
-    deliberate: adding a corpus should mean adding a directory under
-    ``sub_datasets/`` and nothing else. A vocabulary sized to today's corpora
-    would have to be rebuilt, and every model retrained, the first time a corpus
-    arrived with a language it had never seen.
-    """
-    return [
-        SYMBOL_NA,
-        SYMBOL_NOSPEECH,
-        *[f"<{code}>" for code in LANGUAGES_ISO],
-        "<asr>",
-        *[f"<st_{code}>" for code in ST_TARGETS_ISO],
-        *SYMBOLS_TIME,
-    ]
-
-
-@dataclass
-class Utterance:
-    """One segment as the egs2 prep scripts represent it, before packing."""
-
-    utt_id: str
-    wav_id: str
-    wav_path: str
-    start_time: float  # in seconds
-    end_time: float  # in seconds
-    lang: str  # language token of speech
-    task: str  # task token
-    text: str  # target text without timestamps
-    asr_text: str  # source text for CTC ASR without timestamps
-
-
-@dataclass
-class LongUtterance(Utterance):
-    """A packed span of up to 30 s, conditioned on the span before it."""
-
-    prev_text: str  # previous (target) text as condition
-    text_with_time: str  # target text with timestamps
-
-
-def time2token(x: float) -> str:
-    """Convert float time to timestamp token."""
-    x = round(x / SPEECH_RESOLUTION) * SPEECH_RESOLUTION
-    return f"<{x:.2f}>"
-
-
-def merge_short_utterances(
-    utts: List[Utterance], prev: Optional[LongUtterance] = None
-) -> LongUtterance:
-    """Merge a list of utterances to create a long utterance."""
-    wav_id = utts[0].wav_id
-    wav_path = utts[0].wav_path
-    start_time = utts[0].start_time
-    end_time = utts[-1].end_time
-    lang = utts[0].lang
-    task = utts[0].task
-    utt_id = (
-        f"{wav_id}_{round(1000 * start_time):09d}_"
-        f"{round(1000 * end_time):09d}_{lang[1:-1]}_{task[1:-1]}"
-    )
-    text = " ".join([u.text for u in utts])
-    asr_text = " ".join([u.asr_text for u in utts])
-    prev_text = prev.text if prev is not None else SYMBOL_NA
-
-    text_with_time = ""
-    for u in utts:
-        text_with_time += (
-            f"{time2token(u.start_time - start_time)} "
-            f"{u.text.strip()}{time2token(u.end_time - start_time)}"
-        )
-
-    return LongUtterance(
-        utt_id=utt_id,
-        wav_id=wav_id,
-        wav_path=wav_path,
-        start_time=start_time,
-        end_time=end_time,
-        lang=lang,
-        task=task,
-        text=text,
-        asr_text=asr_text,
-        prev_text=prev_text,
-        text_with_time=text_with_time,
-    )
-
-
-def generate_long_utterances(
-    utts: List[Utterance],
-) -> List[LongUtterance]:
-    """Generate a list of long utterances from a list of short utterances."""
-    utts.sort(key=lambda x: x.start_time)
-
-    long_utts = [None]
-    left, right = 0, 0
-    while left < len(utts):
-        if right < len(utts) and (
-            utts[right].end_time - utts[left].start_time <= SPEECH_MAX_LEN
-        ):
-            right += 1
-        elif right > left:
-            long_utts.append(merge_short_utterances(utts[left:right], long_utts[-1]))
-            left = right
-        else:
-            # An utterance longer than the limit is dropped, and the None keeps
-            # the next span's prev_text at <na> instead of reaching past it.
-            long_utts.append(None)
-            left = right + 1
-            right = left
-
-    long_utts = [u for u in long_utts if u is not None]
-    return long_utts
-
-
+#: The columns every sub-dataset writes to its cache, in this order.
 CACHE_COLUMNS = (
     "utt_id",
     "wav_path",
@@ -617,12 +459,119 @@ CACHE_COLUMNS = (
 )
 
 
+def _convert_to_iso3(code: str) -> str:
+    """Return the ISO 639-3 code the text stream uses for ``code``.
+
+    An ISO 639-3 code passes straight through, so a sub-dataset whose corpus
+    labels data in ISO form needs no entry in the two-letter table -- which is
+    what keeps a new corpus confined to its own directory.
+    """
+    if code in _ISO_CODES:
+        return code
+    try:
+        return TO_ISO_LANGUAGE_CODE[code]
+    except KeyError:
+        raise ValueError(f"No ISO 639-3 code for language {code!r}") from None
+
+
+def format_lang_token(code: str) -> str:
+    """Return the text-stream language token for a corpus language code.
+
+    Args:
+        code: A two-letter Whisper code such as ``"en"``, or an ISO 639-3
+            code, which passes through.
+
+    Returns:
+        The token, such as ``"<eng>"``.
+
+    Raises:
+        ValueError: If ``code`` has no ISO 639-3 mapping.
+
+    Examples:
+        >>> format_lang_token("en")
+        '<eng>'
+    """
+    return f"<{_convert_to_iso3(code)}>"
+
+
+def format_task_token(task: str, target: Optional[str] = None) -> str:
+    """Return the text-stream task token.
+
+    Args:
+        task: ``"asr"`` or ``"st"``.
+        target: The translation target language, required for ``"st"``.
+
+    Returns:
+        ``"<asr>"``, or ``"<st_<iso3>>"`` for a translation.
+
+    Raises:
+        ValueError: If ``task`` is unknown, or ``"st"`` has no target.
+
+    Examples:
+        >>> format_task_token("asr")
+        '<asr>'
+        >>> format_task_token("st", "de")
+        '<st_deu>'
+    """
+    if task == "asr":
+        return "<asr>"
+    if task != "st":
+        raise ValueError(f"Unknown task {task!r}; expected 'asr' or 'st'")
+    if target is None:
+        raise ValueError("task='st' requires a target language")
+    return f"<st_{_convert_to_iso3(target)}>"
+
+
+def list_nlsyms() -> List[str]:
+    """Return the OWSM special symbols, in the order the vocabulary wants them.
+
+    Reproduces the published owsm_v4_medium_1B inventory exactly -- 1681
+    symbols: ``<na>``, ``<nospeech>``, 151 languages, ``<asr>``, 25 translation
+    directions, and 1502 timestamps. A test asserts set equality and ordering
+    against that model, so this cannot drift from it silently.
+
+    Giving the full inventory rather than only what the wired-up corpora emit is
+    deliberate: adding a corpus should mean adding a directory under
+    ``sub_datasets/`` and nothing else. A vocabulary sized to today's corpora
+    would have to be rebuilt, and every model retrained, the first time a corpus
+    arrived with a language it had never seen.
+
+    Returns:
+        The 1681 symbols, in vocabulary order.
+
+    Examples:
+        >>> list_nlsyms()[:3]
+        ['<na>', '<nospeech>', '<abk>']
+    """
+    return [
+        SYMBOL_NA,
+        SYMBOL_NOSPEECH,
+        *[f"<{code}>" for code in LANGUAGES_ISO],
+        "<asr>",
+        *[f"<st_{code}>" for code in ST_TARGETS_ISO],
+        *SYMBOLS_TIME,
+    ]
+
+
 def check_cache_row(row: dict) -> dict:
     """Return ``row`` unchanged if it carries exactly ``CACHE_COLUMNS``.
 
     Every sub-dataset writes this one schema, because ``CombinedDataset``
     refuses a mixture whose entries yield different sample keys and a cache
     built with the wrong columns would only fail there -- after the build.
+
+    Args:
+        row: One cache row.
+
+    Returns:
+        ``row`` itself.
+
+    Raises:
+        ValueError: If a column is missing or unexpected.
+
+    Examples:
+        >>> check_cache_row({column: "" for column in CACHE_COLUMNS})["text"]
+        ''
     """
     missing = sorted(set(CACHE_COLUMNS) - set(row))
     unexpected = sorted(set(row) - set(CACHE_COLUMNS))
@@ -634,69 +583,50 @@ def check_cache_row(row: dict) -> dict:
     return row
 
 
-def run_parallel(function, tasks, default_workers: int = 16):
-    """Map ``function`` over ``tasks``, fanning out when a cluster is configured.
+def resolve_cache_root(recipe_dir, cache: dict | None, corpus: str) -> Path:
+    """Return the ``hf_audio_index`` directory holding ``corpus``' splits.
 
-    It will honour ``espnet3.parallel`` when a recipe has set one, and degrade
-    rather than fail when it has not. ``function`` must be module-level and take
-    only its task, because on a cluster it is pickled to the worker.
+    Args:
+        recipe_dir: Recipe root, used when ``cache_dir`` is relative.
+        cache: The recipe's ``cache`` block; ``cache_dir`` defaults to
+            ``data/hf``.
+        corpus: The sub-dataset's ``cache_subdir``.
+
+    Returns:
+        ``<cache_dir>/<corpus>/hf_audio_index``.
+
+    Examples:
+        >>> resolve_cache_root(".", {"cache_dir": "/c"}, "librispeech").as_posix()
+        '/c/librispeech/hf_audio_index'
     """
-    tasks = list(tasks)
-    if not tasks:
-        return []
-
-    # Deferred: espnet3.parallel.parallel builds CLUSTER_MAP at module scope, so
-    # importing it pulls in dask. The submodule, not the package, which
-    # re-exports nothing.
-    from espnet3.parallel.parallel import get_client, get_parallel_config
-
-    config = get_parallel_config()
-    env = getattr(config, "env", "local") if config is not None else "local"
-
-    if env != "local":
-        logger.info("running %d tasks on the %s cluster", len(tasks), env)
-        with get_client(config) as client:
-            return list(client.gather(client.map(function, tasks)))
-
-    # espnet3 reads `env: local` as "no Dask cluster" and runs in-process, so
-    # building a LocalCluster here would break that convention.
-    if config is not None:
-        workers = int(getattr(config, "n_workers", 1) or 1)
-    else:
-        slurm_cpus = int(os.environ.get("SLURM_CPUS_PER_TASK", "8"))
-        workers = min(default_workers, 4 * slurm_cpus)
-
-    if workers <= 1:
-        logger.info("running %d tasks serially", len(tasks))
-        return [function(task) for task in tasks]
-
-    # Processes, not threads. Reading an audio header off Lustre looks like
-    # pure waiting, but measured cold it does not thread: 7.0 files/s serially,
-    # 12.5 with 64 threads and 12.3 with 256, against 213 with 32 processes and
-    # 418 with 128. A warm page cache hides this -- it makes the read pure CPU,
-    # where threads do scale -- so benchmark this on files you have not touched.
-    logger.info("running %d tasks in %d local processes", len(tasks), workers)
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(function, tasks))
-
-
-def cache_root(recipe_dir, cache: dict | None, corpus: str) -> Path:
-    """Return the ``hf_audio_index`` directory holding ``corpus``' splits."""
     root = Path((cache or {}).get("cache_dir", "data/hf"))
     if not root.is_absolute():
         root = Path(recipe_dir) / root
     return root / corpus / "hf_audio_index"
 
 
-def sub_dataset_config(module: str):
+def load_sub_dataset_config(module: str):
     """Return the ``config.yaml`` beside ``module``, over the shared one.
 
-    ``module`` is a dotted name such as
-    ``egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech.builder``;
-    the config is read from its package and merged over ``dataset/config.yaml``,
-    which holds the settings every sub-dataset shares. Returns None when the
-    package has no config, so an intermediate base class can be declared
-    without one.
+    The config is read from ``module``'s package and merged over
+    ``dataset/config.yaml``, which holds the settings every sub-dataset
+    shares.
+
+    Args:
+        module: A dotted module name, such as
+            ``egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech.builder``.
+
+    Returns:
+        The merged ``DictConfig``, unresolved, or None when the package has
+        no ``config.yaml``, so an intermediate base class can be declared
+        without one.
+
+    Examples:
+        >>> config = load_sub_dataset_config(  # doctest: +SKIP
+        ...     "egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech.builder"
+        ... )
+        >>> config.builder.expected_fs  # doctest: +SKIP
+        16000
     """
     from importlib import resources
 
