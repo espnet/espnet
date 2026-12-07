@@ -230,10 +230,13 @@ class ESPnetLIDModel(AbsESPnetModel):
         feats, feat_lengths, intermediate_lang2vec_preds = self.extract_feats(
             speech, speech_lengths, return_intermediate=True
         )
-        frame_level_feats = self.encode_frame(feats)
+        if feat_lengths is None:
+            frame_level_feats, frame_lengths = self.encode_frame(feats), None
+        else:
+            frame_level_feats, frame_lengths = self.encode_frame(feats, feat_lengths)
 
         # 2. aggregation into utterance-level
-        utt_level_feat = self.pooling(frame_level_feats, feat_lengths=feat_lengths)
+        utt_level_feat = self.pooling(frame_level_feats, feat_lengths=frame_lengths)
 
         # 3. (optionally) go through further projection(s)
         lang_embd = self.project_lang_embd(utt_level_feat)
@@ -339,10 +342,16 @@ class ESPnetLIDModel(AbsESPnetModel):
             return feats, feat_lengths, intermediate_lang2vec_preds
         return feats, feat_lengths
 
-    def encode_frame(self, feats: torch.Tensor) -> torch.Tensor:
-        frame_level_feats = self.encoder(feats)
+    def encode_frame(
+        self, feats: torch.Tensor, feat_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        """Encode features into frame-level features and their valid lengths.
 
-        return frame_level_feats
+        See :meth:`espnet2.spk.espnet_model.ESPnetSpeakerModel.encode_frame`.
+        """
+        if feat_lengths is None:
+            return self.encoder(feats)
+        return self.encoder(feats, feat_lengths)
 
     def project_lang_embd(self, utt_level_feat: torch.Tensor) -> torch.Tensor:
         if self.projector is not None:
