@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
+
 from espnet3.systems.esp2_cls.system import ESP2CLSSystem
 
 logger = logging.getLogger(__name__)

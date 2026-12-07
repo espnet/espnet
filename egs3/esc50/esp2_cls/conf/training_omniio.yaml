@@ -7,18 +7,14 @@
 #   python run.py --stages collect_stats --training_config conf/training_omniio.yaml
 #   python run.py --stages train --training_config conf/training_omniio.yaml
 # ESC50_FOLD picks the held-out fold, as in training.yaml.
-
-defaults:
-  - training
-  - _self_
-
+num_device: 1
+num_nodes: 1
+task: espnet3.systems.esp2_cls.task.CLSTask
+recipe_dir: .
+data_dir: ${oc.env:ESC50_OUTPUT,./data}/fold${oc.env:ESC50_FOLD,1}
 exp_tag: train_cls_beats_iter3_omniio_fold${oc.env:ESC50_FOLD,1}
-
-# BEATs_iter3.pt defaults to downloads/ in the recipe (git-ignored); BEATS_CKPT
-# still overrides it.
-model:
-  encoder_conf:
-    beats_ckpt_path: ${oc.env:BEATS_CKPT,${recipe_dir}/downloads/BEATs_iter3.pt}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+stats_dir: ${recipe_dir}/exp/stats/fold${oc.env:ESC50_FOLD,1}
 
 # The omniio dump: $OMNIIO_DUMP_ROOT, else ${recipe_dir}/dump/omniio.
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
@@ -32,17 +28,10 @@ create_dataset:
   # source_dir: /path/to/ESC-50
   # num_workers: 8      # Blob.append worker processes
 
-# Clips are read from the dump, so there is no per-clip file to measure:
-# remove_long_short is not run. Every ESC-50 clip is exactly 5.00 s, so it
-# removes nothing in training.yaml either.
-remove_long_short: null
-
-prepare_labels:
-  manifest_path: ${data_dir}/manifest/train.tsv
-
-# Lists replace rather than merge, so each entry is written out in full.
-# The held-out fold (ESC50_FOLD, else 1) is both valid and test.
 dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
   train:
     - data_src: egs3.esc50.esp2_cls.dataset.omniio
       data_src_args:
@@ -53,14 +42,143 @@ dataset:
       data_src_args:
         split: valid
         dump_root: ${omniio_dump_root}
+  test: null
+  preprocessor:
+    _target_: espnet2.train.preprocessor.CommonPreprocessor
+    fs: 16000
+    text_name: label
+    token_type: word
+    token_list: ${data_dir}/token_list
+
+# Clips are read from the dump, so there is no per-clip file to measure:
+# remove_long_short is not run. Every ESC-50 clip is exactly 5.00 s, so it
+# removes nothing in training.yaml either.
+remove_long_short: null
+
+prepare_labels:
+  save_path: ${data_dir}
+  filename: token_list
+  manifest_path: ${data_dir}/manifest/train.tsv
+  add_symbol:
+    - <unk>:-1
+
+model:
+  token_list: ${data_dir}/token_list
+  input_size: 1
+  normalize: null
+  init: xavier_normal
+  encoder: beats
+  encoder_conf:
+    # BEATs_iter3.pt defaults to downloads/ in the recipe (git-ignored);
+    # BEATS_CKPT still overrides it.
+    beats_ckpt_path: ${oc.env:BEATS_CKPT,${recipe_dir}/downloads/BEATs_iter3.pt}
+    fbank_mean: 11.72215
+    fbank_std: 10.60431
+    beats_config:
+      layer_wise_gradient_decay_ratio: 0.2
+      encoder_layerdrop: 0.1
+      dropout: 0.0
+    specaug_config:
+      apply_time_warp: true
+      apply_freq_mask: false
+      apply_time_mask: true
+      time_mask_width_ratio_range:
+        - 0
+        - 0.06
+      num_time_mask: 1
+    roll_augment: true
+    roll_interval: 16000
+    use_weighted_representation: false
+  decoder: linear
+  decoder_conf:
+    pooling: mean
+    dropout: 0.1
+  model_conf:
+    classification_type: multi-class
+    lsm_weight: 0.1
+
+optimizer:
+  _target_: torch.optim.AdamW
+  lr: 0.0001
+  weight_decay: 0.01
+  betas:
+    - 0.9
+    - 0.98
+
+scheduler:
+  _target_: espnet2.schedulers.cosine_anneal_warmup_restart.CosineAnnealingWarmupRestarts
+  warmup_steps: 300
+  first_cycle_steps: 6000
+  max_lr: 0.0001
+  min_lr: 5.0e-06
+scheduler_interval: step
+scheduler_monitor: null
+
+best_model_criterion:
+  - - valid/acc
+    - 1
+    - max
+
+seed: 0
+init: null
+
+parallel:
+  env: local
+  n_workers: 1
+  allow_overwrite_lock: false
 
 # The dump holds 44.1 kHz audio that is resampled to 16 kHz on every read, which
 # costs about 1.4 s per batch of 128 clips in the training process itself
 # (against 0.14 s for the model). Load in worker processes to hide it.
 dataloader:
+  collate_fn:
+    _target_: espnet2.train.collate_fn.CommonCollateFn
+    int_pad_value: -1
   train:
     iter_factory:
+      _target_: espnet2.iterators.sequence_iter_factory.SequenceIterFactory
+      shuffle: true
+      collate_fn: ${dataloader.collate_fn}
       num_workers: 12
+      batches:
+        type: folded
+        shape_files:
+          - ${stats_dir}/train/feats_shape
+        batch_size: 128
+        batch_bins: 4000000
+        fold_lengths:
+          - 100000
+        sort_in_batch: descending
+        sort_batch: descending
   valid:
     iter_factory:
+      _target_: espnet2.iterators.sequence_iter_factory.SequenceIterFactory
+      shuffle: false
+      collate_fn: ${dataloader.collate_fn}
       num_workers: 4
+      batches:
+        type: ${dataloader.train.iter_factory.batches.type}
+        shape_files:
+          - ${stats_dir}/valid/feats_shape
+        batch_size: ${dataloader.train.iter_factory.batches.batch_size}
+        batch_bins: ${dataloader.train.iter_factory.batches.batch_bins}
+        fold_lengths:
+          - 100000
+        sort_in_batch: descending
+        sort_batch: descending
+
+trainer:
+  accelerator: auto
+  devices: 1
+  num_nodes: ${num_nodes}
+  accumulate_grad_batches: 1
+  check_val_every_n_epoch: 1
+  gradient_clip_val: 1.0
+  log_every_n_steps: 10
+  max_epochs: 700
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger
+  strategy: auto
+fit: {}
