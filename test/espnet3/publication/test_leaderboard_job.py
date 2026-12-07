@@ -513,6 +513,79 @@ def test_command_reports_dataset_read_access(monkeypatch, capsys):
     assert "--dry-run" not in captured.err
 
 
+def test_backfill_reads_public_model_metadata_and_updates_only_missing_counts(
+    monkeypatch, tmp_path, capsys
+):
+    import huggingface_hub
+
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    types = {"model_id": "string", "params": "int64", "url": "bool", "eer": "double"}
+    paper, unreported = "author/paper", "someone/unreported"
+    rows = [
+        {"model_id": RAWNET3, "params": 0, "url": True, "eer": 0.7},
+        {"model_id": paper, "params": None, "url": False, "eer": 0.8},
+        {"model_id": unreported, "params": None, "url": True, "eer": 0.9},
+    ]
+    # Another writer filled a count after the job read the table.
+    latest_rows = rows + [{"model_id": RAWNET3, "params": 30, "url": True, "eer": 1.0}]
+    latest = pa.Table.from_pylist(latest_rows)
+    fetched, downloaded, commits = [], [], []
+    readme = tmp_path / "README.md"
+    readme.write_text("No count in card")
+
+    def model_info(api, model_id):
+        assert api.token is False
+        fetched.append(model_id)
+        totals = {RAWNET3: {"total": 28_532_866}, unreported: None}
+        return SimpleNamespace(
+            sha="model-sha", private=False, safetensors=totals[model_id]
+        )
+
+    def download(model_id, path, revision, token):
+        from huggingface_hub.errors import EntryNotFoundError
+
+        assert revision == "model-sha" and token is False
+        downloaded.append(path)
+        if path == "README.md":
+            return readme
+        raise EntryNotFoundError("No model metadata file")
+
+    def create_commit(api, repo_id, **kwargs):
+        assert repo_id == "a/b" and kwargs["parent_commit"] == "fresh-sha"
+        (op,) = kwargs["operations"]
+        assert op.path_in_repo == "table.parquet"
+        commits.append(pq.read_table(pa.BufferReader(op.path_or_fileobj)))
+
+    monkeypatch.setattr(huggingface_hub.HfApi, "model_info", model_info)
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    monkeypatch.setattr(huggingface_hub.HfApi, "create_commit", create_commit)
+    monkeypatch.setattr(HubStore, "read_table", lambda self, config: Table(rows, types))
+    monkeypatch.setattr(
+        HubStore,
+        "_read_shards",
+        lambda self, config: ("fresh-sha", {"table.parquet": latest}),
+    )
+
+    command = [
+        "leaderboard",
+        "backfill-params",
+        "--dataset",
+        "a/b",
+        "--subtask",
+        "vox1_o",
+    ]
+    assert main([*command, "--dry-run"]) == 0
+    assert "29M parameters" in capsys.readouterr().out
+    assert commits == []
+    assert main(command) == 0
+    assert fetched == [RAWNET3, unreported] * 2
+    assert set(downloaded) == {"README.md", "meta.yaml"}
+    (result,) = commits
+    assert result["params"].to_pylist() == [29, None, None, 30]
+    assert result.drop(["params"]).equals(latest.drop(["params"]))
+
+
 def test_command_has_no_token_option():
     import argparse
 

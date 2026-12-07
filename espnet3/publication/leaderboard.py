@@ -19,6 +19,7 @@ requested model's files and writes the rows; :class:`HubStore` and
 from __future__ import annotations
 
 import fnmatch
+import io
 import json
 import logging
 import math
@@ -36,6 +37,7 @@ from typing import (
     Mapping,
     Optional,
     Tuple,
+    Union,
 )
 
 logger = logging.getLogger(__name__)
@@ -146,7 +148,7 @@ def read_num_params(
         return value
     match = _TOTAL_PARAMS.search(readme or "")
     if match:
-        return int(match.group(1).replace(",", ""))
+        return int(match.group(1).replace(",", "")) or None
     return None
 
 
@@ -173,6 +175,8 @@ def metrics_to_row(
     meta: Optional[Mapping[str, Any]] = None,
     readme: Optional[str] = None,
     test_sets: Optional[Iterable[str]] = None,
+    *,
+    hub_num_params: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Build the leaderboard row of a model from its ``metrics.json``.
 
@@ -190,6 +194,7 @@ def metrics_to_row(
         readme: Text of the model card, used when ``meta`` has no
             ``num_params``.
         test_sets: Test sets to include; ``None`` includes all of them.
+        hub_num_params: Hub SafeTensors count if no count is published in the bundle.
 
     Returns:
         ``{"model_id", "system", "params", "url",
@@ -241,7 +246,7 @@ def metrics_to_row(
         which = "" if wanted is None else f" for test sets {sorted(wanted)}"
         raise LeaderboardError(f"metrics.json has no scores{which}")
 
-    num_params = read_num_params(meta, readme)
+    num_params = read_num_params(meta, readme) or hub_num_params
     params = "" if num_params is None else str(round(num_params / 1e6))
     row: Dict[str, Any] = {
         "model_id": model_id,
@@ -396,12 +401,14 @@ class ModelFiles:
         meta: Parsed ``meta.yaml``, or ``None``.
         metrics_text: Text of ``metrics.json``, or ``None`` when absent.
         readme: Text of ``README.md``, or ``None``.
+        hub_num_params: Parameter count reported by Hugging Face for SafeTensors.
     """
 
     sha: str
     meta: Optional[Dict[str, Any]] = None
     metrics_text: Optional[str] = None
     readme: Optional[str] = None
+    hub_num_params: Optional[int] = None
 
 
 class ModelUnavailable(LeaderboardError):
@@ -449,6 +456,10 @@ def _cast(value: Any, dtype: str) -> Any:
     if dtype == "bool":
         return bool(value)
     return value
+
+
+def _needs_params(row: Mapping[str, Any]) -> bool:
+    return row.get("url") is not False and row.get("params") in (None, "", 0, "0")
 
 
 _ROW_FIELDS = ("model_id", "system", "params", "url")
@@ -678,7 +689,12 @@ def plan_updates(
             new_rows = {
                 f"{sid}_db": rename_columns(
                     metrics_to_row(
-                        model_id, metrics, files.meta, files.readme, test_sets
+                        model_id,
+                        metrics,
+                        files.meta,
+                        files.readme,
+                        test_sets,
+                        hub_num_params=files.hub_num_params,
                     ),
                     sid,
                     subtask_map,
@@ -864,6 +880,14 @@ class HubStore:
             LookupError: The dataset has no such config.
         """
         import pyarrow as pa
+
+        _, shards = self._read_shards(config)
+        parts = list(shards.values())
+        arrow = pa.concat_tables(parts) if len(parts) > 1 else parts[0]
+        types = {f.name: str(f.type) for f in arrow.schema}
+        return Table(arrow.to_pylist(), types)
+
+    def _read_shards(self, config: str):
         import pyarrow.parquet as pq
         from huggingface_hub import hf_hub_download
 
@@ -872,21 +896,69 @@ class HubStore:
             files = self._config_files(config, revision)
             if not files:
                 raise LookupError(f"{self.repo_id} has no config {config!r}")
-            parts = [
-                pq.read_table(
+            return revision, {
+                path: pq.read_table(
                     hf_hub_download(
                         self.repo_id,
-                        f,
+                        path,
                         repo_type="dataset",
                         revision=revision,
                         token=self._token,
                     )
                 )
-                for f in files
+                for path in files
+            }
+
+    def write_parameter_counts(self, config: str, values: Mapping[str, int]) -> bool:
+        """Fill missing counts in the latest shards, guarding the dataset revision."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from huggingface_hub import CommitOperationAdd
+        from huggingface_hub.errors import HfHubHTTPError
+
+        revision, shards = self._read_shards(config)
+        operations = []
+        for path, table in shards.items():
+            index = table.schema.get_field_index("params")
+            if index < 0 or "model_id" not in table.column_names:
+                continue
+            fields = ["model_id", "params"]
+            if "url" in table.column_names:
+                fields.append("url")
+            dtype = table.schema.field(index)
+            rows = table.select(fields).to_pylist()
+            counts = [
+                (
+                    _cast(values[row["model_id"]], str(dtype.type))
+                    if _needs_params(row) and row["model_id"] in values
+                    else row["params"]
+                )
+                for row in rows
             ]
-        arrow = pa.concat_tables(parts) if len(parts) > 1 else parts[0]
-        types = {f.name: str(f.type) for f in arrow.schema}
-        return Table(arrow.to_pylist(), types)
+            if counts == table["params"].to_pylist():
+                continue
+            updated = table.set_column(index, dtype, pa.array(counts, type=dtype.type))
+            buffer = io.BytesIO()
+            pq.write_table(updated, buffer)
+            operations.append(CommitOperationAdd(path, buffer.getvalue()))
+        if operations:
+            with self._dataset_access("write", config):
+                try:
+                    self._api.create_commit(
+                        self.repo_id,
+                        operations=operations,
+                        commit_message=f"leaderboard: fill parameters in {config}",
+                        repo_type="dataset",
+                        parent_commit=revision,
+                    )
+                except HfHubHTTPError as e:
+                    if e.response is None or e.response.status_code != 412:
+                        raise
+                    raise LeaderboardError(
+                        f"dataset {self.repo_id!r} changed while updating {config!r}; "
+                        "rerun backfill-params"
+                    ) from e
+        return bool(operations)
 
     def write_table(self, config: str, table: Table, message: str) -> None:
         """Replace the rows of ``config`` with ``table.rows``.
@@ -917,11 +989,12 @@ class HubModelFetcher:
     ``commit_version`` records.
     """
 
-    def __init__(self, token: Optional[str] = None):
+    def __init__(self, token: Optional[Union[str, bool]] = None):
         """Set the token.
 
         Args:
-            token: Hugging Face token; ``None`` uses the logged-in one.
+            token: Hugging Face token; ``None`` uses the logged-in one and
+                ``False`` makes public reads without authentication.
         """
         from huggingface_hub import HfApi
 
@@ -934,6 +1007,14 @@ class HubModelFetcher:
         Raises:
             ModelUnavailable: The repository does not exist or is private.
         """
+        return self._fetch(model_id, include_metrics=True)
+
+    def read_parameters(self, model_id: str) -> Optional[int]:
+        """Read the published count without fetching evaluation results or weights."""
+        files = self._fetch(model_id, include_metrics=False)
+        return read_num_params(files.meta, files.readme) or files.hub_num_params
+
+    def _fetch(self, model_id: str, *, include_metrics: bool) -> ModelFiles:
         import yaml
         from huggingface_hub import hf_hub_download
         from huggingface_hub.errors import (
@@ -943,11 +1024,14 @@ class HubModelFetcher:
         )
 
         try:
-            sha = self._api.model_info(model_id).sha
+            info = self._api.model_info(model_id)
         except (RepositoryNotFoundError, GatedRepoError) as e:
             raise ModelUnavailable(
                 f"model repository {model_id} does not exist or is not public"
             ) from e
+        if getattr(info, "private", False):
+            raise ModelUnavailable(f"model repository {model_id} is not public")
+        sha = info.sha
 
         def read(name: str) -> Optional[str]:
             try:
@@ -962,12 +1046,88 @@ class HubModelFetcher:
             meta = yaml.safe_load(meta_text) if meta_text else None
         except yaml.YAMLError:
             meta = None
+        hub_total = (getattr(info, "safetensors", None) or {}).get("total")
         return ModelFiles(
             sha=sha,
             meta=meta if isinstance(meta, dict) else None,
-            metrics_text=read("metrics.json"),
+            metrics_text=read("metrics.json") if include_metrics else None,
             readme=read("README.md"),
+            hub_num_params=(
+                hub_total if type(hub_total) is int and hub_total > 0 else None
+            ),
         )
+
+
+def backfill_parameters(
+    dataset_repo: str,
+    dry_run: bool = False,
+    subtask_ids: Optional[Iterable[str]] = None,
+    *,
+    store: Any = None,
+    read_parameters: Optional[Callable[[str], Optional[int]]] = None,
+) -> JobReport:
+    """Fill zero or missing counts in existing rows from public model repositories.
+
+    Args:
+        dataset_repo: Leaderboard dataset repository.
+        dry_run: Report planned changes without writing them.
+        subtask_ids: Subtasks to inspect; defaults to those in ``sub_task_db``.
+        store: Optional dataset store for tests.
+        read_parameters: Optional model metadata reader for tests.
+
+    Returns:
+        The job report.
+    """
+    store = store if store is not None else HubStore(dataset_repo)
+    if read_parameters is None:
+        read_parameters = HubModelFetcher(token=False).read_parameters
+    if subtask_ids is None:
+        subtask_ids = (r["sub_task_id"] for r in store.read_table("sub_task_db").rows)
+
+    report = JobReport()
+    cache: Dict[str, Optional[int]] = {}
+    for subtask_id in dict.fromkeys(subtask_ids):
+        config = f"{subtask_id}_db"
+        try:
+            table = store.read_table(config)
+        except LookupError as e:
+            report.errors.append(str(e))
+            continue
+        if "params" not in table.types or "model_id" not in table.types:
+            continue
+        values = {}
+        for model_id in dict.fromkeys(
+            row["model_id"] for row in table.rows if _needs_params(row)
+        ):
+            if not isinstance(model_id, str) or model_id.count("/") != 1:
+                continue
+            if model_id not in cache:
+                try:
+                    cache[model_id] = read_parameters(model_id)
+                except ModelUnavailable:
+                    cache[model_id] = None
+                except (
+                    Exception
+                ) as e:  # noqa: BLE001 - other models can still be filled
+                    cache[model_id] = None
+                    report.errors.append(f"{model_id}: {type(e).__name__}: {e}")
+            raw_count = cache[model_id]
+            count = round(raw_count / 1e6) if raw_count is not None else 0
+            if count > 0:
+                values[model_id] = count
+                report.changes.append(f"{config}: {model_id}: {count}M parameters")
+            else:
+                report.changes.append(f"{config}: {model_id}: no whole-million count")
+        if values and not dry_run and store.write_parameter_counts(config, values):
+            report.written.append(config)
+    for line in report.changes or ["nothing to do"]:
+        if dry_run:
+            print(f"[dry run] {line}")
+        else:
+            logger.info(line)
+    for line in report.errors:
+        logger.warning("left for the next run: %s", line)
+    return report
 
 
 def process_requests(

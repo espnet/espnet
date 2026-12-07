@@ -1,13 +1,18 @@
 """``espnet3 leaderboard``: list requested models on the ESPnet leaderboard.
 
     HF_TOKEN=... espnet3 leaderboard update --dataset me/leaderboard_test --dry-run
+    espnet3 leaderboard backfill-params --dataset me/leaderboard_test --dry-run
 
 ``update`` runs the leaderboard job once: it reads the request table of the
 leaderboard dataset, reads ``metrics.json`` from each requested model that
 was not reviewed at its current commit, and writes the model's row to the
 subtask table its task (from its system) and test sets map to
-(``subtasks.yaml``). Nothing
-is evaluated. Updating requires write access to the dataset; ``--dry-run``
+(``subtasks.yaml``).
+
+``backfill-params`` fills zero or missing parameter counts in existing rows
+from public model metadata. It reports rows with no usable count.
+
+Updating requires write access to the dataset; ``--dry-run``
 only needs read access. The token comes from ``HF_TOKEN`` or the stored
 Hugging Face login, never from the command line.
 """
@@ -61,25 +66,33 @@ def load_subtask_map(path: Optional[str] = None) -> "SubtaskMap":
 
 
 def _run_update(args) -> int:
-    from espnet3.publication.leaderboard import DatasetAccessError, process_requests
+    from espnet3.publication.leaderboard import process_requests
+
+    try:
+        subtask_map = load_subtask_map(args.subtasks)
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        print(f"espnet3 leaderboard: cannot read the subtask map: {e}")
+        return 2
+    return _run_job(
+        args, process_requests, subtask_map=subtask_map, model_ids=args.model
+    )
+
+
+def _run_backfill_params(args) -> int:
+    from espnet3.publication.leaderboard import backfill_parameters
+
+    return _run_job(args, backfill_parameters, subtask_ids=args.subtask)
+
+
+def _run_job(args, job, **kwargs) -> int:
+    from espnet3.publication.leaderboard import DatasetAccessError
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     logging.getLogger("espnet3.publication.leaderboard").setLevel(logging.INFO)
     for name in ("httpx", "httpx2", "huggingface_hub"):  # one line per request
         logging.getLogger(name).setLevel(logging.WARNING)
     try:
-        subtask_map = load_subtask_map(args.subtasks)
-    except (OSError, ValueError, yaml.YAMLError) as e:
-        print(f"espnet3 leaderboard: cannot read the subtask map: {e}")
-        return 2
-    try:
-        report = process_requests(
-            args.dataset,
-            token=None,  # HF_TOKEN or the stored login, resolved by huggingface_hub
-            dry_run=args.dry_run,
-            subtask_map=subtask_map,
-            model_ids=args.model or None,
-        )
+        report = job(args.dataset, dry_run=args.dry_run, **kwargs)
     except DatasetAccessError as e:
         print(f"espnet3 leaderboard: {e}", file=sys.stderr)
         print(
@@ -131,4 +144,18 @@ def add_arguments(sub) -> argparse.ArgumentParser:
         help="process only the requests of this model (repeatable)",
     )
     u.set_defaults(func=_run_update)
+    params = verbs.add_parser(
+        "backfill-params",
+        help="fill missing parameter counts from public model metadata",
+    )
+    params.add_argument(
+        "--dataset", required=True, help="leaderboard dataset repository"
+    )
+    params.add_argument("--dry-run", action="store_true", help="print planned changes")
+    params.add_argument(
+        "--subtask",
+        action="append",
+        help="subtask ID to check (repeatable, default: all)",
+    )
+    params.set_defaults(func=_run_backfill_params)
     return p
