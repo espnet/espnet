@@ -73,6 +73,8 @@ def load_pretrained_model(
         src_key = None
     if dst_key == "":
         dst_key = None
+    if excludes == "":
+        excludes = None
 
     if dst_key is None:
         obj = model

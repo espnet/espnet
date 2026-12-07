@@ -1,12 +1,14 @@
 # x-vector, cross checked with SpeechBrain implementation:
 # https://github.com/speechbrain/speechbrain/blob/develop/speechbrain/lobes/models/Xvector.py
 # adapted for ESPnet-SPK by Jee-weon Jung
-from typing import List
+from typing import List, Optional, Tuple, Union
 
+import torch
 import torch.nn as nn
 from typeguard import typechecked
 
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
+from espnet2.spk.layers.length_utils import compute_time_lengths
 
 
 class XvectorEncoder(AbsEncoder):
@@ -54,9 +56,26 @@ class XvectorEncoder(AbsEncoder):
     def output_size(self) -> int:
         return self._output_size
 
-    def forward(self, x):
+    def forward(
+        self, x: torch.Tensor, x_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        """Calculate forward propagation.
+
+        Args:
+            x: Input features (#batch, time, input_size).
+            x_lengths: Optional valid lengths (#batch,).
+
+        Returns:
+            Frame-level features (#batch, output_size, time'). With
+            ``x_lengths``, also the valid output lengths (#batch,).
+        """
         x = x.permute(0, 2, 1)  # (B, S, D) -> (B, D, S)
         for layer in self.layers:
             x = layer(x)
 
-        return x
+        if x_lengths is None:
+            return x
+        for layer in self.layers:
+            if isinstance(layer, nn.Conv1d):
+                x_lengths = compute_time_lengths(x_lengths, layer)
+        return x, x_lengths
