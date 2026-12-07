@@ -18,10 +18,22 @@ def test_forward():
 
 
 @pytest.mark.parametrize("channels", [None, 2])
-def test_centered_mixed_lengths_match_singletons(channels):
-    layer = Stft(n_fft=8, hop_length=2)
-    lengths = torch.tensor([30, 12, 28])
-    shape = (3, 30) if channels is None else (3, 30, channels)
+@pytest.mark.parametrize(
+    "n_fft,win_length,hop_length",
+    [
+        (8, 8, 2),
+        (256, 200, 80),
+        (401, 401, 160),
+        (512, 400, 128),
+        (2048, 1200, 480),
+    ],
+)
+def test_centered_mixed_lengths_match_singletons(channels, n_fft, win_length, hop_length):
+    layer = Stft(n_fft=n_fft, win_length=win_length, hop_length=hop_length)
+    pad = n_fft // 2
+    width = 6 * pad + 6
+    lengths = torch.tensor([width, 3 * pad, width - 2])
+    shape = (3, width) if channels is None else (3, width, channels)
     waveforms = torch.randn(shape, generator=torch.Generator().manual_seed(0))
     for row, length in zip(waveforms, lengths):
         row[length:] = 0
