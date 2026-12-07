@@ -152,6 +152,25 @@ recipe's `data_src` config. Check the current dataset module-loading code and a
 working recipe before adding framework support; a recipe-local adapter is
 often sufficient.
 
+### Dataset and Builder tests
+
+- Exercise the public data path with a tiny fixture. For a manifest-based
+  recipe, build the manifest and read a representative sample through `Dataset`.
+  For a raw-corpus reader, exercise source resolution and sample loading.
+  Assert meaningful outputs such as sample fields, labels, or split membership.
+- Add focused cases for recipe-specific failures or invariants that the public
+  path would miss. Check the shared helper's behavior in its own suite and check
+  the recipe's inputs and wiring where they matter. A private helper merits a
+  separate test when a distinct regression would otherwise go undetected.
+- Keep routine CI cases offline and isolated. Use temporary directories, tiny
+  synthetic data, and explicit environment values. Mock transfers or archive
+  extraction when testing the recipe's decisions. For archive reuse, patch the
+  expected size to match a small fixture.
+- Verify that assertions fail for the behavior they claim to catch. Put samples
+  on both sides of a split boundary and compare IDs from separate manifest rows.
+  Scope `xfail` to the known failure and the conditions that trigger it so other
+  failures still fail CI.
+
 ### Configs, helpers, and stage dispatch
 
 Start from the corresponding configs in the working reference or
