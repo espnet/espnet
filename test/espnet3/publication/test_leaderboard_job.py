@@ -2,6 +2,7 @@
 
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,8 +11,11 @@ from espnet3.bin.leaderboard.command import (
     add_arguments,
     load_subtask_map,
 )
+from espnet3.bin.main import main
 from espnet3.publication.leaderboard import (
     UNAVAILABLE,
+    HubModelFetcher,
+    HubStore,
     LeaderboardError,
     ModelFiles,
     ModelUnavailable,
@@ -453,6 +457,60 @@ def test_command_reports_a_missing_subtask_map(tmp_path, capsys):
 
     assert _run_update(args) == 2
     assert "none.yaml" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("status", [401, 403, 500, None])
+def test_command_reports_dataset_write_access(status, monkeypatch, capsys):
+    from huggingface_hub.errors import HfHubHTTPError, LocalTokenNotFoundError
+
+    datasets = pytest.importorskip("datasets")
+    store = make_store(request(RAWNET3))
+    store.tables["voxceleb_spk1_db"] = store.tables["vox1_o_db"]
+    store.tables["voxceleb_spk1_db"].types.update({"eer": "double", "mindcf": "double"})
+    monkeypatch.setattr(HubStore, "read_table", lambda self, c: store.read_table(c))
+    monkeypatch.setattr(HubModelFetcher, "__call__", lambda self, model: rawnet3())
+
+    def denied(dataset, *args, **kwargs):
+        if status is None:
+            raise LocalTokenNotFoundError("internal error details")
+        response = SimpleNamespace(status_code=status, headers={}, request=None)
+        raise HfHubHTTPError("internal error details", response=response)
+
+    monkeypatch.setattr(datasets.Dataset, "push_to_hub", denied)
+    command = ["leaderboard", "update", "--dataset", "espnet/leaderboard_results"]
+    if status == 500:
+        with pytest.raises(HfHubHTTPError):
+            main(command)
+        return
+
+    assert main(command) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Cannot write 'voxceleb_spk1_db'" in captured.err
+    assert "espnet/leaderboard_results" in captured.err
+    assert (f"HTTP {status}" if status else "no token found") in captured.err
+    assert "HF_TOKEN" in captured.err and "hf auth login" in captured.err
+    assert "write access" in captured.err and "--dry-run" in captured.err
+    assert "internal error details" not in captured.err
+
+
+def test_command_reports_dataset_read_access(monkeypatch, capsys):
+    from huggingface_hub import HfApi
+    from huggingface_hub.errors import HfHubHTTPError
+
+    pytest.importorskip("pyarrow")
+
+    def denied(*args, **kwargs):
+        response = SimpleNamespace(status_code=401, headers={}, request=None)
+        raise HfHubHTTPError("internal error details", response=response)
+
+    monkeypatch.setattr(HfApi, "dataset_info", denied)
+    assert main(["leaderboard", "update", "--dataset", "a/b", "--dry-run"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Cannot read 'request_db' in Hugging Face dataset 'a/b'" in captured.err
+    assert "read access" in captured.err
+    assert "--dry-run" not in captured.err
 
 
 def test_command_has_no_token_option():

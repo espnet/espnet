@@ -23,9 +23,20 @@ import json
 import logging
 import math
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +49,15 @@ _TOTAL_PARAMS = re.compile(r"Total parameters:\s*`?([\d,]+)`?")
 
 class LeaderboardError(ValueError):
     """A model cannot be listed; the message says why, for its request."""
+
+
+class DatasetAccessError(PermissionError):
+    """The configured credentials cannot access a leaderboard dataset table."""
+
+    def __init__(self, action: str, message: str):
+        """Store the failed action and its dataset-specific message."""
+        super().__init__(message)
+        self.action = action
 
 
 def read_metrics(text: Optional[str]) -> Dict[str, Any]:
@@ -669,6 +689,8 @@ def plan_updates(
                 if config not in tables:
                     tables[config] = load_table(config)
             fitted = {c: fit_row(r, tables[c]) for c, r in new_rows.items()}
+        except DatasetAccessError:
+            raise
         except LeaderboardError as e:
             _mark(status, model_id, files.sha, now, ok=False)
             report.changes.append(f"{at}: reject: {e}")
@@ -809,6 +831,21 @@ class HubStore:
         self._token = token
         self._api = HfApi(token=token)
 
+    @contextmanager
+    def _dataset_access(self, action: str, config: str) -> Iterator[None]:
+        from huggingface_hub.errors import HfHubHTTPError, LocalTokenNotFoundError
+
+        target = f"Cannot {action} {config!r} in Hugging Face dataset {self.repo_id!r}"
+        try:
+            yield
+        except LocalTokenNotFoundError as e:
+            raise DatasetAccessError(action, f"{target} (no token found).") from e
+        except HfHubHTTPError as e:
+            status = e.response.status_code if e.response is not None else None
+            if status not in (401, 403):
+                raise
+            raise DatasetAccessError(action, f"{target} (HTTP {status}).") from e
+
     def _config_files(self, config: str, revision: str) -> List[str]:
         info = self._api.dataset_info(self.repo_id, revision=revision)
         card = info.card_data.to_dict() if info.card_data else {}
@@ -830,22 +867,23 @@ class HubStore:
         import pyarrow.parquet as pq
         from huggingface_hub import hf_hub_download
 
-        revision = self._api.dataset_info(self.repo_id).sha
-        files = self._config_files(config, revision)
-        if not files:
-            raise LookupError(f"{self.repo_id} has no config {config!r}")
-        parts = [
-            pq.read_table(
-                hf_hub_download(
-                    self.repo_id,
-                    f,
-                    repo_type="dataset",
-                    revision=revision,
-                    token=self._token,
+        with self._dataset_access("read", config):
+            revision = self._api.dataset_info(self.repo_id).sha
+            files = self._config_files(config, revision)
+            if not files:
+                raise LookupError(f"{self.repo_id} has no config {config!r}")
+            parts = [
+                pq.read_table(
+                    hf_hub_download(
+                        self.repo_id,
+                        f,
+                        repo_type="dataset",
+                        revision=revision,
+                        token=self._token,
+                    )
                 )
-            )
-            for f in files
-        ]
+                for f in files
+            ]
         arrow = pa.concat_tables(parts) if len(parts) > 1 else parts[0]
         types = {f.name: str(f.type) for f in arrow.schema}
         return Table(arrow.to_pylist(), types)
@@ -862,13 +900,14 @@ class HubStore:
 
         features = Features({c: Value(t) for c, t in table.types.items()})
         columns = {c: [r.get(c) for r in table.rows] for c in table.types}
-        Dataset.from_dict(columns, features=features).push_to_hub(
-            self.repo_id,
-            config_name=config,
-            split="train",
-            token=self._token,
-            commit_message=message,
-        )
+        with self._dataset_access("write", config):
+            Dataset.from_dict(columns, features=features).push_to_hub(
+                self.repo_id,
+                config_name=config,
+                split="train",
+                token=self._token,
+                commit_message=message,
+            )
 
 
 class HubModelFetcher:

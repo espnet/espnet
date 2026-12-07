@@ -7,14 +7,16 @@ leaderboard dataset, reads ``metrics.json`` from each requested model that
 was not reviewed at its current commit, and writes the model's row to the
 subtask table its task (from its system) and test sets map to
 (``subtasks.yaml``). Nothing
-is evaluated. The token comes from ``HF_TOKEN`` or the stored Hugging Face
-login, never from the command line.
+is evaluated. Updating requires write access to the dataset; ``--dry-run``
+only needs read access. The token comes from ``HF_TOKEN`` or the stored
+Hugging Face login, never from the command line.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -59,7 +61,7 @@ def load_subtask_map(path: Optional[str] = None) -> "SubtaskMap":
 
 
 def _run_update(args) -> int:
-    from espnet3.publication.leaderboard import process_requests
+    from espnet3.publication.leaderboard import DatasetAccessError, process_requests
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     logging.getLogger("espnet3.publication.leaderboard").setLevel(logging.INFO)
@@ -70,13 +72,24 @@ def _run_update(args) -> int:
     except (OSError, ValueError, yaml.YAMLError) as e:
         print(f"espnet3 leaderboard: cannot read the subtask map: {e}")
         return 2
-    report = process_requests(
-        args.dataset,
-        token=None,  # HF_TOKEN or the stored login, resolved by huggingface_hub
-        dry_run=args.dry_run,
-        subtask_map=subtask_map,
-        model_ids=args.model or None,
-    )
+    try:
+        report = process_requests(
+            args.dataset,
+            token=None,  # HF_TOKEN or the stored login, resolved by huggingface_hub
+            dry_run=args.dry_run,
+            subtask_map=subtask_map,
+            model_ids=args.model or None,
+        )
+    except DatasetAccessError as e:
+        print(f"espnet3 leaderboard: {e}", file=sys.stderr)
+        print(
+            "Set HF_TOKEN or run `hf auth login` with a token that has "
+            f"{e.action} access to this dataset.",
+            file=sys.stderr,
+        )
+        if e.action == "write":
+            print("Use --dry-run to preview changes with read access.", file=sys.stderr)
+        return 1
     if not args.dry_run:
         print(f"written: {report.written or 'nothing'}")
     return 1 if report.errors else 0
