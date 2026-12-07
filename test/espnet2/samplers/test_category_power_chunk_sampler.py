@@ -3,7 +3,10 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from espnet2.samplers.category_power_chunk_sampler import CategoryPowerChunkSampler
+from espnet2.samplers.category_power_chunk_sampler import (
+    CategoryPowerChunkSampler,
+    capped_counts,
+)
 from espnet2.samplers.category_power_sampler import (
     CategoryDatasetPowerSampler,
     CategoryPowerSampler,
@@ -42,6 +45,69 @@ def test_factor_zero_balances_the_categories():
     # the single chunk of c is repeated, a is a subset without repeats
     a = [c for b in s.generate(1) for c in b if UTT2CAT[c[0]] == "a"]
     assert len(set(a)) == len(a)
+
+
+def test_max_repeat_caps_small_category_and_redistributes_quota():
+    # beta 0 starts at 34, 33, 33. c is capped at 10; the remaining 90 is
+    # split equally by weight between a and b: a=45, b=45, c=10.
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.0, max_repeat=10)
+    assert s.category_counts() == {"a": (90, 45), "b": (9, 45), "c": (1, 10)}
+    for epoch in (1, 2, 3):
+        assert _per_category(s.generate(epoch)) == Counter(a=45, b=45, c=10)
+
+
+def test_max_repeat_none_and_nonbinding_cap_preserve_draws():
+    plain = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.3)
+    uncapped = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.3, max_repeat=None)
+    nonbinding = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.3, max_repeat=1000)
+    assert plain.num_drawn == uncapped.num_drawn == nonbinding.num_drawn
+    for seed in (0, 1, 7):
+        assert plain.generate(seed) == uncapped.generate(seed)
+        assert plain.generate(seed) == nonbinding.generate(seed)
+
+
+def test_max_repeat_one_draws_every_chunk_once():
+    s = CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.0, max_repeat=1)
+    assert s.category_counts() == {"a": (90, 90), "b": (9, 9), "c": (1, 1)}
+    for epoch in (1, 2, 3):
+        drawn = s.generate(epoch)
+        assert sorted(c for batch in drawn for c in batch) == sorted(_chunks())
+
+
+def test_capped_counts_uses_multiple_water_filling_steps():
+    # Equal initial shares are 13/3. Fixing cap 2 leaves 11/2; fixing cap 4
+    # then leaves 7 for the final category.
+    assert capped_counts([1 / 3, 1 / 3, 1 / 3], [1, 2, 10], 13, 2).tolist() == [2, 4, 7]
+
+
+def test_capped_counts_tolerates_float_product_roundoff():
+    # 1.14 * 50 is represented just below 57, but the mathematical cap is 57.
+    assert capped_counts([0.9, 0.1], [50, 50], 100, 1.14).tolist() == [57, 43]
+
+
+def test_capped_counts_does_not_round_a_cap_up():
+    # 1.9999999999 * 1 is below 2, so the cap of the 1-chunk category is 1.
+    counts = capped_counts([0.9, 0.1], [1, 9], 10, 1.9999999999)
+    assert counts.tolist() == [1, 9]
+
+
+def test_capped_counts_rounding_respects_caps_and_total():
+    for sizes in ([1, 2, 10], [3, 7, 11], [1, 1, 1, 20]):
+        for beta in (0.0, 0.3, 0.5, 1.0):
+            weights = category_power_weights(sizes, beta)
+            for max_repeat in (1.0, 1.1, 1.5, 2.0, 1000.0):
+                caps = np.floor(max_repeat * np.array(sizes)).astype(int)
+                for total in (1, sum(sizes) // 2, sum(sizes)):
+                    counts = capped_counts(weights, sizes, total, max_repeat)
+                    assert np.all(counts <= caps)
+                    assert np.all(counts >= 0)
+                    assert counts.sum() == total
+
+
+@pytest.mark.parametrize("max_repeat", [0.0, 0.99, -1.0, float("nan"), float("inf")])
+def test_bad_max_repeat(max_repeat):
+    with pytest.raises(ValueError, match="max_repeat must be a finite number >= 1"):
+        CategoryPowerChunkSampler(_chunks(), UTT2CAT, 8, 0.0, max_repeat=max_repeat)
 
 
 def test_power_law_shares():
@@ -212,6 +278,17 @@ def test_num_batches_draws_its_chunks_with_the_shares():
         assert len(batches) == len(s) == 3
         got = _per_category(batches)
         assert {c: got[c] for c in counts} == {c: m for c, (_, m) in counts.items()}
+
+
+def test_num_batches_respects_max_repeat():
+    """24 chunks: c is capped at 2, then a and b get 11 each."""
+    s = CategoryPowerChunkSampler(
+        _chunks(), UTT2CAT, 8, 0.0, num_batches=3, max_repeat=2
+    )
+    assert s.category_counts() == {"a": (90, 11), "b": (9, 11), "c": (1, 2)}
+    counts = _per_category(s.generate(s.seed + 1))
+    assert counts == Counter(a=11, b=11, c=2)
+    assert sum(counts.values()) == 3 * 8
 
 
 def test_a_category_with_a_quota_of_zero_is_skipped():
