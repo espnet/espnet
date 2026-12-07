@@ -1,0 +1,52 @@
+builder:
+  # Corpus and subset names shared by both modalities of the omniio dump:
+  #   <dump_root>/audio/esc50/all, <dump_root>/text/esc50/all
+  # All 2000 clips live in one subset; the fold is a column, not a directory.
+  corpus: esc50
+  subset: all
+
+  dump:
+    # Blob.append worker processes
+    num_workers: 8
+
+  # Label-only manifests for the prepare_labels stage, written under the
+  # fold's data root (see builder.py). Same layout as the raw recipe's.
+  manifest_paths:
+    train: manifest/train.tsv
+    valid: manifest/valid.tsv
+    test: manifest/test.tsv
+
+dataset:
+  sampling_rate: 16000
+
+  # One row per clip of the held-out fold (valid, test) or of the other four
+  # folds (train). `$split` and `$fold` are bound by the dataset class.
+  #
+  # The fold is the first field of the clip's id, "<fold>-<freesound id>-
+  # <take>-<class>", as in the corpus's own file names. The label is read from
+  # the clip's text blob, a JSON record {"label", "target", "fold", "esc10"};
+  # dataset.py decodes it to the category name with spaces turned into
+  # underscores ("chirping birds" -> "chirping_birds"), the spelling of the
+  # `category` column of meta/esc50.csv, which the raw recipe uses as one
+  # `word` token. `length` is omniio's own sample count, at the stored 44.1 kHz.
+  default_query: |
+    SELECT a.id,
+           a.path AS speech_path, a.start_byte AS speech_start,
+           a.end_byte - a.start_byte AS speech_size,
+           a.samples AS length,
+           t.path AS label_path, t.start_byte AS label_start,
+           t.end_byte - t.start_byte AS label_size
+    FROM read_parquet('audio/esc50/all/metadata.parquet') AS a
+    JOIN read_parquet('text/esc50/all/metadata.parquet') AS t
+      USING (id)
+    WHERE (CAST(split_part(a.id, '-', 1) AS INTEGER) = $fold) = ($split <> 'train')
+    ORDER BY a.id
+
+  # Every label record of `$split`, in id order: what prepare_labels counts.
+  label_query: |
+    SELECT t.id,
+           t.path AS label_path, t.start_byte AS label_start,
+           t.end_byte - t.start_byte AS label_size
+    FROM read_parquet('text/esc50/all/metadata.parquet') AS t
+    WHERE (CAST(split_part(t.id, '-', 1) AS INTEGER) = $fold) = ($split <> 'train')
+    ORDER BY t.id

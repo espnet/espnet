@@ -1,0 +1,66 @@
+# training.yaml with its data read from an omniio dump instead of the raw
+# ESC-50 tree. Model and optimization settings are the same.
+#
+# Quick usage:
+#   python run.py --stages create_dataset prepare_labels \
+#       --training_config conf/training_omniio.yaml
+#   python run.py --stages collect_stats --training_config conf/training_omniio.yaml
+#   python run.py --stages train --training_config conf/training_omniio.yaml
+# ESC50_FOLD picks the held-out fold, as in training.yaml.
+
+defaults:
+  - training
+  - _self_
+
+exp_tag: train_cls_beats_iter3_omniio_fold${oc.env:ESC50_FOLD,1}
+
+# BEATs_iter3.pt defaults to downloads/ in the recipe (git-ignored); BEATS_CKPT
+# still overrides it.
+model:
+  encoder_conf:
+    beats_ckpt_path: ${oc.env:BEATS_CKPT,${recipe_dir}/downloads/BEATs_iter3.pt}
+
+# The omniio dump: $OMNIIO_DUMP_ROOT, else ${recipe_dir}/dump/omniio.
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+# create_dataset reuses a finished dump (then no raw ESC-50 is needed) or dumps
+# the corpus found at `source_dir`, else $ESC50, with omniio's Blob.append. It
+# also writes the label manifest prepare_labels reads.
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  dump_root: ${omniio_dump_root}
+  # source_dir: /path/to/ESC-50
+  # num_workers: 8      # Blob.append worker processes
+
+# Clips are read from the dump, so there is no per-clip file to measure:
+# remove_long_short is not run. Every ESC-50 clip is exactly 5.00 s, so it
+# removes nothing in training.yaml either.
+remove_long_short: null
+
+prepare_labels:
+  manifest_path: ${data_dir}/manifest/train.tsv
+
+# Lists replace rather than merge, so each entry is written out in full.
+# The held-out fold (ESC50_FOLD, else 1) is both valid and test.
+dataset:
+  train:
+    - data_src: egs3.esc50.esp2_cls.dataset.omniio
+      data_src_args:
+        split: train
+        dump_root: ${omniio_dump_root}
+  valid:
+    - data_src: egs3.esc50.esp2_cls.dataset.omniio
+      data_src_args:
+        split: valid
+        dump_root: ${omniio_dump_root}
+
+# The dump holds 44.1 kHz audio that is resampled to 16 kHz on every read, which
+# costs about 1.4 s per batch of 128 clips in the training process itself
+# (against 0.14 s for the model). Load in worker processes to hide it.
+dataloader:
+  train:
+    iter_factory:
+      num_workers: 12
+  valid:
+    iter_factory:
+      num_workers: 4

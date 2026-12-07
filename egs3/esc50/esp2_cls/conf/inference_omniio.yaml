@@ -1,0 +1,20 @@
+# inference.yaml with the test set read from the omniio dump.
+#
+#   python run.py --stages infer \
+#       --training_config conf/training_omniio.yaml \
+#       --inference_config conf/inference_omniio.yaml
+
+defaults:
+  - inference
+  - _self_
+
+# The omniio dump: $OMNIIO_DUMP_ROOT, else ${recipe_dir}/dump/omniio.
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+dataset:
+  test:
+    - name: test
+      data_src: egs3.esc50.esp2_cls.dataset.omniio
+      data_src_args:
+        split: test
+        dump_root: ${omniio_dump_root}

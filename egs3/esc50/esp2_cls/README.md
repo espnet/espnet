@@ -121,6 +121,27 @@ steps/epoch, so the 6000-step cosine cycle bottoms out near epoch 460. The cap
 is not binding -- across the five folds the best epoch was 209, 541, 554, 615,
 and 646.
 
+### Reading from an omniio dump
+
+`dataset/omniio/` reads the clips and labels from an omniio dump instead of
+resampled WAV files (`audio/esc50/all` and `text/esc50/all` under
+`$OMNIIO_DUMP_ROOT`). The dump keeps the corpus's 44.1 kHz audio; the dataset
+resamples to 16 kHz when a clip is read. `create_dataset` reuses a finished
+dump, so the raw corpus is then not needed, and otherwise dumps `$ESC50`.
+
+```bash
+export OMNIIO_DUMP_ROOT=/path/to/omniio_dump
+python run.py --stages create_dataset prepare_labels \
+    --training_config conf/training_omniio.yaml
+python run.py --stages collect_stats --training_config conf/training_omniio.yaml
+python run.py --stages train --training_config conf/training_omniio.yaml
+python run.py --stages infer --training_config conf/training_omniio.yaml \
+    --inference_config conf/inference_omniio.yaml
+```
+
+`remove_long_short` is skipped: there is no per-clip file to measure, and every
+clip is exactly 5.00 s.
+
 ## Results
 
 ### BEATs and linear head
