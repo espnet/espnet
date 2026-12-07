@@ -35,25 +35,47 @@ class S2TLongFormBackend:
             ``instantiate(config.model, device=device)``, which reaches this
             wrapper rather than the checkpoint, so the config form is built
             here with ``device`` passed on. Use ``_recursive_: false`` on this
-            node so the inner config arrives unbuilt.
+            node so the inner config arrives unbuilt. With ``model_tag``, the
+            arguments of ``Speech2Text.from_pretrained`` instead.
         device: Where to put the checkpoint, when one is built here.
+        model_tag: A published espnet2 model to download and build. A packed
+            config cannot name ``from_pretrained`` itself, because
+            ``InferenceModel`` only builds classes from an untrusted bundle.
         **unused: Ignored, so a config may carry keys this does not read.
 
     Examples:
         >>> backend = S2TLongFormBackend(model=speech2text)  # doctest: +SKIP
         >>> backend(speech=array)                            # doctest: +SKIP
         [(0.0, 4.2, 'hello there')]
+        >>> backend = S2TLongFormBackend(                    # doctest: +SKIP
+        ...     model={"beam_size": 5}, model_tag="espnet/owsm_v4_medium_1B"
+        ... )
     """
 
-    def __init__(self, model: Any, device: Optional[str] = None, **unused: Any) -> None:
+    def __init__(
+        self,
+        model: Any = None,
+        device: Optional[str] = None,
+        model_tag: Optional[str] = None,
+        **unused: Any,
+    ) -> None:
         """Hold a checkpoint, building it first when given its config.
 
         Args:
-            model: A ``Speech2Text``, or the config to build one from.
+            model: A ``Speech2Text``, or the config to build one from; with
+                ``model_tag``, the arguments of ``Speech2Text.from_pretrained``.
             device: Where to put the checkpoint, when one is built here.
+            model_tag: A published espnet2 model to download and build.
             **unused: Ignored, so a config may carry keys this does not read.
         """
-        if isinstance(model, Mapping) and "_target_" in model:
+        if model_tag is not None:
+            from espnet2.bin.s2t_inference import Speech2Text
+
+            kwargs = dict(model or {})
+            if device is not None:
+                kwargs["device"] = device
+            model = Speech2Text.from_pretrained(model_tag, **kwargs)
+        elif isinstance(model, Mapping) and "_target_" in model:
             from hydra.utils import instantiate
 
             model = instantiate(model, device=device)

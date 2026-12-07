@@ -113,6 +113,23 @@ def test_an_unknown_task_names_the_targets_the_model_has():
         backend.task_symbol("st_kor")
 
 
+def test_a_model_tag_builds_the_published_checkpoint(monkeypatch):
+    from espnet2.bin.s2t_inference import Speech2Text
+
+    calls = []
+
+    def from_pretrained(tag, **kwargs):
+        calls.append((tag, kwargs))
+        return _Model()
+
+    monkeypatch.setattr(Speech2Text, "from_pretrained", from_pretrained)
+    backend = S2TLongFormBackend(
+        model={"beam_size": 5}, device="cpu", model_tag="espnet/owsm"
+    )
+    assert isinstance(backend.model, _Model)
+    assert calls == [("espnet/owsm", {"beam_size": 5, "device": "cpu"})]
+
+
 def test_no_language_falls_back_to_the_checkpoint():
     backend = S2TLongFormBackend(model=_Model(tokens=["<eng>"]))
     assert backend.language_symbol(None) == "<eng>"
