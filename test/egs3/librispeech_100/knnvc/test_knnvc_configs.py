@@ -14,7 +14,7 @@ from espnet3.utils.config_utils import load_and_merge_config
 # |                          | encoder and the official split survive the merge.|
 # | test_recipe_publication_config_keeps_features_out_of_the_bundle |          |
 # |                          | The published checkpoint is one pack_model keeps. |
-# | test_recipe_metrics_config_scores_wer_and_utmos |                     |
+# | test_recipe_metrics_config_scores_wer_utmos_and_speaker |                     |
 # |                          | measure has a real metric reading wav + text.   |
 # | test_recipe_inference_configs_inherit_the_contract |                    |
 # |                          | model target, input_key, idx_key, contract and  |
@@ -106,9 +106,53 @@ def test_recipe_metrics_config_scores_wer_and_utmos() -> None:
     entry = cfg.metrics[0]
     assert entry.metric._target_.endswith("versa.VersaMetric")
     assert "fwhisper_wer" in [score.name for score in entry.metric.score_config]
-    assert list(entry.metric.outputs) == ["fwhisper_wer", "fwhisper_cer", "utmos"]
-    # The converted audio comes from infer, the transcript from the data.
+    assert list(entry.metric.outputs) == [
+        "fwhisper_wer",
+        "fwhisper_cer",
+        "utmos",
+        "spk_similarity",
+    ]
+    # The converted audio comes from infer, the transcript and the target
+    # speaker's utterance from the data.
     assert entry.inputs.wav == "wav" and entry.inputs.text == "dataset:text"
+    assert entry.inputs.ref == "dataset:target_reference"
+
+
+def test_recipe_source_baseline_has_its_own_inference_config() -> None:
+    """Its scores go where its inference config says, not over a vocoder's."""
+    cfg = load_and_merge_config(
+        _REPO_ROOT / "egs3/librispeech_100/knnvc/conf/inference_source.yaml",
+        "inference.yaml",
+        default_package="egs3.TEMPLATE.knnvc",
+    )
+    (test,) = cfg.dataset.test
+    assert test.name == "test-clean" and test.data_src_args.kind == "conversion"
+    assert test.data_src_args.num_pairs == 200 and test.data_src_args.seed == 1234
+
+
+def test_recipe_source_baseline_scores_the_unconverted_source() -> None:
+    """The baseline reads the source audio, so it needs no converted output."""
+    cfg = load_and_merge_config(
+        _REPO_ROOT / "egs3/librispeech_100/knnvc/conf/metrics_source_baseline.yaml",
+        "metrics.yaml",
+        default_package="egs3.TEMPLATE.knnvc",
+    )
+    (entry,) = cfg.metrics
+    assert dict(entry.inputs) == {
+        "wav": "dataset:speech",
+        "ref": "dataset:target_reference",
+        "text": "dataset:text",
+    }
+    assert list(entry.metric.outputs) == [
+        "fwhisper_wer",
+        "fwhisper_cer",
+        "utmos",
+        "spk_similarity",
+    ]
+    assert {k: v.type for k, v in cfg.dataset_artifacts.items()} == {
+        "speech": "wav",
+        "target_reference": "wav",
+    }
 
 
 def test_recipe_inference_configs_inherit_the_contract() -> None:

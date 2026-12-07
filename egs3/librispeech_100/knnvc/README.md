@@ -47,7 +47,7 @@ Paper: <https://arxiv.org/abs/2305.18975>. Demo page: <https://bshall.github.io/
 
 Place the corpus under `download/LibriSpeech`, or set the `LIBRISPEECH`
 environment variable to an existing LibriSpeech root (`train-clean-100` and
-`dev-clean` are required).
+`dev-clean` are required; `test-clean` too for the evaluation below).
 
 - `wavlm_checkpoint` (a TEMPLATE default in both `training.yaml` and
   `inference*.yaml`) accepts a local path; by default the WavLM-Large checkpoint
@@ -56,7 +56,7 @@ environment variable to an existing LibriSpeech root (`train-clean-100` and
   fields (`exp_tag`/`exp_dir`) between configs.
 - `create_dataset` needs `train-clean-100` and `dev-clean`; `infer` alone only
   needs the split it converts, so the pretrained-checkpoint workflow above runs
-  with `dev-clean` only. When the corpus is not under `download/`, set
+  with `test-clean` only. When the corpus is not under `download/`, set
   `LIBRISPEECH`: every stage (`create_dataset`, `prepare_features`, `train`)
   looks it up the same way, whereas `create_dataset.source_dir` reaches only
   the first.
@@ -91,7 +91,7 @@ python run.py --stages prepare_features --training_config conf/training.yaml
 # 2) Train the HiFi-GAN vocoder (the paper uses 2.5M updates)
 python run.py --stages train --training_config conf/training.yaml
 
-# 3) Convert 200 dev-clean utterances to other dev-clean speakers
+# 3) Convert 200 test-clean utterances to other test-clean speakers
 python run.py --stages infer \
     --training_config conf/training.yaml --inference_config conf/inference.yaml
 ```
@@ -105,10 +105,10 @@ python run.py --stages infer \
 ```
 
 Converted audio is written to
-`exp/training/inference_pretrained/dev-clean/split.<rank>/wav/<source_utt>_to_<target_spk>.wav`
+`exp/training/inference_pretrained/test-clean/split.<rank>/wav/<source_utt>_to_<target_spk>.wav`
 and listed in `wav.scp`, one line per conversion pair keyed by its `pair_id`.
 Nothing else is written: the source transcript for ASR-based scoring is the
-dev-clean `text` column, which `measure` reads from the data.
+test-clean `text` column, which `measure` reads from the data.
 
 The authors released two generators and both load here without conversion
 work on your part:
@@ -134,22 +134,34 @@ python run.py --stages measure \
 ```
 
 `measure` runs VERSA through the `VersaMetric` of the TEMPLATE's
-`metrics.yaml`: it transcribes the converted audio `infer` writes to `wav.scp`
-with faster-whisper `tiny` and scores it against the source transcript, the
-test set's own `text` column (bound as `text: dataset:text`, written to
-`dev-clean/dataset/text.scp` on first use, keyed by the same `pair_id`),
-reporting `fwhisper_wer`, `fwhisper_cer` and `utmos`. The authors' dev-clean
-numbers (6.29% WER and 2.34% CER for the prematched vocoder) come from their
-own ASR, so whisper `tiny` is only a rough reference for them; scores are only
-comparable across systems scored by the same ASR. Set `model_tag` to a larger
-model for numbers to report. VERSA is not on PyPI: install it with
+`metrics.yaml`:
+
+- `fwhisper_wer` / `fwhisper_cer`: it transcribes the converted audio `infer`
+  writes to `wav.scp` with faster-whisper `tiny` and scores it against the
+  source transcript, the test set's own `text` column (bound as
+  `text: dataset:text`, written to `test-clean/dataset/text.scp` on first use,
+  keyed by the same `pair_id`). The authors' numbers (6.29% WER and 2.34% CER for
+  the prematched vocoder) come from their own ASR, so whisper `tiny` is only a
+  rough reference for them; scores are only comparable across systems scored by
+  the same ASR. Set `model_tag` to a larger model for numbers to report.
+- `utmos`: the UTMOS predicted MOS of the converted audio.
+- `spk_similarity`: the cosine similarity between the speaker embeddings
+  (ESPnet-SPK RawNet3, `espnet/voxcelebs12_rawnet3`) of the converted audio and
+  of the first reference utterance of the target speaker (`target_reference`,
+  bound as `ref: dataset:target_reference` and written as a WAV through
+  `dataset_artifacts`). It needs `asteroid-filterbanks` (`pip install
+  asteroid-filterbanks`, part of `espnet[spk]`) next to VERSA.
+
+WER and UTMOS are best for an unconverted output, so they only mean something
+next to `spk_similarity`, and `spk_similarity` next to the unconverted source,
+which `conf/metrics_source_baseline.yaml` scores with the same metrics (see its
+header for the command; its test pairs are `conf/inference_source.yaml`).
+
+This is not the paper's speaker-verification EER, which needs a trained
+verification model's decision threshold over many trials; `spk_similarity` is
+one cosine score per pair. VERSA is not on PyPI: install it with
 `tools/installers/install_versa.sh` and faster-whisper with VERSA's
 `tools/install_fwhisper.sh`.
-
-The paper's third metric, speaker-verification EER, is not implemented. It
-needs the target speaker's audio at scoring time; a metric that binds
-`dataset:reference_speech` could read it (one artifact per reference
-utterance), but none is shipped.
 
 ### Publishing
 
@@ -162,7 +174,7 @@ python run.py --stages pack_model \
 
 The bundle carries the averaged generator weights, the recipe's `dataset/`
 module and the resolved configs, and is loadable from outside the recipe tree.
-Its inference contract uses only built-in kinds (`reference_audio` is one) and its
+Its inference contract uses only kinds that the knnvc runner registers itself (`reference_audio` is one) and its
 config builds only `espnet3` classes, so it loads without `trust_user_code`:
 
 ```python
@@ -178,16 +190,15 @@ from the bundle; regenerate features with `prepare_features`.
 
 ### Selecting checkpoints by UTMOS
 
-By default the 3 checkpoints with the lowest validation mel loss are kept and
-averaged. Mel loss tracks perceived quality loosely, so the recipe can rank
-checkpoints by UTMOS instead. `UTMOSValidationCallback` scores the waveforms
-that validation already generates for the mel loss (nothing is synthesized
-twice) and logs the mean as `valid/utmos`; ESPnet3 then keeps the top 3 by
-UTMOS and averages them into `exp/<tag>/valid.utmos.ave_3best.pth`.
+`conf/training.yaml` ranks checkpoints by validation UTMOS, not mel loss. Mel loss
+tracks perceived quality loosely (the mel-loss 3-best average scores clearly below the
+final epoch, see Results), so `UTMOSValidationCallback` scores the waveforms that
+validation already generates for the mel loss (nothing is synthesized twice) and logs
+the mean as `valid/utmos`. ESPnet3 then keeps the top 3 by UTMOS and averages them into
+`exp/<tag>/valid.utmos.ave_3best.pth`, which `conf/inference.yaml` loads. The
+mel-loss ranking is kept as `valid.mel_loss.ave_3best.pth` for comparison.
 
-Install [VERSA](https://github.com/wavlab-speech/versa), which is not on PyPI,
-into the training environment first (`tools/installers/install_versa.sh`), then
-add to the training config:
+The relevant settings of `conf/training.yaml`:
 
 ```yaml
 trainer:
@@ -198,15 +209,15 @@ best_model_criterion:
   - - valid/utmos
     - 3
     - max
-  - - valid/mel_loss   # keep: inference loads valid.mel_loss.ave_3best.pth
+  - - valid/mel_loss
     - 3
     - min
 ```
 
-Each entry writes its own `valid.<monitor>.ave_3best.pth`. `conf/inference.yaml`
-loads `valid.mel_loss.ave_3best.pth`, so keep the mel-loss entry, or set
-`vocoder_checkpoint: ${exp_dir}/valid.utmos.ave_3best.pth` in the inference
-config to use the UTMOS average instead.
+Install [VERSA](https://github.com/wavlab-speech/versa), which is not on PyPI,
+into the training environment first (`tools/installers/install_versa.sh`). To rank by
+mel loss only, drop the callback and the `valid/utmos` entry and set
+`vocoder_checkpoint: ${exp_dir}/valid.mel_loss.ave_3best.pth` in the inference config.
 
 Scoring the 2703 dev-clean utterances took about 45 seconds on one GPU in a
 2-epoch smoke test, on top of the validation itself, so validate every 50 to
@@ -223,30 +234,37 @@ single-process training is supported.
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-`conf/inference.yaml` converts 200 dev-clean utterances with the average of the 3 best
-checkpoints by validation mel loss (`valid.mel_loss.ave_3best.pth`), `k=4`.
+`conf/inference.yaml` converts 200 test-clean utterances with the average of the 3 best
+checkpoints by validation UTMOS (`valid.utmos.ave_3best.pth`), `k=4`.
 
-Voice conversion, scored by `measure` (VERSA: faster-whisper `tiny` WER/CER and
-UTMOS) on the 200 dev-clean pairs of `conf/inference.yaml` (seed 1234, `k=4`):
+Voice conversion, scored by `measure` (VERSA: faster-whisper `tiny` WER/CER, UTMOS and
+speaker similarity) on the 200 test-clean pairs of `conf/inference.yaml` (seed 1234,
+`k=4`). `test-clean` took no part in training or checkpoint selection, which used
+`dev-clean`:
 
-| vocoder | WER | CER | UTMOS |
-| --- | --- | --- | --- |
-| official `prematch_g_02500000` (`conf/inference_pretrained.yaml`) | 8.46 | 3.30 | 4.005 |
-| ours, average of epochs 1400/1500/1700 (the published model) | 8.55 | 3.23 | 4.015 |
+| system | WER | CER | UTMOS | speaker similarity |
+| --- | --- | --- | --- | --- |
+| unconverted source (`conf/metrics_source_baseline.yaml`) | 6.24 | 2.21 | 4.111 | 0.102 |
+| official `prematch_g_02500000` (`conf/inference_pretrained.yaml`) | 8.16 | 3.19 | 3.981 | 0.673 |
+| ours, average of epochs 1400/1500/1700 (the published model) | 8.37 | 3.26 | 4.010 | 0.672 |
 
-Both rows convert the same pairs and are scored by the same ASR, so they compare with
-each other; the gap is 0.10 WER, 0.07 CER and 0.010 UTMOS on one run of 200 pairs, which
-does not say that either is better. They do not compare with the authors' 6.29% WER and
-2.34% CER, which come from their own ASR and evaluation lists. Whisper `tiny` is a weak
-ASR chosen so that `measure` runs anywhere: set `model_tag` in the TEMPLATE's
-`metrics.yaml` to a larger model for numbers to report. Speaker similarity is not
-measured.
+The first row scores the source utterances against the same target-speaker references:
+it sets the WER and UTMOS a perfect conversion cannot beat, and the 0.102 similarity that
+a conversion has to rise above (both vocoders reach 0.67). All rows are scored by the
+same ASR and speaker model on the same pairs, so they compare with each other; the
+official and our vocoder differ by 0.21 WER, 0.07 CER, 0.029 UTMOS and 0.001 similarity
+on one run of 200 pairs, which does not say that either is better. They do not compare
+with the authors' 6.29% WER and 2.34% CER, which come from their own ASR and evaluation
+lists. Whisper `tiny` is a weak ASR chosen so that `measure` runs anywhere: set
+`model_tag` in the TEMPLATE's `metrics.yaml` to a larger model for numbers to report.
+The reference utterance is one of the utterances the conversion drew its matching set
+from, so the similarity is to speech the output was built from.
 
 UTMOS (VERSA, UTMOS22 strong; higher is better) of the vocoder resynthesizing the
 prematched WavLM-Large layer-6 features of each LibriSpeech split. These are
 resynthesis scores, **not** voice-conversion outputs.
 
-| split (utterances) | official `prematch_g_02500000` | final (epoch 1800) | mel-loss 3-best average (the default above) | average of epochs 1400/1500/1700 (UTMOS top 3) |
+| split (utterances) | official `prematch_g_02500000` | final (epoch 1800) | mel-loss 3-best average | average of epochs 1400/1500/1700 (UTMOS top 3) |
 | --- | --- | --- | --- | --- |
 | dev-clean (2703) | 3.944 | 3.915 | 3.678 | 3.971 |
 | dev-other (2864) | 3.569 | 3.544 | 3.407 | 3.624 |
@@ -255,12 +273,12 @@ resynthesis scores, **not** voice-conversion outputs.
 
 How these were obtained:
 
-- One run of 1800 epochs on train-clean-100 with `conf/training.yaml`, except for batch
-  size 128 on one GPU (the authors use 16), so this is not a hyperparameter-identical
-  reproduction.
-- Mel loss ranks the checkpoints poorly here: the default 3-best average is clearly the
-  lowest column, so consider selecting by UTMOS instead (see "Selecting checkpoints by
-  UTMOS" above).
+- One run of 1800 epochs on train-clean-100 with `conf/training.yaml` (batch size 128
+  on one GPU; the authors use 16, so this is not a hyperparameter-identical
+  reproduction). Set `dataloader.train.batch_size: 16` to match them.
+- Mel loss ranks the checkpoints poorly here: the mel-loss 3-best average is clearly the
+  lowest column, which is why `conf/training.yaml` selects by UTMOS (see "Selecting
+  checkpoints by UTMOS" above).
 - The last column averages the generators of the epoch-1400, 1500 and 1700 snapshots,
   the three with the highest dev-clean UTMOS among the snapshots scored (epochs 214,
   567 and 600 to 1800 in steps of 100). The snapshots were saved every 100 epochs and
@@ -298,7 +316,7 @@ the released checkpoints, see the notes above):
 - HiFi-GAN V1 generator with the `Linear(1024, 512)` input projection
   (`hifigan/config_v1_wavlm.json`), MSD + MPD discriminators, LSGAN losses,
   feature matching x2, L1 log-mel loss x45 with the same log-mel front end;
-- AdamW (lr 2e-4, betas 0.8/0.99), `ExponentialLR(0.999)` per epoch, batch 16,
+- AdamW (lr 2e-4, betas 0.8/0.99), `ExponentialLR(0.999)` per epoch,
   7040-sample (22-frame) segments, seed 1234;
 - data split: train on all of `train-clean-100`, validate on whole utterances
   of all of `dev-clean` (their `wavlm-hifigan-{train,valid}.csv`);
@@ -322,15 +340,17 @@ Differences introduced by the ESPnet3 port:
   `HiFiGANGenerator.reset_parameters`; the official `Generator` applies
   `init_weights` to the upsamples, residual blocks and output convolution but
   leaves `conv_pre` at PyTorch's default initialization.
-- `conf/inference.yaml` defaults to ESPnet3's average of the 3 best
-  checkpoints by validation mel loss, which is also what `pack_model`
-  publishes; the authors use the final checkpoint instead. Set
+- `conf/training.yaml` uses batch size 128 (the authors use 16, about 3.2M
+  updates against about 0.4M here) and keeps the 3 best checkpoints by
+  validation UTMOS. `conf/inference.yaml` loads their average
+  (`valid.utmos.ave_3best.pth`), which is also what `pack_model` publishes;
+  the authors use the final checkpoint instead. Set
   `vocoder_checkpoint: ${exp_dir}/last.ckpt` to match them exactly.
-- Evaluation pairs (`kind: conversion`) are 200 seeded random dev-clean
+- Evaluation pairs (`kind: conversion`) are 200 seeded random test-clean
   source/target-speaker pairs with up to 5 minutes of reference audio; the
-  paper's exact evaluation lists are not reproduced. `measure` scores WER and
-  CER; the paper's third metric, speaker-verification EER, is not implemented
-  (see Scoring).
+  paper's exact evaluation lists are not reproduced. `measure` scores WER, CER,
+  UTMOS and a speaker-embedding cosine similarity; the paper's speaker-verification
+  EER is not implemented (see Scoring).
 - The discriminator architecture comes from `espnet2.gan_tts.hifigan` and
   matches the official HiFi-GAN design, but the released discriminator weights
   (`do_*.pt`) were not converted, so fine-tuning from them is not supported.
@@ -341,10 +361,10 @@ Differences introduced by the ESPnet3 port:
 - Metrics config: `conf/metrics.yaml`
 
 Converts with the authors' `prematch_g_02500000.pt` through the same stages; its scores
-are the first row of the table above (WER 8.46, CER 3.30, UTMOS 4.005 with whisper
-`tiny`). The authors report 6.29% WER and 2.34% CER on dev-clean for this vocoder (their
-paper's protocol, with their ASR and evaluation lists); those numbers have not been
-reproduced here.
+are the second row of the table above (WER 8.16, CER 3.19, UTMOS 3.981, speaker
+similarity 0.673 with whisper `tiny`). The authors report 6.29% WER and 2.34% CER for
+this vocoder (their protocol, with their ASR and evaluation lists); those numbers have
+not been reproduced here.
 
 #### Pretrained model
 

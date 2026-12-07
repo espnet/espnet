@@ -12,9 +12,9 @@ A recipe's dataset class (`dataset/dataset.py`, a `BaseDataset` subclass) offers
 | --- | --- | --- |
 | `audio` | `speech` (`audio`) | `prepare_features` |
 | `vocoder` | `feats` (`feature`), `speech` (`audio`) | `train` |
-| `conversion` | `speech` (`audio`), `reference_speech` (`reference_audio`), `target_speaker` (`text`), `pair_id` (`text`), `text` (`text`) | `infer`, `measure` |
+| `conversion` | `speech` (`audio`), `reference_speech` (`reference_audio`), `target_reference` (`audio`), `target_speaker` (`text`), `pair_id` (`text`), `text` (`text`) | `infer`, `measure` |
 
-`reference_audio` (a non-empty list of audio signals) and `feature` (a finite real-valued `(frames, dim)` matrix) are built-in kinds of `espnet3.contract`. The `prepare_features` stage encodes every utterance of the `audio` view once and writes the features that the `vocoder` view reads back. Dataset download and preparation are recipe-specific.
+`reference_audio` (a non-empty list of audio signals) and `feature` (a finite real-valued `(frames, dim)` matrix) are knnvc contract kinds, registered by `espnet3/systems/knnvc/contracts.py` (the recipe datasets and the inference runner import it, so a published bundle needs no `trust_user_code` for them). The `prepare_features` stage encodes every utterance of the `audio` view once and writes the features that the `vocoder` view reads back. Dataset download and preparation are recipe-specific.
 
 ## System Features
 
@@ -26,7 +26,7 @@ A recipe's dataset class (`dataset/dataset.py`, a `BaseDataset` subclass) offers
 
 ## Metrics
 
-`conf/metrics.yaml` scores the converted audio with one `VersaMetric`. `fwhisper_wer` and `fwhisper_cer` transcribe it with faster-whisper (`tiny` by default, so that it runs anywhere) and score the transcript against the source utterance's `text`, the protocol behind the kNN-VC authors' WER/CER; use a larger `model_tag` for numbers to report, since scores only compare across systems scored by the same ASR. `utmos` is the UTMOS predicted MOS: it is reference-free and says nothing about whether the voice moved to the target speaker, so read it next to the WER. VERSA is not on PyPI; install it with `tools/installers/install_versa.sh` and faster-whisper with VERSA's `tools/install_fwhisper.sh`.
+`conf/metrics.yaml` scores the converted audio with one `VersaMetric`. `fwhisper_wer` and `fwhisper_cer` transcribe it with faster-whisper (`tiny` by default, so that it runs anywhere) and score the transcript against the source utterance's `text`, the protocol behind the kNN-VC authors' WER/CER; use a larger `model_tag` for numbers to report, since scores only compare across systems scored by the same ASR. `utmos` is the UTMOS predicted MOS: it is reference-free and says nothing about whether the voice moved to the target speaker. `spk_similarity` is the cosine similarity between the speaker embeddings (ESPnet-SPK RawNet3) of the converted audio and of the conversion item's `target_reference`, the first utterance of the target speaker's reference set. WER and UTMOS are best for an unconverted output, so read them next to `spk_similarity`, and `spk_similarity` against the unconverted source (the recipe's `metrics_source_baseline.yaml`). VERSA is not on PyPI; install it with `tools/installers/install_versa.sh` and faster-whisper with VERSA's `tools/install_fwhisper.sh`.
 
 ```yaml
 metrics:
@@ -35,15 +35,16 @@ metrics:
       score_config:
         - name: fwhisper_wer
           model_tag: tiny
+        - name: speaker
         - name: pseudo_mos
           predictor_types: [utmos]
-      outputs: [fwhisper_wer, fwhisper_cer, utmos]
+      outputs: [fwhisper_wer, fwhisper_cer, utmos, spk_similarity]
       wav_key: wav
       ref_key: ref
       text_key: text
     inputs:
       wav: wav
-      ref: wav   # unused by the scores; the contract requires some audio
+      ref: dataset:target_reference   # an utterance of the target speaker
       text: dataset:text
 ```
 

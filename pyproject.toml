@@ -263,7 +263,8 @@ cls = [
 # extra. `measure` and selecting checkpoints by UTMOS during training need
 # VERSA, which is not on PyPI and so cannot be declared here (PyPI rejects
 # direct references): install it with tools/installers/install_versa.sh, and
-# faster-whisper (`fwhisper_wer`) with VERSA's tools/install_fwhisper.sh.
+# faster-whisper (`fwhisper_wer`) with VERSA's tools/install_fwhisper.sh; the
+# `speaker` score also needs `asteroid-filterbanks` (the `spk` extra).
 knnvc = [
   "espnet[train]",
 ]

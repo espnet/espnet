@@ -82,12 +82,38 @@ schedulers:
 
 dataloader:
   train:
-    batch_size: 16
-    num_workers: 4
+    # The authors use batch size 16 (about 3.2M updates in 1800 epochs). The
+    # published model was trained with 128, where one H200's throughput
+    # saturates (334 utt/s against 175 at 16, 346 at 256), which is about 0.4M
+    # updates: not a hyperparameter-identical reproduction. Set 16 to match
+    # the authors.
+    batch_size: 128
+    num_workers: 8
+    prefetch_factor: 4
   valid:
-    batch_size: 1
+    batch_size: 1   # whole utterances, and required by `UTMOSValidationCallback`
+
+# Checkpoints are ranked by validation UTMOS, which tracks perceived quality
+# better than mel loss does: the mel-loss 3-best average scored clearly lower
+# than the final epoch (see the README). The published model is the top-3
+# UTMOS average. `valid.utmos.ave_3best.pth` is what `conf/inference.yaml`
+# loads; the mel-loss entry is kept for comparison. Needs VERSA
+# (tools/installers/install_versa.sh).
+best_model_criterion:
+  - - valid/utmos
+    - 3
+    - max
+  - - valid/mel_loss
+    - 3
+    - min
 
 trainer:
-  # The paper trains for 2.5M updates (~1800 epochs of train-clean-100).
+  callbacks:
+    - _target_: espnet3.systems.knnvc.src.utmos_callback.UTMOSValidationCallback
+  # Scoring takes tens of seconds per validation epoch, so validate every 100
+  # epochs (50 to 100 is recommended) rather than every epoch.
+  check_val_every_n_epoch: 100
+  # The paper trains for 2.5M updates (~1800 epochs of train-clean-100 at batch
+  # size 16); at batch size 128 this is ~3.2 min per epoch on one H200.
   max_epochs: 1800
   log_every_n_steps: 25

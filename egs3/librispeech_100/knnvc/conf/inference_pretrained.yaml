@@ -21,9 +21,9 @@
 
 dataset:
   test:
-    - name: dev-clean
+    - name: test-clean
       data_src_args:
-        split: dev-clean
+        split: test-clean
         kind: conversion
         num_pairs: 200
         seed: 1234

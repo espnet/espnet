@@ -26,6 +26,7 @@ import soundfile as sf
 from egs3.librispeech_100.knnvc.dataset.builder import resolve_source_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
+from espnet3.systems.knnvc import contracts as _knnvc_contracts  # noqa: F401
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")
@@ -48,6 +49,7 @@ _FIELDS = {
     "conversion": (
         Field("speech", "audio"),
         Field("reference_speech", "reference_audio"),
+        Field("target_reference", "audio"),
         Field("target_speaker", "text"),
         Field("pair_id", "text"),
         Field("text", "text"),
@@ -162,10 +164,11 @@ class LibriSpeech100Dataset(BaseDataset):
 
     - ``kind="audio"``: ``{"speech": float32 (samples,)}``;
     - ``kind="vocoder"``: ``{"feats": float32 (frames, dim), "speech": float32
-      (frames * hop_length,)}`` (``feats`` is the built-in ``feature``
+      (frames * hop_length,)}`` (``feats`` is the ``feature``
       kind);
     - ``kind="conversion"``: ``{"speech", "reference_speech": list[array],
-      "target_speaker": str, "pair_id": str, "text": str}``
+      "target_reference": array, "target_speaker": str, "pair_id": str,
+      "text": str}``
       (``reference_speech`` is its ``reference_audio`` kind). ``pair_id`` is
       the sample identifier (``idx_key``) of the ``infer`` stage.
 
@@ -372,9 +375,11 @@ class LibriSpeech100Dataset(BaseDataset):
         """Return one source utterance with its target speaker's references."""
         source: LibriSpeechExample = pair["source"]
         target_speaker: str = pair["target_speaker"]
+        references = self._read_reference_audio(target_speaker)
         return {
             "speech": _read_audio(source.audio_path),
-            "reference_speech": self._read_reference_audio(target_speaker),
+            "reference_speech": references,
+            "target_reference": references[0],
             "target_speaker": target_speaker,
             "pair_id": f"{source.utt_id}_to_{target_speaker}",
             "text": source.text,
@@ -403,6 +408,7 @@ class LibriSpeech100Dataset(BaseDataset):
                 {
                     "speech": float32 (45120,),
                     "reference_speech": [float32 (318240,), ...],  # 33 arrays
+                    "target_reference": float32 (318240,),  # the first of them
                     "target_speaker": "3536",
                     "pair_id": "5536-43363-0000_to_3536",
                     "text": "REINCARNATION AND THE CONVERSE OF SPIRITS",

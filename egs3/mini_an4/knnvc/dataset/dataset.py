@@ -23,6 +23,7 @@ import soundfile as sf
 from egs3.mini_an4.knnvc.dataset.builder import speaker_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
+from espnet3.systems.knnvc import contracts as _knnvc_contracts  # noqa: F401
 
 FEATURE_SUFFIX = ".npy"
 _KINDS = ("audio", "vocoder", "conversion")
@@ -32,6 +33,7 @@ _FIELDS = {
     "conversion": (
         Field("speech", "audio"),
         Field("reference_speech", "reference_audio"),
+        Field("target_reference", "audio"),
         Field("target_speaker", "text"),
         Field("pair_id", "text"),
         Field("text", "text"),
@@ -157,9 +159,11 @@ class MiniAn4KNNVCDataset(BaseDataset):
         """Build one source/target-speaker conversion item."""
         path, target = self.pairs[int(idx)]
         references = [p for p in self.paths if p.parent.name == target]
+        reference_speech = [_read_audio(p) for p in references]
         return {
             "speech": _read_audio(path),
-            "reference_speech": [_read_audio(p) for p in references],
+            "reference_speech": reference_speech,
+            "target_reference": reference_speech[0],
             "target_speaker": target,
             "pair_id": f"{path.stem}_to_{target}",
             "text": self.transcripts[path.stem],

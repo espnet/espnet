@@ -206,10 +206,12 @@ def test_conversion_kind_pairs(tmp_path, librispeech):
     assert set(item) == {
         "speech",
         "reference_speech",
+        "target_reference",
         "target_speaker",
         "pair_id",
         "text",
     }
+    assert item["target_reference"] is item["reference_speech"][0]
     source_utt, target = item["pair_id"].split("_to_")
     assert source_utt.split("-")[0] != target == item["target_speaker"]
     assert item["text"].startswith("HELLO WORLD")
