@@ -1,5 +1,7 @@
 """The kNN-VC TEMPLATE: launcher stages and the shared default configs."""
 
+from hydra.utils import instantiate
+
 from espnet3.contract.stages import stage_names
 from espnet3.systems.knnvc.system import KNNVCSystem
 from espnet3.systems.launch import build_parser, default_conf_package
@@ -89,6 +91,18 @@ def test_load_default_config_infer_declares_the_contract() -> None:
 
 def test_load_default_config_metrics_reads_the_transcript_from_the_data() -> None:
     cfg = load_default_config("metrics.yaml", "egs3.TEMPLATE.knnvc")
-    (entry,) = cfg.metrics
-    assert entry.metric._target_.endswith("intelligibility.ASRIntelligibility")
-    assert dict(entry.inputs) == {"wav": "wav", "ref": "dataset:text"}
+    asr, utmos = cfg.metrics
+    assert asr.metric._target_.endswith("intelligibility.ASRIntelligibility")
+    assert dict(asr.inputs) == {"wav": "wav", "ref": "dataset:text"}
+
+
+def test_load_default_config_metrics_scores_utmos_with_versa() -> None:
+    cfg = load_default_config("metrics.yaml", "egs3.TEMPLATE.knnvc")
+    utmos = cfg.metrics[1]
+    assert utmos.metric._target_ == "espnet3.components.metrics.versa.VersaMetric"
+    assert list(utmos.metric.outputs) == ["utmos"]
+    assert utmos.metric.score_config[0].predictor_types == ["utmos"]
+    # UTMOS is reference-free; the contract's `ref` audio is the converted wav.
+    assert dict(utmos.inputs) == {"wav": "wav", "ref": "wav"}
+    metric = instantiate(utmos.metric)
+    assert [f.name for f in metric.outputs] == ["utmos"]

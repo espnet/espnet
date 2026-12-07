@@ -20,6 +20,14 @@
 # `asr` is any tag `Speech2Text.from_pretrained` accepts, and scores are only
 # comparable across systems scored by the same ASR. Set `device: cuda` to use
 # a GPU.
+#
+# `VersaMetric` adds the UTMOS predicted MOS (VERSA's `pseudo_mos`) of the
+# converted audio. UTMOS is reference-free and says nothing about whether the
+# voice moved to the target speaker, so read it next to the WER. VERSA is not
+# on PyPI; install it with `tools/installers/install_versa.sh`. Its input
+# contract always declares a `ref` audio, which UTMOS does not use, so `ref`
+# is bound to the converted audio too. Drop the entry from `metrics:` to score
+# without VERSA.
 
 recipe_dir: .
 exp_tag:
@@ -35,3 +43,18 @@ metrics:
     inputs:
       wav: wav            # <test_name>/wav.scp, the converted audio
       ref: dataset:text   # the source utterance's transcript
+  - metric:
+      _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: pseudo_mos
+          predictor_types: [utmos]
+          predictor_args:
+            utmos:
+              fs: 16000
+      outputs: [utmos]
+      wav_key: wav
+      ref_key: ref
+      use_gpu: false
+    inputs:
+      wav: wav   # <test_name>/wav.scp, the converted audio
+      ref: wav   # unused by UTMOS; the contract requires some audio here

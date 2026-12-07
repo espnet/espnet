@@ -108,6 +108,7 @@ def test_recipe_metrics_config_scores_intelligibility() -> None:
     assert entry.metric.asr, "the ASR used for scoring must be named"
     # The converted audio comes from infer, the transcript from the data.
     assert dict(entry.inputs) == {"wav": "wav", "ref": "dataset:text"}
+    assert cfg.metrics[1].metric.outputs == ["utmos"]
 
 
 def test_recipe_inference_configs_inherit_the_contract() -> None:

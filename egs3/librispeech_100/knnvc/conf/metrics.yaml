@@ -12,4 +12,5 @@
 # source transcript (the dev-clean `text` column, read as `dataset:text`), the
 # protocol behind the kNN-VC authors' dev-clean numbers (6.29% WER and 2.34%
 # CER for the prematched vocoder). Set `metrics:` here to score with something
-# else; the list replaces the TEMPLATE's wholesale.
+# else; the list replaces the TEMPLATE's wholesale. The TEMPLATE also scores the
+# UTMOS of the converted audio with VERSA (see `tools/installers/install_versa.sh`).
