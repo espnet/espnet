@@ -1,16 +1,40 @@
+##########################################################
+#          BAGPIPER SPEECHLM: LORA FINE-TUNING           #
+##########################################################
+# Inherits defaults from egs3/TEMPLATE/speechlm/conf/training.yaml.
+# Quick usage:
+#   BAGPIPER_INIT=/path/to/bagpiper/model.pt python run.py \
+#     --stages create_dataset collect_stats train \
+#     --training_config conf/training_lora.yaml
+#
+# Environment variables:
+# - BAGPIPER_INIT: Path to initial weights (`.pt` or DCP dir), required on a fresh run.
+# - BAGPIPER_PREPARED: Root directory containing `{generation,understanding}/{train,valid}.json`.
+# - BAGPIPER_LORA_NGPU: Number of GPUs per node (default: 1).
+# - BAGPIPER_LORA_CONFIG: Override the native engine YAML (default: conf/speechlm/lora.yaml).
+
+##########################################################
+#                    PATHS AND ENGINE                    #
+##########################################################
 exp_dir: exp/bagpiper_lora
 stats_dir: exp/sft_stats
-speechlm_config: ${oc.env:BAGPIPER_LORA_CONFIG,${config_path:train_lora.yaml}}
+speechlm_config: ${oc.env:BAGPIPER_LORA_CONFIG,${config_path:speechlm/lora.yaml}}
 prepared_dir: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}
 num_device: ${oc.decode:${oc.env:BAGPIPER_LORA_NGPU,1}}
 require_checkpoint: true
 resume_path: ${oc.env:BAGPIPER_INIT,null}
+
+##########################################################
+#                        DATASET                         #
+##########################################################
 create_dataset:
   recipe_dir: ${recipe_dir}
   prepared_dir: ${prepared_dir}
 dataset:
   train:
     - data_src: egs3.bagpiper.speechlm.dataset
+
+# Native SpeechLM manifests consumed by `collect_stats` and `train`.
 train_unregistered_specifier:
   - dialogue:generation_train:${prepared_dir}/generation/train.json
   - dialogue:understanding_train:${prepared_dir}/understanding/train.json

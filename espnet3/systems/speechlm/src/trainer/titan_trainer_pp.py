@@ -65,6 +65,7 @@ class TitanPPTrainer(TitanTrainer):
         self.pp_rank = pp_mesh.get_local_rank()
 
     def __init__(self, *args, **kwargs):
+        """Initialize the pipeline-parallel trainer and build the schedule."""
         super().__init__(*args, **kwargs)
         self._ensure_pp_topology()
 
@@ -174,6 +175,7 @@ class TitanPPTrainer(TitanTrainer):
             self.global_step += 1
 
     def valid(self) -> None:
+        """Run validation for the pipeline-parallel trainer."""
         pass  # TODO(Jinchuan): Implement validation loop
 
     def _broadcast_stats_across_pp(self, stats: Dict) -> Dict[str, float]:

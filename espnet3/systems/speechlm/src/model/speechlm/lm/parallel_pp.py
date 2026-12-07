@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def ParallelPPHFModel(model_hf_tag, **kwargs):
-    """Factory function to create a PP-aware parallel multimodal LLM.
+    """Create a PP-aware parallel multimodal LLM.
 
     Args:
         model_hf_tag: HuggingFace model identifier
@@ -47,7 +47,6 @@ def build_parallel_pp_hf_class(model_hf_tag):
     only the local stage's weights) and ``forward`` (to run stage-wise
     computation).
     """
-
     ParallelLLM = build_parallel_hf_class(model_hf_tag)
 
     class ParallelPPLLM(ParallelLLM):

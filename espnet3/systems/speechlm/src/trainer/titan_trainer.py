@@ -666,7 +666,7 @@ class TitanTrainer:
                 stats[key] = stats[key] / (self.dp_size * grad_accum)
 
     def run(self) -> None:
-        """Main training loop."""
+        """Run the main training loop."""
         logger.info(
             f"Starting training from step {self.global_step} to {self.max_step}"
         )

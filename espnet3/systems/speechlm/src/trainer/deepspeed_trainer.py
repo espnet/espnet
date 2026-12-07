@@ -164,7 +164,7 @@ class DeepSpeedTrainer:
             stats[key] = stats[key] / world_size
 
     def run(self) -> None:
-        """Main training loop."""
+        """Run the main training loop."""
         while self.global_step < self.max_step:
 
             self.train()
@@ -245,6 +245,7 @@ class DeepSpeedTrainer:
             wandb.log(all_stats, step=self.global_step)
 
     def train_dtype(self, ds_config):
+        """Resolve the floating-point input dtype from DeepSpeed config."""
         # Check if bf16 is enabled
         if ds_config.get("bf16", {}).get("enabled", False):
             dtype = torch.bfloat16

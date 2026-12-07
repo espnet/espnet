@@ -54,6 +54,7 @@ class OmniIOAudioReader:
         parquet_path: str,
         valid_ids: list = None,
     ):
+        """Load audio manifest metadata from an omniio parquet file."""
         if audio_read is None:
             raise ImportError(
                 'omniio is not installed. Please install it with: pip install "omniio"'
@@ -147,6 +148,7 @@ class LhotseAudioReader:
     """
 
     def __init__(self, manifest_dir: str, valid_ids: list = None):
+        """Load Lhotse audio manifests from ``manifest_dir``."""
         manifest_path = Path(manifest_dir)
         cuts_path = manifest_path / "cuts.jsonl.gz"
         recordings_path = manifest_path / "recordings.jsonl.gz"
@@ -242,6 +244,7 @@ class KaldiAudioReader:
         index_path: str,
         valid_ids: list = None,
     ):
+        """Load a Kaldi ark index file for lazy audio reading."""
         if kaldi_io is None:
             raise ImportError(
                 'omniio is not installed. Please install it with: pip install "omniio"'

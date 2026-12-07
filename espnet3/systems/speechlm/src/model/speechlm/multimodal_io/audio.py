@@ -1,7 +1,7 @@
 # Copyright 2025 Jinchuan Tian (Carnegie Mellon University)
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
-"""Audio I/O implementation for discrete and continuous representations"""
+"""Audio I/O implementation for discrete and continuous representations."""
 
 import copy
 import math
@@ -221,7 +221,6 @@ class DiscreteAudioIO(BaseIO):
         Returns:
             codes: Encoded tokens [batch, time, n_streams]
         """
-
         if data.dim() != 3:
             raise ValueError(
                 f"Expected 3D tensor [batch, samples, num_channel], got {data.dim()}D"
@@ -726,7 +725,6 @@ class ContinuousAudioIO(BaseIO):
                 - conti_feat: Tuple of (after_length, mel_features)
                 - loss_mask: Zero array [after_length, 1] (no discrete tokens)
         """
-
         wav, fs = data
 
         if wav.ndim != 2:

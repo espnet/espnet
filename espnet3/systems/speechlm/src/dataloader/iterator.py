@@ -90,6 +90,7 @@ class DataIteratorFactory:
         save_loader_state: bool = False,
         seed: int = 42,
     ):
+        """Initialize the data iterator factory and build datasets."""
         self.collate_fn = collate_fn
         self.num_workers = num_workers
         self.loader_state = loader_state

@@ -102,8 +102,10 @@ def validate_and_process_messages(
 
 
 class DialogueReader:
+    """Dict-like reader for JSONL dialogue files."""
 
     def __init__(self, dialogue_file: str, valid_ids: Optional[List[str]] = None):
+        """Load dialogue records from ``dialogue_file``."""
         self.dialogues = {}
 
         valid_ids = set(valid_ids) if valid_ids is not None else None

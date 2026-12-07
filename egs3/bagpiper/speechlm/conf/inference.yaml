@@ -1,8 +1,27 @@
+##########################################################
+#     BAGPIPER SPEECHLM: AUDIO UNDERSTANDING INFERENCE   #
+##########################################################
+# Inherits defaults from egs3/TEMPLATE/speechlm/conf/inference.yaml.
+# Quick usage:
+#   BAGPIPER_MODEL=exp/bagpiper_full python run.py \
+#     --stages infer --inference_config conf/inference.yaml
+#
+# Environment variables:
+# - BAGPIPER_MODEL: Hugging Face repo ID or local exported release dir (default: espnet/bagpiper-sft).
+# - BAGPIPER_PREPARED: Root directory containing `understanding/valid_requests.jsonl`.
+
+##########################################################
+#                    PATHS AND MODEL                     #
+##########################################################
 exp_dir: exp/bagpiper_sft
 inference_dir: ${exp_dir}/understanding
 model:
   mode: understand
   tag_or_dir: ${oc.env:BAGPIPER_MODEL,espnet/bagpiper-sft}
+
+##########################################################
+#                   INPUTS AND DATASET                   #
+##########################################################
 input_key:
   - prompt
   - speech

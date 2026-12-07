@@ -41,6 +41,7 @@ class OmniIOTextReader:
         parquet_path: str,
         valid_ids: list = None,
     ):
+        """Load text manifest metadata from an omniio parquet file."""
         if text_read_local is None:
             raise ImportError(
                 'omniio is not installed. Please install it with: pip install "omniio"'
@@ -121,6 +122,7 @@ class TextReader:
     """
 
     def __init__(self, text_file: str, valid_ids: list = None):
+        """Load text entries from a plain or JSONL file."""
         self.data = {}
         text_path = Path(text_file)
 

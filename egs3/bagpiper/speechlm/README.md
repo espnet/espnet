@@ -13,7 +13,7 @@ export BAGPIPER_PREPARED="$PWD/data/sft/prepared"
 Point `BAGPIPER_PREPARED` at your existing prepared data if available. The recipe reads `{generation,understanding}/{train,valid}.json` with their original dialogue IDs, audio paths and role order. The commands below prepare both partitions from the pinned release, which contains approximately 719 GB of compressed archives. To reproduce the measured subset, run the final preparation command twice, first with `--partition generation --max-shards 2` and then with `--partition understanding --max-shards 1`. Use the same data root in both commands. The helper assigns validation by audio hash. [SFT data release](https://huggingface.co/datasets/espnet/Bagpiper_SFT_Data_ESPnet)
 
 ```bash
-python -m pip install zstandard
+. ./path.sh
 python run.py --stages create_dataset --training_config conf/training_full.yaml
 ```
 
@@ -21,13 +21,16 @@ The `create_dataset` stage downloads `prepare_espnet.py` from the pinned release
 
 ## Commands
 
+Run the commands below from `egs3/bagpiper/speechlm/` with your SpeechLM environment active. `. ./path.sh` puts this checkout on `PYTHONPATH` (omit it when running from a standalone `espnet3 clone` directory).
+
 ### Full-parameter supervised fine-tuning
 
-The full-parameter preset uses eight H100 80 GB GPUs on one node, BF16, FlashAttention 3 and a 4,096-token pack per GPU. It trains the whole decoder, multimodal embeddings, continuous audio encoder and audio projection. The discrete Xcodec tokenizer stays fixed because training consumes its integer token IDs. The loader skips dialogues longer than the pack budget. To include longer dialogues in either mode, increase `data_loading.batch_size` in a copy of the native YAML and check peak memory with that setting. [Full training settings](conf/train_full.yaml)
+The full-parameter preset uses eight H100 80 GB GPUs on one node, BF16, FlashAttention 3 and a 4,096-token pack per GPU. It trains the whole decoder, multimodal embeddings, continuous audio encoder and audio projection. The discrete Xcodec tokenizer stays fixed because training consumes its integer token IDs. The loader skips dialogues longer than the pack budget. To include longer dialogues in either mode, increase `data_loading.batch_size` in a copy of the native YAML and check peak memory with that setting. [Full training settings](conf/speechlm/full.yaml)
 
 Collect lengths once for both runs. Use a fresh `stats_dir` when changing the data or preprocessing because the collector reuses files by dataset name.
 
 ```bash
+. ./path.sh
 hf download espnet/bagpiper base.pt --revision cde214717b75190c0b117c0f3ad59b1412e3c695 \
     --local-dir models/bagpiper
 export BAGPIPER_INIT="$PWD/models/bagpiper/base.pt"
@@ -38,6 +41,7 @@ python run.py --stages collect_stats train --training_config conf/training_full.
 The first run requires initial weights. On a retry, a complete distributed checkpoint in `exp/bagpiper_full/checkpoints` takes precedence over `BAGPIPER_INIT` and restores the optimizer, scheduler and step. Use a fresh `exp_dir` for a new experiment, and keep the original world size, gradient accumulation and data settings when resuming.
 
 ```bash
+. ./path.sh
 unset BAGPIPER_INIT
 python run.py --stages train --training_config conf/training_full.yaml
 ```
@@ -46,9 +50,10 @@ For existing decoder-only experiments in `exp/bagpiper_sft`, continue to use `co
 
 ### LoRA supervised fine-tuning
 
-LoRA starts a separate experiment in `exp/bagpiper_lora` from the same released base checkpoint. It trains rank-16 adapters on the query, key, value and output projections in every decoder layer. The base weights stay frozen. The default uses one H100 80 GB, a 4,096-token pack and eight gradient accumulation steps. For two sharded workers, set `BAGPIPER_LORA_NGPU=2`. To keep the same 32,768 token slots per update, set `trainer.gradient_accumulation_steps` to 4 in a copy of the native YAML and point `BAGPIPER_LORA_CONFIG` at that file. [LoRA training settings](conf/train_lora.yaml)
+LoRA starts a separate experiment in `exp/bagpiper_lora` from the same released base checkpoint. It trains rank-16 adapters on the query, key, value and output projections in every decoder layer. The base weights stay frozen. The default uses one H100 80 GB, a 4,096-token pack and eight gradient accumulation steps. For two sharded workers, set `BAGPIPER_LORA_NGPU=2`. To keep the same 32,768 token slots per update, set `trainer.gradient_accumulation_steps` to 4 in a copy of the native YAML and point `BAGPIPER_LORA_CONFIG` at that file. [LoRA training settings](conf/speechlm/lora.yaml)
 
 ```bash
+. ./path.sh
 export BAGPIPER_INIT="$PWD/models/bagpiper/base.pt"
 export BAGPIPER_LORA_NGPU=1
 python run.py --stages train --training_config conf/training_lora.yaml
@@ -63,6 +68,7 @@ For a shorter experiment, copy the matching native YAML to a new file, set `trai
 To decode with your fine-tuned weights, export a completed step on a host with RAM for the model tensors. The exporter folds trained LoRA updates into the decoder weights and produces a standalone model for either training mode. Set `run_dir` to the experiment you trained and `step` to a saved step.
 
 ```bash
+. ./path.sh
 run_dir=exp/bagpiper_lora   # or exp/bagpiper_full
 step=2500
 export BAGPIPER_MODEL="$PWD/models/$(basename "$run_dir")-step-$step"
@@ -79,6 +85,7 @@ hf download espnet/bagpiper-sft inference_text.yaml inference_audio.yaml \
 Both inference configs read the directory selected by `BAGPIPER_MODEL`. With that variable unset they load the published `espnet/bagpiper-sft`. Understanding uses the validation audio and question. Generation uses the validation text instruction. Both retain the system message when present and stop reading the conversation at the first assistant turn. The supplied configs use one worker and decode one request at a time. [Instruction-tuned model](https://huggingface.co/espnet/bagpiper-sft)
 
 ```bash
+. ./path.sh
 python run.py --stages infer --inference_config conf/inference.yaml
 python run.py --stages infer --inference_config conf/inference_generation.yaml
 ```
@@ -90,6 +97,7 @@ Understanding writes `exp/bagpiper_sft/understanding/valid/text.scp`. Generation
 Export the merged checkpoint into `${exp_dir}/model.pt` alongside `${exp_dir}/train.yaml` and the inference YAMLs, then pack a portable bundle loadable with `espnet3.publication.InferenceModel.from_packed()` or `from_pretrained()`:
 
 ```bash
+. ./path.sh
 export BAGPIPER_MODEL="$PWD/exp/bagpiper_lora"
 espnet3 speechlm export-checkpoint \
     --checkpoint-dir "$BAGPIPER_MODEL/checkpoints/step_$step" \
@@ -113,14 +121,38 @@ Both BF16 exports reloaded for audio understanding and generation through the ES
 
 ### Full-parameter fine-tuning
 
+- Training config: `conf/training_full.yaml` (native engine: `conf/speechlm/full.yaml`)
+- Inference config: `conf/inference.yaml` (understanding), `conf/inference_generation.yaml` (generation)
+- Metrics config: None (`measure` is not used; validation cross-entropy is reported during training)
+
 Eight H100 80 GB GPUs trained 8,916,359,552 parameters for 191 updates, with one microbatch per GPU per update and peak learning rate 1e-5. Validation cross-entropy was **1.688 for generation** and **0.4438 for understanding**. Median update time was 0.940 s, and peak sampled memory was 38,823 MiB per GPU. [Full preset](conf/training_full.yaml)
 
+#### Pretrained model
+
+No pretrained model has been published for this configuration.
+
 ### LoRA fine-tuning
+
+- Training config: `conf/training_lora.yaml` (native engine: `conf/speechlm/lora.yaml`)
+- Inference config: `conf/inference.yaml` (understanding), `conf/inference_generation.yaml` (generation)
+- Metrics config: None (`measure` is not used; validation cross-entropy is reported during training)
 
 Two H100 80 GB GPUs trained 15,335,424 adapter parameters for 189 updates, with four microbatches per GPU per update and peak learning rate 1e-4. Validation cross-entropy was **1.757 for generation** and **0.6490 for understanding**. Median update time was 2.651 s, and peak sampled memory was 30,635 MiB per GPU. Export merged all 144 trained attention projections. All 1,238 other exported tensors matched Bagpiper-Base byte for byte at the export dtype. [LoRA preset](conf/training_lora.yaml)
 
 The single-H100 configuration completed three optimizer updates with eight microbatches per update, validated on the same 27 dialogues and saved a distributed checkpoint. Peak sampled memory was 53,937 MiB on one H100 80 GB.
 
+#### Pretrained model
+
+No pretrained model has been published for this configuration.
+
 ### Released instruction-tuned model
 
+- Training config: `conf/training.yaml` (native engine: `conf/speechlm/sft.yaml`)
+- Inference config: `conf/inference.yaml` (understanding), `conf/inference_generation.yaml` (generation)
+- Metrics config: None (`measure` is not used)
+
 Two held-out requests were also checked with the published Bagpiper-SFT checkpoint on CPU using BF16 and SDPA. With four greedy steps, the understanding adapter returned the same text as `LocalBagpiper.describe`. With a 24-step cap per segment, `run.py --stages infer` wrote a text record and 5,440 frames of 16 kHz audio for the generation request. [Released Bagpiper SFT model and results](https://huggingface.co/espnet/bagpiper-sft)
+
+#### Pretrained model
+
+- [`espnet/bagpiper-sft`](https://huggingface.co/espnet/bagpiper-sft)

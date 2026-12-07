@@ -64,26 +64,18 @@ def create_cut_from_recording(
             id=cut_id,
             start=start,
             duration=duration,
-            channel=0,
+            channel=recording.channel_ids[0],
             recording=recording,
         )
     else:
-        # Multi-channel: create MonoCuts for each channel and combine
-        mono_cuts = []
-        for channel in range(recording.num_channels):
-            mono_cut = MonoCut(
-                id=f"{cut_id}_c{channel}",
-                start=start,
-                duration=duration,
-                channel=channel,
-                recording=recording,
-            )
-            mono_cuts.append(mono_cut)
-        # Create MultiCut from all channels
-        multi_cut = MultiCut.from_mono(*mono_cuts)
-        # Override the ID to use the original cut_id
-        multi_cut.id = cut_id
-        return multi_cut
+        # Multi-channel: construct MultiCut directly with Recording intact
+        return MultiCut(
+            id=cut_id,
+            start=start,
+            duration=duration,
+            channel=list(recording.channel_ids),
+            recording=recording,
+        )
 
 
 def parse_segments_file(
@@ -233,6 +225,9 @@ def prepare_audio_lhotse(
         format="%(asctime)s (%(module)s:%(lineno)d) %(levelname)s: %(message)s",
     )
 
+    if num_jobs < 1:
+        raise ValueError("--num-jobs must be at least 1")
+
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
@@ -259,23 +254,30 @@ def prepare_audio_lhotse(
 
     logging.info(f"Found {len(audio_paths)} recordings in wav.scp")
 
-    # Process recordings in parallel
+    # Process recordings (in-process when num_jobs == 1 to avoid fork overhead)
     recordings = []
-    logging.info("Processing recordings with multiprocessing...")
-
-    with ProcessPoolExecutor(max_workers=num_jobs) as executor:
-        futures = [
-            executor.submit(process_recording, rid, path)
-            for rid, path in audio_paths.items()
-        ]
-
-        for i, future in enumerate(as_completed(futures), 1):
-            recording = future.result()
+    if num_jobs == 1:
+        for i, (rid, path) in enumerate(audio_paths.items(), 1):
+            recording = process_recording(rid, path)
             if recording is not None:
                 recordings.append(recording)
-
             if i % 10000 == 0:
                 logging.info(f"Processed {i}/{len(audio_paths)} recordings")
+    else:
+        logging.info("Processing recordings with multiprocessing...")
+        with ProcessPoolExecutor(max_workers=num_jobs) as executor:
+            futures = [
+                executor.submit(process_recording, rid, path)
+                for rid, path in audio_paths.items()
+            ]
+
+            for i, future in enumerate(as_completed(futures), 1):
+                recording = future.result()
+                if recording is not None:
+                    recordings.append(recording)
+
+                if i % 10000 == 0:
+                    logging.info(f"Processed {i}/{len(audio_paths)} recordings")
 
     if not recordings:
         raise ValueError("No recordings could be processed successfully")

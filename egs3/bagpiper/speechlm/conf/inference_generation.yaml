@@ -1,8 +1,27 @@
+##########################################################
+#      BAGPIPER SPEECHLM: AUDIO GENERATION INFERENCE     #
+##########################################################
+# Inherits defaults from egs3/TEMPLATE/speechlm/conf/inference.yaml.
+# Quick usage:
+#   BAGPIPER_MODEL=exp/bagpiper_full python run.py \
+#     --stages infer --inference_config conf/inference_generation.yaml
+#
+# Environment variables:
+# - BAGPIPER_MODEL: Hugging Face repo ID or local exported release dir (default: espnet/bagpiper-sft).
+# - BAGPIPER_PREPARED: Root directory containing `generation/valid_requests.jsonl`.
+
+##########################################################
+#                    PATHS AND MODEL                     #
+##########################################################
 exp_dir: exp/bagpiper_sft
 inference_dir: ${exp_dir}/generation
 model:
   mode: generate
   tag_or_dir: ${oc.env:BAGPIPER_MODEL,espnet/bagpiper-sft}
+
+##########################################################
+#               INPUTS, OUTPUTS, AND DATASET             #
+##########################################################
 input_key:
   - prompt
   - system

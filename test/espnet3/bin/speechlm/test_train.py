@@ -9,6 +9,14 @@ import yaml
 from espnet3.bin.speechlm.train import get_parser, record_token_layout, run
 
 
+def test_train_parser_accepts_kebab_and_snake_local_rank():
+    for flag in ("--local-rank", "--local_rank"):
+        args = get_parser().parse_args(
+            ["--train-config", "t.yaml", "--stats-dir", "s", flag, "3"]
+        )
+        assert args.local_rank == 3
+
+
 def test_record_token_layout_preserves_multimodal_io_order_and_is_idempotent(tmp_path):
     cfg_path = tmp_path / "train.yaml"
     cfg_path.write_text(
@@ -103,7 +111,7 @@ def test_resume_checks_vocab_intervals_for_single_and_pipeline_parallel(
             str(exp_dir),
             "--stats-dir",
             str(tmp_path / "stats"),
-            "--local_rank",
+            "--local-rank",
             "0",
         ]
     )

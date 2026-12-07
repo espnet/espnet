@@ -9,7 +9,7 @@ import torch
 
 
 def get_human_readable_count(number: int) -> str:
-    """Return human_readable_count
+    """Return a human-readable count string.
 
     Originated from:
     https://github.com/PyTorchLightning/pytorch-lightning/blob/master/pytorch_lightning/core/memory.py
@@ -46,6 +46,7 @@ def get_human_readable_count(number: int) -> str:
 
 
 def to_bytes(dtype) -> int:
+    """Return the byte size of a PyTorch dtype."""
     # torch.float16 -> 16
     return int(str(dtype)[-2:]) // 8
 

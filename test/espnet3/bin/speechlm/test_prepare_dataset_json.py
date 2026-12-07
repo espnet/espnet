@@ -5,6 +5,7 @@ import json
 import pytest
 
 from espnet3.bin.speechlm.prepare_dataset_json import (
+    main,
     prepare_dataset_json,
     validate_triplet,
 )
@@ -51,3 +52,23 @@ def test_prepare_dataset_json_intersects_ids_and_rejects_duplicates(tmp_path):
             str(tmp_path / "dup.json"),
             log_level="WARNING",
         )
+
+    cli_out = tmp_path / "cli.json"
+    assert (
+        main(
+            [
+                "--triplets",
+                f"text1,{t1},text",
+                "--output-json",
+                str(cli_out),
+                "--log-level",
+                "WARNING",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(cli_out.read_text(encoding="utf-8"))["samples"] == [
+        "u1",
+        "u2",
+        "u3",
+    ]

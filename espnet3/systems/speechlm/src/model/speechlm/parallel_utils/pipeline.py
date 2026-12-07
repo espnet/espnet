@@ -56,7 +56,7 @@ def build_pipeline(
     pp_mesh = parallel_dims.get_mesh("pp")
 
     def _identity_loss(output, target):
-        """The last stage forward already returns the scalar loss.
+        """Return the scalar loss produced by the last pipeline stage.
 
         The schedule normalizes the stage output to a tuple, so we
         unwrap to get the scalar tensor for backward and losses list.

@@ -3,6 +3,8 @@
 # Copyright 2024 Jinchuan Tian
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
+"""Base tokenizer interface for SpeechLM."""
+
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -22,4 +24,5 @@ class BaseTokenizer(torch.nn.Module, ABC):
     @abstractmethod
     @torch.no_grad()
     def forward(self, tokens: torch.Tensor) -> Any:
+        """Convert token indices into modality-specific outputs."""
         raise NotImplementedError

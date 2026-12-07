@@ -1,3 +1,5 @@
+"""Multimodal data loader registry for SpeechLM."""
+
 from espnet3.systems.speechlm.src.dataloader.multimodal_loader.audio_loader import (
     KaldiAudioReader,
     LhotseAudioReader,

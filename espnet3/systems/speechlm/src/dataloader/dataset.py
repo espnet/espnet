@@ -72,7 +72,7 @@ class SingleDataset(Dataset):
     """
 
     def __init__(self, json_file: str, rank: int = 0, world_size: int = 1):
-
+        """Initialize the dataset and shard samples for the given rank."""
         # Load JSON
         with open(json_file, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -161,6 +161,7 @@ class CombinedDataset(Dataset):
         rank: int = 0,
         world_size: int = 1,
     ):
+        """Initialize a combined dataset from direct and registered sources."""
         self.datasets: Dict[str, SingleDataset] = {}
 
         # Step 1: Collect all (dataset_name, json_path) pairs

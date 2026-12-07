@@ -102,7 +102,6 @@ def _diverse_bfd_worker(items: List[tuple], batch_token: int) -> List[List[tuple
     This ensures each batch contains items from diverse length ranges while
     maintaining high packing efficiency.
     """
-
     if not items:
         return []
 

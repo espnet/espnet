@@ -1,7 +1,7 @@
 # Copyright 2025 Jinchuan Tian (Carnegie Mellon University)
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
-"""HuggingFace tokenizer-based text I/O implementation"""
+"""HuggingFace tokenizer-based text I/O implementation."""
 
 from typing import List, Tuple
 
@@ -65,7 +65,6 @@ class HuggingFaceTextIO(BaseIO):
         Returns:
             Decoded text string
         """
-
         assert tokens.ndim == 3
         tokens = tokens[..., 0].cpu().tolist()
 

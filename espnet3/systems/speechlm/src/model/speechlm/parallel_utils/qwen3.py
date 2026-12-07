@@ -75,7 +75,6 @@ def parallelize_qwen3_hf(
     Returns:
         Parallelized model
     """
-
     # 1. Activation Checkpointing
     ac_config = titan_config.get("activation_checkpoint", 0.0)
     ac_mode = titan_config.get("activation_checkpoint_mode", "full")
@@ -346,7 +345,6 @@ def _setup_fsdp_prefetch(model: nn.Module) -> None:
     Args:
         model: FSDP-wrapped HuggingFace Qwen3 model (full or PP stage)
     """
-
     layers = [
         layer for layer in model.model.layers if not isinstance(layer, nn.Identity)
     ]

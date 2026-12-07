@@ -226,7 +226,6 @@ class SpeechLMJobTemplate(BaseJobTemplate):
         Returns:
             A callable function for collating SpeechLM batch data.
         """
-
         processor_config = self.config["preprocessor"]
         multimodal_io = {
             io_name: io.copy_for_worker() for io_name, io in self.multimodal_io.items()
@@ -325,6 +324,7 @@ class SpeechLMPreprocessor:
         audio_cfg: float = 0.0,
         batch_length: int = -1,
     ):
+        """Initialize the SpeechLM preprocessor."""
         self.is_train = is_train
 
         # (1) keep all multimodal_io

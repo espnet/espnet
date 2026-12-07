@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a SpeechLM checkpoint on one request, served or loaded.
+r"""Run a SpeechLM checkpoint on one request, served or loaded.
 
 This is the single-sample sibling of `espnet3.bin.speechlm.inference`
 (`espnet3 speechlm inference`),
@@ -232,7 +232,7 @@ class Decoding:
     max_steps: Optional[int] = None
 
     def tokens(self, audio: bool) -> int:
-        """The served ceiling, which audio needs far more of."""
+        """Return the served token ceiling, which audio needs far more of."""
         if self.max_tokens is not None:
             return self.max_tokens
         return 12000 if audio else 4096
@@ -401,6 +401,7 @@ class ServedBagpiper(Bagpiper):
         timeout: float = 3600.0,
         tts_system: Optional[str] = AUTO,
     ):
+        """Initialize the client for a running Bagpiper server."""
         self.url = url.rstrip("/")
         self.model = model
         self.timeout = timeout
@@ -416,6 +417,7 @@ class ServedBagpiper(Bagpiper):
         self.tts_system = tts_system
 
     def __repr__(self) -> str:
+        """Return a readable client representation."""
         return f"ServedBagpiper(url={self.url!r}, model={self.model!r})"
 
     def _chat(self, messages, audio_out, decoding):
@@ -496,6 +498,7 @@ class LocalBagpiper(Bagpiper):
         dtype,
         tts_system: Optional[str] = TTS_SYSTEM,
     ):
+        """Initialize a local Bagpiper inference wrapper."""
         self.tts_system = tts_system
         self.model = model
         self.preprocessor = preprocessor
@@ -505,6 +508,7 @@ class LocalBagpiper(Bagpiper):
         self.dtype = dtype
 
     def __repr__(self) -> str:
+        """Return a readable local model representation."""
         return f"LocalBagpiper(device={self.device!r}, dtype={self.dtype})"
 
     @classmethod
@@ -654,7 +658,7 @@ class LocalBagpiper(Bagpiper):
     def _config(
         self, audio_out: bool, decoding: Optional[Union[Decoding, Mapping[str, Any]]]
     ) -> Dict[str, Any]:
-        """The published config, with anything the caller asked for on top."""
+        """Build the decoding config with caller overrides applied."""
         base = self.audio_config if audio_out else self.text_config
         config = {
             key: dict(value) if isinstance(value, dict) else value
@@ -716,12 +720,12 @@ def _openai_turn(message: Message) -> Dict[str, Any]:
 
 
 def _answer_text(answer: Dict[str, Any]) -> str:
-    """The text of the first choice."""
+    """Return the text of the first choice."""
     return answer["choices"][0]["message"].get("content") or ""
 
 
 def _answer_audio(answer: Dict[str, Any]) -> Optional[bytes]:
-    """The WAV of the first choice, checked for being one, or None."""
+    """Return the validated WAV bytes of the first choice, or None."""
     payload = answer["choices"][0]["message"].get("audio") or {}
     if not payload.get("data"):
         return None
@@ -825,7 +829,7 @@ def _set_attention(config: Dict[str, Any], implementation: str) -> None:
 
 
 def _resolve(tag_or_dir: Union[str, Path]) -> Path:
-    """A local release directory, downloading the tag if it is not one."""
+    """Resolve a local release directory, downloading the tag if needed."""
     directory = Path(tag_or_dir)
     if directory.is_dir():
         return directory
@@ -837,7 +841,7 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 
 
 def _one_yaml(directory: Path) -> Path:
-    """The release's train config, which it ships exactly one of."""
+    """Return the single train config YAML shipped in ``directory``."""
     found = sorted(
         p for p in directory.glob("*.yaml") if not p.name.startswith("inference")
     )
@@ -850,7 +854,7 @@ def _one_yaml(directory: Path) -> Path:
 
 
 def _one_checkpoint(directory: Path) -> Path:
-    """The release's weights, likewise."""
+    """Return the single ``.pt`` checkpoint shipped in ``directory``."""
     found = sorted(directory.glob("*.pt"))
     if len(found) != 1:
         raise FileNotFoundError(
@@ -886,7 +890,7 @@ def _resolve_tts_system(
 
 
 def _decoding_config(directory: Path, name: str) -> Dict[str, Any]:
-    """A release's decoding config, however many of them it ships.
+    """Load a release's decoding config, falling back to paper defaults.
 
     `espnet/bagpiper-sft` ships one per direction, `espnet/bagpiper-tts-sft`
     ships the single `inference.yaml` for the only direction it has, and

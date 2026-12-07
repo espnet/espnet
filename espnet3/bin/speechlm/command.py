@@ -32,7 +32,9 @@ def add_train_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPar
     """
     dist_group = parser.add_argument_group("Distributed Training")
     dist_group.add_argument(
+        "--local-rank",
         "--local_rank",
+        dest="local_rank",
         type=int,
         default=None,
         help="Local rank for distributed training (set by launcher)",
@@ -360,11 +362,11 @@ def add_prepare_audio_lhotse_arguments(
     Examples:
         >>> import argparse
         >>> p = add_prepare_audio_lhotse_arguments(argparse.ArgumentParser())
-        >>> p.parse_args(["--wav_scp", "wav.scp", "--output_dir", "out"]).num_jobs
+        >>> p.parse_args(["--wav-scp", "wav.scp", "--output-dir", "out"]).num_jobs
         4
     """
     parser.add_argument(
-        "--wav_scp",
+        "--wav-scp",
         type=str,
         required=True,
         help="Path to Kaldi wav.scp file",
@@ -376,19 +378,19 @@ def add_prepare_audio_lhotse_arguments(
         help="Path to Kaldi segments file (optional)",
     )
     parser.add_argument(
-        "--output_dir",
+        "--output-dir",
         type=str,
         required=True,
         help="Output directory for Lhotse manifest files",
     )
     parser.add_argument(
-        "--num_jobs",
+        "--num-jobs",
         type=int,
         default=4,
         help="Number of parallel jobs for processing",
     )
     parser.add_argument(
-        "--log_level",
+        "--log-level",
         type=lambda x: x.upper(),
         default="INFO",
         choices=("ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"),
@@ -412,7 +414,7 @@ def add_prepare_dataset_json_arguments(
         >>> import argparse
         >>> p = add_prepare_dataset_json_arguments(argparse.ArgumentParser())
         >>> p.parse_args(
-        ...     ["--triplets", "text1,a.txt,text", "--output_json", "out.json"]
+        ...     ["--triplets", "text1,a.txt,text", "--output-json", "out.json"]
         ... ).output_json
         'out.json'
     """
@@ -427,13 +429,13 @@ def add_prepare_dataset_json_arguments(
         "or dialogue,/path/to/dialogues.jsonl,dialogue)",
     )
     parser.add_argument(
-        "--output_json",
+        "--output-json",
         type=str,
         required=True,
         help="Output JSON file path",
     )
     parser.add_argument(
-        "--log_level",
+        "--log-level",
         type=lambda x: x.upper(),
         default="INFO",
         choices=("ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"),

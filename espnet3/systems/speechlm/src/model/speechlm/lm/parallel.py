@@ -100,7 +100,7 @@ def _from_config_without_weights(cls, name_or_path, kwargs):
 
 
 def ParallelHFModel(model_hf_tag, **kwargs):
-    """Factory function to create a parallel multimodal LLM from HuggingFace model.
+    """Create a parallel multimodal LLM from a HuggingFace model.
 
     Args:
         model_hf_tag: HuggingFace model identifier
@@ -127,7 +127,6 @@ def build_parallel_hf_class(model_hf_tag, **config_kwargs):
     Returns:
         ParallelLLM class inheriting from the original HF architecture
     """
-
     config = AutoConfig.from_pretrained(model_hf_tag, **config_kwargs)
     architecture = config.architectures[0]
     architecture = getattr(transformers, architecture)
@@ -423,7 +422,6 @@ def build_parallel_hf_class(model_hf_tag, **config_kwargs):
             Returns:
                 Combined embeddings [batch, seq_len, hidden_dim]
             """
-
             # (1) Process discrete modalities: encode and place tokens
             for io_name in self.multimodal_io_dict:
                 if not self.multimodal_io_dict[io_name].is_discrete:

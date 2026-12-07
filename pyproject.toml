@@ -293,6 +293,7 @@ speechlm = [
   "joblib",
   "polars",
   "duckdb",
+  "zstandard",
   # Keep Linux training dependencies off Windows/macOS installs.
   # SpeechLM uses ParallelDims(etp=...), which TorchTitan 0.3 removed.
   "torchtitan==0.2.2; sys_platform == 'linux'",
@@ -460,13 +461,6 @@ ignore = ["E203", "E231", "E741"]
 "!{doc,espnet2,espnet3,splet,test,utils}/**" = ["D"]
 # Outside espnet3 and splet, only D205, D209, D210 and D212 apply.
 "!{espnet3,splet}/**" = [
-  "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
-  "D3", "D4",
-]
-# SpeechLM is a direct relocation of the legacy ESPnet2 engine. Keep its
-# established docstring policy while the implementation remains source-level
-# compatible with the original modules.
-"espnet3/systems/speechlm/src/**" = [
   "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
   "D3", "D4",
 ]
