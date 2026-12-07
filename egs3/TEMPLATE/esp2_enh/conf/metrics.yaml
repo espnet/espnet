@@ -13,8 +13,15 @@
 #   writes it once as `<test_name>/dataset/speech_ref1.scp` plus wavs.
 # - If `dataset.test` is omitted, test sets are discovered from
 #   `${inference_dir}` subdirectories.
+# - Scores are computed with VERSA (https://github.com/wavlab-speech/versa),
+#   which must be installed in the evaluation environment
+#   (`tools/installers/install_versa.sh`) together with `pesq` and `pystoi`.
 #
-# Common speech enhancement metrics: SI-SNR, PESQ, STOI.
+# Common speech enhancement metrics:
+# - si_snr: SI-SNR in dB (VERSA's `signal_metric`; it also writes sdr, sar,
+#   ci_sdr to `scoring/versa_eval/avg_result.json`)
+# - pesq: wide-band PESQ at 16 kHz
+# - stoi: STOI
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
@@ -33,24 +40,21 @@ dataset_artifacts:
 ##########################################################
 #                    METRIC DEFINITION                   #
 ##########################################################
-# Each metric reads `ref` (the clean speech) and `hyp` (the enhanced speech).
+# VERSA reads `wav` (the enhanced speech) and `ref` (the clean speech).
 metrics:
   - metric:
-      _target_: espnet3.systems.esp2_enh.metrics.sisnr.SISNR
+      _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: signal_metric
+        - name: pesq
+        - name: stoi
+      outputs:
+        - si_snr
+        - pesq
+        - stoi
+      wav_key: wav
+      ref_key: ref
+      use_gpu: false
     inputs:
+      wav: enhanced
       ref: dataset:speech_ref1
-      hyp: enhanced
-
-  - metric:
-      _target_: espnet3.systems.esp2_enh.metrics.pesq.PESQ
-      fs: 16000
-    inputs:
-      ref: dataset:speech_ref1
-      hyp: enhanced
-
-  - metric:
-      _target_: espnet3.systems.esp2_enh.metrics.stoi.STOI
-      fs: 16000
-    inputs:
-      ref: dataset:speech_ref1
-      hyp: enhanced

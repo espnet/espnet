@@ -160,6 +160,13 @@ cd ./egs3/mini_an4/esp2_enh || exit
 gen_dummy_coverage
 echo "==== [ESPnet3] ENH ===="
 source path.sh
+# The 3.13 image has no versa (tools/installers/install_versa.sh installs it
+# with bare `pip`, which is not the venv's pip there). Install it here with
+# its dependencies; the signal metrics also need these three (`pesq` and
+# `pystoi` come from `.[enh]`).
+python3 -m pip install \
+    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
+    ci-sdr fast-bss-eval mir-eval
 # No train_tokenizer: ESP2EnhSystem does not implement it.
 
 ${python} run.py \
