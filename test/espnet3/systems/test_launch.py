@@ -382,7 +382,7 @@ def test_launch_forwards_exp_dir_cli_value_despite_role_log_dir_mismatch(
 
     def fake_merge(system_cls, stages, configs_by_role, cli_dir_overrides, **kwargs):
         captured["cli_dir_overrides"] = dict(cli_dir_overrides)
-        return ({"train": OmegaConf.create({})}, {"train"})
+        return ({"train": OmegaConf.create({})}, {"train"}, {"train": ()})
 
     with patch(
         "espnet3.systems.launch.resolve_stage_configs",
@@ -406,7 +406,7 @@ def test_launch_resolved_stage_configs_reach_the_system(tmp_path, stub_config_lo
 
     with patch(
         "espnet3.systems.launch.resolve_stage_configs",
-        return_value=({"train": sentinel}, {"train"}),
+        return_value=({"train": sentinel}, {"train"}, {"train": ()}),
     ):
         launch(
             _RecordingSystem,

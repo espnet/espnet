@@ -231,9 +231,14 @@ def test_lid_infer_and_measure_pipeline(tmp_path, monkeypatch, extract_embd):
         "0 eng\n1 fra\n"
     )
 
+    metrics_dir = inference_dir / "metrics"
     metrics_config = OmegaConf.merge(
         load_default_config("metrics.yaml", "egs3.TEMPLATE.esp2_lid"),
-        {"inference_dir": str(inference_dir), "exp_dir": str(tmp_path)},
+        {
+            "inference_dir": str(inference_dir),
+            "exp_dir": str(tmp_path),
+            "metrics_dir": str(metrics_dir),
+        },
     )
     results = measure(metrics_config, inference_config=inference_config)
     prefix = "espnet3.systems.esp2_lid.metrics"
@@ -244,8 +249,8 @@ def test_lid_infer_and_measure_pipeline(tmp_path, monkeypatch, extract_embd):
     assert (inference_dir / "dev/dataset/lid_labels.scp").read_text() == (
         "0 eng\n1 fra\n"
     )
-    assert (inference_dir / "dev/lid_per_language.json").is_file()
-    assert (inference_dir / "metrics.json").is_file()
+    assert (metrics_dir / "dev/lid_per_language.json").is_file()
+    assert (metrics_dir / "metrics.json").is_file()
 
 
 @pytest.mark.parametrize("extract_embd", [False, True])

@@ -83,6 +83,7 @@ class BaseSystem:
         exp_dir: Optional[Path] = None,
         stages_to_run: Optional[Sequence[str]] = None,
         resolved_configs: Optional[Mapping[str, DictConfig]] = None,
+        resolved_own_keys: Optional[Mapping[str, Tuple[str, ...]]] = None,
         **role_configs: Optional[DictConfig],
     ) -> None:
         """Build each requested stage's config and hold it, by stage name.
@@ -109,6 +110,11 @@ class BaseSystem:
             resolved_configs: Optional stage-name-to-config mapping from
                 launch, matching build_stage_configs()'s return structure.
                 Avoids resolving a second time without CLI context.
+            resolved_own_keys: Optional stage-name-to-own-keys mapping from
+                launch, paired with `resolved_configs`. Each stage's own
+                (not merely inherited) top-level keys, used by `pack_model`
+                to drop a preceding, different-role stage's leftover keys
+                before writing a published bundle.
             stages_to_run: The stages this run actually requests. Only
                 these (and the earlier stages they inherit from) have
                 their config built and resolved; a later stage's missing
@@ -147,8 +153,9 @@ class BaseSystem:
 
         if resolved_configs is not None:
             self.stage_configs = resolved_configs
+            self.own_keys = resolved_own_keys or {}
         else:
-            self.stage_configs = build_stage_configs(
+            self.stage_configs, self.own_keys = build_stage_configs(
                 type(self), configs, exp_dir=exp_dir, upto=stages_to_run
             )
 
@@ -429,17 +436,34 @@ class BaseSystem:
         self._reject_stage_args("pack_model", args, kwargs)
 
         def packed_config(stage: str, role: str) -> Optional[DictConfig]:
-            """Return a stage's config only when its role was supplied.
+            """Return a stage's own config only when its role was supplied.
 
             Every stage's resolved config carries the preceding stages'
             settings, so `stage_configs["infer"]` exists even for a run given
             only a training and a publication config. Bundling that would
             write the training model into the `conf/inference.yaml` the
             bundle is loaded back through.
+
+            A resolved stage config also carries top-level keys this stage
+            never touched - training's `dataset`/`tokenizer` land on
+            `stage_configs["infer"]` whenever the inference config never sets
+            them, simply because inheritance has nothing of its own to
+            replace them with. Those keys are not part of what this stage
+            needs, and a published inference config that happens to name a
+            bundled training-only module would wrongly need
+            `trust_user_code=True` to reload. `own_keys[stage]` holds only
+            the keys this stage's own (TEMPLATE + recipe) config actually
+            declares, so masking down to them drops such leftovers.
             """
             if getattr(self, f"{role}_config", None) is None:
                 return None
-            return self.stage_configs.get(stage)
+            config = self.stage_configs.get(stage)
+            if config is None:
+                return None
+            own = self.own_keys.get(stage)
+            if not own:
+                return config
+            return OmegaConf.masked_copy(config, list(own))
 
         return _pack_model(
             training_config=self.stage_configs.get("train"),

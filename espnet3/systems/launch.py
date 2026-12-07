@@ -181,7 +181,7 @@ def launch(
             cli_dir_overrides[canonical_key] = str(value)
 
     logger = configure_logging()
-    stage_configs, available = resolve_stage_configs(
+    stage_configs, available, own_keys = resolve_stage_configs(
         system_cls, stages_to_run, configs, cli_dir_overrides
     )
     if not available:
@@ -196,9 +196,11 @@ def launch(
         exp_dir=args.exp_dir,
         stages_to_run=stages_to_run,
         resolved_configs=stage_configs,
+        resolved_own_keys=own_keys,
     )
     # Also expose the same result to custom system constructors.
     system.stage_configs = stage_configs
+    system.own_keys = own_keys
 
     logger.info("System: %s", system_cls.__name__)
     logger.info("Requested stages: %s", args.stages)

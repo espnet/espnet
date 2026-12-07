@@ -200,7 +200,12 @@ def test_base_system_pack_model_reads_train_infer_and_measure_by_name(
 
     assert system.pack_model() == "packed"
     assert seen["training_config"] is system.stage_configs["train"]
-    assert seen["inference_config"] is system.stage_configs["infer"]
+    # infer's own config only declares inference_dir; exp_dir is inherited
+    # from training and must be filtered out of the bundled config.
+    assert seen["inference_config"] == OmegaConf.create(
+        {"inference_dir": str(tmp_path / "exp") + "/infer"}
+    )
+    assert "exp_dir" not in seen["inference_config"]
     assert seen["metrics_config"] is system.stage_configs["measure"]
     assert seen["publication_config"] is system.stage_configs["pack_model"]
 
@@ -236,6 +241,95 @@ def test_base_system_pack_model_bundles_no_config_for_a_role_not_given(
     assert system.stage_configs["infer"].model == train_cfg.model
     assert seen["inference_config"] is None
     assert seen["metrics_config"] is None
+
+
+def test_base_system_pack_model_drops_training_only_keys_from_inference_bundle(
+    tmp_path, monkeypatch
+):
+    """Training-only keys inherited into infer's resolved config must not be
+    written into the packed inference config, even when inference's own
+    config interpolates into one of them.
+
+    This is the own_keys-based fix for the false-positive the loader's
+    bundled-code trust check raised on a leaked ``tokenizer``/``dataset``
+    section: ``pack_model`` now writes back only the keys each stage's own
+    (unmerged) config actually declared.
+    """
+    train_cfg = OmegaConf.create(
+        {
+            "exp_dir": str(tmp_path / "exp"),
+            "dataset": {"_target_": "my.recipe.data.TrainDataset"},
+            "tokenizer": {"_target_": "my.recipe.tokenizer.MyTokenizer"},
+            "sample_rate": 16000,
+        }
+    )
+    infer_cfg = OmegaConf.create(
+        {
+            "inference_dir": "${exp_dir}/infer",
+            # References a training-only key: must resolve using the
+            # inherited value before the top-level-key filter is applied.
+            "model": {"sample_rate": "${sample_rate}"},
+        }
+    )
+    publication_cfg = OmegaConf.create({"pack_model": {"out_dir": "./pack"}})
+    seen = {}
+
+    def fake_pack_model(
+        *, training_config, publication_config, inference_config, metrics_config
+    ):
+        seen["inference_config"] = inference_config
+        return "packed"
+
+    monkeypatch.setattr(sysmod, "_pack_model", fake_pack_model)
+
+    system = BaseSystem(
+        configs={
+            "training": train_cfg,
+            "inference": infer_cfg,
+            "publication": publication_cfg,
+        }
+    )
+
+    assert system.pack_model() == "packed"
+    packed = seen["inference_config"]
+    # Inherited training-only keys are gone from the bundled config...
+    assert "dataset" not in packed
+    assert "tokenizer" not in packed
+    assert "exp_dir" not in packed
+    # ...but infer's own keys survive, with interpolations already resolved
+    # against the inherited values.
+    assert packed.inference_dir == str(tmp_path / "exp") + "/infer"
+    assert packed.model.sample_rate == 16000
+
+
+def test_base_system_pack_model_keeps_full_config_when_a_stage_has_no_own_keys(
+    tmp_path, monkeypatch
+):
+    """A stage whose config role was never supplied in isolation (so its
+    ``own_keys`` entry is empty) bundles its full resolved config, matching
+    pre-own_keys behavior - there is nothing stage-specific to filter down
+    to.
+    """
+    train_cfg = OmegaConf.create({"exp_dir": str(tmp_path / "exp")})
+    publication_cfg = OmegaConf.create({"pack_model": {"out_dir": "./pack"}})
+    seen = {}
+
+    def fake_pack_model(
+        *, training_config, publication_config, inference_config, metrics_config
+    ):
+        seen["inference_config"] = inference_config
+        return "packed"
+
+    monkeypatch.setattr(sysmod, "_pack_model", fake_pack_model)
+
+    system = BaseSystem(configs={"training": train_cfg, "publication": publication_cfg})
+    # Force an "inference_config" role so pack_model attempts to bundle one,
+    # even though no inference role config was supplied: own_keys["infer"]
+    # is then empty, and the filter must fall back to the full config.
+    system.inference_config = OmegaConf.create({})
+
+    assert system.pack_model() == "packed"
+    assert seen["inference_config"] is system.stage_configs["infer"]
 
 
 def test_base_system_create_dataset_requires_dataset_config(tmp_path):

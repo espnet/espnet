@@ -41,7 +41,7 @@ def test_resolve_warns_for_overridden_settings(tmp_path, caplog):
         "inference": OmegaConf.create({"inference_dir": "infer", "model": {"b": 2}}),
     }
     with caplog.at_level(logging.WARNING):
-        result, _ = resolve_stage_configs(
+        result, _, _ = resolve_stage_configs(
             System, ["infer"], configs, {"inference_dir": "other"}
         )
     assert result["infer"].model == {"b": 2}
@@ -61,7 +61,7 @@ def test_build_stage_configs_resolves_same_run_interpolation_in_memory(tmp_path)
         "metrics": OmegaConf.create({"measure_dir": "${inference_dir}/measure"}),
     }
 
-    stage_configs = build_stage_configs(_System, configs, exp_dir=tmp_path)
+    stage_configs, _ = build_stage_configs(_System, configs, exp_dir=tmp_path)
 
     assert stage_configs["train"].exp_dir == "./exp/debug"
     assert stage_configs["infer"].inference_dir == "./exp/debug/infer"
@@ -99,7 +99,7 @@ def test_build_stage_configs_merges_a_tuple_configs_own_roles(tmp_path):
         "publication": OmegaConf.create({"readme": "README.md"}),
     }
 
-    stage_configs = build_stage_configs(_MultiRoleSystem, configs, exp_dir=tmp_path)
+    stage_configs, _ = build_stage_configs(_MultiRoleSystem, configs, exp_dir=tmp_path)
 
     # "pack_model"'s own config is training's and publication's own keys
     # merged (publication wins on any overlap), on top of whatever it
@@ -117,7 +117,7 @@ def test_build_stage_configs_respects_upto_and_skips_later_stages(tmp_path):
         "metrics": OmegaConf.create({"inference_dir": "${does_not_exist}"}),
     }
 
-    stage_configs = build_stage_configs(
+    stage_configs, _ = build_stage_configs(
         _System, configs, exp_dir=tmp_path, upto=["infer"]
     )
 
@@ -282,7 +282,7 @@ def test_snapshot_config_full_config_includes_inherited_keys(tmp_path):
         ),
     }
 
-    stage_configs = build_stage_configs(ExampleSystem, configs, exp_dir=tmp_path)
+    stage_configs, _ = build_stage_configs(ExampleSystem, configs, exp_dir=tmp_path)
     resolved = stage_configs["train"]  # train's full resolved config
 
     # Snapshot should contain inherited key 'exp_dir' plus own key 'model_conf'
@@ -312,7 +312,7 @@ def test_later_overrides_do_not_rebind_preceding_resolved_values(tmp_path):
             {"exp_tag": "decode", "inference_dir": "${exp_dir}/infer"}
         ),
     }
-    stage_configs = build_stage_configs(
+    stage_configs, _ = build_stage_configs(
         _System, configs, exp_dir=tmp_path, upto=["infer"]
     )
     assert stage_configs["train"].exp_dir == str(tmp_path / "trained")
@@ -334,7 +334,7 @@ def test_standalone_chain_and_multiple_inference_metrics_dirs(tmp_path):
 
     exp_dir = tmp_path / "exp" / "run1"
     # 1) Train writes exp_dir/train_resolved.yaml
-    train_cfgs, _ = resolve_stage_configs(
+    train_cfgs, _, _ = resolve_stage_configs(
         PipelineSystem,
         ["train"],
         {"training": OmegaConf.create({"exp_tag": "run1", "exp_dir": str(exp_dir)})},
@@ -345,7 +345,7 @@ def test_standalone_chain_and_multiple_inference_metrics_dirs(tmp_path):
 
     # 2) Two separate standalone infer runs under exp_dir
     for infer_name, beam in (("infer_beam5", 5), ("infer_beam10", 10)):
-        infer_cfgs, _ = resolve_stage_configs(
+        infer_cfgs, _, _ = resolve_stage_configs(
             PipelineSystem,
             ["infer"],
             {
@@ -363,7 +363,7 @@ def test_standalone_chain_and_multiple_inference_metrics_dirs(tmp_path):
 
         # 3) Two separate standalone measure runs under each inference_dir
         for metrics_name in ("metrics_wer", "metrics_cer"):
-            measure_cfgs, _ = resolve_stage_configs(
+            measure_cfgs, _, _ = resolve_stage_configs(
                 PipelineSystem,
                 ["measure"],
                 {
@@ -427,7 +427,7 @@ def test_an_empty_key_keeps_the_value_the_earlier_stage_settled_on(tmp_path):
         ),
     }
 
-    stage_configs = build_stage_configs(_System, configs, exp_dir=None)
+    stage_configs, _ = build_stage_configs(_System, configs, exp_dir=None)
 
     assert stage_configs["infer"].exp_tag == "training"
     assert stage_configs["infer"].inference_dir == f"{tmp_path}/exp/training/decode"
@@ -441,7 +441,7 @@ def test_a_stage_still_overrides_an_inherited_key_it_gives_a_value(tmp_path):
         "inference": OmegaConf.create({"exp_tag": "decode_only"}),
     }
 
-    stage_configs = build_stage_configs(_System, configs, exp_dir=tmp_path)
+    stage_configs, _ = build_stage_configs(_System, configs, exp_dir=tmp_path)
 
     assert stage_configs["train"].exp_tag == "training"
     assert stage_configs["infer"].exp_tag == "decode_only"

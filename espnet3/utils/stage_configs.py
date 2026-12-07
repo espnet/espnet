@@ -45,7 +45,7 @@ def build_stage_configs(
     *,
     exp_dir: Optional[Path],
     upto: Optional[Iterable[str]] = None,
-) -> Dict[str, DictConfig]:
+) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]]]:
     """Resolve each requested stage's config, inheriting from the earlier ones.
 
     Earlier settings come from supplied configs or saved
@@ -63,8 +63,11 @@ def build_stage_configs(
             later stage's missing identity never stops this call.
 
     Returns:
-        Mapping keyed by stage name containing the resolved config each
-        stage should run with.
+        ``(stage_configs, own_keys)``: the resolved config each stage should
+        run with, and each stage's own (not merely inherited) top-level keys
+        - the ones its own TEMPLATE-and-recipe config actually declares, used
+        to drop leftovers from an earlier, different-role stage before
+        writing a published bundle.
 
     Raises:
         ConfigError: A stage's merged config has an unresolved
@@ -85,21 +88,23 @@ def build_stage_configs(
         ...         {"inference_dir": "${exp_dir}/infer"}
         ...     ),
         ... }
-        >>> stage_configs = build_stage_configs(
+        >>> stage_configs, own_keys = build_stage_configs(
         ...     ExampleSystem, configs, exp_dir=None
         ... )
         >>> stage_configs["infer"].inference_dir
         './exp/t/infer'
+        >>> own_keys["infer"]
+        ('inference_dir',)
     """
     requested = (
         list(upto)
         if upto is not None
         else [stage_spec.name for stage_spec in system_cls.stages]
     )
-    configs, _ = resolve_stage_configs(
+    configs, _, own_keys = resolve_stage_configs(
         system_cls, requested, configs_by_role, {}, search_root=exp_dir
     )
-    return configs
+    return configs, own_keys
 
 
 def snapshot_config(
@@ -268,7 +273,7 @@ def resolve_stage_configs(
     *,
     search_root: Optional[Path] = None,
     visited: Optional[set] = None,
-) -> Tuple[Dict[str, DictConfig], set[str]]:
+) -> Tuple[Dict[str, DictConfig], set[str], Dict[str, Tuple[str, ...]]]:
     """Resolve stage configs by inheriting from preceding resolved snapshots.
 
     Uses stage-order whole-key merging; requested stages use explicit configs,
@@ -284,8 +289,9 @@ def resolve_stage_configs(
         visited: Optional set populated with loaded stage/directory pairs.
 
     Returns:
-        ``(stage_configs, available)``: resolved stage configs keyed by stage
-        name, and the set of stages that contributed settings.
+        ``(stage_configs, available, own_keys)``: resolved stage configs
+        keyed by stage name, the set of stages that contributed settings,
+        and each stage's own (not merely inherited) top-level keys.
 
     Raises:
         ConfigError: Invalid stage/snapshot, missing required predecessor
@@ -296,15 +302,17 @@ def resolve_stage_configs(
         >>> class Example:
         ...     stages = (StageSpec(name="run", config="job"),)
         >>> configs = {"job": OmegaConf.create({"seed": 1})}
-        >>> stage_configs, available = resolve_stage_configs(
+        >>> stage_configs, available, own_keys = resolve_stage_configs(
         ...     Example, ["run"], configs, {}
         ... )
         >>> stage_configs["run"].seed
         1
+        >>> own_keys["run"]
+        ('seed',)
     """
     requested = set(requested_stages)
     if not requested:
-        return {}, set()
+        return {}, set(), {}
     names = [spec.name for spec in system_cls.stages]
     for stage in requested:
         if stage not in names:
@@ -330,6 +338,7 @@ def resolve_stage_configs(
         running = {}
         result = {}
         available = set()
+        own_keys: Dict[str, Tuple[str, ...]] = {}
         for spec in specs:
             contribution = own[spec.name]
             # Optional preceding stages represent the saved run, when present;
@@ -342,6 +351,15 @@ def resolve_stage_configs(
                 payload = convert_to_dict(contribution, resolve=False)
                 available.add(spec.name)
                 _inherit_into(running, payload)
+                # The keys this stage's own (TEMPLATE + recipe) config
+                # actually declares, before any later stage's values land on
+                # top. A key merely carried over from an earlier, different
+                # stage - never touched by this stage's own config - is not
+                # part of what this stage needs; `pack_model` uses this to
+                # drop such leftovers before writing a bundle.
+                own_keys[spec.name] = tuple(payload)
+            else:
+                own_keys[spec.name] = ()
             current = OmegaConf.create(running)
             for key, value in overrides.items():
                 OmegaConf.update(current, key, value, merge=False)
@@ -354,7 +372,7 @@ def resolve_stage_configs(
                 pass
             running = convert_to_dict(current, resolve=False)
             result[spec.name] = current
-        return result, available
+        return result, available, own_keys
 
     # Search backwards from each requested stage. A <stage>_resolved.yaml
     # snapshot is a complete resolved config, so loading the nearest preceding
@@ -488,7 +506,7 @@ def resolve_stage_configs(
                         key,
                     )
 
-    stage_configs, available = assemble()
+    stage_configs, available, own_keys = assemble()
     for spec in specs:
         config = stage_configs[spec.name]
         if spec.name in requested:
@@ -510,4 +528,4 @@ def resolve_stage_configs(
                 "without inheriting its own settings.",
                 spec.name,
             )
-    return stage_configs, available
+    return stage_configs, available, own_keys
