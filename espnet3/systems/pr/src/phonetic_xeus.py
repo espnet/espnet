@@ -15,41 +15,6 @@ from espnet2.asr.preencoder.linear import LinearProjection
 from espnet2.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
 from huggingface_hub import hf_hub_download
 
-_FRONTEND_CONF = dict(
-    norm_mode="layer_norm",
-    conv_mode="standard",
-    bias=True,
-    normalize_audio=True,
-    normalize_output=False,
-    fs="16k",
-)
-_PREENCODER_OUTPUT_SIZE = 1024
-_ENCODER_CONF = dict(
-    output_size=1024,
-    attention_heads=8,
-    attention_layer_type="selfattn",
-    pos_enc_layer_type="conv",
-    rel_pos_type="latest",
-    cgmlp_linear_units=4096,
-    cgmlp_conv_kernel=31,
-    use_linear_after_conv=False,
-    gate_activation="identity",
-    num_blocks=19,
-    dropout_rate=0.1,
-    positional_dropout_rate=0.1,
-    attention_dropout_rate=0.1,
-    input_layer=None,
-    layer_drop_rate=0.0,
-    linear_units=4096,
-    positionwise_layer_type="linear",
-    macaron_ffn=True,
-    use_ffn=True,
-    merge_conv_kernel=31,
-)
-# Encoder layers whose CTC posteriors are fed back into the encoder, matching
-# the configuration the published weights were trained with.
-_INTERCTC_LAYER_IDX = [4, 8, 12]
-
 
 def _load_vocab(model_id: str) -> List[str]:
     """Fetch the IPA token list that belongs to a checkpoint.
@@ -80,59 +45,69 @@ class PhoneticXeus(torch.nn.Module):
 
     Args:
         model_id: Hugging Face repository holding ``phoneticxeus_state_dict.pt``.
+        frontend_conf: CNN frontend configuration.
+        preencoder_output_size: Preencoder output dimension.
+        encoder_conf: E-Branchformer encoder configuration.
+        interctc_layer_idx: Encoder layers used for intermediate CTC.
+        interctc_use_conditioning: Whether intermediate CTC conditions the encoder.
+        ctc_conf: CTC configuration.
         device: Torch device string, injected by the inference provider.
 
     Raises:
         RuntimeError: If the checkpoint does not fit the rebuilt architecture,
             or if the encoder would not apply the intermediate CTC feedback.
 
-    Examples:
-        Selected from ``conf/inference.yaml`` (inherited from
-        ``egs3/TEMPLATE/pr/conf/inference.yaml``) with::
-
-            model:
-              _target_: espnet3.systems.pr.src.phonetic_xeus.PhoneticXeus
-              model_id: changelinglab/PhoneticXeus
+    The model configuration is provided by ``egs3/TEMPLATE/pr/conf/inference.yaml``.
     """
 
     def __init__(
         self,
-        model_id: str = "changelinglab/PhoneticXeus",
-        device: str = "cpu",
+        model_id: str,
+        frontend_conf: dict,
+        preencoder_output_size: int,
+        encoder_conf: dict,
+        interctc_layer_idx: list[int],
+        interctc_use_conditioning: bool,
+        ctc_conf: dict,
+        device: str,
     ) -> None:
         """Load the published vocabulary and weights and build the model.
 
         Args:
             model_id: Hugging Face repository holding the vocabulary and
                 checkpoint.
+            frontend_conf: CNN frontend configuration.
+            preencoder_output_size: Preencoder output dimension.
+            encoder_conf: E-Branchformer encoder configuration.
+            interctc_layer_idx: Encoder layers used for intermediate CTC.
+            interctc_use_conditioning: Whether intermediate CTC conditions the encoder.
+            ctc_conf: CTC configuration.
             device: Torch device string, injected by the inference provider.
         """
         super().__init__()
         self.token_list = _load_vocab(model_id)
         self.blank_id = self.token_list.index("<blank>")
 
-        self.frontend = CNNFrontend(**_FRONTEND_CONF)
+        self.frontend = CNNFrontend(**frontend_conf)
         self.preencoder = LinearProjection(
             input_size=self.frontend.output_size(),
-            output_size=_PREENCODER_OUTPUT_SIZE,
+            output_size=preencoder_output_size,
         )
         self.encoder = EBranchformerEncoder(
-            input_size=_PREENCODER_OUTPUT_SIZE,
-            interctc_layer_idx=list(_INTERCTC_LAYER_IDX),
-            interctc_use_conditioning=True,
-            **_ENCODER_CONF,
+            input_size=preencoder_output_size,
+            interctc_layer_idx=list(interctc_layer_idx),
+            interctc_use_conditioning=interctc_use_conditioning,
+            **encoder_conf,
         )
         self.ctc = CTC(
             odim=len(self.token_list),
-            encoder_output_size=_ENCODER_CONF["output_size"],
-            dropout_rate=0.0,
-            ctc_type="builtin",
-            zero_infinity=True,
+            encoder_output_size=encoder_conf["output_size"],
+            **ctc_conf,
         )
         # Built here rather than by the encoder, matching how the published
         # model attaches it, so the checkpoint's weights have a home.
         self.encoder.conditioning_layer = torch.nn.Linear(
-            len(self.token_list), _ENCODER_CONF["output_size"]
+            len(self.token_list), encoder_conf["output_size"]
         )
 
         self._load_weights(model_id)
