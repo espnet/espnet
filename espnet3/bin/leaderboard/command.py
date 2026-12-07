@@ -5,7 +5,8 @@
 ``update`` runs the leaderboard job once: it reads the request table of the
 leaderboard dataset, reads ``metrics.json`` from each requested model that
 was not reviewed at its current commit, and writes the model's row to the
-subtask table its system and test sets map to (``subtasks.yaml``). Nothing
+subtask table its task (from its system) and test sets map to
+(``subtasks.yaml``). Nothing
 is evaluated. The token comes from ``HF_TOKEN`` or the stored Hugging Face
 login, never from the command line.
 """
@@ -16,54 +17,45 @@ import argparse
 import logging
 from importlib import resources
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Optional
 
 import yaml
 
+if TYPE_CHECKING:
+    from espnet3.publication.leaderboard import SubtaskMap
 
-def load_subtask_map(path: Optional[str] = None) -> List[Dict[str, Any]]:
+
+def load_subtask_map(path: Optional[str] = None) -> "SubtaskMap":
     """Read a subtask map, by default the one shipped with this command.
 
     Args:
-        path: A YAML list of ``{system, test_set, subtask_id}`` entries,
-            each optionally with ``columns`` (score column renames);
-            ``None`` reads ``subtasks.yaml`` next to this module.
+        path: A YAML file with ``tasks`` (``{system: task}``) and
+            ``subtasks`` (``{task, test_set, subtask_id}`` entries, each
+            optionally with ``columns``); ``None`` reads ``subtasks.yaml``
+            next to this module.
 
     Returns:
-        The entries.
+        The :class:`espnet3.publication.leaderboard.SubtaskMap`.
 
     Raises:
-        ValueError: An entry lacks one of the three keys, or its
-            ``columns`` is not a mapping.
+        ValueError: See :meth:`SubtaskMap.from_dict`.
 
     Examples:
-        >>> [e["subtask_id"] for e in load_subtask_map()
-        ...  if e["system"] == "esp2_spk" and e["test_set"] == "vox1_o"]
+        >>> m = load_subtask_map()
+        >>> m.tasks["esp2_spk"]
+        'spk'
+        >>> [e["subtask_id"] for e in m.subtasks
+        ...  if e["task"] == "spk" and e["test_set"] == "vox1_o"]
         ['voxceleb_spk1']
     """
+    from espnet3.publication.leaderboard import SubtaskMap
+
     if path is None:
         res = resources.files("espnet3.bin.leaderboard").joinpath("subtasks.yaml")
         text = res.read_text(encoding="utf-8")
     else:
         text = Path(path).read_text(encoding="utf-8")
-    entries = yaml.safe_load(text) or []
-    if not isinstance(entries, list):
-        raise ValueError("a subtask map is a YAML list of entries")
-    for e in entries:
-        if not isinstance(e, dict):
-            raise ValueError(f"subtask map entry {e!r} is not a mapping")
-        missing = {"system", "test_set", "subtask_id"} - set(e or {})
-        if missing:
-            raise ValueError(f"subtask map entry {e} lacks {sorted(missing)}")
-        if not isinstance(e.get("columns") or {}, dict):
-            raise ValueError(f"columns of subtask map entry {e} must be a mapping")
-    return [
-        {
-            **{k: str(e[k]) for k in ("system", "test_set", "subtask_id")},
-            "columns": {str(k): str(v) for k, v in (e.get("columns") or {}).items()},
-        }
-        for e in entries
-    ]
+    return SubtaskMap.from_dict(yaml.safe_load(text) or {})
 
 
 def _run_update(args) -> int:

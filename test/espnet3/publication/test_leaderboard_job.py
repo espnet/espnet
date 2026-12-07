@@ -15,6 +15,7 @@ from espnet3.publication.leaderboard import (
     LeaderboardError,
     ModelFiles,
     ModelUnavailable,
+    SubtaskMap,
     Table,
     fit_row,
     process_requests,
@@ -24,7 +25,10 @@ from espnet3.publication.leaderboard import (
 DATA = Path(__file__).parent / "leaderboard_data"
 RAWNET3 = "espnet/voxcelebs12_rawnet3_espnet3"
 BSRNN = "espnet/urgent25_snoar_supervised_commercial_bsrnn"
-SUBTASKS = [{"system": "esp2_spk", "test_set": "vox1_o", "subtask_id": "vox1_o"}]
+SUBTASKS = SubtaskMap(
+    {"esp2_spk": "spk"},
+    [{"task": "spk", "test_set": "vox1_o", "subtask_id": "vox1_o", "columns": {}}],
+)
 NOW = "2026-12-08T00:00:00Z"
 
 REQUEST_TYPES = {
@@ -37,6 +41,7 @@ REQUEST_TYPES = {
 }
 VOX1_O_TYPES = {
     "model_id": "string",
+    "system": "string",
     "params": "string",
     "url": "string",
     "vox1_o:EER": "double",
@@ -129,6 +134,7 @@ def test_rawnet3_is_listed_and_its_request_reviewed():
     assert store.tables["vox1_o_db"].rows == [
         {
             "model_id": RAWNET3,
+            "system": "esp2_spk",
             "params": "29",
             "url": "https://huggingface.co/" + RAWNET3,
             "vox1_o:EER": 0.755,
@@ -205,7 +211,7 @@ def test_new_commit_replaces_the_row():
         (ModelFiles("b" * 40, {"system": None}, rawnet3().metrics_text), "no system"),
         (
             ModelFiles("b" * 40, {"system": "esp2_asr"}, rawnet3().metrics_text),
-            "no leaderboard subtask",
+            "not assigned to a leaderboard task",
         ),
     ],
 )
@@ -354,29 +360,76 @@ def test_fit_row_without_a_shared_score_column():
 
 
 def test_shipped_subtask_map_points_vox1_o_at_the_voxceleb_table():
-    [entry] = [e for e in load_subtask_map() if e["test_set"] == "vox1_o"]
-    assert entry["subtask_id"] == "voxceleb_spk1"
+    m = load_subtask_map()
+    assert m.tasks["esp2_spk"] == "spk"
+    [entry] = [e for e in m.subtasks if e["test_set"] == "vox1_o"]
+    assert (entry["task"], entry["subtask_id"]) == ("spk", "voxceleb_spk1")
     assert entry["columns"] == {"vox1_o:EER": "eer", "vox1_o:minDCF": "mindcf"}
 
 
-def test_subtask_map_columns_must_be_a_mapping(tmp_path):
+def write_map(tmp_path, subtasks, tasks="tasks:\n  esp2_spk: spk\n"):
     path = tmp_path / "map.yaml"
-    path.write_text(
-        "- system: esp2_spk\n  test_set: vox1_o\n  subtask_id: x\n  columns: [eer]\n"
+    path.write_text(tasks + "subtasks:\n" + subtasks)
+    return str(path)
+
+
+def test_subtask_map_columns_must_be_a_mapping(tmp_path):
+    path = write_map(
+        tmp_path,
+        "  - task: spk\n    test_set: vox1_o\n    subtask_id: x\n    columns: [eer]\n",
     )
     with pytest.raises(ValueError, match="mapping"):
-        load_subtask_map(str(path))
+        load_subtask_map(path)
 
 
 def test_subtask_map_entry_without_a_key(tmp_path):
-    path = tmp_path / "map.yaml"
-    path.write_text("- system: esp2_spk\n  test_set: vox1_o\n")
+    path = write_map(tmp_path, "  - task: spk\n    test_set: vox1_o\n")
     with pytest.raises(ValueError, match="subtask_id"):
-        load_subtask_map(str(path))
+        load_subtask_map(path)
+
+
+def test_subtask_map_refuses_a_task_no_system_belongs_to(tmp_path):
+    path = write_map(
+        tmp_path, "  - task: tts\n    test_set: vctk\n    subtask_id: vctk_tts\n"
+    )
+    with pytest.raises(ValueError, match="no system is assigned"):
+        load_subtask_map(path)
+
+
+def test_two_systems_of_one_task_share_its_table():
+    shared = SubtaskMap(
+        {"esp2_spk": "spk", "other_spk": "spk"},
+        [{"task": "spk", "test_set": "vox1_o", "subtask_id": "vox1_o", "columns": {}}],
+    )
+    other = "someone/other_spk_model"
+    files = rawnet3(sha="c" * 40)
+    files.meta = {"system": "other_spk"}
+    store = make_store(request(RAWNET3), request(other))
+
+    process_requests(
+        "me/leaderboard_test",
+        subtask_map=shared,
+        store=store,
+        fetch=FakeHub({RAWNET3: rawnet3(), other: files}),
+        now=NOW,
+    )
+
+    rows = store.tables["vox1_o_db"].rows
+    assert {(r["model_id"], r["system"]) for r in rows} == {
+        (RAWNET3, "esp2_spk"),
+        (other, "other_spk"),
+    }
 
 
 @pytest.mark.parametrize(
-    "text", ["- [not, a, mapping]\n", "system: esp2_spk\n", "- {unclosed\n"]
+    "text",
+    [
+        "- [a, list, not, a, mapping]\n",
+        "tasks: [esp2_spk]\nsubtasks: []\n",
+        "tasks: {esp2_spk: spk}\nsubtasks: {task: spk}\n",
+        "tasks: {esp2_spk: spk}\nsubtasks:\n  - [not, a, mapping]\n",
+        "- {unclosed\n",
+    ],
 )
 def test_command_reports_a_bad_subtask_map_without_a_traceback(tmp_path, capsys, text):
     import argparse
@@ -414,14 +467,17 @@ def test_command_has_no_token_option():
 # --------------------------------------------------------------------------- #
 # A store shaped like espnet/leaderboard_results
 # --------------------------------------------------------------------------- #
-PROD_MAP = [
-    {
-        "system": "esp2_spk",
-        "test_set": "vox1_o",
-        "subtask_id": "voxceleb_spk1",
-        "columns": {"vox1_o:EER": "eer", "vox1_o:minDCF": "mindcf"},
-    }
-]
+PROD_MAP = SubtaskMap(
+    {"esp2_spk": "spk"},
+    [
+        {
+            "task": "spk",
+            "test_set": "vox1_o",
+            "subtask_id": "voxceleb_spk1",
+            "columns": {"vox1_o:EER": "eer", "vox1_o:minDCF": "mindcf"},
+        }
+    ],
+)
 PROD_VOX = [  # espnet/leaderboard_results, voxceleb_spk1_db, 2026-12-08
     ("espnet/voxcelebs12_ecapa_wavlm_joint", 0.394, 0.0379),
     ("espnet/voxcelebs12_ska_wavlm_joint", 0.516, 0.0429),
@@ -500,6 +556,7 @@ def test_rawnet3_goes_in_at_its_rank_with_the_table_columns():
         "mindcf": 0.06078,
     }
     assert "rank 7 of 10" in report.changes[0]
+    assert "the table has no system column" in report.changes[0]
 
 
 def test_hand_reviewed_requests_are_not_touched_or_fetched():

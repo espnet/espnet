@@ -1,19 +1,35 @@
 ##########################################################
 #   ESPnet leaderboard: which table a model goes into    #
 ##########################################################
-# `espnet3 leaderboard update` lists a model in the subtask table
-# `<subtask_id>_db` of the leaderboard dataset when the `system` in its
-# meta.yaml and a test set in its metrics.json match an entry here. A model
-# with no match is not listed, and its request is marked for review.
-# The subtask (a row of `sub_task_db`) and its table must already exist.
+# Tasks and subtasks are the leaderboard's own, fixed categories (the
+# `task_id` and `sub_task_id` of `sub_task_db`), not ESPnet3 systems.
+#
+# `tasks` assigns each ESPnet3 system (the `system` in a model's meta.yaml)
+# to a task. Systems that solve the same task share it, e.g.
+#
+#     f5tts: <tts task>
+#     esp2_gan_tts: <tts task>
+#
+# and their models then share that task's subtask tables; each row's
+# `system` column tells them apart.
+#
+# `subtasks` names, within a task, the subtask a test set in the model's
+# metrics.json belongs to. A model is listed in the table
+# `<subtask_id>_db`, which must already exist; a model whose system has no
+# task, or none of whose test sets has a subtask, is not listed and its
+# request is marked for review.
 #
 # `columns` renames the row's `<test set>:<metric>` columns to the ones the
 # table uses, for tables made before ESPnet3 (`voxceleb_spk1_db` has `eer`
 # and `mindcf`).
 
-- system: esp2_spk
-  test_set: vox1_o
-  subtask_id: voxceleb_spk1
-  columns:
-    vox1_o:EER: eer
-    vox1_o:minDCF: mindcf
+tasks:
+  esp2_spk: spk
+
+subtasks:
+  - task: spk
+    test_set: vox1_o
+    subtask_id: voxceleb_spk1
+    columns:
+      vox1_o:EER: eer
+      vox1_o:minDCF: mindcf

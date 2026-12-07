@@ -31,6 +31,7 @@ def test_rawnet3_row():
     row = metrics_to_row(RAWNET3, metrics, {"system": "esp2_spk"}, readme)
     assert row == {
         "model_id": RAWNET3,
+        "system": "esp2_spk",
         "params": "29",
         "url": "https://huggingface.co/" + RAWNET3,
         "vox1_o:EER": 0.755,
@@ -42,7 +43,7 @@ def test_rawnet3_row():
 def test_bsrnn_row():
     metrics = read_metrics(load_fixture(BSRNN))
     row = metrics_to_row(BSRNN, metrics, {"system": None})
-    assert row["params"] == ""
+    assert (row["params"], row["system"]) == ("", "")
     assert {k: v for k, v in row.items() if ":" in k} == {
         "dev:pesq_wb": 1.638,
         "dev:si_sdr": 8.681,

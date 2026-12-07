@@ -1,10 +1,11 @@
 """Turn a published model's ``metrics.json`` into an ESPnet leaderboard row.
 
 The ESPnet leaderboard (the Hugging Face Space ``espnet/TheESPnetLeaderBoard``)
-shows one table per subtask. A row holds ``model_id``, ``params`` (whole
-millions, as text), ``url`` and one column per score, named
-``<test set>:<metric>``. The scores are read from the ``metrics.json`` that
-the ``measure`` stage writes and ``pack_model`` copies into the bundle::
+shows one table per subtask; subtasks belong to fixed tasks (``spk``, ...).
+A row holds ``model_id``, ``system``, ``params`` (whole millions, as text),
+``url`` and one column per score, named ``<test set>:<metric>``. The scores
+are read from the ``metrics.json`` that the ``measure`` stage writes and
+``pack_model`` copies into the bundle::
 
     {"<metric class path>": {"<test set>": {"<metric>": <number>, ...}}}
 
@@ -156,9 +157,11 @@ def metrics_to_row(
     """Build the leaderboard row of a model from its ``metrics.json``.
 
     Every number of every listed test set becomes a column
-    ``<test set>:<metric>``. ``params`` is the parameter count in whole
-    millions, as text (``""`` when unknown), which is what the Space's
-    "Parameters (M)" column parses with ``int()``.
+    ``<test set>:<metric>``. ``system`` is the ESPnet3 system that produced
+    the model (``meta.yaml``), so that models of different systems in one
+    subtask table can be told apart; ``""`` when unknown. ``params`` is the
+    parameter count in whole millions, as text (``""`` when unknown), which
+    is what the Space's "Parameters (M)" column parses with ``int()``.
 
     Args:
         model_id: Hugging Face repository id, ``namespace/name``.
@@ -169,8 +172,9 @@ def metrics_to_row(
         test_sets: Test sets to include; ``None`` includes all of them.
 
     Returns:
-        ``{"model_id", "params", "url", "<test set>:<metric>": float, ...}``,
-        with the score columns sorted by name.
+        ``{"model_id", "system", "params", "url",
+        "<test set>:<metric>": float, ...}``, with the score columns sorted
+        by name.
 
     Raises:
         LeaderboardError: ``metrics`` has no score for the selected test
@@ -221,6 +225,7 @@ def metrics_to_row(
     params = "" if num_params is None else str(round(num_params / 1e6))
     row: Dict[str, Any] = {
         "model_id": model_id,
+        "system": str((meta or {}).get("system") or ""),
         "params": params,
         "url": HF_URL + model_id,
     }
@@ -231,47 +236,130 @@ def metrics_to_row(
 # --------------------------------------------------------------------------- #
 # Model to subtask
 # --------------------------------------------------------------------------- #
+@dataclass
+class SubtaskMap:
+    """Which leaderboard subtask table a model's scores go into.
+
+    Tasks and subtasks are the leaderboard's own, fixed categories. A system
+    is assigned to a task, and several systems may share one (two TTS
+    systems both go to the TTS task). Within a task, a test set names the
+    subtask. The system the model came from is kept in the row's ``system``
+    column instead of choosing the table.
+
+    Attributes:
+        tasks: ``{system: task_id}``, ``task_id`` as in ``sub_task_db``.
+        subtasks: Entries ``{"task", "test_set", "subtask_id"}``, each with
+            optional ``"columns"`` renames (see :func:`rename_columns`).
+
+    Examples:
+        >>> m = SubtaskMap.from_dict({
+        ...     "tasks": {"esp2_spk": "spk"},
+        ...     "subtasks": [{"task": "spk", "test_set": "vox1_o",
+        ...                   "subtask_id": "voxceleb_spk1"}]})
+        >>> m.tasks, m.subtasks[0]["subtask_id"]
+        ({'esp2_spk': 'spk'}, 'voxceleb_spk1')
+    """
+
+    tasks: Dict[str, str]
+    subtasks: List[Dict[str, Any]]
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "SubtaskMap":
+        """Validate and build a map from its YAML form.
+
+        Args:
+            data: ``{"tasks": {system: task}, "subtasks": [entry, ...]}``.
+
+        Returns:
+            The map.
+
+        Raises:
+            ValueError: The layout is wrong, an entry lacks a key, its
+                ``columns`` is not a mapping, or a subtask's task has no
+                system assigned to it.
+        """
+        if not isinstance(data, Mapping):
+            raise ValueError("a subtask map is a mapping with tasks and subtasks")
+        tasks = data.get("tasks") or {}
+        entries = data.get("subtasks") or []
+        if not isinstance(tasks, Mapping):
+            raise ValueError("tasks of a subtask map must map a system to a task")
+        if not isinstance(entries, list):
+            raise ValueError("subtasks of a subtask map must be a list")
+        subtasks = []
+        for e in entries:
+            if not isinstance(e, Mapping):
+                raise ValueError(f"subtask map entry {e!r} is not a mapping")
+            missing = {"task", "test_set", "subtask_id"} - set(e)
+            if missing:
+                raise ValueError(f"subtask map entry {e} lacks {sorted(missing)}")
+            if not isinstance(e.get("columns") or {}, Mapping):
+                raise ValueError(f"columns of subtask map entry {e} must be a mapping")
+            if str(e["task"]) not in {str(t) for t in tasks.values()}:
+                raise ValueError(
+                    f"subtask {e['subtask_id']} is in task {e['task']!r}, "
+                    "which no system is assigned to"
+                )
+            subtasks.append(
+                {
+                    **{k: str(e[k]) for k in ("task", "test_set", "subtask_id")},
+                    "columns": {
+                        str(k): str(v) for k, v in (e.get("columns") or {}).items()
+                    },
+                }
+            )
+        return cls({str(k): str(v) for k, v in tasks.items()}, subtasks)
+
+
 def find_subtasks(
     system: Optional[str],
     test_sets: Iterable[str],
-    subtask_map: Iterable[Mapping[str, Any]],
+    subtask_map: SubtaskMap,
 ) -> Dict[str, List[str]]:
     """Group a model's test sets by the leaderboard subtask they belong to.
 
     Args:
         system: ``system`` from the model's ``meta.yaml``.
         test_sets: Test-set names from its ``metrics.json``.
-        subtask_map: Entries ``{"system", "test_set", "subtask_id"}``, and
-            optionally ``"columns"`` (see :func:`rename_columns`).
+        subtask_map: The :class:`SubtaskMap`.
 
     Returns:
         ``{subtask_id: [test set, ...]}``.
 
     Raises:
-        LeaderboardError: ``system`` is empty, or no test set has a subtask.
+        LeaderboardError: ``system`` is empty or assigned to no task, or no
+            test set has a subtask in its task.
 
     Examples:
-        >>> table = [{"system": "esp2_spk", "test_set": "vox1_o",
-        ...           "subtask_id": "vox1_o"}]
-        >>> find_subtasks("esp2_spk", ["vox1_o", "vox1_e"], table)
-        {'vox1_o': ['vox1_o']}
+        >>> m = SubtaskMap({"esp2_spk": "spk"}, [{"task": "spk",
+        ...     "test_set": "vox1_o", "subtask_id": "voxceleb_spk1"}])
+        >>> find_subtasks("esp2_spk", ["vox1_o", "vox1_e"], m)
+        {'voxceleb_spk1': ['vox1_o']}
     """
     if not system:
         raise LeaderboardError(
             "meta.yaml names no system, so the model cannot be matched to a "
             "leaderboard subtask"
         )
-    lookup = {(e["system"], e["test_set"]): e["subtask_id"] for e in subtask_map}
+    task = subtask_map.tasks.get(system)
+    if task is None:
+        raise LeaderboardError(
+            f"system {system!r} is not assigned to a leaderboard task"
+        )
+    lookup = {
+        e["test_set"]: e["subtask_id"]
+        for e in subtask_map.subtasks
+        if e["task"] == task
+    }
     found: Dict[str, List[str]] = {}
     test_sets = list(test_sets)
     for test_set in test_sets:
-        subtask_id = lookup.get((system, test_set))
+        subtask_id = lookup.get(test_set)
         if subtask_id is not None:
             found.setdefault(subtask_id, []).append(test_set)
     if not found:
         raise LeaderboardError(
-            f"no leaderboard subtask for system {system!r} and test sets "
-            f"{test_sets}"
+            f"no leaderboard subtask of task {task!r} for test sets {test_sets}"
         )
     return found
 
@@ -343,14 +431,13 @@ def _cast(value: Any, dtype: str) -> Any:
     return value
 
 
-_ROW_FIELDS = ("model_id", "params", "url")
+_ROW_FIELDS = ("model_id", "system", "params", "url")
 
 
 def rename_columns(
     row: Mapping[str, Any],
-    system: str,
     subtask_id: str,
-    subtask_map: Iterable[Mapping[str, Any]],
+    subtask_map: SubtaskMap,
 ) -> Dict[str, Any]:
     """Rename a row's score columns to the names a subtask table uses.
 
@@ -360,24 +447,23 @@ def rename_columns(
 
     Args:
         row: A row from :func:`metrics_to_row`.
-        system: The model's system.
         subtask_id: The subtask the row goes to.
-        subtask_map: See :func:`find_subtasks`.
+        subtask_map: The :class:`SubtaskMap`.
 
     Returns:
         The row with its columns renamed.
 
     Examples:
-        >>> entry = {"system": "esp2_spk", "test_set": "vox1_o",
-        ...          "subtask_id": "voxceleb_spk1",
-        ...          "columns": {"vox1_o:EER": "eer"}}
+        >>> m = SubtaskMap({"esp2_spk": "spk"}, [{"task": "spk",
+        ...     "test_set": "vox1_o", "subtask_id": "voxceleb_spk1",
+        ...     "columns": {"vox1_o:EER": "eer"}}])
         >>> rename_columns({"model_id": "a/b", "vox1_o:EER": 0.7},
-        ...                "esp2_spk", "voxceleb_spk1", [entry])
+        ...                "voxceleb_spk1", m)
         {'model_id': 'a/b', 'eer': 0.7}
     """
     names: Dict[str, str] = {}
-    for e in subtask_map:
-        if e["system"] == system and e["subtask_id"] == subtask_id:
+    for e in subtask_map.subtasks:
+        if e["subtask_id"] == subtask_id:
             names.update(e.get("columns") or {})
     return {names.get(k, k): v for k, v in row.items()}
 
@@ -499,7 +585,7 @@ def plan_updates(
     requests: Table,
     fetch: Callable[[str], ModelFiles],
     load_table: Callable[[str], Table],
-    subtask_map: Iterable[Mapping[str, Any]],
+    subtask_map: SubtaskMap,
     now: str,
     report: JobReport,
     model_ids: Optional[Iterable[str]] = None,
@@ -535,7 +621,6 @@ def plan_updates(
         The changed subtask tables, by config name, and the new request
         fields, by model id.
     """
-    subtask_map = list(subtask_map)
     only = None if model_ids is None else set(model_ids)
     rankings = rankings or {}
     tables: Dict[str, Table] = {}
@@ -575,7 +660,6 @@ def plan_updates(
                     metrics_to_row(
                         model_id, metrics, files.meta, files.readme, test_sets
                     ),
-                    system,
                     sid,
                     subtask_map,
                 )
@@ -615,6 +699,8 @@ def plan_updates(
                 line += f", rank {rank.index(model_id) + 1} of {len(rank)}"
             if left_out:
                 line += f"; no column for {left_out}"
+            if "system" not in tables[config].types:
+                line += "; the table has no system column"
             report.changes.append(line)
         _mark(status, model_id, files.sha, now, ok=True)
         report.changes.append(f"{at}: mark request reviewed")
@@ -849,7 +935,7 @@ def process_requests(
     dataset_repo: str,
     token: Optional[str] = None,
     dry_run: bool = False,
-    subtask_map: Iterable[Mapping[str, Any]] = (),
+    subtask_map: Optional[SubtaskMap] = None,
     *,
     model_ids: Optional[Iterable[str]] = None,
     store: Any = None,
@@ -869,7 +955,7 @@ def process_requests(
         token: Hugging Face token with write access to ``dataset_repo``;
             ``None`` uses the logged-in one. Never logged.
         dry_run: Print the planned changes and write nothing.
-        subtask_map: See :func:`find_subtasks`.
+        subtask_map: The :class:`SubtaskMap`; ``None`` lists nothing.
         model_ids: Process only the requests of these models; ``None``
             processes every request.
         store: Object with ``read_table`` and ``write_table`` (default
@@ -882,10 +968,14 @@ def process_requests(
 
     Examples:
         >>> process_requests("me/leaderboard_test", dry_run=True,
-        ...                  subtask_map=[{"system": "esp2_spk",
-        ...                                "test_set": "vox1_o",
-        ...                                "subtask_id": "vox1_o"}])  # doctest: +SKIP
+        ...                  subtask_map=SubtaskMap.from_dict(
+        ...                      {"tasks": {"esp2_spk": "spk"},
+        ...                       "subtasks": [{"task": "spk",
+        ...                                     "test_set": "vox1_o",
+        ...                                     "subtask_id": "vox1_o"}]}),
+        ...                  )  # doctest: +SKIP
     """
+    subtask_map = subtask_map or SubtaskMap({}, [])
     store = store if store is not None else HubStore(dataset_repo, token)
     fetch = fetch if fetch is not None else HubModelFetcher(token)
     now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
