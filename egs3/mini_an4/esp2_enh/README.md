@@ -6,7 +6,8 @@ Its model is deliberately small and its scores are not benchmark results.
 ## Data Preparation
 
 The recipe uses the bundled `downloads.tar.gz` archive (AN4); `create_dataset` extracts it and builds the train, validation and test manifests.
-No separate download is needed.
+No separate download is needed in this checkout.
+`espnet3 clone` does not copy this archive (it only copies `src/`, `conf/`, `dataset/`, root `*.py` and README files): after cloning, copy `downloads.tar.gz` from `egs3/mini_an4/esp2_asr/` into the cloned directory before running `create_dataset`.
 The dataset here returns `speech_mix` and `speech_ref1`, both waveforms.
 
 ## Commands

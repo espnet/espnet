@@ -16,7 +16,7 @@ Inference reads the noisy mixture and writes the enhanced waveform as `enhanced`
 ## System Features
 
 `ESP2EnhSystem` provides dataset creation, statistics collection, training, inference, measurement, and model packaging stages.
-Inference and publication both read `exp/<tag>/last.ckpt`, the link the trainer keeps to the final checkpoint of a run.
+Inference defaults to `exp/<tag>/last.ckpt`, the link the trainer keeps to the final checkpoint of a run; `conf/publication.yaml` excludes `last.ckpt` and `**/step*.ckpt` from the packed bundle, so publishing needs a retained checkpoint instead (see Commands).
 
 ## Metrics
 
@@ -52,6 +52,11 @@ python run.py --stages pack_model upload_model \
     --training_config <training_config> --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml --publication_config conf/publication.yaml
 ```
+
+To publish your own trained model, first set `model.model_file` in
+`conf/inference.yaml` to the checkpoint you want to publish, then run `infer`,
+`measure`, and `pack_model` with that config. Select a retained checkpoint:
+the publication template excludes `last.ckpt` and `**/step*.ckpt`.
 
 A packed model loads without the recipe:
 
