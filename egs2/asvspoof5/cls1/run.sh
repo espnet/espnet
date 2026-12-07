@@ -11,7 +11,7 @@ train_set="train"
 valid_set="dev"
 test_sets="eval"
 cls_config=conf/train.yaml
-mynametag=wavlm_transformer
+mynametag=wavlm_base_transformer
 ##### END ASVSPOOF5 SETTINGS #####
 
 storage_dir=. # change this to where you have space, if needed

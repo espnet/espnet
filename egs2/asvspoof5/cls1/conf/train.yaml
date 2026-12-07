@@ -40,7 +40,8 @@ num_att_plot: 0
 frontend: s3prl
 frontend_conf:
     frontend_conf:
-        upstream: wavlm_base_plus
+        ##### ASVSPOOF5: LibriSpeech-pretrained Base for the Open condition. #####
+        upstream: wavlm_base
     download_dir: ./hub
     multilayer_feature: true
 

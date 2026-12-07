@@ -1,7 +1,7 @@
 # ASVspoof5 Track 1 Classification Recipe
 
 Bonafide/spoof classification on [ASVspoof 5](https://zenodo.org/records/14498691),
-using a frozen WavLM Base+ frontend (via S3PRL), a Transformer encoder and
+using a frozen WavLM Base frontend (via S3PRL), a Transformer encoder and
 the existing ESPnet classification head.
 
 The recipe follows [MELD cls1](../../meld/cls1), including its shell structure
@@ -45,7 +45,7 @@ speaker identity is not an input to this classification task.
 
 ## Model
 
-- Frontend: S3PRL WavLM Base+, multilayer features, frozen upstream model.
+- Frontend: S3PRL WavLM Base, multilayer features, frozen upstream model.
 - Encoder: Transformer, 4 blocks, 128 dimensions, 4 attention heads,
   feed-forward dimension 1024, linear input layer.
 - Classification: mean pooling and a linear classification head; two classes.
@@ -109,10 +109,10 @@ stats_dir=exp/cls_stats_16k_shapes_w32
     --cls_stats_dir "${stats_dir}" \
     --cls_args "--ngpu 1 --num_workers 32 --model_conf extract_feats_in_collect_stats=false"
 
-# Train with the original configuration, including development validation.
+# Train with development validation and 32 data-loading workers.
 # Do not pass the statistics-only model_conf override to this stage.
 ./run.sh --stage 6 --stop_stage 6 --ngpu 1 \
-    --cls_stats_dir "${stats_dir}"
+    --cls_stats_dir "${stats_dir}" --cls_args "--num_workers 32"
 
 # Infer on dev and eval, merge predictions, and run native and official scoring.
 # Use the epoch 20 checkpoint after the complete 20-epoch training run.
@@ -132,13 +132,13 @@ producing the required shape files. It is a **stage 5-only** override, not a
 change to the training model. Do not use this shortcut if you switch to global
 MVN, which requires feature statistics.
 
-The current full-data verification uses one statistics job (`--nj 1`),
-`--ngpu 1` and 32 data-loading workers with eight allocated CPU cores. This is a
-site-specific execution choice, not a requirement or a universal performance
-recommendation. Shape collection still reads and decodes audio, and its speed
-depends on storage and CPU resources. Full-data shape collection has completed;
-the separate full-data retraining run is still in progress. Training retains
-`conf/train.yaml`, including 20 epochs, batch size 16 and four workers.
+The statistics command uses one job, one GPU and 32 data-loading workers.
+These are site-specific execution choices, not universal performance
+recommendations. Training uses the same 32-worker override in the command above;
+the configuration retains its original four-worker default. All optimization,
+batching and model settings are unchanged apart from the WavLM upstream.
+The shared stage-7 launcher does not expose inference workers, so the standard
+inference command uses the inference module's default of one worker.
 
 Reuse the completed statistics directory when restarting stage 6 with the same
 data and preprocessing. Statistics are not recomputed at every epoch. Running
@@ -161,8 +161,8 @@ Default outputs stay inside this recipe:
 | Data manifests and token list | data/ |
 | Formatted manifests/audio | dump/ |
 | Statistics | exp/cls_stats_16k/ by default; exp/cls_stats_16k_shapes_w32/ in the commands above |
-| Checkpoints, config and training log | exp/cls_wavlm_transformer/ |
-| Prediction text and probabilities | exp/cls_wavlm_transformer/cls_{dev,eval}/ |
+| Checkpoints, config and training log | exp/cls_wavlm_base_transformer/ |
+| Prediction text and probabilities | exp/cls_wavlm_base_transformer/cls_{dev,eval}/ |
 | Native CLS metrics | each prediction directory's scoring/metrics |
 | Official Track 1 report | each prediction directory's scoring_asvspoof5/track1_result.txt |
 | Official evaluation code cache | exp/asvspoof5_official_scoring/ |
@@ -179,17 +179,42 @@ CLLR and actDCF are calibration-sensitive; these baseline scores are uncalibrate
 
 ## Results
 
-<!-- ##### ASVSPOOF5: verified epoch 20 inference and scoring scope. ##### -->
-The historical epoch 20 checkpoint was evaluated again on all 680,774 evaluation
-utterances on 2026-12-05. Inference used the official
-`espnet2.bin.cls_inference` entry point in two GPU shards, with batch size 1 and
-32 data-loading workers per shard. An external Slurm script merged the outputs
-into the standard prediction directory, then ran `run.sh --stage 8 --stop_stage 8`
-for native CLS metrics and the unchanged official ASVspoof5 scorer.
+<!-- ##### ASVSPOOF5: distinguish pretraining conditions and preserve measured results. ##### -->
+The default configuration now uses **WavLM Base**, pretrained on the 960-hour
+LibriSpeech corpus. WavLM Base+ also uses Libri-Light, which is excluded by the
+ASVspoof5 Open condition. Therefore, the Base+ results below are retained as
+out-of-condition reference results, not as a challenge-compliant baseline.
+See the [WavLM model descriptions](https://github.com/microsoft/UniSpeech/tree/main/WavLM#pre-trained-models)
+and [evaluation plan, Section 4.2](https://www.asvspoof.org/file/ASVspoof5___Evaluation_Plan_Phase2.pdf).
+
+WavLM Base training and standard recipe evaluation on dev and the complete eval
+set are pending. Results will be added after successful evaluation; the values
+below must not be attributed to WavLM Base.
+
+### Environments
+
+The verified Base+ evaluation used:
+
+- Python: 3.12.8
+- PyTorch: 2.13.0+cu126
+- ESPnet source commit: `9bc42799b8643a7c3233b45f845f7277d68c3811`;
+  recipe scoring fixes: `82abd3ccb4d0d6f2d5c4a8f28902000609a80f03`
+- Training GPU: one NVIDIA RTX 3090. Evaluation used two GPU shards;
+  the GPU model was not recorded in the evaluation log.
+- Inference: batch size 1, 32 workers per shard.
+
+### WavLM Base+ reference (outside the Open condition)
 
 | Split | EER (%) | minDCF | CLLR (bits) | actDCF |
 | --- | ---: | ---: | ---: | ---: |
-| eval | 7.024373391 | 0.1849608025882688 | 2.883361802 | 0.1992091569964971 |
+| eval | 7.02 | 0.1850 | 2.8834 | 0.1992 |
+
+Matching public files:
+[checkpoint](https://huggingface.co/Alphawarheads/espnet-asvspoof5/blob/main/20epoch.pth),
+[configuration](https://huggingface.co/Alphawarheads/espnet-asvspoof5/blob/main/config.yaml),
+and [model card](https://huggingface.co/Alphawarheads/espnet-asvspoof5).
+These files use Base+, not the updated default Base configuration.
+Full-precision metrics remain in the scoring output files.
 
 Native CLS metrics on the same predictions:
 
@@ -197,22 +222,21 @@ Native CLS metrics on the same predictions:
 | --- | ---: | ---: | ---: |
 | eval | 87.25 | 81.77 | 95.05 |
 
-This verifies full evaluation-set inference and recipe stage-8 scoring. It does
-not establish a full-data run through the shared stage-7 job launcher. The
-separate full-data retraining run with development validation is still in
-progress; these numbers are from the historical checkpoint, not that new run.
-The historical run disabled per-epoch development validation; the current shared
-trainer is unmodified and validation is enabled.
+The checkpoint was evaluated on all 680,774 evaluation utterances on 2026-12-05.
+Inference used `espnet2.bin.cls_inference` in two GPU shards. An external Slurm
+script merged the outputs into the standard prediction directory, then invoked
+`run.sh --stage 8 --stop_stage 8` for native and official scoring.
+This validates full-set inference and recipe stage-8 scoring, but not the shared
+stage-7 launcher. The checkpoint's training run disabled per-epoch validation;
+the current standard trainer keeps validation enabled.
 
-The new inference and scoring used Python 3.12.8 and PyTorch 2.13.0+cu126.
-Earlier re-scoring of saved predictions gave the same EER and minDCF
-0.18495160599037502; the table above reports the fresh inference result.
-<!-- ##### END VERIFICATION NOTE ##### -->
+For context, the WavLM Base + MHFA single-model result cited in the review is
+4.99% EER and 0.141 minDCF on the evaluation set
+([Table VI](https://www.vut.cz/www_base/vav_priloha.php?prilohaID=361451&vavID=212047)).
+Its classifier differs from this recipe's Transformer, so it is a reference
+comparison rather than an otherwise identical experiment.
 
-<!-- ##### ASVSPOOF5: historical checkpoint and matching configuration. ##### -->
-The historical epoch 20 checkpoint, its original saved configuration and a model
-card are available at [Alphawarheads/espnet-asvspoof5](https://huggingface.co/Alphawarheads/espnet-asvspoof5).
-The model repository is public. Download the matching files with:
+Download the matching Base+ files with:
 
 ~~~bash
 hf download Alphawarheads/espnet-asvspoof5 20epoch.pth config.yaml \
@@ -223,4 +247,4 @@ The checkpoint SHA256 is
 `52e8315124f806f4012f963c9567de4f079e14afa2eafe0d737037b90b9969d1`.
 These files support explicit `cls_inference` arguments as shown in the model
 card; they are not an ESPnet model-zoo archive for `--download_model`.
-<!-- ##### END CHECKPOINT NOTE ##### -->
+<!-- ##### END RESULTS NOTE ##### -->
