@@ -159,9 +159,10 @@ python run.py --stages pack_model \
 
 The bundle carries the averaged generator weights, the recipe's `dataset/`
 module and the resolved configs, and is loadable from outside the recipe tree.
-Its inference contract registers the `reference_audio` kind from
-`egs3.TEMPLATE.knnvc.src.contracts` (part of the installed `espnet` package),
-so loading it requires `trust_user_code=True`:
+Its inference contract uses only built-in kinds (`reference_audio` is one), so
+the contract itself needs no user code. The example passes `trust_user_code=True`
+because the bundle also carries the recipe's `dataset/` module, which ESPnet3
+refuses to import from a bundle unless you trust it:
 
 ```python
 from espnet3.publication import InferenceModel

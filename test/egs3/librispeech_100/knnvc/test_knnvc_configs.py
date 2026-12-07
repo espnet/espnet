@@ -127,7 +127,7 @@ def test_recipe_inference_configs_inherit_the_contract() -> None:
         assert cfg.batch_size is None
         assert "output_fn" not in cfg
         assert cfg.contract.inputs.reference_speech.kind == "reference_audio"
-        assert list(cfg.contract.imports) == ["egs3.TEMPLATE.knnvc.src.contracts"]
+        assert not cfg.contract.get("imports")
         assert list(cfg.contract.outputs) == ["wav"]
         assert cfg.runner._target_.endswith("inference_runner.KNNVCInferenceRunner")
         assert cfg.dataset.test[0].data_src_args.kind == "conversion"

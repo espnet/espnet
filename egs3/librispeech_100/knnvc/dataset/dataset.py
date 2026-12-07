@@ -23,7 +23,6 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
-import egs3.TEMPLATE.knnvc.src.contracts  # noqa: F401  registers the kinds below
 from egs3.librispeech_100.knnvc.dataset.builder import resolve_source_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
@@ -45,7 +44,7 @@ FEATURE_SUFFIX = ".npy"
 # What one item of each view holds, as `BaseDataset` checks it.
 _FIELDS = {
     "audio": (Field("speech", "audio"),),
-    "vocoder": (Field("feats", "features"), Field("speech", "audio")),
+    "vocoder": (Field("feats", "feature"), Field("speech", "audio")),
     "conversion": (
         Field("speech", "audio"),
         Field("reference_speech", "reference_audio"),
@@ -163,8 +162,8 @@ class LibriSpeech100Dataset(BaseDataset):
 
     - ``kind="audio"``: ``{"speech": float32 (samples,)}``;
     - ``kind="vocoder"``: ``{"feats": float32 (frames, dim), "speech": float32
-      (frames * hop_length,)}`` (``feats`` is the ``features`` kind of
-      ``egs3.TEMPLATE.knnvc.src.contracts``);
+      (frames * hop_length,)}`` (``feats`` is the built-in ``feature``
+      kind);
     - ``kind="conversion"``: ``{"speech", "reference_speech": list[array],
       "target_speaker": str, "pair_id": str, "text": str}``
       (``reference_speech`` is its ``reference_audio`` kind). ``pair_id`` is

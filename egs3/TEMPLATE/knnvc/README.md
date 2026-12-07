@@ -1,50 +1,65 @@
-# ESPnet3 VC recipe
+# ESPnet3 kNN-VC template
 
-Shared defaults for voice-conversion recipes. The only method shipped so far is
-**kNN-VC** (Baas, van Niekerk and Kamper, Interspeech 2023,
-<https://github.com/bshall/knn-vc>), integrated into ESPnet3 in
-`egs3/librispeech_100/knnvc`; that recipe's readme carries the acknowledgement,
-license notes and citation. A concrete recipe only overrides what differs from
-the configs in `conf/`.
+## Overview
 
-## Quick start
+This template uses `espnet3.systems.knnvc.system.KNNVCSystem` for kNN-VC voice conversion (Baas, van Niekerk and Kamper, Interspeech 2023, <https://github.com/bshall/knn-vc>). A frozen WavLM-Large encoder turns speech into features, a parameter-free kNN converter replaces each source frame with the mean of its nearest target-speaker frames, and a HiFi-GAN vocoder trained on (prematched) WavLM features turns the result back into a waveform. Only the vocoder is trained. Corpus recipes supply the dataset implementation and configuration overrides; this directory provides shared defaults. The method is integrated in `egs3/librispeech_100/knnvc`, whose README carries the acknowledgement, license notes, and citation.
 
-```bash
-# 0) Edit configs to set paths. A recipe's run.py is `launch(KNNVCSystem)`;
-#    its stages are the system's declared ones (create_dataset,
-#    prepare_features, train, infer, measure, pack_model, upload_model). When
-#    `--training_config` is also passed to `infer` or `measure`, launch()
-#    propagates only the experiment path fields (`exp_tag`/`exp_dir`);
-#    anything else an inference config interpolates, such as
-#    `wavlm_checkpoint`, must be defined in that config too.
+## Data
 
-# 1) Check the corpus is available (raw-passthrough builder)
-python run.py --stages create_dataset --training_config conf/training.yaml
+A recipe's dataset class (`dataset/dataset.py`, a `BaseDataset` subclass) offers three views, each declaring its fields as a class attribute:
 
-# 2) Precompute (prematched) WavLM features for the vocoder training set
-python run.py --stages prepare_features --training_config conf/training.yaml
+| View | Fields | Used by |
+| --- | --- | --- |
+| `audio` | `speech` (`audio`) | `prepare_features` |
+| `vocoder` | `feats` (`feature`), `speech` (`audio`) | `train` |
+| `conversion` | `speech` (`audio`), `reference_speech` (`reference_audio`), `target_speaker` (`text`), `pair_id` (`text`), `text` (`text`) | `infer`, `measure` |
 
-# 3) Train the HiFi-GAN vocoder on those features
-python run.py --stages train --training_config conf/training.yaml
+`reference_audio` (a non-empty list of audio signals) and `feature` (a finite real-valued `(frames, dim)` matrix) are built-in kinds of `espnet3.contract`. The `prepare_features` stage encodes every utterance of the `audio` view once and writes the features that the `vocoder` view reads back. Dataset download and preparation are recipe-specific.
 
-# 4) Convert the test pairs (source utterance -> target speaker) to WAV files
-python run.py --stages infer \
-    --training_config conf/training.yaml --inference_config conf/inference.yaml
+## System Features
 
-# 5) Score them: ASR WER/CER against the source transcript, read from the data
-python run.py --stages measure \
-    --training_config conf/training.yaml \
-    --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
+`KNNVCSystem` provides dataset creation, feature preparation, training, inference, measurement, and model packaging stages. `prepare_features` runs in parallel according to `parallel:` in the training config and can be resumed. It records the encoder, `prematch`, `topk`, and dataset settings beside the shards and refuses to resume with different settings, so stale features are never reused. There are no `collect_stats`, tokenizer, or demo stages: the demo UI has no asset type for a set of reference utterances yet.
+
+## Inference contract
+
+`conf/inference.yaml` declares the contract that every recipe, the published bundle, and a demo share. The inputs are `speech` (16 kHz mono `audio`), `reference_speech` (`reference_audio`) and `target_speaker` (`text`, optional: a cache key for the encoded references, needed only to avoid re-encoding them on every call). The output is `wav` (16 kHz mono `audio`), keyed by the conversion's `pair_id`. Conversions run one pair per call, so `batch_size` is left unset. A published bundle loads with `InferenceModel.from_pretrained` or `InferenceModel.from_packed`.
+
+## Metrics
+
+`conf/metrics.yaml` scores the converted audio with two metrics. `ASRIntelligibility` transcribes it and scores the transcript against the source utterance's `text` (WER/CER), the protocol behind the kNN-VC authors' numbers. `VersaMetric` adds the UTMOS predicted MOS from VERSA, which is not on PyPI; install it with `tools/installers/install_versa.sh`, or drop that entry from `metrics:` to score without it. UTMOS is reference-free and says nothing about whether the voice moved to the target speaker, so read it next to the WER.
+
+```yaml
+metrics:
+  - metric:
+      _target_: espnet3.systems.knnvc.metrics.intelligibility.ASRIntelligibility
+    inputs:
+      wav: wav
+      ref: dataset:text
+  - metric:
+      _target_: espnet3.components.metrics.versa.VersaMetric
+    inputs:
+      wav: wav
+      ref: wav
 ```
 
-## The inference boundary
+## Commands
 
-`conf/inference.yaml` declares the contract every recipe, the published
-bundle and a demo share: `speech` (16 kHz mono `audio`), `reference_speech`
-(`reference_audio`, a non-empty list of such utterances) and `target_speaker`
-(`text`) in, `wav` (16 kHz mono `audio`) out, keyed by the conversion's
-`pair_id`. `reference_audio` and the vocoder view's `features` kind are
-defined in `src/contracts.py`, which the recipe datasets import and the
-contract loads through `contract.imports`; a published bundle therefore
-needs `trust_user_code=True`. The demo stages are not declared: the demo UI
-has no asset type for a set of reference utterances yet.
+Run from a corpus recipe directory after configuring its dataset. Replace `<training_config>` with the recipe-specific path. The recipe's `run.py` uses `launch()` to combine these defaults with recipe-specific settings. When `--training_config` is also passed to `infer` or `measure`, `launch()` propagates only `exp_tag` and `exp_dir`, so anything else an inference config interpolates, such as `wavlm_checkpoint`, must be defined in that config too.
+
+```bash
+python run.py --stages create_dataset prepare_features \
+  --training_config <training_config>
+python run.py --stages train \
+  --training_config <training_config>
+python run.py --stages infer \
+  --training_config <training_config> \
+  --inference_config conf/inference.yaml
+python run.py --stages measure \
+  --training_config <training_config> \
+  --inference_config conf/inference.yaml \
+  --metrics_config conf/metrics.yaml
+python run.py --stages pack_model upload_model \
+  --training_config <training_config> \
+  --inference_config conf/inference.yaml \
+  --publication_config conf/publication.yaml
+```

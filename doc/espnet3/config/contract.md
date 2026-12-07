@@ -121,12 +121,14 @@ segments:
 
 ## Built-in Kinds
 
-ESPnet3 provides four built-in kinds:
+ESPnet3 provides six built-in kinds:
 
 1. **audio**: An audio signal with optional sample rate and channel information
 2. **text**: A text string
 3. **number**: A numeric value (float or int)
 4. **segments**: A list of segments with start/end times
+5. **reference_audio**: A non-empty list of audio signals, such as a speaker's reference utterances
+6. **feature**: A finite real-valued `(frames, dim)` matrix
 
 ## Normalizers
 

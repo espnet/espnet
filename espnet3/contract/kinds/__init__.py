@@ -1,6 +1,7 @@
 """The kinds a contract field can hold, and their registry.
 
-``audio``, ``text``, ``segments`` and ``number`` are built in. A new modality - a
+``audio``, ``text``, ``segments``, ``number``, ``reference_audio`` and
+``feature`` are built in. A new modality - a
 conversation, video, a JSON document - is a
 :class:`Kind` subclass passed to :func:`register_kind`::
 
@@ -20,7 +21,9 @@ from __future__ import annotations
 
 from espnet3.contract.kinds.audio import Audio, AudioKind
 from espnet3.contract.kinds.base import Kind
+from espnet3.contract.kinds.feature import FeatureKind
 from espnet3.contract.kinds.number import NumberKind
+from espnet3.contract.kinds.reference_audio import ReferenceAudioKind
 from espnet3.contract.kinds.segments import SegmentsKind
 from espnet3.contract.kinds.text import TextKind
 
@@ -30,6 +33,8 @@ KINDS: dict[str, Kind] = {
     "text": TextKind(),
     "segments": SegmentsKind(),
     "number": NumberKind(),
+    "reference_audio": ReferenceAudioKind(),
+    "feature": FeatureKind(),
 }
 
 

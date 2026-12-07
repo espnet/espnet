@@ -20,7 +20,6 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
-import egs3.TEMPLATE.knnvc.src.contracts  # noqa: F401  registers the kinds below
 from egs3.mini_an4.knnvc.dataset.builder import speaker_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
@@ -29,7 +28,7 @@ FEATURE_SUFFIX = ".npy"
 _KINDS = ("audio", "vocoder", "conversion")
 _FIELDS = {
     "audio": (Field("speech", "audio"),),
-    "vocoder": (Field("feats", "features"), Field("speech", "audio")),
+    "vocoder": (Field("feats", "feature"), Field("speech", "audio")),
     "conversion": (
         Field("speech", "audio"),
         Field("reference_speech", "reference_audio"),

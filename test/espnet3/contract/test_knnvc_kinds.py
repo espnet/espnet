@@ -1,12 +1,13 @@
-"""The recipe-local kinds of the kNN-VC TEMPLATE: reference_audio and features."""
+"""The built-in reference_audio and feature kinds."""
 
 import numpy as np
 import pytest
 import torch
 
-import egs3.TEMPLATE.knnvc.src.contracts as contracts
 from espnet3.contract import KINDS, Field
 from espnet3.contract.kinds.audio import Audio
+from espnet3.contract.kinds.feature import FeatureKind
+from espnet3.contract.kinds.reference_audio import ReferenceAudioKind
 
 # ===============================================================
 # Test Case Summary
@@ -14,8 +15,8 @@ from espnet3.contract.kinds.audio import Audio
 #
 # | Test Name                                   | Description                  |
 # |---------------------------------------------|------------------------------|
-# | test_kinds_are_registered_once              | Both names resolve; a second |
-# |                                             | import does not raise.       |
+# | test_kinds_are_built_in                     | Both names resolve with no   |
+# |                                             | import or registration.      |
 # | test_reference_audio_checks_each_utterance  | Every element is an Audio at |
 # |                          | the field's rate and channels; empty/ scalar/   |
 # |                          | stereo/ NaN elements are refused.               |
@@ -25,7 +26,7 @@ from espnet3.contract.kinds.audio import Audio
 # | test_reference_audio_accepts_without_model  | Dataset items are checked    |
 # |                                             | with no model at hand.       |
 # | test_reference_audio_normalizers_apply_per_utterance |                   |
-# | test_features_is_a_finite_real_matrix       | 2-D float only; tensors are  |
+# | test_feature_is_a_finite_real_matrix       | 2-D float only; tensors are  |
 # |                          | converted; NaN, ints and 1-D are refused.       |
 
 SR = 16000
@@ -38,13 +39,10 @@ def _wav(seconds, seed=0, rate=SR):
     )
 
 
-def test_kinds_are_registered_once():
-    assert isinstance(KINDS["reference_audio"], contracts.ReferenceAudioKind)
-    assert isinstance(KINDS["features"], contracts.FeaturesKind)
-    import importlib
-
-    importlib.reload(contracts)  # a second registration is a no-op
-    assert isinstance(KINDS["reference_audio"], contracts.ReferenceAudioKind)
+def test_kinds_are_built_in():
+    assert isinstance(KINDS["reference_audio"], ReferenceAudioKind)
+    assert isinstance(KINDS["feature"], FeatureKind)
+    assert "features" not in KINDS
 
 
 def test_reference_audio_checks_each_utterance():
@@ -121,9 +119,9 @@ def test_reference_audio_normalizers_apply_per_utterance():
     assert [r.channels for r in refs] == [1, 1]
 
 
-def test_features_is_a_finite_real_matrix():
-    kind = KINDS["features"]
-    field = Field("feats", "features")
+def test_feature_is_a_finite_real_matrix():
+    kind = KINDS["feature"]
+    field = Field("feats", "feature")
     matrix = np.zeros((5, 8), np.float32)
     assert kind.check(matrix, field, None, output=False) is matrix
     assert kind.check(torch.zeros(5, 8), field, None, output=False).shape == (5, 8)

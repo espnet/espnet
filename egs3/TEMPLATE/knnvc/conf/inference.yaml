@@ -59,14 +59,11 @@ batch_size:
 # The same contract wraps the runner for infer, publication and the demo.
 # `speech` is one 16 kHz mono utterance: a known rate is resampled, a bare
 # array is taken to be at 16 kHz, stereo is refused. `reference_speech` is a
-# non-empty *list* of such utterances (`reference_audio`, defined in this
-# TEMPLATE's `src/contracts.py`): kNN-VC trims and encodes each one on its
+# non-empty *list* of such utterances (the built-in
+# `reference_audio` kind): kNN-VC trims and encodes each one on its
 # own, so they are not concatenated into one `audio` field. The model
-# returns a bare array, which `wav` turns into 16 kHz mono audio. Loading
-# the bundled contract from a published model requires `trust_user_code=True`.
+# returns a bare array, which `wav` turns into 16 kHz mono audio.
 contract:
-  imports:
-    - egs3.TEMPLATE.knnvc.src.contracts
   inputs:
     speech:
       kind: audio

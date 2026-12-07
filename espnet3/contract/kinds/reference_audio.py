@@ -1,18 +1,7 @@
-"""Recipe-local contract kinds shared by the kNN-VC recipes.
+"""The ``reference_audio`` kind: a non-empty list of reference utterances.
 
-Two kinds that the built-in ``audio`` / ``text`` / ``segments`` / ``number``
-do not cover:
-
-- ``reference_audio``: the target speaker's reference utterances, a non-empty
-  list of waveforms. kNN-VC trims and encodes each one on its own, so they
-  are a list of ``audio`` values rather than one concatenated signal.
-- ``features``: a finite real-valued ``(frames, dim)`` matrix, what the
-  vocoder training view reads back from the ``prepare_features`` output.
-
-Import this module by its absolute name, ``egs3.TEMPLATE.knnvc.src.contracts``,
-before constructing a ``Field`` of either kind: the recipe datasets do so at
-import time, and the inference config loads it through ``contract.imports``,
-which is why a published kNN-VC bundle needs ``trust_user_code=True``.
+kNN-VC trims and encodes each reference utterance of the target speaker on its
+own, so they are a list of ``audio`` values rather than one concatenated signal.
 """
 
 from __future__ import annotations
@@ -21,8 +10,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from espnet3.contract import KINDS, Kind, register_kind
 from espnet3.contract.kinds.audio import AudioKind
+from espnet3.contract.kinds.base import Kind
 
 
 def _is_rate_pair(value) -> bool:
@@ -47,7 +36,7 @@ class ReferenceAudioKind(Kind):
     Examples:
         >>> from espnet3.contract import Field
         >>> field = Field("reference_speech", "reference_audio", channels=1)
-        >>> refs = KINDS["reference_audio"].check_configured(
+        >>> refs = ReferenceAudioKind().check_configured(
         ...     [np.zeros(16000, dtype=np.float32)], field, None,
         ...     {"sample_rate": 16000}, output=False,
         ... )
@@ -96,7 +85,7 @@ class ReferenceAudioKind(Kind):
         ]
 
     def is_batch(self, value, field, model) -> bool:
-        """A list of reference lists is a batch; a list of utterances is one value."""
+        """Return whether ``value`` is a list of reference lists, that is, a batch."""
         return (
             isinstance(value, list)
             and bool(value)
@@ -112,59 +101,3 @@ class ReferenceAudioKind(Kind):
             return False
         element = replace(field, kind="audio")
         return all(self._audio.accepts(item, element) for item in value)
-
-
-class FeaturesKind(Kind):
-    """``features``: a finite real-valued ``(frames, dim)`` matrix; does not join.
-
-    Examples:
-        >>> from espnet3.contract import Field
-        >>> field = Field("feats", "features")
-        >>> KINDS["features"].check(
-        ...     np.zeros((10, 1024), dtype=np.float32), field, None, output=False
-        ... ).shape
-        (10, 1024)
-    """
-
-    def check(self, value, field, model, *, output):
-        """Require a 2-D floating array (or tensor) without NaN or Inf."""
-        if hasattr(value, "detach"):  # a torch tensor, without importing torch
-            value = value.detach().cpu().numpy()
-        array = np.asarray(value)
-        where = "returned" if output else "given"
-        if not np.issubdtype(array.dtype, np.floating):
-            raise TypeError(
-                f"{field.name!r} {where} as {array.dtype}, must be a real-valued array"
-            )
-        if array.ndim != 2:
-            raise TypeError(
-                f"{field.name!r} {where} with shape {array.shape}, "
-                "must be (frames, dim)"
-            )
-        if not np.isfinite(array).all():
-            raise ValueError(f"{field.name!r} {where} with NaN or Inf values")
-        return array
-
-    def accepts(self, value, field) -> bool:
-        """Accept what :meth:`check` would; a non-finite matrix is refused too."""
-        try:
-            self.check(value, field, None, output=False)
-        except (TypeError, ValueError):
-            return False
-        return True
-
-
-def _register(name: str, kind: Kind) -> None:
-    """Register ``kind`` once; a second import of this module is a no-op."""
-    existing = KINDS.get(name)
-    if existing is not None and type(existing).__name__ != type(kind).__name__:
-        raise ValueError(
-            f"kind {name!r} is already registered as {type(existing).__name__}"
-        )
-    register_kind(name, kind, replace=existing is not None)
-
-
-_register("reference_audio", ReferenceAudioKind())
-_register("features", FeaturesKind())
-
-__all__ = ["FeaturesKind", "ReferenceAudioKind"]

@@ -45,24 +45,25 @@ utterances of the target speaker, and returns the converted waveform.
 ```python
 from espnet3.publication import InferenceModel
 
-${usage_load_call}
+model = InferenceModel.from_pretrained(${usage_model_args})
 result = model(
     {
-        "speech": source_waveform,          # 16 kHz mono numpy array
-        "reference_speech": [ref1, ref2],   # target-speaker waveforms
-        "target_speaker": "spk1",           # optional cache key
+        "speech": "source.wav",                      # utterance to convert
+        "reference_speech": ["ref1.wav", "ref2.wav"],  # target-speaker utterances
+        "target_speaker": "spk1",                    # optional cache key
     }
 )
-converted = result["wav"]                   # 16 kHz mono numpy array
+converted = result["wav"]       # an Audio: .array (samples,) at .rate (16000)
 ```
 
 The sample is a dict because the model has several inputs; its keys are the
-`input_key` entries of the bundled inference config. `reference_speech` must
-be a list of utterances (each a 16 kHz array, an `Audio`, a `(rate, samples)`
-pair or a path); the bundled contract checks every input and returns the
-result as an `espnet3` `Audio` under `wav`. That contract registers a
-recipe kind from `egs3.TEMPLATE.knnvc.src.contracts`, so the bundle loads
-only with `trust_user_code=True`.
+`input_key` entries of the bundled inference config. `speech` and each entry
+of `reference_speech` can be a path, a 16 kHz array, an `Audio` or a
+`(rate, samples)` pair; other rates are resampled and stereo is refused.
+`reference_speech` must be a non-empty list. `target_speaker` only keys a cache
+of the encoded references: leave it out and they are encoded on every call.
+The bundled contract checks every input and returns the result as an
+`espnet3` `Audio` under `wav`.
 
 The WavLM-Large checkpoint is fetched from the kNN-VC release on first use;
 set `wavlm_checkpoint` in the bundled inference config to a local copy to

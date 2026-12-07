@@ -7,8 +7,8 @@ import pytest
 import torch
 
 from espnet3.systems.knnvc.src.checkpoint import (
+    _convert_knn_vc_generator_state_dict,
     _is_knn_vc_generator_state_dict,
-    convert_knn_vc_generator_state_dict,
     load_generator_state_dict,
     load_state_dict_from_path_or_url,
 )
@@ -71,7 +71,7 @@ def test_convert_official_layout_round_trip(generator):
     assert any(k.startswith("lin_pre.") for k in official)
     assert any(k.startswith("conv_pre.weight_g") for k in official)
 
-    converted = convert_knn_vc_generator_state_dict(official)
+    converted = _convert_knn_vc_generator_state_dict(official)
     assert converted.keys() == generator.state_dict().keys()
 
     torch.manual_seed(1)
@@ -83,7 +83,7 @@ def test_convert_official_layout_round_trip(generator):
 
 def test_convert_rejects_unknown_keys():
     with pytest.raises(KeyError, match="Unexpected key"):
-        convert_knn_vc_generator_state_dict({"conv_pre.bias": 0, "foo.bar": 1})
+        _convert_knn_vc_generator_state_dict({"conv_pre.bias": 0, "foo.bar": 1})
 
 
 def test_load_official_release_file(tmp_path, generator):

@@ -68,7 +68,7 @@ def test_load_default_config_infer_declares_the_contract() -> None:
     assert cfg.idx_key == "pair_id"
     assert cfg.batch_size is None
     assert "output_fn" not in cfg and "output_artifacts" not in cfg
-    assert list(cfg.contract.imports) == ["egs3.TEMPLATE.knnvc.src.contracts"]
+    assert not cfg.contract.get("imports")
     assert list(cfg.contract.inputs) == list(cfg.input_key)
     assert cfg.contract.inputs.speech.kind == "audio"
     assert cfg.contract.inputs.speech.sample_rate == 16000

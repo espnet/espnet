@@ -90,7 +90,7 @@ def load_state_dict_from_path_or_url(
         ) from err
 
 
-def convert_knn_vc_generator_state_dict(
+def _convert_knn_vc_generator_state_dict(
     state_dict: Mapping[str, torch.Tensor],
 ) -> Dict[str, torch.Tensor]:
     """Rename official kNN-VC generator keys to :class:`KNNVCGenerator` names.
@@ -111,7 +111,7 @@ def convert_knn_vc_generator_state_dict(
 
     Examples:
         >>> official = torch.load("prematch_g_02500000.pt", map_location="cpu")
-        >>> converted = convert_knn_vc_generator_state_dict(official["generator"])
+        >>> converted = _convert_knn_vc_generator_state_dict(official["generator"])
         >>> generator.load_state_dict(converted)
     """
     converted: Dict[str, torch.Tensor] = {}
@@ -144,7 +144,7 @@ def load_generator_state_dict(
 
     1. Official kNN-VC release files (``prematch_g_02500000.pt``,
        ``g_02500000.pt``): ``{"generator": <original HiFi-GAN state dict>}``. Keys are
-       converted with :func:`convert_knn_vc_generator_state_dict`.
+       converted with :func:`_convert_knn_vc_generator_state_dict`.
     2. Lightning checkpoints written by the ESPnet3 ``train`` stage
        (``exp/<tag>/*.ckpt``): ``{"state_dict": {"generator.*": ...,
        "discriminator.*": ...}, ...}``. Only ``generator.*`` is kept and the
@@ -173,12 +173,12 @@ def load_generator_state_dict(
     if "generator" in obj and isinstance(obj["generator"], Mapping):
         inner = obj["generator"]
         if _is_knn_vc_generator_state_dict(inner):
-            return convert_knn_vc_generator_state_dict(inner)
+            return _convert_knn_vc_generator_state_dict(inner)
         return dict(inner)
 
     state_dict = obj["state_dict"] if "state_dict" in obj else obj
     if _is_knn_vc_generator_state_dict(state_dict):
-        return convert_knn_vc_generator_state_dict(state_dict)
+        return _convert_knn_vc_generator_state_dict(state_dict)
 
     prefixed = {
         key[len(_GENERATOR_PREFIX) :]: value

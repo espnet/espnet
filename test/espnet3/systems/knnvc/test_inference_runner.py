@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 from omegaconf import OmegaConf
 
-import egs3.TEMPLATE.knnvc.src.contracts  # noqa: F401  registers reference_audio
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.metric import measure
