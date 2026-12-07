@@ -52,7 +52,7 @@ class ParsedOutput:
 
 
 def parse_json_events(stdout: str) -> list[dict[str, Any]]:
-    """Parse JSON-lines standard output into event dicts, skipping other lines.
+    r"""Parse JSON-lines standard output into event dicts, skipping other lines.
 
     Args:
         stdout: Standard output of an agent CLI that prints one JSON object per
@@ -109,6 +109,7 @@ class Provider:
     """
 
     def __init__(self, config: DictConfig) -> None:
+        """Store the merged agent configuration."""
         self.config = config
 
     def build_command(

@@ -492,7 +492,7 @@ class StageResult:
         }
 
     def to_json(self) -> str:
-        """Serialize this result to JSON, for the stage marker file.
+        r"""Serialize this result to JSON, for the stage marker file.
 
         Args:
             None.

@@ -166,3 +166,44 @@ def test_run_tests_without_allowed_dirs_skips_pytest(tmp_path, monkeypatch):
     assert result.status == "success"
     assert "No test files found" in result.message
     assert calls == []
+
+
+def test_find_test_dirs_includes_nested_tests_subdirectories(tmp_path):
+    """#28: Nested pkg/tests/test_model.py must not be dropped."""
+    (tmp_path / "src" / "pkg" / "tests").mkdir(parents=True)
+    smoke = tmp_path / "src" / "test_smoke.py"
+    nested = tmp_path / "src" / "pkg" / "tests" / "test_model.py"
+    smoke.write_text("", encoding="utf-8")
+    nested.write_text("", encoding="utf-8")
+
+    found = run_tests_mod._find_test_dirs(tmp_path, ["src"])
+
+    assert found == sorted([smoke, nested])
+
+
+def test_run_tests_bounds_timeout_and_returns_recoverable_failure(
+    tmp_path, monkeypatch
+):
+    """#29: Hanging pytest raises TimeoutExpired and becomes a recoverable failure."""
+    recorded = {}
+
+    def fake_run(cmd, **kwargs):
+        recorded["timeout"] = kwargs.get("timeout")
+        raise subprocess.TimeoutExpired(
+            cmd=cmd, timeout=kwargs["timeout"], output="partial", stderr=""
+        )
+
+    monkeypatch.setattr(run_tests_mod.subprocess, "run", fake_run)
+    context = _context(
+        tmp_path,
+        trial=_trial(),
+        atlas=_code_edit(allowed_dirs=["src"], test_timeout_sec=12),
+    )
+
+    result = RunTestsStage().run(context)
+
+    assert recorded["timeout"] == 12.0
+    assert result.status == "failure"
+    error_text = Path(result.artifacts["error_log"]).read_text(encoding="utf-8")
+    assert "timed out after 12s" in error_text
+    assert "partial" in error_text

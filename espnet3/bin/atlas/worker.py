@@ -9,7 +9,7 @@ from espnet3.bin.atlas.command import _load_runtime
 
 
 def main() -> int:
-    """Run one graph node (or its GPU self-controller) as a submitted job.
+    r"""Run one graph node (or its GPU self-controller) as a submitted job.
 
     This is the command Slurm/local job submission runs: it parses the
     ``--study-dir``/``--node``/``--run-id`` (and related) arguments, rebuilds

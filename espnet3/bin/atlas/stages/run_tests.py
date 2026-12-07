@@ -34,11 +34,10 @@ def _find_test_dirs(recipe_dir: Path, allowed_dirs: list[str]) -> list[Path]:
         if tests_subdir.is_dir():
             candidates.append(tests_subdir)
         else:
-            # Look for test files directly inside the allowed dir (not recursive
-            # into subdirs already captured above).
-            for p in d.rglob("test_*.py"):
-                if "tests" not in p.parent.name:
-                    candidates.append(p)
+            # Collect all test files under the allowed dir, including nested
+            # ``tests/`` subdirectories.
+            for p in sorted(d.rglob("test_*.py")):
+                candidates.append(p)
     return candidates if candidates else [recipe_dir / rel for rel in allowed_dirs]
 
 
@@ -77,6 +76,9 @@ class RunTestsStage(BaseStage):
         code_edit_cfg = getattr(context.config.atlas, "code_edit", None)
         allowed_dirs: list[str] = list(getattr(code_edit_cfg, "allowed_dirs", []) or [])
         max_retries: int = int(getattr(code_edit_cfg, "max_test_retries", 5))
+        timeout_sec: float = float(
+            getattr(code_edit_cfg, "test_timeout_sec", 300) or 300
+        )
 
         trial_dir = context.get_trial_dir()
         run_dir, run_index = _create_next_run_dir(trial_dir)
@@ -110,13 +112,40 @@ class RunTestsStage(BaseStage):
         ]
 
         log_path = run_dir / "pytest.log"
-        proc = subprocess.run(
-            cmd,
-            cwd=str(context.recipe_dir),
-            capture_output=True,
-            text=True,
-        )
-        combined = proc.stdout + ("\n" + proc.stderr if proc.stderr.strip() else "")
+        timed_out = False
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(context.recipe_dir),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            returncode = proc.returncode
+            stdout_text = proc.stdout or ""
+            stderr_text = proc.stderr or ""
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            returncode = -1
+            raw_out = exc.stdout or ""
+            raw_err = exc.stderr or ""
+            stdout_text = (
+                raw_out.decode("utf-8", errors="replace")
+                if isinstance(raw_out, bytes)
+                else str(raw_out)
+            )
+            stderr_text = (
+                raw_err.decode("utf-8", errors="replace")
+                if isinstance(raw_err, bytes)
+                else str(raw_err)
+            )
+            timeout_note = f"pytest timed out after {timeout_sec:g}s"
+            stderr_text = (
+                f"{stderr_text.rstrip()}\n{timeout_note}"
+                if stderr_text.strip()
+                else timeout_note
+            )
+        combined = stdout_text + ("\n" + stderr_text if stderr_text.strip() else "")
         log_path.write_text(combined, encoding="utf-8")
 
         save_yaml(
@@ -124,13 +153,14 @@ class RunTestsStage(BaseStage):
             {
                 "trial_id": trial.trial_id,
                 "run_index": run_index,
-                "returncode": proc.returncode,
+                "returncode": returncode,
+                "timed_out": timed_out,
                 "cmd": cmd,
                 "timestamp": get_utc_now(),
             },
         )
 
-        if proc.returncode == 0:
+        if returncode == 0:
             return StageResult(
                 status="success",
                 message=f"All tests passed (run {run_index})",
