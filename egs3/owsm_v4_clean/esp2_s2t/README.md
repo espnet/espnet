@@ -186,6 +186,45 @@ Tags are removed from both sides using the recipe's `nlsyms`, and there is no
 text cleaner by default. Scoring uses jiwer rather than sclite, so expect small
 differences from published numbers.
 
+### Published checkpoint
+
+`conf/inference_pretrained.yaml` and `conf/metrics_pretrained.yaml` score the
+published
+[`espnet/owsm_v4_medium_1B`](https://huggingface.co/espnet/owsm_v4_medium_1B)
+on the standard LibriSpeech test-clean and test-other, loading it through
+`Speech2Text.from_pretrained`. The test sets are read straight from
+`$LIBRISPEECH` with the `librispeech_100` recipe's reader, so `create_dataset`
+is not needed. `conf/training_medium.yaml` is the matching size and only
+supplies the experiment directory; it did not train this checkpoint.
+
+```bash
+python run.py --stages infer measure \
+    --training_config conf/training_medium.yaml \
+    --inference_config conf/inference_pretrained.yaml \
+    --metrics_config conf/metrics_pretrained.yaml
+```
+
+The model writes cased, punctuated text, so both sides go through Whisper's
+English normalizer before scoring, and TER counts the checkpoint's own
+SentencePiece pieces. Output goes to
+`exp/owsm_v4_clean_medium/inference_pretrained/`.
+
+`conf/publication_pretrained.yaml` packs the same checkpoint as an ESPnet3
+model without its weights: the packed inference config downloads them from
+`espnet/owsm_v4_medium_1B` when the model is built, so the bundle holds only
+configs.
+
+```bash
+python run.py --stages pack_model \
+    --training_config conf/training_medium.yaml \
+    --inference_config conf/inference_pretrained.yaml \
+    --metrics_config conf/metrics_pretrained.yaml \
+    --publication_config conf/publication_pretrained.yaml
+```
+
+The bundle is written to `exp/owsm_v4_clean_medium/model_pack_pretrained/`,
+with the results of `measure` if it has run.
+
 ### Parallelism
 
 espnet3's parallel stages, such as `collect_stats`, run on the `parallel`
@@ -241,3 +280,17 @@ No results or pretrained model yet.
 - Metrics config: `conf/metrics.yaml`
 
 No results or pretrained model yet.
+
+### Published OWSM v4 medium
+
+- Training config: `conf/training_medium.yaml` (experiment directory only)
+- Inference config: `conf/inference_pretrained.yaml`
+- Metrics config: `conf/metrics_pretrained.yaml`
+- Publication config: `conf/publication_pretrained.yaml`
+
+The checkpoint has not been scored with these configs yet. See
+[Published checkpoint](#published-checkpoint) for the commands.
+
+#### Pretrained model
+
+- [`espnet/owsm_v4_medium_1B`](https://huggingface.co/espnet/owsm_v4_medium_1B)

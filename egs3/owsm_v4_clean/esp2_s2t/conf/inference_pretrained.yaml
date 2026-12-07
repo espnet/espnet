@@ -1,0 +1,70 @@
+# Decoding LibriSpeech test-clean and test-other with the published OWSM v4
+# medium checkpoint.
+#
+# The model, runner and contract are the same as conf/inference.yaml. Run it
+# with conf/training_medium.yaml, which only supplies the experiment
+# directory. The test sets are read straight from $LIBRISPEECH by the
+# librispeech_100 recipe's reader, so create_dataset is not needed.
+
+model:
+  _target_: espnet3.systems.esp2_s2t.src.longform.backend.S2TLongFormBackend
+  _recursive_: false
+  model_tag: espnet/owsm_v4_medium_1B
+  # Arguments of Speech2Text.from_pretrained.
+  model:
+    beam_size: 5
+    ctc_weight: 0.0
+    maxlenratio: 0.0
+    nbest: 1
+
+runner:
+  _target_: espnet3.systems.esp2_s2t.src.longform.inference_runner.S2TLongFormInferenceRunner
+
+input_key: [speech, language, task]
+# `segments` is a list, which the infer stage cannot write to an SCP file.
+output_keys: [hyp]
+batch_size: 16
+
+contract:
+  inputs:
+    speech:
+      kind: audio
+      label: Input Audio
+      sample_rate: 16000
+      rate_policy: resample
+      channels: 1
+    language:
+      kind: text
+      label: Language
+      optional: true
+    task:
+      kind: text
+      label: Task
+      optional: true
+  outputs:
+    hyp:
+      kind: text
+      label: Transcription
+    segments:
+      kind: segments
+      label: Segments
+
+# The references are plain transcripts, so the prompt is fixed.
+dataset:
+  test:
+    - name: test_clean
+      data_src: egs3.librispeech_100.esp2_asr.dataset
+      data_src_args:
+        split: test-clean
+      transform:
+        _target_: espnet3.systems.esp2_s2t.src.prompts.PromptFromTags
+        language: eng
+        task: asr
+    - name: test_other
+      data_src: egs3.librispeech_100.esp2_asr.dataset
+      data_src_args:
+        split: test-other
+      transform:
+        _target_: espnet3.systems.esp2_s2t.src.prompts.PromptFromTags
+        language: eng
+        task: asr
