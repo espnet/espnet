@@ -689,16 +689,18 @@ def cache_root(recipe_dir, cache: dict | None, corpus: str) -> Path:
 
 
 def sub_dataset_config(module: str):
-    """Return the ``config.yaml`` sitting beside ``module``, or None.
+    """Return the ``config.yaml`` beside ``module``, over the shared one.
 
     ``module`` is a dotted name such as
     ``egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech.builder``;
-    the config is read from its package. Returns None when there is none, so
-    an intermediate base class can be declared without one.
+    the config is read from its package and merged over ``dataset/config.yaml``,
+    which holds the settings every sub-dataset shares. Returns None when the
+    package has no config, so an intermediate base class can be declared
+    without one.
     """
     from importlib import resources
 
-    from espnet3.utils.config_utils import load_config_with_defaults
+    from omegaconf import OmegaConf
 
     package = module.rsplit(".", 1)[0]
     try:
@@ -709,5 +711,8 @@ def sub_dataset_config(module: str):
         return None
     if not resource.is_file():
         return None
+    shared = resources.files(__package__).joinpath("config.yaml")
+    with resources.as_file(shared) as path:
+        config = OmegaConf.load(path)
     with resources.as_file(resource) as path:
-        return load_config_with_defaults(str(path), resolve=False)
+        return OmegaConf.merge(config, OmegaConf.load(path))

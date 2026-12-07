@@ -1,12 +1,9 @@
-defaults:
-  - mixture_owsm_v4_clean
-  - _self_
-
 ##########################################################
 #   training_medium
 ##########################################################
-# OWSM v4 trained on the licence-free corpora that mixture_owsm_v4_clean.yaml
-# lists. Only LibriSpeech is wired up so far.
+# OWSM v4 trained on licence-free corpora. Only LibriSpeech is wired up so
+# far; each further corpus adds an entry under create_dataset.corpora,
+# dataset.train/valid and tokenizer.text_builder.entries.
 #
 #   . ./path.sh
 #   python run.py --stages create_dataset --training_config conf/training_medium.yaml
@@ -57,13 +54,33 @@ cache:
 #                 DATASET CREATION SETTING               #
 ##########################################################
 # Each corpus is found at its environment variable, or under download/ as a
-# fallback. path.sh documents the variables.
+# fallback. path.sh documents the variables. `create_dataset` passes this
+# whole block to every builder, which finds its corpus under `corpora`.
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  cache: ${cache}
+  corpora:
+    librispeech:
+      source_dir: ${oc.env:LIBRISPEECH,${recipe_dir}/download/librispeech}
+
 ##########################################################
 #                    DATASET DEFINITION                  #
 ##########################################################
 # Entries are POSITIONAL: append, never reorder, or every shape key after the
 # change is invalidated.
 dataset:
+  train:
+    - data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: train
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
+  valid:
+    - data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: dev
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
   preprocessor:
     _target_: espnet2.train.preprocessor.S2TPreprocessor
     train: true
@@ -98,6 +115,14 @@ tokenizer:
   model_type: unigram
   save_path: ${data_dir}/bpe_unigram50000
   train_file: ${data_dir}/train_tokenizer/train.txt
+  # Streams the built cache. Each corpus in dataset.train adds an entry.
+  text_builder:
+    _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.dataset.iter_text
+    recipe_dir: ${recipe_dir}
+    cache: ${cache}
+    entries:
+      - corpus: librispeech
+        split: train
   nlsyms:
     _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.nlsyms
   sample_size: null

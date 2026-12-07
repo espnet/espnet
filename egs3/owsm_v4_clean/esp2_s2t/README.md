@@ -58,7 +58,10 @@ change without rebuilding the cache and `lang`/`task` stay filterable.
 ### Adding a corpus
 
 A new corpus is a directory under `dataset/sub_datasets/` plus its entries in
-`conf/mixture_owsm_v4_clean.yaml`. The shared layer carries the rest:
+each training config: `create_dataset.corpora`, `dataset.train`/`valid` and
+`tokenizer.text_builder.entries`. Append to `dataset.train`, never reorder it,
+or every shape key after the change is invalidated. The shared layer carries
+the rest:
 
 - `dataset/utils.py`: the egs2 utterance layer (`merge_short_utterances`,
   `generate_long_utterances`), the ISO tables, and `nlsyms()`.
@@ -98,17 +101,13 @@ from `${stats_dir}/train/feats_stats.npz`, so that stage is not optional.
 ### Configs
 
 `conf/training_{base,small,medium}.yaml` are the three OWSM v4 model sizes
-(about 102M, 370M and 1.02B parameters). Each carries only its model, schedule
-and trainer; the corpora live in `conf/mixture_owsm_v4_clean.yaml`, pulled in
-with
+(about 102M, 370M and 1.02B parameters). They share the same corpora, so
+`create_dataset`, `dataset.train`/`valid` and `tokenizer.text_builder` are the
+same in all three.
 
-    defaults:
-      - mixture_owsm_v4_clean
-      - _self_
-
-`run.py` resolves that through `load_and_merge_config`, which also merges the
-`egs3/TEMPLATE/esp2_s2t` defaults. A script that calls `OmegaConf.load` on a
-training config instead sees no `dataset.train`, so use the same helper:
+`run.py` merges each over the `egs3/TEMPLATE/esp2_s2t` defaults through
+`load_and_merge_config`. A script that reads a training config should use the
+same helper rather than `OmegaConf.load`:
 
     from espnet3.utils.config_utils import load_and_merge_config
     cfg = load_and_merge_config(Path("conf/training_base.yaml"),

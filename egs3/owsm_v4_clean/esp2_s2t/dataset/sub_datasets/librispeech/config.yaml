@@ -1,8 +1,5 @@
-defaults:
-  - ../../config
-  - _self_
-
-# Every value here is read by builder.py or dataset.py.
+# Merged over ../../config.yaml by sub_dataset_config. Every value here is
+# read by builder.py or dataset.py.
 
 splits:
   - dev
