@@ -1,15 +1,10 @@
-"""The read path's prompt transform.
-
-``PromptFromTags`` is what replaced the recipe's own ``Speech2TextOWSM``: the
-language and task reach the model as dataset columns now, so they have to
-come out of the reference's tags exactly as that class read them.
-"""
+"""Tests for the per-utterance prompt transform."""
 
 from __future__ import annotations
 
 import pytest
 
-from egs3.owsm_v4_clean.esp2_s2t.dataset.dataset import PromptFromTags
+from espnet3.systems.esp2_s2t.src.prompts import PromptFromTags
 
 
 @pytest.mark.parametrize(

@@ -63,4 +63,4 @@ dataset:
         recipe_dir: ${recipe_dir}
         cache: ${cache}
       transform:
-        _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.dataset.PromptFromTags
+        _target_: espnet3.systems.esp2_s2t.src.prompts.PromptFromTags
