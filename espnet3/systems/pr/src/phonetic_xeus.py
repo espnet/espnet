@@ -8,12 +8,13 @@ from typing import Dict, List
 
 import numpy as np
 import torch
+from huggingface_hub import hf_hub_download
+
 from espnet2.asr.ctc import CTC
 from espnet2.asr.encoder.e_branchformer_encoder import EBranchformerEncoder
 from espnet2.asr.frontend.cnn import CNNFrontend
 from espnet2.asr.preencoder.linear import LinearProjection
 from espnet2.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
-from huggingface_hub import hf_hub_download
 
 
 def _load_vocab(model_id: str) -> List[str]:
