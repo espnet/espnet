@@ -1,0 +1,47 @@
+##########################################################
+#   mixture_owsm_v4_clean
+##########################################################
+# The corpora of one mixture, and the three places each is named: where its
+# source lives, which split each stream reads, and what the tokenizer trains
+# on. A training config picks this up with
+#
+#   defaults:
+#     - mixture_owsm_v4_clean
+#     - _self_
+#
+# so base, small and medium share one copy. Only LibriSpeech is wired up so
+# far; each further corpus adds an entry in all three places. Entries under
+# dataset.train are POSITIONAL: append, never reorder, or every shape key
+# after the change is invalidated.
+
+# `create_dataset` passes this whole block to every builder as keyword
+# arguments, and the builders find their corpus under `corpora`.
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  cache: ${cache}
+  corpora:
+    librispeech:
+      source_dir: ${oc.env:LIBRISPEECH,${recipe_dir}/download/librispeech}
+
+dataset:
+  train:
+    - data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: train
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
+  valid:
+    - data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: dev
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
+
+tokenizer:
+  text_builder:
+    _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.dataset.iter_text
+    recipe_dir: ${recipe_dir}
+    cache: ${cache}
+    entries:
+      - corpus: librispeech
+        split: train

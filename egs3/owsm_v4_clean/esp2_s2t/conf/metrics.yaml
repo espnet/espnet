@@ -1,0 +1,51 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Common usage:
+#   python run.py --stages measure \
+#       --training_config conf/training_base.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# What the three rates are and why there is no BLEU is in
+# espnet3/systems/esp2_s2t/metrics/error_rate.py. This list replaces the
+# template's plain WER.
+
+##########################################################
+#                    METRIC DEFINITION                   #
+##########################################################
+# nlsyms is the same inventory the tokenizer was built from, so the scorer
+# strips exactly the symbols the data can contain.
+nlsyms:
+  _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.nlsyms
+
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_s2t.metrics.error_rate.CER
+      nlsyms: ${nlsyms}
+      ref_cleaner:
+      hyp_cleaner:
+    inputs:
+      ref: dataset:text  # the reference, tags and all
+      hyp: hyp           # what the model said
+
+  - metric:
+      _target_: espnet3.systems.esp2_s2t.metrics.error_rate.WER
+      nlsyms: ${nlsyms}
+      ref_cleaner:
+      hyp_cleaner:
+    inputs:
+      ref: dataset:text
+      hyp: hyp
+
+  - metric:
+      _target_: espnet3.systems.esp2_s2t.metrics.error_rate.TER
+      # Must match tokenizer.save_path / model_type in the training config,
+      # and cannot interpolate them: the metrics role does not see it.
+      bpemodel: ${recipe_dir}/data/bpe_unigram50000/unigram.model
+      nlsyms: ${nlsyms}
+      ref_cleaner:
+      hyp_cleaner:
+    inputs:
+      ref: dataset:text
+      hyp: hyp
