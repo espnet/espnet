@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Collection, Dict, Iterable, Optional, Sequence, Union
 
 import numpy as np
+
 from espnet2.train.preprocessor import AbsPreprocessor, CommonPreprocessor
 
 
