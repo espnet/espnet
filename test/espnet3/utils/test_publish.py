@@ -13,9 +13,11 @@ from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.utils import publication_utils as publish
 from espnet3.utils.publication_utils import (
     _build_results_table,
+    _infer_creator,
     _infer_recipe_name,
     _render_readme,
     _resolve_results,
+    _rewrite_paths_for_bundle,
 )
 
 
@@ -536,7 +538,8 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     assert "| dataset | WER |" in readme
     assert "| test | 5.0 |" in readme
     assert "Metrics were not bundled." not in readme
-    assert 'from_pretrained("espnet/test-repo", trust_user_code=True)' in readme
+    assert 'InferenceModel.from_pretrained("espnet/test-repo")' in readme
+    assert 'result = model({"speech": "speech.wav"})' in readme
 
 
 def test_pack_model_excludes_recursive_log_and_tensorboard_patterns(tmp_path):
@@ -657,10 +660,8 @@ def test_pack_model_writes_readme_with_full_context(tmp_path):
     assert "language: en" in readme
     assert "license: apache-2.0" in readme
     assert "My model." in readme
-    assert (
-        'model = InferenceModel.from_packed("/path/to/packed_model", '
-        "trust_user_code=True)" in readme
-    )
+    assert 'InferenceModel.from_pretrained("<your-hf-repo>")' in readme
+    assert 'result = model({"speech": "speech.wav"})' in readme
 
 
 def test_pack_model_drops_readme_lines_for_missing_context(
@@ -689,7 +690,8 @@ def test_pack_model_drops_readme_lines_for_missing_context(
         "get_git_metadata",
         lambda cwd=None: {"short_commit": "abc123", "worktree": "dirty"},
     )
-    monkeypatch.setenv("USER", "tester")
+    # the card credits a git author name, not the local account name
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "tester")
 
     publish.pack_model(
         training_config=system.training_config,
@@ -1063,6 +1065,47 @@ def test_pack_model_readme_recipe_line_uses_renamed_path(tmp_path, monkeypatch):
     assert "egs3/mini_an4/asr" not in readme
 
 
+@pytest.mark.parametrize(
+    ("extra_config", "needs_trust"),
+    [
+        ({}, False),
+        ({"output_fn": "src.output.format_output"}, True),
+        ({"contract": {"imports": ["src.kinds"]}}, True),
+        ({"model": {"_target_": "builtins.dict"}}, True),
+        ({"provider": "src.provider.CustomProvider"}, True),
+    ],
+)
+def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_trust):
+    """The generated example follows the same policy as InferenceModel."""
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    (recipe_dir / "src").mkdir()
+    (recipe_dir / "src" / "__init__.py").write_text("")
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(tmp_path / "pack"),
+                "include": [str(recipe_dir / "src")],
+                "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
+                "readme_context": {"hf_repo": "example/model"},
+            }
+        }
+    )
+    training_config = OmegaConf.create(
+        {"recipe_dir": str(recipe_dir), "exp_dir": str(exp_dir)}
+    )
+    inference_config = OmegaConf.create({"recipe_dir": str(recipe_dir), **extra_config})
+    out_dir = publish.pack_model(
+        training_config=training_config,
+        publication_config=publication_config,
+        inference_config=inference_config,
+    )
+    readme = (out_dir / "README.md").read_text(encoding="utf-8")
+    args = '"example/model"' + (", trust_user_code=True" if needs_trust else "")
+    assert f"InferenceModel.from_pretrained({args})" in readme
+
+
 # ---------------------------------------------------------------------------
 # corpus in README
 # ---------------------------------------------------------------------------
@@ -1432,3 +1475,176 @@ def test_upload_model_empty_delete_patterns_passes_none(tmp_path, monkeypatch):
     publish.upload_model(system)
 
     assert upload_calls[0]["delete_patterns"] is None
+
+
+def test_meta_records_a_system_only_when_the_task_path_names_one():
+    from omegaconf import OmegaConf
+
+    from espnet3.utils.publication_utils import _system_for_meta
+
+    named = OmegaConf.create({"task": "espnet3.systems.esp2_asr.task.ASRTask"})
+    assert _system_for_meta(named) == "esp2_asr"
+    for task in ("espnet2.tasks.asr.ASRTask", "", None):
+        assert _system_for_meta(OmegaConf.create({"task": task})) is None
+    assert _system_for_meta(OmegaConf.create({})) is None
+
+
+# ---------------------------------------------------------------------------
+# what a published bundle is allowed to carry
+# ---------------------------------------------------------------------------
+
+
+def _scalars(node, where=""):
+    """Yield every scalar in a loaded config, with where it sits.
+
+    A line-wise check would miss a list entry, whose line holds no `key:` at
+    all, so the assertion has to walk the parsed structure.
+    """
+    if isinstance(node, dict):
+        for key, child in node.items():
+            yield from _scalars(child, f"{where}.{key}" if where else str(key))
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            yield from _scalars(child, f"{where}[{index}]")
+    elif node is not None:
+        yield where, node
+
+
+def test_rewrite_keeps_a_path_copied_into_the_bundle(tmp_path):
+    """The existing rewrite still wins: a copied source becomes relative."""
+    src = tmp_path / "recipe" / "src"
+    src.mkdir(parents=True)
+    out_dir = tmp_path / "model_pack"
+    dst = out_dir / "src"
+
+    rewritten = _rewrite_paths_for_bundle(
+        {"include": [str(src / "tokenizer.py")]},
+        recipe_root=tmp_path / "recipe",
+        copied_sources={src: dst},
+        out_dir=out_dir,
+    )
+
+    assert rewritten == {"include": ["${recipe_dir}/src/tokenizer.py"]}
+
+
+def test_rewrite_leaves_a_relative_path_alone(tmp_path):
+    """A relative path is already portable, so it is not touched."""
+    rewritten = _rewrite_paths_for_bundle(
+        {"data_dir": "./data"},
+        recipe_root=tmp_path,
+        copied_sources={},
+        out_dir=tmp_path / "model_pack",
+    )
+
+    assert rewritten == {"data_dir": "./data"}
+
+
+def test_readme_template_is_copied_into_the_bundle(tmp_path, monkeypatch):
+    """`pack_model.readme` must resolve inside the bundle, not in a checkout.
+
+    `${config_path:...}` resolves the template to its place in the packer's
+    checkout. Copying it in lets the ordinary rewrite turn the setting into a
+    `${recipe_dir}/...` reference, so a published bundle carries no path of
+    the machine that packed it.
+    """
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    template = tmp_path / "checkout" / "hf_model_readme.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("# ${system}\n", encoding="utf-8")
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {"pack_model": {"out_dir": str(out_dir), "readme": str(template)}}
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+    monkeypatch.chdir(tmp_path)
+
+    publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (out_dir / template.name).is_file()
+    # unresolved, because `recipe_dir` is "." in a packed config and reading
+    # the value through OmegaConf would substitute it
+    packed = OmegaConf.to_container(
+        OmegaConf.load(out_dir / "conf" / "publication.yaml"), resolve=False
+    )
+    assert packed["pack_model"]["readme"] == "${recipe_dir}/" + template.name
+    assert packed["pack_model"]["out_dir"] == "${recipe_dir}"
+    assert (out_dir / "README.md").is_file()
+
+
+def test_packed_config_carries_no_absolute_path(tmp_path, monkeypatch):
+    """End to end: nothing in `conf/` names the machine that packed it."""
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    (exp_dir / "dummy.txt").write_text("hello", encoding="utf-8")
+    extra = recipe_dir / "src"
+    extra.mkdir()
+    (extra / "tokenizer.py").write_text("# hook", encoding="utf-8")
+    template = tmp_path / "checkout" / "hf_model_readme.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("# ${system}\n", encoding="utf-8")
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(out_dir),
+                # absolute, as `${config_path:...}` resolves it in a real run
+                "readme": str(template),
+                # a nested list, so the walk below has one to descend into
+                "include": [str(extra)],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+    monkeypatch.chdir(tmp_path)
+
+    publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    for config in sorted((out_dir / "conf").glob("*.yaml")):
+        loaded = OmegaConf.to_container(OmegaConf.load(config), resolve=False)
+        for where, value in _scalars(loaded):
+            assert not str(value).startswith("/"), f"{config.name}: {where} = {value}"
+
+
+def test_creator_prefers_the_configured_name(monkeypatch):
+    """An explicit name wins over the environment."""
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "from env")
+    assert _infer_creator(OmegaConf.create({"creator": "A. Researcher"})) == (
+        "A. Researcher"
+    )
+
+
+def test_creator_falls_back_to_the_git_author_name(monkeypatch):
+    """A git author name is already published with every commit."""
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "A. Researcher")
+    assert _infer_creator(OmegaConf.create({})) == "A. Researcher"
+
+
+def test_creator_falls_back_to_the_repository_user_name(monkeypatch):
+    """The usual case: `user.name` is set in git config, not in the env.
+
+    `GIT_AUTHOR_NAME` is normally set only while git runs a hook, so a card
+    packed by hand would otherwise credit nobody.
+    """
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+    assert _infer_creator(OmegaConf.create({}), "A. Researcher") == "A. Researcher"
+
+
+def test_creator_does_not_fall_back_to_the_account_name(monkeypatch):
+    """A local account name is not something its owner chose to publish."""
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+    monkeypatch.setenv("USER", "jdoe")
+    monkeypatch.setenv("USERNAME", "jdoe")
+    assert _infer_creator(OmegaConf.create({}), None) == ""

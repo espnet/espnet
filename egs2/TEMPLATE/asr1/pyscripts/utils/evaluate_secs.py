@@ -177,7 +177,7 @@ def main():
 
         fs = gen_fs
         if gen_fs != gt_fs:
-            gt_x = librosa.resample(gt_x.astype(np.float), gt_fs, gen_fs)
+            gt_x = librosa.resample(gt_x.astype(float), orig_sr=gt_fs, target_sr=gen_fs)
 
         # Amp Normalization -1 ~ 1
         gen_amax = np.amax(np.absolute(gen_x))

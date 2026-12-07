@@ -25,6 +25,8 @@ coverage.xml*
 test_utils/bats-core/
 test_utils/bats-support/
 test_utils/bats-assert/
+# written by test/espnet3/components/modeling/test_model_with_optim_scheduler.py
+test_utils/espnet3/tb/
 shellcheck*
 check_shellcheck*
 test_spm.vocab
@@ -51,10 +53,13 @@ doc/vuepress/src/.vuepress/.cache
 dist
 
 # recipe related
-egs*/*/*/data*
+egs*/*/*/data
 egs*/*/*/manifest*
 egs*/*/*/db
 egs*/*/*/downloads
+# `download/` singular: what `egs3/voxceleb/esp2_spk` and `egs3/librispeech_100/esp2_asr`
+# actually write their trial protocols and corpora into.
+egs*/*/*/download/
 egs*/*/*/dump
 egs*/*/*/enhan
 egs*/*/*/exp
@@ -128,3 +133,4 @@ tools/condarc
 tools/lightning_constraints.txt
 tools/versa
 tools/ParallelWaveGAN
+node_modules/

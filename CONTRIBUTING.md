@@ -91,12 +91,21 @@ exactly like a model under `espnet/`, and no organization membership is involved
 
    ``` console
    $ ./run.sh --stage 14 --stop-stage 15 \
-       --skip_upload_hf false --hf_repo <your-username>/<model-name>
+       --skip_packing false --skip_upload_hf false \
+       --hf_repo <your-username>/<model-name> --hf_license <license>
    ```
 
    Stage 14 packs the model; stage 15 pushes it with git-lfs and generates the model card
    from `scripts/utils/TEMPLATE_HF_Readme.md`, keeping the `espnet` tag that makes it
    findable on the Hub. You need `git-lfs` installed.
+
+   `--hf_license` is required for the upload stage and sets the license in the model card.
+   The license of the released model is not automatically the same as the license of its
+   training data. Choose it by considering all relevant factors: the licenses and usage
+   restrictions of the training data, the licenses of the model and code components,
+   third-party rights, and any distribution conditions. Pass it as a Hugging Face license
+   identifier such as `apache-2.0`, `mit` or `cc-by-4.0`, or use `other` and describe the
+   terms in the model card when none of the standard identifiers fits.
 4. Link the model from your recipe's `RESULTS.md`. That link, in your recipe pull request,
    is all the registration a model needs.
 
@@ -144,8 +153,9 @@ Models published on Zenodo are legacy. To port one to the Hub, run
       your machine
 - [ ] code style is clean: `pre-commit run --all-files`
 
-`black` and `isort` are applied automatically by `pre-commit.ci`, so formatting alone will
-not block your PR. Running `pre-commit` yourself just avoids the extra commit.
+`black` is applied automatically by `pre-commit.ci`, and `ruff` checks import
+sorting as well as lint rules. Running `pre-commit` yourself avoids the extra
+commit.
 
 ESPnet3 recipes (`egs3`) have no `db.sh`, `cmd.sh` or shared shell stages; the equivalent
 settings live in the recipe's `conf/*.yaml`. The rest of the checklist still applies.
@@ -157,7 +167,7 @@ https://github.com/espnet/espnet, or use the Pull Request button in your forked 
 If you are not familiar with the process, see
 [GitHub's guide to creating a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request).
 
-**Keep pull requests small** — no more than 20 files and fewer than 1000 lines changed.
+**Keep pull requests small** — no more than 30 files and fewer than 1500 lines changed.
 Large PRs may be rejected unless they involve necessary refactoring or reformatting. Split
 your work into smaller PRs where you can.
 
@@ -204,8 +214,8 @@ You can run the test suite with [pytest](https://docs.pytest.org/en/latest/) and
 [coverage](https://pytest-cov.readthedocs.io/en/latest/reporting.html) by
 
 ``` console
-$ ./ci/test_python_espnet2.sh   # pycodestyle, pytest test/espnet2, coverage
-$ ./ci/test_python_espnet3.sh   # flake8, pycodestyle, pytest test/espnet3, coverage
+$ ./ci/test_python_espnet2.sh   # ruff, pytest test/espnet2, coverage
+$ ./ci/test_python_espnet3.sh   # ruff, pytest test/espnet3, coverage
 ```
 
 Each script also runs the style checks, so a green run locally means the same checks pass in
@@ -284,7 +294,8 @@ ${python} run.py \
 
 ### 5.1 Configuration files
 
-- [setup.cfg](setup.cfg) configures pytest, flake8, and isort.
+- [setup.cfg](setup.cfg) configures pytest.
+- [pyproject.toml](pyproject.toml) configures ruff under `[tool.ruff]`.
 - [.github/workflows](.github/workflows/) configures GitHub Actions (unit tests,
   integration tests).
 - [codecov.yml](codecov.yml) configures CodeCov (code coverage).

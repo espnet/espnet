@@ -8,7 +8,7 @@ from scipy import integrate
 from .correctors import Corrector, corrector_dict
 from .predictors import Predictor, ReverseDiffusionPredictor, predictor_dict
 
-__all__ = ["Predictor", "Corrector", "get_sampler"]
+__all__ = ["Predictor", "Corrector", "get_pc_sampler", "get_ode_sampler"]
 
 
 def to_flattened_numpy(x):

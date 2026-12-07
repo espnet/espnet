@@ -117,16 +117,18 @@ best_model_criterion:
     - 1
     - min
 
+# Apply the train preprocessor's random augmentation (data_aug_effects, speed
+# perturbation, ...) while collecting statistics. Off by default, as in
+# ESPnet2: the statistics and shape files are then the same on every run and
+# match the unaugmented input seen at inference. Training augments either way.
+collect_stats_train_mode: false
+
 ##########################################################
 #                   DATALOADER SETTING                   #
 ##########################################################
 # Unsorted mini-batches keep the streaming example simple.
 dataloader:
   train:
-    # `total_shards` is the total shard count.
-    # `dist_world_size` must match the runtime distributed world size.
-    total_shards: 1
-    dist_world_size: 1
     iter_factory:
       batches:
         type: unsorted

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
@@ -68,6 +70,7 @@ DUMMY_MISSING_SHARD_TARGET = (
     "test.espnet3.components.data.test_dataloader_builder." "DummyMissingShardMethod"
 )
 DUMMY_SHARDED_DATA_SRC = "dummy/sharded"
+TEMPLATE_DIR = Path(__file__).resolve().parents[4] / "egs3" / "TEMPLATE"
 
 
 # -------- Dummy components for testing --------
@@ -355,6 +358,46 @@ def test_sampler_and_batch_sampler_conflict():
         _ = builder._build_standard_dataloader(config.dataloader.train, mode="train")
 
 
+@pytest.mark.parametrize(
+    "template", ["esp2_asr", "esp2_cls", "esp2_enh", "esp2_lid", "esp2_st"]
+)
+def test_template_dataloader_config_builds_standard_loaders(template, monkeypatch):
+    # Sharding is configured on the dataset; the standard path forwards every
+    # remaining dataloader key to torch.utils.data.DataLoader.
+    template_config = OmegaConf.load(TEMPLATE_DIR / template / "conf/training.yaml")
+    dataloader_config = OmegaConf.to_container(
+        template_config.dataloader, resolve=False
+    )
+    for mode in ("train", "valid"):
+        dataloader_config[mode].update(iter_factory=None, batch_size=2)
+    config = OmegaConf.create({"dataloader": dataloader_config})
+
+    received_kwargs = []
+
+    class RecordingDataLoader(torch.utils.data.DataLoader):
+        def __init__(self, *args, **kwargs):
+            received_kwargs.append(set(kwargs))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(torch.utils.data, "DataLoader", RecordingDataLoader)
+    organizer = build_organizer(DUMMY_SAME_LENGTH_DATASET_TARGET)
+
+    for mode in ("train", "valid"):
+        builder = build_builder(
+            getattr(organizer, mode), config, collate_fn=None, num_device=1, epoch=0
+        )
+        loader = builder.build(mode)
+
+        assert isinstance(loader, RecordingDataLoader)
+        batches = list(loader)
+        assert len(batches) == 5
+        assert batches[0]["audio"].shape == (2, 16000)
+
+    assert len(received_kwargs) == 2
+    for kwargs in received_kwargs:
+        assert not kwargs & {"total_shards", "dist_world_size"}
+
+
 # -------- IterFactory Mode & YAML-based Integration --------
 
 
@@ -461,6 +504,65 @@ dataloader:
     assert "audio_lengths" in batch[1]
 
 
+@pytest.mark.parametrize("batch_type", ["catbel", "catpow", "catpow_balance_dataset"])
+@pytest.mark.parametrize(
+    "epoch,sampler_epoch,expected_epoch",
+    [(0, None, 1), (3, None, 4), (0, 0, 0), (3, 17, 17)],
+)
+def test_iter_factory_dispatches_category_sampler(
+    monkeypatch, batch_type, epoch, sampler_epoch, expected_epoch
+):
+    import espnet3.components.data.dataloader as dl
+
+    captured = {}
+
+    def _fake_build_category_batch_sampler(**kwargs):
+        captured.update(kwargs)
+        return [["0", "1"], ["2", "3"]], kwargs
+
+    monkeypatch.setattr(
+        dl, "build_category_batch_sampler", _fake_build_category_batch_sampler
+    )
+
+    batch_config = {"type": batch_type, "num_batches": 1}
+    if sampler_epoch is not None:
+        batch_config["epoch"] = sampler_epoch
+    config = OmegaConf.create(
+        {
+            "dataloader": {
+                "train": {
+                    "iter_factory": {
+                        "_target_": (
+                            "test.espnet3.components.data."
+                            "test_dataloader_builder.DummyIterFactory"
+                        ),
+                        "batches": batch_config,
+                    }
+                }
+            }
+        }
+    )
+    organizer = build_organizer(DUMMY_DATASET_TARGET)
+    builder = DataLoaderBuilder(
+        dataset=organizer.train,
+        config=config,
+        collate_fn=None,
+        num_device=1,
+        epoch=epoch,
+    )
+
+    assert list(builder.build("train")) == [["0", "1"]]
+    assert captured == {
+        "type": batch_type,
+        "num_batches": 1,
+        "epoch": expected_epoch,
+    }
+    assert builder.epoch == epoch
+    assert OmegaConf.to_container(config.dataloader.train.iter_factory.batches) == (
+        batch_config
+    )
+
+
 @pytest.mark.parametrize("flag", [True, False])
 def test_multiple_iterator_is_rejected(flag):
     organizer = build_organizer(DUMMY_DATASET_TARGET)
@@ -509,6 +611,44 @@ def test_iter_factory_drops_tail_batches_for_ddp(monkeypatch, rank):
 
     assert len(iterator) == 2
     assert all(batch[0] != 8 for batch in iterator)
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_category_num_batches_applies_per_rank_after_sharding(monkeypatch, rank):
+    import espnet3.components.data.dataloader as dl
+
+    # 4 batches -> 2 per rank; num_batches=1 keeps one batch on every rank
+    def _fake_build_category_batch_sampler(**kwargs):
+        return [["0", "1"], ["2", "3"], ["4", "5"], ["6", "7"]], kwargs
+
+    monkeypatch.setattr(
+        dl, "build_category_batch_sampler", _fake_build_category_batch_sampler
+    )
+    monkeypatch.setattr(dl.torch.distributed, "get_world_size", lambda: 2)
+    monkeypatch.setattr(dl.torch.distributed, "get_rank", lambda: rank)
+
+    config = OmegaConf.create(
+        {
+            "dataloader": {
+                "train": {
+                    "iter_factory": {
+                        "_target_": (
+                            "test.espnet3.components.data."
+                            "test_dataloader_builder.DummyIterFactory"
+                        ),
+                        "batches": {"type": "catbel", "num_batches": 1},
+                    }
+                }
+            }
+        }
+    )
+
+    organizer = build_organizer(DUMMY_DATASET_TARGET)
+    builder = DataLoaderBuilder(
+        dataset=organizer.train, config=config, collate_fn=None, num_device=2, epoch=0
+    )
+
+    assert list(builder.build("train")) == [[["0", "1"], ["2", "3"]][rank]]
 
 
 # --- Multiple Iterator Mode (Sharded Dataset) ---
@@ -1095,3 +1235,359 @@ def test_build_iter_factory_defaults_to_the_builder_dataset(monkeypatch):
     }
     loader = builder._build_iter_factory(factory_config)  # dataset=None path
     assert list(loader) == [[0], [1]]
+
+
+# --- per-mode `dataloader.<mode>.batch_sampler` ---------------------------
+
+
+class EvenOddBatches:
+    """A batch sampler taking `(sampler, batch_size, drop_last, dataset)`."""
+
+    def __init__(self, sampler, batch_size, drop_last, dataset):
+        self.sampler = sampler
+        self.batches = [
+            list(range(start, len(dataset), 2))[:batch_size] for start in (0, 1)
+        ]
+        self.drop_last = drop_last
+
+    def __iter__(self):
+        return iter(self.batches)
+
+    def __len__(self):
+        return len(self.batches)
+
+
+def _mode_batch_sampler_loader(mode_config, top_level=None):
+    from espnet3.components.data.dataset import CombinedDataset
+
+    dataset = CombinedDataset(
+        datasets=[[{"value": index} for index in range(10)]],
+        transforms=[(None, None)],
+    )
+    # Top-level `sampler`/`batch_sampler` sit at the config root, next to
+    # `dataloader`, as in `make_standard_dataloader_config`.
+    config = OmegaConf.create(
+        {**(top_level or {}), "dataloader": {"train": mode_config}}
+    )
+    return DataLoaderBuilder(dataset, config, None, 1, epoch=0).build("train")
+
+
+def _even_odd_mode_config(**overrides):
+    return {
+        "iter_factory": None,
+        "batch_size": 3,
+        "shuffle": True,
+        "drop_last": True,
+        "batch_sampler": {"_target_": f"{__name__}.EvenOddBatches"},
+        **overrides,
+    }
+
+
+def test_mode_batch_sampler_gets_the_batch_size_and_owns_the_order():
+    loader = _mode_batch_sampler_loader(_even_odd_mode_config())
+    assert loader.batch_sampler.drop_last is True
+    assert isinstance(loader.batch_sampler.sampler, torch.utils.data.RandomSampler)
+    assert [batch["value"].tolist() for batch in loader] == [[0, 2, 4], [1, 3, 5]]
+
+
+def test_mode_batch_sampler_wraps_a_sequential_sampler_without_shuffle():
+    loader = _mode_batch_sampler_loader(_even_odd_mode_config(shuffle=False))
+    assert isinstance(loader.batch_sampler.sampler, torch.utils.data.SequentialSampler)
+
+
+def test_mode_batch_sampler_rejects_a_top_level_batch_sampler():
+    top_level = {"batch_sampler": {"_target_": DUMMY_BATCH_SAMPLER_TARGET}}
+    with pytest.raises(ValueError, match="cannot be combined"):
+        _mode_batch_sampler_loader(_even_odd_mode_config(), top_level=top_level)
+
+
+def test_mode_batch_sampler_rejects_an_iter_factory():
+    mode_config = _even_odd_mode_config(
+        iter_factory={"_target_": f"{__name__}.DummyIterFactory"}
+    )
+    with pytest.raises(ValueError, match="standard DataLoader only"):
+        _mode_batch_sampler_loader(mode_config)
+
+
+# -------- lengths_from_dataset --------
+
+
+class LengthDataset:
+    """Integer-indexed dataset that reports its own item lengths."""
+
+    def __init__(self, lengths):
+        """Store one length per item."""
+        self.lengths = list(lengths)
+
+    def __len__(self):
+        """Return the number of items."""
+        return len(self.lengths)
+
+    def __getitem__(self, idx):
+        """Return a zero waveform of the item's length."""
+        if not 0 <= int(idx) < len(self.lengths):
+            raise IndexError(idx)
+        return {"audio": np.zeros(int(self.lengths[idx]), dtype=np.float32)}
+
+    def get_item_lengths(self):
+        """Return every item's length."""
+        return np.asarray(self.lengths)
+
+
+def collate_uids(batch):
+    """Collate ``(uid, item)`` pairs to their uids."""
+    return [uid for uid, _ in batch]
+
+
+def _length_combined(dataset):
+    """Wrap ``dataset`` in a CombinedDataset that yields ``(uid, item)``."""
+    from espnet3.components.data.dataset import CombinedDataset
+
+    combined = CombinedDataset([dataset], [(None, None)], use_espnet_preprocessor=False)
+    combined.use_espnet_collator = True  # items come as (uid, item)
+    return combined
+
+
+def _lengths_iter_config(batch_bins, collate="collate_uids"):
+    """Return a numel iter_factory config with lengths_from_dataset."""
+    return OmegaConf.create(
+        {
+            "dataloader": {
+                "train": {
+                    "iter_factory": {
+                        "_target_": (
+                            "espnet2.iterators.sequence_iter_factory."
+                            "SequenceIterFactory"
+                        ),
+                        "shuffle": False,
+                        "collate_fn": {
+                            "_target_": (
+                                "test.espnet3.components.data."
+                                f"test_dataloader_builder.{collate}"
+                            ),
+                            "_partial_": True,
+                        },
+                        "batches": {
+                            "type": "numel",
+                            "lengths_from_dataset": True,
+                            "shape_files": [],
+                            "batch_size": 1,
+                            "batch_bins": batch_bins,
+                        },
+                    }
+                }
+            }
+        }
+    )
+
+
+def test_builder_batches_from_lengths():
+    """Batches are planned from get_item_lengths() without shape files."""
+    lengths = [2000 * (i + 1) for i in range(0, 12, 2)]  # 2000 ... 22000
+    builder = build_builder(
+        _length_combined(LengthDataset(lengths)),
+        _lengths_iter_config(max(lengths) * 2),
+        collate_fn=None,
+        num_device=1,
+        epoch=0,
+    )
+    batches = list(builder.build("train"))
+    assert [len(batch) for batch in batches] == [4, 2]
+    seen = sorted(int(u) for batch in batches for u in batch)
+    assert seen == list(range(len(lengths)))
+
+
+@pytest.mark.parametrize(
+    "lengths, match",
+    [([1.5, 2.0, 3.0], "integer item lengths"), (None, "returned 2 lengths")],
+)
+def test_write_lengths_as_shape_file_rejects_bad_lengths(lengths, match):
+    """Fractional lengths, or a count that differs from len(), are errors."""
+    from espnet3.components.data.dataloader import _write_lengths_as_shape_file
+
+    dataset = LengthDataset(lengths or [1, 2, 3])
+    if lengths is None:
+        dataset.get_item_lengths = lambda: np.asarray([1, 2])
+    with pytest.raises(RuntimeError, match=match):
+        with _write_lengths_as_shape_file(_length_combined(dataset)):
+            pass
+
+
+def test_write_lengths_as_shape_file_accepts_integral_floats():
+    """Float lengths with integer values (e.g. from SQL) are kept as is."""
+    from espnet3.components.data.dataloader import _write_lengths_as_shape_file
+
+    combined = _length_combined(LengthDataset([1.0, 20.0]))
+    with _write_lengths_as_shape_file(combined) as path:
+        assert open(path).read().splitlines() == ["0 1", "1 20"]
+
+
+def test_builder_empty_dataset_has_no_batches():
+    """An empty (rank-local) dataset plans no batches instead of failing."""
+    combined = _length_combined(LengthDataset([]))
+    assert combined._string_index_mode  # dataset[0] fails on an empty dataset
+    builder = build_builder(
+        combined, _lengths_iter_config(100), collate_fn=None, num_device=1, epoch=0
+    )
+    assert list(builder.build("train")) == []
+
+
+def test_dataset_shape_file_lists_lengths_by_index():
+    """The temporary shape file lists each item's length by combined index."""
+    from espnet3.components.data.dataloader import _write_lengths_as_shape_file
+
+    combined = _length_combined(LengthDataset([4, 2, 9]))
+    with _write_lengths_as_shape_file(combined) as path:
+        assert open(path).read().splitlines() == ["0 4", "1 2", "2 9"]
+
+
+def test_lengths_from_dataset_rejects_shape_files():
+    """shape_files cannot be combined with lengths_from_dataset."""
+    config = _lengths_iter_config(100)
+    config.dataloader.train.iter_factory.batches.shape_files = ["feats_shape"]
+    builder = build_builder(
+        _length_combined(LengthDataset([1, 2])),
+        config,
+        collate_fn=None,
+        num_device=1,
+        epoch=0,
+    )
+    with pytest.raises(ValueError, match="shape_files must be empty"):
+        builder.build("train")
+
+
+class LengthShardedDataset(ShardedDataset):
+    """Items with lengths and texts, sharded by index modulo total_shards."""
+
+    def __init__(self, lengths, names=None, total_shards=2, dist_world_size=2):
+        """Store one length and one text per item."""
+        self.lengths = list(lengths)
+        self.names = names or [f"item{i}" for i in range(len(self.lengths))]
+        self.total_shards = total_shards
+        self.dist_world_size = dist_world_size
+
+    def __len__(self):
+        """Return the number of items."""
+        return len(self.lengths)
+
+    def __getitem__(self, idx):
+        """Return a zero waveform and the item's text."""
+        if not 0 <= int(idx) < len(self.lengths):
+            raise IndexError(idx)
+        return {
+            "audio": np.zeros(int(self.lengths[idx]), dtype=np.float32),
+            "text": self.names[idx],
+        }
+
+    def get_item_lengths(self):
+        """Return every item's length."""
+        return np.asarray(self.lengths)
+
+    def shard(self, idx):
+        """Return the items whose index is ``idx`` modulo ``total_shards``."""
+        keep = range(idx, len(self.lengths), self.total_shards)
+        return LengthShardedDataset(
+            [self.lengths[i] for i in keep],
+            [self.names[i] for i in keep],
+            self.total_shards,
+            self.dist_world_size,
+        )
+
+
+def collate_texts(batch):
+    """Collate ``(uid, item)`` pairs to the items' texts."""
+    return [item["text"] for _, item in batch]
+
+
+def _fake_world(monkeypatch, rank, world_size=2, other_count=None):
+    """Pretend to run as ``rank`` of ``world_size``; other ranks have N batches."""
+    import espnet3.components.data.dataloader as dl
+
+    monkeypatch.setattr(dl.torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(dl.torch.distributed, "get_world_size", lambda: world_size)
+    monkeypatch.setattr(dl.torch.distributed, "get_rank", lambda: rank)
+    monkeypatch.setattr(dl.torch.distributed, "get_backend", lambda: "gloo")
+
+    def all_reduce(tensor, op=None):
+        # Batch-count equalization reduces [count, -count]: take the MIN
+        # with another rank's [n, -n]. Other reductions (e.g. the epoch
+        # iterator's step count) see every rank agree.
+        if other_count is None or tensor.numel() != 2:
+            return
+        tensor[0] = min(int(tensor[0]), other_count)
+        tensor[1] = min(int(tensor[1]), -other_count)
+
+    monkeypatch.setattr(dl.torch.distributed, "all_reduce", all_reduce)
+
+
+def _build_sharded(rank, num_device=2):
+    """Build the train loader of six items sharded two ways, one per batch."""
+    builder = build_builder(
+        _length_combined(LengthShardedDataset([5] * 6)),
+        _lengths_iter_config(1, collate="collate_texts"),
+        collate_fn=None,
+        num_device=num_device,
+        epoch=0,
+    )
+    return builder, list(builder.build("train"))
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_rank_shards_are_not_strided(monkeypatch, rank):
+    """Each rank batches its own shard and keeps the other ranks' count."""
+    _fake_world(monkeypatch, rank, other_count=2)
+    builder, batches = _build_sharded(rank)
+    assert builder._rank_sharded
+    texts = [text for batch in batches for text in batch]
+    # The shard has 3 one-item batches; 2 are kept, all from this shard.
+    assert len(batches) == 2
+    assert set(texts) <= {f"item{i}" for i in range(rank, 6, 2)}
+
+
+def test_rank_shards_warn_when_many_batches_dropped(monkeypatch, caplog):
+    """Dropping more than 10% of a rank's batches is logged as a warning."""
+    _fake_world(monkeypatch, 0, other_count=1)
+    with caplog.at_level("WARNING"):
+        _, batches = _build_sharded(0)
+    assert len(batches) == 1
+    assert "66.7% dropped" in caplog.text
+
+
+def test_rank_shards_empty_rank_raises(monkeypatch):
+    """A rank with no batches while others have some fails on every rank."""
+    _fake_world(monkeypatch, 0, other_count=0)
+    with pytest.raises(RuntimeError, match="a rank has no batches"):
+        _build_sharded(0)
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_one_device_per_node_strides_batches(monkeypatch, rank):
+    """num_device: 1 on several nodes still splits batches across ranks."""
+    _fake_world(monkeypatch, rank)
+    builder = build_builder(
+        _length_combined(LengthDataset([5] * 6)),
+        _lengths_iter_config(1),
+        collate_fn=None,
+        num_device=1,
+        epoch=0,
+    )
+    assert builder._get_world_info() == (rank, 2)
+    uids = [int(u) for batch in builder.build("train") for u in batch]
+    assert len(uids) == 3 and all(u % 2 == rank for u in uids)
+
+
+def test_lengths_from_dataset_rejects_category_batches():
+    """lengths_from_dataset cannot be combined with a category batch type."""
+    from espnet3.components.data.dataloader import CATEGORY_BATCH_TYPES
+
+    config = _lengths_iter_config(100)
+    config.dataloader.train.iter_factory.batches.type = sorted(CATEGORY_BATCH_TYPES)[0]
+    builder = build_builder(
+        _length_combined(LengthDataset([1, 2])),
+        config,
+        collate_fn=None,
+        num_device=1,
+        epoch=0,
+    )
+    with pytest.raises(ValueError, match="category batch type"):
+        builder.build("train")

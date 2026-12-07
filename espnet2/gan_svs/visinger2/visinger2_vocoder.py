@@ -7,6 +7,7 @@ This code is based on https://github.com/zhangyongmao/VISinger2
 
 """
 
+import copy
 import logging
 import math
 from typing import Any, Dict, List, Optional
@@ -672,6 +673,7 @@ class VISinger2Discriminator(torch.nn.Module):
                                                      multi-frequency discriminator.
             use_spectral_norm (bool): Whether to use spectral normalization or not.
         """
+        multi_freq_disc_params = copy.deepcopy(multi_freq_disc_params)
         super().__init__()
 
         # Multi-scale discriminator related

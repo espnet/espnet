@@ -10,12 +10,13 @@ from typing import Any
 
 import numpy as np
 import soundfile as sf
-from torch.utils.data import Dataset as TorchDataset
 
 from egs3.librispeech_100.esp2_asr.dataset.builder import (
-    LibriSpeech100Builder,
+    missing_required_splits,
     resolve_source_root,
 )
+from espnet3.components.data.base_dataset import BaseDataset
+from espnet3.contract import Field
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")
@@ -72,7 +73,7 @@ def _scan_split(split_dir: Path) -> list[LibriSpeechExample]:
     return sorted(examples, key=lambda example: example.utt_id)
 
 
-class LibriSpeech100Dataset(TorchDataset):
+class LibriSpeech100Dataset(BaseDataset):
     """Torch dataset that reads LibriSpeech from the original directory layout.
 
     Args:
@@ -83,16 +84,18 @@ class LibriSpeech100Dataset(TorchDataset):
 
     Raises:
         ValueError: If ``split`` is unknown.
-        FileNotFoundError: If the resolved source root or split directory does
-            not exist.
+        FileNotFoundError: If the source root, a required split, or ``split``
+            does not exist. Run the ``create_dataset`` stage to download it.
         RuntimeError: If no transcript/audio pairs are found for the split.
 
     Examples:
         >>> dataset = LibriSpeech100Dataset(split="train-clean-100")
         >>> sample = dataset[0]
         >>> sorted(sample.keys())
-        ['speech', 'text', 'utt_id']
+        ['speech', 'text']
     """
+
+    fields = (Field("speech", "audio"), Field("text", "text"))
 
     def __init__(
         self,
@@ -111,17 +114,17 @@ class LibriSpeech100Dataset(TorchDataset):
             else Path(__file__).resolve().parents[1]
         )
 
-        builder = LibriSpeech100Builder()
-        if not builder.is_source_prepared(
-            recipe_dir=recipe_root,
-            source_dir=source_dir,
-        ):
-            builder.prepare_source(recipe_dir=recipe_root, source_dir=source_dir)
-
         self.librispeech_root = resolve_source_root(
             recipe_root,
             source_dir=source_dir,
         )
+        missing = missing_required_splits(self.librispeech_root)
+        if missing:
+            raise FileNotFoundError(
+                f"LibriSpeech source at {self.librispeech_root} is missing split "
+                f"directories: {', '.join(missing)}. Run the create_dataset stage "
+                "first."
+            )
         split_dir = self.librispeech_root / self.split
         if not split_dir.is_dir():
             raise FileNotFoundError(f"Split directory not found: {split_dir}")
