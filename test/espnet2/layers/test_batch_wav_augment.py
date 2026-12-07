@@ -1822,6 +1822,8 @@ def test_clipping_is_applied_before_lowpass():
         ("-0.1_0.1", "0.9_1.0", "clipping_min_quantile_range"),
         ("0.0_0.1", "0.9_1.1", "clipping_max_quantile_range"),
         ("0.0_0.5", "0.5_1.0", "clipping_min_quantile_range"),
+        ("0.2_0.1", "0.9_1.0", "clipping_min_quantile_range"),
+        ("0.0_0.1", "0.9_0.95_1.0", "clipping_max_quantile_range"),
     ],
 )
 def test_invalid_clipping_options_raise_only_when_used(minimum, maximum, option):
@@ -1860,6 +1862,17 @@ def test_clip_supports_more_than_2_to_24_elements():
     # row 0: the 0.9 quantile is 0, so the one non-zero sample is clipped to 0;
     # row 1: the 1.0 quantile is the sample itself, so nothing changes
     assert out[0, -1] == 0 and torch.equal(out[1], speech[1])
+
+
+@pytest.mark.skipif("mps" not in _accelerators, reason="needs MPS")
+@pytest.mark.parametrize("width", [2**24 + 2, 2**24 + 4])
+def test_clip_preserves_exact_quantile_endpoints_on_long_mps_rows(width):
+    speech = torch.zeros(1, width, device="mps")
+    speech[0, 0] = -0.5
+    speech[0, -1] = 0.5
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    out = clipping()._clip(speech, valid, torch.tensor([0.0]), torch.tensor([1.0]))
+    torch.testing.assert_close(out, speech, rtol=0, atol=0)
 
 
 @pytest.mark.skipif(not _accelerators, reason="needs a CUDA or MPS device")

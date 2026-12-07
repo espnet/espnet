@@ -338,13 +338,13 @@ class BatchWavAugment(torch.nn.Module):
             )
         self.lowpass_transition_hz = float(lowpass_transition_hz)
         self.clipping_apply_prob = clipping_apply_prob
-        min_low, min_high = _db_range(
-            "clipping_min_quantile_range", clipping_min_quantile_range
-        )
-        max_low, max_high = _db_range(
-            "clipping_max_quantile_range", clipping_max_quantile_range
-        )
         if clipping_apply_prob > 0:
+            min_low, min_high = _db_range(
+                "clipping_min_quantile_range", clipping_min_quantile_range
+            )
+            max_low, max_high = _db_range(
+                "clipping_max_quantile_range", clipping_max_quantile_range
+            )
             if not 0 <= min_low <= min_high <= 1:
                 raise ValueError(
                     "clipping_min_quantile_range must lie in [0, 1]: "
@@ -362,6 +362,9 @@ class BatchWavAugment(torch.nn.Module):
                     f"{clipping_min_quantile_range}, "
                     f"{clipping_max_quantile_range}"
                 )
+        else:
+            min_low, min_high = 0.0, 0.1
+            max_low, max_high = 0.9, 1.0
         self.clipping_min_quantile_low = min_low
         self.clipping_min_quantile_high = min_high
         self.clipping_max_quantile_low = max_low
@@ -1081,13 +1084,17 @@ class BatchWavAugment(torch.nn.Module):
         ordered = window.masked_fill(~window_valid, float("inf")).sort(1).values
         # float64 as np.quantile, except on MPS, which has no float64
         dtype = torch.float32 if x.device.type == "mps" else torch.float64
-        last = (count - 1).clamp(min=0).to(dtype)
+        last = (count - 1).clamp(min=0)
 
         def quantile(q):
-            position = q.to(x.device, dtype=dtype) * last
+            q = q.to(x.device, dtype=dtype)
+            position = q * last
             below = position.floor().long()
-            above = position.ceil().long()
             fraction = position - below
+            above = position.ceil().long()
+            # Float32 positions can round the last index on long MPS rows.
+            below = torch.where(q == 1, last, below.minimum(last))
+            above = torch.where(q == 1, last, above.minimum(last))
             lower = ordered.gather(1, below[:, None]).squeeze(1).to(dtype)
             upper = ordered.gather(1, above[:, None]).squeeze(1).to(dtype)
             has_samples = count > 0
