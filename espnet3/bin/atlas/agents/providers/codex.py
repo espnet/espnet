@@ -148,9 +148,7 @@ class CodexProvider(Provider):
 
     def build_env(self, recipe_dir: Path) -> dict[str, str]:
         """Give Codex a private user-cache home while retaining user credentials."""
-        cache_root = Path(
-            os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")
-        )
+        cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
         recipe_hash = hashlib.sha256(
             str(recipe_dir.resolve()).encode("utf-8")
         ).hexdigest()[:16]

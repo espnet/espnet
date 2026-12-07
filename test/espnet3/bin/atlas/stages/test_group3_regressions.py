@@ -84,9 +84,7 @@ def test_split_patch_normalizes_bracket_notation():
 
 
 def test_architecture_search_graph_routes_exhausted_tests_to_reflect():
-    graph = load_graph(
-        REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml"
-    )
+    graph = load_graph(REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml")
     assert graph.route("run_tests", "max_retries_exceeded") == "reflect"
     assert graph.route("propose_trial", "duplicate") == "propose_trial"
 
@@ -175,9 +173,7 @@ def test_propose_trial_allows_distinct_architecture_proposals_and_valid_graph_no
         )
     )
 
-    graph = load_graph(
-        REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml"
-    )
+    graph = load_graph(REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml")
     config = OmegaConf.create(
         {
             "atlas": {

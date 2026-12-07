@@ -373,8 +373,7 @@ class DebugTrialStage(BaseStage):
                 if any(key.startswith("dataset.preprocessor.") for key in patch):
                     invalidated.add("collect_stats")
                 if any(
-                    key == "tokenizer" or key.startswith("tokenizer.")
-                    for key in patch
+                    key == "tokenizer" or key.startswith("tokenizer.") for key in patch
                 ):
                     invalidated.update({"train_tokenizer", "collect_stats"})
                 stale_ckpt = artifact_dir / "exp" / "last.ckpt"

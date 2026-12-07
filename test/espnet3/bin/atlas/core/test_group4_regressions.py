@@ -191,9 +191,7 @@ def test_parallel_slot_accounting_counts_all_active_trial_jobs(tmp_path, monkeyp
 
 def test_architecture_search_graph_does_not_override_partition_or_account():
     """#19: Packaged graph must not clobber user partition/account with placeholders."""
-    graph = load_graph(
-        REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml"
-    )
+    graph = load_graph(REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml")
     res = graph.nodes["run_trial"].resources
     assert res is not None
     assert "partition" not in res.extra

@@ -214,8 +214,7 @@ def split_patch_by_search_space(patch: dict, search_space) -> tuple[dict, list[s
         for p in (getattr(search_space, "allowed_keys", []) or [])
     ]
     denied = [
-        normalize_patch_key(p)
-        for p in (getattr(search_space, "denied_keys", []) or [])
+        normalize_patch_key(p) for p in (getattr(search_space, "denied_keys", []) or [])
     ]
     kept: dict = {}
     removed: list[str] = []

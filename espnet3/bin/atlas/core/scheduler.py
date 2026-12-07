@@ -538,9 +538,7 @@ class AtlasGraphRuntime:
         if len(trials) >= int(getattr(budget, "max_trials", 0) or 0) > 0:
             return True
         failures = sum(
-            1
-            for trial in trials
-            if trial.status in {"failed", "timeout", "cancelled"}
+            1 for trial in trials if trial.status in {"failed", "timeout", "cancelled"}
         )
         if failures >= int(getattr(budget, "max_failures", 0) or 0) > 0:
             return True
@@ -1266,9 +1264,7 @@ class AtlasGraphRuntime:
         # child without ending the job, which then carries on as the controller.
         (trial_dir / "EARLY_STOP_REQUESTED").write_text(reason, encoding="utf-8")
 
-    def _maybe_check_keypoints(
-        self, trial_id: str, is_still_running=None
-    ) -> None:
+    def _maybe_check_keypoints(self, trial_id: str, is_still_running=None) -> None:
         """Ask the agent at configured epoch, iteration, or elapsed-time keypoints."""
         # Respect config flag
         early_stop_cfg = getattr(self.config.atlas, "early_stopping", None)
