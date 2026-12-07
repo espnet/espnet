@@ -142,6 +142,17 @@ python run.py --stages infer --training_config conf/training_omniio.yaml \
 `remove_long_short` is skipped: there is no per-clip file to measure, and every
 clip is exactly 5.00 s.
 
+### Packing the model
+
+BEATs takes its architecture from the `cfg` stored in `BEATs_iter3.pt`; without
+the checkpoint it falls back to a default that is a different network (no
+relative position embedding, no `deep_norm`). Only that architecture is needed
+at inference, since the fine-tuned weights replace the pretrained ones.
+`run.py` therefore uses `src/system.py`, whose `pack_model` copies the
+checkpoint's `cfg` into the packed `config.yaml` as `beats_config` and clears
+`beats_ckpt_path`. The packer still needs `BEATs_iter3.pt` (the path the run
+trained with); whoever loads the packed model does not.
+
 ## Results
 
 ### BEATs and linear head
