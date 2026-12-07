@@ -12,6 +12,7 @@ from espnet3.parallel.parallel import (
     _DASK_AVAILABLE,
     DictReturnWorkerPlugin,
     build_client,
+    build_local_gpu_cluster,
     get_client,
     get_parallel_config,
     set_parallel,
@@ -305,3 +306,135 @@ def test_worker_plugin_setup_not_reinvoked_across_threads():
     assert sorted(results) == [10, 11, 12, 13]
     assert setup_calls == 1
     assert max_active == 1
+
+
+def test_build_local_gpu_cluster_defaults_to_one_thread_per_worker():
+    """LocalCUDACluster defaults to one thread per worker unless overridden."""
+    captured = []
+
+    def fake_cuda_cluster(**kwargs):
+        captured.append(kwargs)
+        return ("cluster", kwargs)
+
+    def fake_client(cluster):
+        return ("client", cluster)
+
+    with (
+        patch("espnet3.parallel.parallel.torch.cuda.device_count", return_value=2),
+        patch(
+            "espnet3.parallel.parallel.LocalCUDACluster", side_effect=fake_cuda_cluster
+        ),
+        patch("espnet3.parallel.parallel.Client", side_effect=fake_client),
+    ):
+        default_opts = {}
+        client = build_local_gpu_cluster(2, default_opts)
+        assert client == (
+            "client",
+            ("cluster", {"n_workers": 2, "threads_per_worker": 1}),
+        )
+        assert default_opts == {}
+
+        client_none = build_local_gpu_cluster(2, None)
+        assert client_none == (
+            "client",
+            ("cluster", {"n_workers": 2, "threads_per_worker": 1}),
+        )
+
+        explicit_opts = {"threads_per_worker": 3, "rmm_pool_size": "1GB"}
+        client_explicit = build_local_gpu_cluster(2, explicit_opts)
+        assert client_explicit == (
+            "client",
+            (
+                "cluster",
+                {
+                    "n_workers": 2,
+                    "threads_per_worker": 3,
+                    "rmm_pool_size": "1GB",
+                },
+            ),
+        )
+        assert explicit_opts == {"threads_per_worker": 3, "rmm_pool_size": "1GB"}
+
+    assert len(captured) == 3
+
+
+def test_wrap_func_with_worker_env_lazy_plugin_init_and_validation():
+    """Unresolved plugin in worker.plugins is lazily initialized once and validated."""
+    setup_calls = 0
+
+    def setup_fn():
+        nonlocal setup_calls
+        setup_calls += 1
+        time.sleep(0.02)
+        return {"bias": 7}
+
+    class _DummyWorker:
+        def __init__(self, plugin):
+            self.plugins = {"env": plugin}
+            self.id = "worker-lazy"
+
+    worker = _DummyWorker(DictReturnWorkerPlugin(setup_fn=setup_fn))
+    wrapped = wrap_func_with_worker_env(_add_bias)
+    results = []
+    errors = []
+
+    def run(i):
+        try:
+            results.append(wrapped(i))
+        except Exception as exc:
+            errors.append(exc)
+
+    with patch("distributed.worker.get_worker", return_value=worker):
+        threads = [threading.Thread(target=run, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    assert not errors
+    assert sorted(results) == [7, 8, 9, 10]
+    assert setup_calls == 1
+    assert worker.plugins["env"] == {"bias": 7}
+
+    bad_worker = _DummyWorker(DictReturnWorkerPlugin(setup_fn=lambda: "not-a-dict"))
+    with patch("distributed.worker.get_worker", return_value=bad_worker):
+        with pytest.raises(ValueError, match="setup_fn must return a dict"):
+            wrapped(1)
+
+
+def test_wrap_func_with_worker_env_kwargs_conflict_and_reentrancy():
+    """In-process wrapper handles **kwargs, conflicts, filtering, and reentrancy."""
+
+    class _DummyWorker:
+        def __init__(self):
+            self.plugins = {"env": {"bias": 4, "scale": 2}}
+            self.id = "worker-env"
+
+    worker = _DummyWorker()
+
+    def var_kw_task(x, **kwargs):
+        return (x + kwargs["bias"]) * kwargs["scale"] + kwargs["offset"]
+
+    def fixed_sig_task(x, bias, extra=0):
+        return x + bias + extra
+
+    inner = wrap_func_with_worker_env(fixed_sig_task)
+
+    def nested_task(x, scale):
+        return inner(x) * scale
+
+    wrapped_var_kw = wrap_func_with_worker_env(var_kw_task)
+    wrapped_fixed = wrap_func_with_worker_env(fixed_sig_task)
+    wrapped_nested = wrap_func_with_worker_env(nested_task)
+
+    with patch("distributed.worker.get_worker", return_value=worker):
+        assert wrapped_var_kw(3, offset=1) == 15
+        assert wrapped_fixed(3, extra=5) == 12
+        # Nested wrapped call re-acquires the same worker's RLock without deadlocking.
+        assert wrapped_nested(3) == 14
+
+        with pytest.raises(ValueError, match="Argument conflict"):
+            wrapped_var_kw(3, bias=9, offset=1)
+
+        with pytest.raises(ValueError, match="Argument conflict"):
+            wrapped_fixed(3, bias=9)
