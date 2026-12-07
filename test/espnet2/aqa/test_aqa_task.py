@@ -1,6 +1,5 @@
 import importlib
 import json
-from test.espnet2.aqa.test_metric_tokenizer import token_info
 
 import pytest
 import torch
@@ -10,6 +9,7 @@ from espnet2.tasks.aqa import AqaTask
 from espnet2.torch_utils.initialize import INITIALIZATIONS
 from espnet2.train.collate_fn import UniversaCollateFn
 from espnet2.train.preprocessor import UniversaProcessor
+from test.espnet2.aqa.test_metric_tokenizer import token_info
 
 
 def task_args(tmp_path, *options):

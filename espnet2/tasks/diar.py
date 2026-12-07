@@ -30,7 +30,7 @@ from espnet2.layers.utterance_mvn import UtteranceMVN
 from espnet2.tasks.abs_task import AbsTask
 from espnet2.torch_utils.initialize import initialize
 from espnet2.train.class_choices import ClassChoices
-from espnet2.train.collate_fn import CommonCollateFn
+from espnet2.train.collate_fn import CommonCollateFn, DiarCollateFn
 from espnet2.train.preprocessor import CommonPreprocessor
 from espnet2.train.trainer import Trainer
 from espnet2.utils.get_default_kwargs import get_default_kwargs
@@ -50,7 +50,11 @@ frontend_choices = ClassChoices(
 )
 wav_augment_choices = ClassChoices(
     name="wav_augment",
-    classes=dict(batch_wav=BatchWavAugment),
+    # batch_noise is the name before BatchWavAugment also added reverberation
+    # (f52ae6e). Models trained then, such as espnet/frontia_vad_v1_offline,
+    # store it in their config.yaml, which must keep loading; it builds a
+    # BatchWavAugment with the same noise arguments.
+    classes=dict(batch_wav=BatchWavAugment, batch_noise=BatchWavAugment),
     type_check=torch.nn.Module,
     default=None,
     optional=True,
@@ -219,6 +223,11 @@ class DiarizationTask(AbsTask):
         Tuple[List[str], Dict[str, torch.Tensor]],
     ]:
         # NOTE(kamo): int value = 0 is reserved by CTC-blank symbol
+        if getattr(args, "num_spk", None) and getattr(args, "attractor", None) is None:
+            # fixed num_spk outputs: recordings with fewer speakers (or none, e.g.
+            # non-speech for VAD) get zero label columns. Not with an attractor,
+            # whose loss counts the speakers from the label width.
+            return DiarCollateFn(args.num_spk, float_pad_value=0.0, int_pad_value=-1)
         return CommonCollateFn(float_pad_value=0.0, int_pad_value=-1)
 
     @classmethod

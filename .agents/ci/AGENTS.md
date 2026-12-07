@@ -8,7 +8,7 @@ and remove generated `exp/` and `data/` directories in their fixture recipes.
 
 | Script | Coverage |
 |---|---|
-| `test_python_espnet3.sh` | flake8 wrapper, repository pycodestyle, timed pytest over test/espnet3, test/ci, and test/splet, coverage |
+| `test_python_espnet3.sh` | Repository ruff lint, timed pytest over test/espnet3, test/ci, and test/splet, coverage |
 | `test_integration_espnet3.sh` | Main ESPnet3 integration flow for Systems and recipes, including serial/parallel checks |
 | `check_espnet3_parallel_workers.py` | Compares serial and parallel inference/statistics artifacts |
 | `test_integration_espnet3_publication.sh` | Training through model packing, optional upload, external bundle loading, demo packing/UI checks |
@@ -16,7 +16,7 @@ and remove generated `exp/` and `data/` directories in their fixture recipes.
 | `test_demo_ui.py` | Playwright checks for the packed Gradio demo |
 | `check_inference_imports.py` | Inference import dependency checks |
 | `test_import_all.py` | Repository module import smoke test |
-| `test_flake8.sh` | Legacy lint plus strict docstring lint for the supplied package |
+| `test_ruff.sh` | Repository ruff lint at the version in `.pre-commit-config.yaml` |
 
 CI helper tests live in `test/ci/`; framework tests mirror `espnet3/` in
 `test/espnet3/`. See the workflows under `.github/workflows/` for dependency
@@ -37,10 +37,11 @@ execution checks can take substantially longer; when a change does not touch
 them when that package or a caller's parallel execution behavior changes.
 
 That full suite is the CI reference; use the relevant subset during development.
-Verify formatting with black/isort check mode, run pycodestyle, and use
-`bash ci/test_flake8.sh espnet3` with flake8-docstrings and hacking installed.
-The unit script runs pycodestyle with its repository exclusions and flake8-docstrings
-over `splet/`; it also runs `test/splet/` in the pytest command above. Do not
+Verify formatting with black/isort check mode and lint with `bash ci/test_ruff.sh`,
+which runs ruff over the repository at the version `.pre-commit-config.yaml` pins
+(rules in `[tool.ruff]` in `pyproject.toml`, including the docstring rules for
+`espnet3/` and `splet/`). The unit script runs the same lint; it also runs
+`test/splet/` in the pytest command above. Do not
 describe a narrowed local invocation as the full CI check.
 
 ## Integration behavior
