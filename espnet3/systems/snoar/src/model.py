@@ -53,7 +53,6 @@ from espnet3.systems.snoar.src.readout import (
     read_teacher,
 )
 from espnet3.systems.snoar.src.seed import load_seed
-from espnet3.utils.untrusted_targets import checked_instantiate
 
 logger = logging.getLogger(__name__)
 
@@ -482,6 +481,7 @@ def build_model(config) -> SNOARModel:
         >>> model = build_model(OmegaConf.load("conf/training_dnf.yaml"))
         ... # doctest: +SKIP
     """
+    from hydra.utils import instantiate
     from omegaconf import OmegaConf
 
     model_config = OmegaConf.create(OmegaConf.select(OmegaConf.create(config), "model"))
@@ -489,9 +489,7 @@ def build_model(config) -> SNOARModel:
         raise ValueError("training config has no `model` section")
     model_config.pop("freeze_param", None)
     model_config.setdefault("_target_", f"{SNOARModel.__module__}.SNOARModel")
-    return checked_instantiate(
-        model_config, source="The `model` block of the training config"
-    )
+    return instantiate(model_config)
 
 
 def load_trained_model(config, checkpoint: str | Path) -> SNOARModel:

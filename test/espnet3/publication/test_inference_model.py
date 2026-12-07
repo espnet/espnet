@@ -9,7 +9,6 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import yaml
-from hydra.errors import InstantiationException
 
 from espnet3.contract.kinds.audio import Audio
 from espnet3.publication import InferenceModel
@@ -1033,33 +1032,42 @@ def test_from_packed_does_not_unpickle_bundle_file_in_constructor_kwarg(
     assert not probe.exists()
 
 
-def test_from_packed_checks_targets_in_bundled_training_config(tmp_path):
-    """A listed backend that builds from a bundled config is checked too.
+@pytest.mark.parametrize(
+    "model_target",
+    [
+        # Each one rebuilds its model from further configs in the bundle.
+        "espnet3.systems.f5tts.src.inference.F5TTSInference",
+        "espnet3.systems.lace.src.inference.inference.LACEAudioCoding",
+        "espnet3.systems.snoar.inference.SNOAREnhancer",
+    ],
+)
+def test_from_packed_refuses_espnet3_system_backend(
+    tmp_path, mock_build_model, model_target
+):
+    """ESPnet3 system backends load only with trust_user_code=True."""
+    bundle_root = _make_pack_dir(tmp_path, model_target=model_target)
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert InferenceModel.from_packed(bundle_root, trust_user_code=True) is not None
 
-    ``F5TTSInference`` instantiates the ``model`` block of the training config
-    it is given. That file comes from the bundle, so its targets are checked
-    while the untrusted bundle loads.
-    """
-    probe = tmp_path / "target_ran"
-    bundle_root = _make_pack_dir(
-        tmp_path, model_target="espnet3.systems.f5tts.src.inference.F5TTSInference"
+
+def test_from_packed_drops_dataset_block_without_trust(tmp_path, monkeypatch):
+    """The dataset block is never built, so its targets are removed, not run."""
+    seen = []
+    monkeypatch.setattr(
+        InferenceProvider,
+        "build_model",
+        staticmethod(lambda config: seen.append(config) or (lambda speech: speech)),
     )
-    (bundle_root / "conf" / "train.yaml").write_text(
-        yaml.safe_dump({"model": {"_target_": "os.makedirs", "name": str(probe)}})
-    )
+    bundle_root = _make_pack_dir(tmp_path)
     config_path = bundle_root / "conf" / "inference.yaml"
     config = yaml.safe_load(config_path.read_text())
-    config["model"] = {
-        "_target_": "espnet3.systems.f5tts.src.inference.F5TTSInference",
-        "train_config": "conf/train.yaml",
-        "checkpoint_path": "missing.ckpt",
-    }
+    config["dataset"] = {"_target_": "os.makedirs", "name": str(tmp_path / "ran")}
     config_path.write_text(yaml.safe_dump(config))
 
-    # Hydra wraps errors raised inside a target's constructor.
-    with pytest.raises(InstantiationException, match="may not build: os.makedirs"):
-        InferenceModel.from_packed(bundle_root, trust_user_code=False)
-    assert not probe.exists()
+    InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert "dataset" not in seen[0]
+    assert not (tmp_path / "ran").exists()
 
 
 def test_from_packed_allows_disallowed_target_with_trust(tmp_path, mock_build_model):

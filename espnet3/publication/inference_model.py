@@ -32,7 +32,10 @@ from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.inference_runner import InferenceRunner, _load_output_fn
 from espnet3.utils.config_utils import load_config_with_defaults
 from espnet3.utils.logging_utils import configure_logging
-from espnet3.utils.untrusted_targets import check_targets, untrusted_load
+from espnet3.utils.untrusted_targets import (
+    UNUSED_BY_INFERENCE_MODEL,
+    check_targets,
+)
 
 logger = configure_logging()
 
@@ -135,7 +138,15 @@ def _uses_bundled_code(
 
 
 def _validate_untrusted_config(config: DictConfig, bundled_modules: set[str]) -> None:
-    """Reject inference configurations that require trusting executable code."""
+    """Reject inference configurations that require trusting executable code.
+
+    Keys in ``UNUSED_BY_INFERENCE_MODEL`` (the ``dataset`` block) are not
+    checked: :meth:`InferenceModel.from_packed` removes them from an
+    untrusted config before building it.
+    """
+    config = OmegaConf.masked_copy(
+        config, [key for key in config if key not in UNUSED_BY_INFERENCE_MODEL]
+    )
     contract = getattr(config, "contract", None)
     if contract and contract.get("imports", []):
         raise ValueError("contract.imports requires trust_user_code=True")
@@ -270,9 +281,10 @@ class InferenceModel:
         objects resolve against the newly trusted code.
 
         With ``trust_user_code=False`` the bundle may build only the classes in
-        :data:`espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`. This
-        holds for the inference config and for configs those classes read from
-        the bundle while it loads.
+        :data:`espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`: the
+        ESPnet2 inference backends and the shared provider and runners. Bundles
+        of ESPnet3 system backends need ``trust_user_code=True``. The
+        ``dataset`` block is removed, since this class never builds it.
 
         Args:
             pack_dir: Path to the output directory created by
@@ -373,6 +385,8 @@ class InferenceModel:
             list(contract_config.get("imports", [])) if contract_config else []
         )
         if not trust_user_code:
+            for key in UNUSED_BY_INFERENCE_MODEL:
+                inference_config.pop(key, None)
             _validate_untrusted_config(inference_config, bundled_modules)
 
         if _uses_bundled_code(inference_config, bundled_modules) or contract_imports:
@@ -397,10 +411,7 @@ class InferenceModel:
             else:
                 OmegaConf.update(inference_config, "device", device, force_add=True)
 
-        if trust_user_code:
-            return cls(inference_config)
-        with untrusted_load():
-            return cls(inference_config)
+        return cls(inference_config)
 
     @classmethod
     def from_pretrained(

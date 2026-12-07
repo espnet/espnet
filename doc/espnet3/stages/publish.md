@@ -135,14 +135,15 @@ output validation). It then calls the same optional recipe `output_fn` used duri
 bundle root is then added to `sys.path`.
 
 With the default `trust_user_code=False`, a bundle may build only the classes
-listed in `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`, both in
-`inference.yaml` and in configs those classes read from the bundle (such as the
-training config `F5TTSInference` rebuilds its model from). Hydra calls every
-`_target_` with arguments the bundle chooses, so a class is listed only after
-its constructor has been checked not to unpickle files or import names taken
-from its arguments. A bundle that needs another class loads only with
-`trust_user_code=True`. When you add an inference backend to ESPnet, add it to
-that list in the same PR.
+listed in `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`: the
+ESPnet2 inference backends in `espnet2.bin` (ASR, transducer ASR, S2T,
+classification, codec), `InferenceProvider`, and the runners that format their
+outputs. Hydra calls every `_target_` with arguments the bundle chooses, and
+ESPnet3 system backends such as F5-TTS, LACE and SNOAR rebuild their models
+from further bundled configs, so their bundles load only with
+`trust_user_code=True`. `pack_model` writes that flag into the README usage
+example of such a bundle. The `dataset` block of `inference.yaml` is removed
+before an untrusted bundle is built, since `InferenceModel` never uses it.
 
 ## 5. `upload_model`
 

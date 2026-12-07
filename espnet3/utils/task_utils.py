@@ -6,14 +6,13 @@ from argparse import Namespace
 from pathlib import Path
 from typing import Dict, Union
 
-from hydra.utils import instantiate
+from hydra.utils import get_class, instantiate
 from omegaconf import DictConfig, OmegaConf
 from typeguard import typechecked
 
 from espnet2.train.abs_espnet_model import AbsESPnetModel
 from espnet2.train.preprocessor import AbsPreprocessor
 from espnet2.utils.yaml_no_alias_safe_dump import yaml_no_alias_safe_dump
-from espnet3.utils.untrusted_targets import UntrustedTargetError, checked_task_class
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +32,7 @@ def _is_abs_preprocessor_config(preprocess_config) -> bool:
 def get_task_class(task_path: str):
     """Get the ESPnet-2 Task class from the given task path."""
     try:
-        ez_task = checked_task_class(task_path)
-    except UntrustedTargetError:
-        raise
+        ez_task = get_class(task_path)
     except Exception as e:
         raise RuntimeError(f"Failed to get task class from {task_path}: {e}")
     return ez_task

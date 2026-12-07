@@ -83,7 +83,7 @@ During training a rate is sampled per forward pass in `[min_rate, max_rate]`; va
 
 The bundle `pack_model` writes carries `lace_model.yaml` and the fine-tuned checkpoint; the pretrained codec it names by Hugging Face id is downloaded again when the bundle is loaded.
 For a model fine-tuned from `model.pretrained_model_dir`, `lace_model.yaml` holds the architecture of that codec (`codec`, `codec_conf` and `task`) instead of the directory, so its bundle loads without the directory and downloads nothing.
-Nothing in the bundle imports recipe code: the packed `conf/inference.yaml` names only installed classes and declares its contract inline, so the bundle loads with `trust_user_code=False`.
+Nothing in the bundle imports recipe code: the packed `conf/inference.yaml` names only installed classes and declares its contract inline. `LACEAudioCoding` rebuilds the codec from configs in the bundle, so the bundle loads only with `trust_user_code=True`, like every ESPnet3 system backend (see `espnet3.utils.untrusted_targets`).
 The demo stages require `--training_config` because the demo config resolves `${exp_tag}` from it.
 `conf/demo.yaml` points the demo at `${upload_demo.hf_repo}`, so `upload_model` has to publish to that repo before the Space can load a model.
 
