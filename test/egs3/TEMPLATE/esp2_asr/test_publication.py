@@ -117,9 +117,7 @@ def test_measure_run_standalone_scores_ter_with_the_separately_trained_tokenizer
             ],
         }
     )
-    system2 = ASRSystem(
-        configs={"metrics": metrics_config}, stages_to_run=["measure"]
-    )
+    system2 = ASRSystem(configs={"metrics": metrics_config}, stages_to_run=["measure"])
     resolved_measure = system2.stage_configs["measure"]
     # The raw tokenizer section travelled in, unasked for by this process.
     assert resolved_measure.tokenizer.save_path == tokenizer_cfg.save_path
