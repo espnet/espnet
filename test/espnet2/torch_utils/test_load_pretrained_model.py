@@ -57,7 +57,11 @@ def test_load_pretrained_model_empty_exclude(tmp_path):
     torch.save(model_src.state_dict(), tmp_path / "model.pth")
 
     model_dst = Model()
-    load_pretrained_model(f"{tmp_path}/model.pth:layer1:layer1:", model_dst, "cpu")
+    load_pretrained_model(
+        f"{tmp_path}/model.pth:layer1:layer1:",
+        model_dst,
+        ignore_init_mismatch=False,
+    )
 
     np.testing.assert_array_equal(
         model_dst.layer1.weight.detach().numpy(),
