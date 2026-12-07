@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 
 from espnet3.systems.knnvc.src.matcher import (
-    compute_cosine_distances,
+    _compute_cosine_distances,
     match_features,
 )
 
@@ -32,15 +32,15 @@ def test_cosine_distances_match_reference():
     pool = torch.randn(9, 7)
     expected = 1 - F.cosine_similarity(source[:, None], pool[None], dim=-1)
     torch.testing.assert_close(
-        compute_cosine_distances(source, pool), expected, atol=1e-5, rtol=1e-5
+        _compute_cosine_distances(source, pool), expected, atol=1e-5, rtol=1e-5
     )
 
 
 def test_cosine_distances_validate_shapes():
     with pytest.raises(ValueError, match="2-D"):
-        compute_cosine_distances(torch.zeros(3), torch.zeros(2, 3))
+        _compute_cosine_distances(torch.zeros(3), torch.zeros(2, 3))
     with pytest.raises(ValueError, match="dims differ"):
-        compute_cosine_distances(torch.zeros(2, 3), torch.zeros(2, 4))
+        _compute_cosine_distances(torch.zeros(2, 3), torch.zeros(2, 4))
 
 
 def test_match_features_topk_one_returns_nearest():

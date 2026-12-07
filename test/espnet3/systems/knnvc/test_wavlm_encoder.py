@@ -1,11 +1,13 @@
 """Tests for the WavLM encoder wrapper."""
 
 import inspect
+import pickle
 from pathlib import Path
 
 import pytest
 import torch
 
+from espnet3.systems.knnvc.src.vendored_wavlm import parse_conv_feature_layers
 from espnet3.systems.knnvc.src.wavlm_encoder import WavLMEncoder
 
 # ===============================================================
@@ -73,3 +75,40 @@ def test_paper_layer_is_the_constructor_default():
     """
     params = inspect.signature(WavLMEncoder.__init__).parameters
     assert params["layer"].default == 6
+
+
+class _Unsafe:
+    """A pickled object that restricted loading must refuse."""
+
+
+def test_encoder_refuses_unsafe_checkpoint_by_default(tmp_path):
+    path = tmp_path / "unsafe.pt"
+    torch.save({"cfg": _Unsafe(), "model": {}}, path)
+
+    with pytest.raises(pickle.UnpicklingError, match="trust_pickle=True"):
+        WavLMEncoder(checkpoint=path)
+
+
+def test_parse_conv_feature_layers_matches_released_checkpoint():
+    spec = "[(512,10,5)] + [(512,3,2)] * 4 + [(512,2,2)] * 2"
+    layers = parse_conv_feature_layers(spec)
+    assert layers == eval(spec)  # noqa: S307 -- the literal above, as the old code
+    assert len(layers) == 7
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "__import__('os').system('true')",
+        "[(512,10,5)] * n",
+        "[(512,10,5)] * 100000",
+        "[(512,10,'5')]",
+        "[(512,10)]",
+        "[]",
+        "(512,10,5)",
+        "[(512,10,5)",
+    ],
+)
+def test_parse_conv_feature_layers_rejects_anything_else(spec):
+    with pytest.raises(ValueError, match="Invalid conv_feature_layers"):
+        parse_conv_feature_layers(spec)

@@ -154,3 +154,34 @@ def test_indices_are_grouped_by_pool(tmp_path, monkeypatch):
         # Every pool occupies one contiguous run of the index list.
         runs = [key for pos, key in enumerate(keys) if pos == 0 or key != keys[pos - 1]]
         assert len(runs) == len(set(runs)), f"pools are interleaved: {keys}"
+
+
+def test_prepare_features_resumes_with_same_settings(tmp_path):
+    KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
+    KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
+    assert (tmp_path / "features" / "shards" / "settings_fingerprint.json").is_file()
+
+
+@pytest.mark.parametrize(
+    "override", [{"topk": 3}, {"prematch": False}, {"encoder": {"layer": 7}}]
+)
+def test_prepare_features_refuses_stale_features(tmp_path, override):
+    """Changed settings must not silently reuse the shards of the old ones."""
+    KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
+    config = _training_config(tmp_path)
+    for key, value in override.items():
+        if key == "encoder":
+            config.prepare_features.encoder.update(value)
+        else:
+            config.prepare_features[key] = value
+    with pytest.raises(RuntimeError, match="different encoder, prematch, topk"):
+        KNNVCSystem(training_config=config).prepare_features()
+
+
+def test_prepare_features_adopts_shards_without_record(tmp_path, caplog):
+    """Shards from before the fingerprint existed keep resuming, with a warning."""
+    system = KNNVCSystem(training_config=_training_config(tmp_path))
+    system.prepare_features()
+    (tmp_path / "features" / "shards" / "settings_fingerprint.json").unlink()
+    system.prepare_features()
+    assert "before settings were recorded" in caplog.text

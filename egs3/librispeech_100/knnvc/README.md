@@ -56,8 +56,10 @@ environment variable to an existing LibriSpeech root (`train-clean-100` and
   fields (`exp_tag`/`exp_dir`) between configs.
 - `create_dataset` needs `train-clean-100` and `dev-clean`; `infer` alone only
   needs the split it converts, so the pretrained-checkpoint workflow above runs
-  with `dev-clean` only. Point `create_dataset.source_dir` at the corpus root
-  when it is neither under `download/` nor in `$LIBRISPEECH`.
+  with `dev-clean` only. When the corpus is not under `download/`, set
+  `LIBRISPEECH`: every stage (`create_dataset`, `prepare_features`, `train`)
+  looks it up the same way, whereas `create_dataset.source_dir` reaches only
+  the first.
 - `prepare_features` honours `parallel:` in the training config and can be
   resumed; finished shards are skipped. On one RTX A6000, `dev-clean`
   (5.4 h, 2703 utterances) takes about 8 minutes including prematching.
@@ -164,7 +166,7 @@ so loading it requires `trust_user_code=True`:
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_packed("exp/<tag>/model_pack")
+model = InferenceModel.from_packed("exp/<tag>/model_pack", trust_user_code=True)
 result = model({"speech": source_wav, "reference_speech": [ref_wav, ...]})
 converted = result["wav"]
 ```
@@ -194,7 +196,15 @@ best_model_criterion:
   - - valid/utmos
     - 3
     - max
+  - - valid/mel_loss   # keep: inference loads valid.mel_loss.ave_3best.pth
+    - 3
+    - min
 ```
+
+Each entry writes its own `valid.<monitor>.ave_3best.pth`. `conf/inference.yaml`
+loads `valid.mel_loss.ave_3best.pth`, so keep the mel-loss entry, or set
+`vocoder_checkpoint: ${exp_dir}/valid.utmos.ave_3best.pth` in the inference
+config to use the UTMOS average instead.
 
 Scoring the 2703 dev-clean utterances took about 45 seconds on one GPU in a
 2-epoch smoke test, on top of the validation itself, so validate every 50 to

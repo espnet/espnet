@@ -46,6 +46,9 @@ class WavLMEncoder(torch.nn.Module):
         layer: 1-based index of the transformer layer whose output is returned.
             ``6`` is the layer used throughout the kNN-VC paper.
         device: Device the model is moved to.
+        trust_pickle: Allow arbitrary pickled objects in the checkpoint. The
+            default reads it with ``weights_only=True``, which accepts the
+            official WavLM files; set it only for a legacy file you trust.
 
     Examples:
         >>> encoder = WavLMEncoder(checkpoint="WavLM-Large.pt", layer=6)
@@ -71,6 +74,7 @@ class WavLMEncoder(torch.nn.Module):
         checkpoint: str | Path,
         layer: int = 6,
         device: str | torch.device = "cpu",
+        trust_pickle: bool = False,
     ) -> None:
         """Load the WavLM checkpoint and freeze it."""
         super().__init__()
@@ -79,7 +83,9 @@ class WavLMEncoder(torch.nn.Module):
         self.layer = int(layer)
         target_device = torch.device(device)
 
-        state = load_state_dict_from_path_or_url(checkpoint, map_location="cpu")
+        state = load_state_dict_from_path_or_url(
+            checkpoint, map_location="cpu", trust_pickle=trust_pickle
+        )
         if not isinstance(state, dict) or "cfg" not in state or "model" not in state:
             raise ValueError(
                 "Expected a WavLM checkpoint dict with 'cfg' and 'model' entries, "

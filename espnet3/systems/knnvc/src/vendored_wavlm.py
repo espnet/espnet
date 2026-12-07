@@ -27,6 +27,7 @@ than these classes directly.
 # Vendored code: flake8 docstring rules are not enforced on it.
 # flake8: noqa
 
+import ast
 import logging
 import math
 import warnings
@@ -1012,6 +1013,65 @@ def compute_mask_indices(
     return mask
 
 
+def parse_conv_feature_layers(spec: str) -> List[Tuple[int, int, int]]:
+    """Parse a checkpoint's ``conv_feature_layers`` without executing it.
+
+    The released WavLM checkpoints store the specification as Python source,
+    e.g. ``"[(512,10,5)] + [(512,3,2)] * 4 + [(512,2,2)] * 2"``. The original
+    code ``eval``-ed it, which runs whatever a checkpoint puts there. This
+    accepts only lists of ``(dim, kernel, stride)`` integer triples combined
+    with ``+`` and ``* <int>``.
+
+    Args:
+        spec: The ``conv_feature_layers`` string from the checkpoint config.
+
+    Returns:
+        The ``(dim, kernel, stride)`` triples, in order.
+
+    Raises:
+        ValueError: If ``spec`` is not of that form.
+
+    Examples:
+        >>> parse_conv_feature_layers("[(512,10,5)] + [(512,3,2)] * 2")
+        [(512, 10, 5), (512, 3, 2), (512, 3, 2)]
+    """
+
+    def build(node: ast.AST) -> list:
+        if isinstance(node, ast.List):
+            return [triple(elt) for elt in node.elts]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return build(node.left) + build(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            count = node.right
+            if not (
+                isinstance(count, ast.Constant)
+                and type(count.value) is int
+                and 0 <= count.value <= 64
+            ):
+                raise ValueError("repeat count must be a small non-negative int")
+            return build(node.left) * count.value
+        raise ValueError(f"unsupported expression {type(node).__name__}")
+
+    def triple(node: ast.AST) -> Tuple[int, int, int]:
+        if (
+            isinstance(node, ast.Tuple)
+            and len(node.elts) == 3
+            and all(
+                isinstance(e, ast.Constant) and type(e.value) is int for e in node.elts
+            )
+        ):
+            return tuple(e.value for e in node.elts)
+        raise ValueError("each layer must be a (dim, kernel, stride) int tuple")
+
+    try:
+        layers = build(ast.parse(str(spec).strip(), mode="eval").body)
+    except (SyntaxError, ValueError) as err:
+        raise ValueError(f"Invalid conv_feature_layers {spec!r}: {err}") from err
+    if not layers:
+        raise ValueError(f"Invalid conv_feature_layers {spec!r}: no layers")
+    return layers
+
+
 class WavLMConfig:
     def __init__(self, cfg=None):
         self.extractor_mode: str = (
@@ -1124,7 +1184,7 @@ class WavLM(nn.Module):
         logger.info(f"WavLM Config: {cfg.__dict__}")
 
         self.cfg = cfg
-        feature_enc_layers = eval(cfg.conv_feature_layers)
+        feature_enc_layers = parse_conv_feature_layers(cfg.conv_feature_layers)
         self.embed = feature_enc_layers[-1][0]
 
         self.feature_extractor = ConvFeatureExtractionModel(

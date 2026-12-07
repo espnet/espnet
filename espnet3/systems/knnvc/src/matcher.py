@@ -12,7 +12,7 @@ from __future__ import annotations
 import torch
 
 
-def compute_cosine_distances(
+def _compute_cosine_distances(
     source_feats: torch.Tensor, matching_pool: torch.Tensor
 ) -> torch.Tensor:
     """Compute pairwise cosine distances between two feature sets.
@@ -34,7 +34,7 @@ def compute_cosine_distances(
     Examples:
         >>> source = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
         >>> pool = torch.tensor([[1.0, 0.0], [-1.0, 0.0]])
-        >>> compute_cosine_distances(source, pool)
+        >>> _compute_cosine_distances(source, pool)
         tensor([[0., 2.],
                 [1., 1.]])
 
@@ -109,7 +109,7 @@ def match_features(
     matching_set = matching_set.to(device, dtype=query_seq.dtype)
     synth_set = synth_set.to(device, dtype=query_seq.dtype)
 
-    dists = compute_cosine_distances(query_seq, matching_set)
+    dists = _compute_cosine_distances(query_seq, matching_set)
     k = min(int(topk), matching_set.size(0))
     best = dists.topk(k=k, dim=-1, largest=False)
     return synth_set[best.indices].mean(dim=1)

@@ -1,13 +1,14 @@
 """Tests for kNN-VC generator checkpoint conversion and loading."""
 
+import pickle
 import re
 
 import pytest
 import torch
 
 from espnet3.systems.knnvc.src.checkpoint import (
+    _is_knn_vc_generator_state_dict,
     convert_knn_vc_generator_state_dict,
-    is_knn_vc_generator_state_dict,
     load_generator_state_dict,
     load_state_dict_from_path_or_url,
 )
@@ -66,7 +67,7 @@ def generator():
 
 def test_convert_official_layout_round_trip(generator):
     official = _official_state_dict(generator)
-    assert is_knn_vc_generator_state_dict(official)
+    assert _is_knn_vc_generator_state_dict(official)
     assert any(k.startswith("lin_pre.") for k in official)
     assert any(k.startswith("conv_pre.weight_g") for k in official)
 
@@ -134,3 +135,24 @@ def test_load_state_dict_reads_local_file(tmp_path):
 def test_load_state_dict_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="Checkpoint not found"):
         load_state_dict_from_path_or_url(tmp_path / "absent.pt")
+
+
+class _Unsafe:
+    """A pickled object that restricted loading must refuse."""
+
+
+def test_load_state_dict_refuses_arbitrary_pickle(tmp_path):
+    path = tmp_path / "unsafe.pt"
+    torch.save({"cfg": _Unsafe()}, path)
+
+    with pytest.raises(pickle.UnpicklingError, match="trust_pickle=True"):
+        load_state_dict_from_path_or_url(path)
+
+
+def test_load_state_dict_trust_pickle_opts_in(tmp_path):
+    path = tmp_path / "unsafe.pt"
+    torch.save({"cfg": _Unsafe()}, path)
+
+    state = load_state_dict_from_path_or_url(path, trust_pickle=True)
+
+    assert isinstance(state["cfg"], _Unsafe)

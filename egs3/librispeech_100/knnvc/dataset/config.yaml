@@ -1,6 +1,9 @@
 builder:
   dataset_path: download
   source_env_var: LIBRISPEECH
+  # Only named in the error message; this recipe does not download the corpus.
+  # Each required split is <download_url>/<split>.tar.gz.
+  download_url: https://www.openslr.org/resources/12
   required_splits:
     - train-clean-100
     - dev-clean

@@ -27,7 +27,7 @@ def _load_builder_config() -> dict:
 _CFG = _load_builder_config()
 
 
-def resolve_librispeech_root(data_dir: str | Path) -> Path:
+def _resolve_librispeech_root(data_dir: str | Path) -> Path:
     """Resolve a path to the on-disk ``LibriSpeech`` root.
 
     Args:
@@ -52,7 +52,7 @@ def resolve_librispeech_root(data_dir: str | Path) -> Path:
     )
 
 
-def iter_source_candidates(
+def _iter_source_candidates(
     recipe_root: Path,
     source_dir: str | Path | None,
 ) -> Iterable[Path]:
@@ -80,24 +80,33 @@ def resolve_source_root(
         FileNotFoundError: If no candidate contains a LibriSpeech tree.
     """
     checked: list[str] = []
-    for candidate in iter_source_candidates(recipe_root, source_dir):
+    for candidate in _iter_source_candidates(recipe_root, source_dir):
         checked.append(str(candidate))
         try:
-            return resolve_librispeech_root(candidate)
+            return _resolve_librispeech_root(candidate)
         except FileNotFoundError:
             continue
 
-    env_var = str(_CFG["source_env_var"])
     raise FileNotFoundError(
         "LibriSpeech source not found. Checked these locations:\n"
         + "\n".join(f"  - {path}" for path in checked)
         + "\n"
-        + f"Place the corpus under <recipe_dir>/{_CFG['dataset_path']}/LibriSpeech "
-        + f"or set {env_var} to the dataset root."
+        + _download_hint()
     )
 
 
-def missing_required_splits(source_root: Path) -> list[str]:
+def _download_hint() -> str:
+    """Say where to download LibriSpeech and where the recipe looks for it."""
+    archives = ", ".join(f"{split}.tar.gz" for split in _CFG["required_splits"])
+    return (
+        f"Download {archives} from {_CFG['download_url']} and extract them "
+        f"under <recipe_dir>/{_CFG['dataset_path']}/ (giving "
+        f"{_CFG['dataset_path']}/LibriSpeech/<split>), or set "
+        f"{_CFG['source_env_var']} to an existing LibriSpeech root."
+    )
+
+
+def _missing_required_splits(source_root: Path) -> list[str]:
     """Return required split names that are missing from ``source_root``."""
     return [
         str(split)
@@ -125,7 +134,7 @@ class LibriSpeech100Builder(DatasetBuilder):
             source_root = resolve_source_root(recipe_root, source_dir=source_dir)
         except FileNotFoundError:
             return False
-        return not missing_required_splits(source_root)
+        return not _missing_required_splits(source_root)
 
     def prepare_source(
         self,
@@ -146,11 +155,13 @@ class LibriSpeech100Builder(DatasetBuilder):
         """
         recipe_root = Path(recipe_dir).resolve()
         source_root = resolve_source_root(recipe_root, source_dir=source_dir)
-        missing = missing_required_splits(source_root)
+        missing = _missing_required_splits(source_root)
         if missing:
             raise FileNotFoundError(
                 "LibriSpeech source is incomplete. Missing split directories: "
                 + ", ".join(missing)
+                + "\n"
+                + _download_hint()
             )
 
     def is_built(

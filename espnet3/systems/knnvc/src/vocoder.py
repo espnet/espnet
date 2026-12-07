@@ -62,7 +62,7 @@ DEFAULT_MEL_PARAMS: Dict[str, Any] = {
 }
 
 
-def apply_official_period_output_kernel(
+def _apply_official_period_output_kernel(
     discriminator: HiFiGANMultiScaleMultiPeriodDiscriminator,
 ) -> None:
     """Give the period discriminators kNN-VC's ``(3, 1)`` output convolution.
@@ -283,7 +283,7 @@ class KNNVCVocoderModel(torch.nn.Module):
         lambda_mel: Weight of the L1 log-mel loss.
         official_period_output_kernel: Rebuild the period discriminators'
             output convolution with the official ``(3, 1)`` kernel (see
-            :func:`apply_official_period_output_kernel`). Set to ``False`` for
+            :func:`_apply_official_period_output_kernel`). Set to ``False`` for
             the stock ``espnet2`` discriminator.
     """
 
@@ -304,7 +304,7 @@ class KNNVCVocoderModel(torch.nn.Module):
             **(dict(discriminator) if discriminator else {})
         )
         if official_period_output_kernel:
-            apply_official_period_output_kernel(self.discriminator)
+            _apply_official_period_output_kernel(self.discriminator)
         mel_params = dict(DEFAULT_MEL_PARAMS)
         if mel:
             mel_params.update(dict(mel))

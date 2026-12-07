@@ -237,3 +237,11 @@ def test_conversion_kind_pairs(tmp_path, librispeech):
         num_pairs=None,
     )
     assert len(everything) == _count("dev-clean")
+
+
+def test_missing_corpus_error_says_where_to_download(tmp_path):
+    with pytest.raises(FileNotFoundError) as err:
+        DatasetBuilder().prepare_source(recipe_dir=tmp_path, source_dir=tmp_path / "x")
+    message = str(err.value)
+    assert "https://www.openslr.org/resources/12" in message
+    assert "train-clean-100.tar.gz" in message and "LIBRISPEECH" in message

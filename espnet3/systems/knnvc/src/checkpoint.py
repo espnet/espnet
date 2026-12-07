@@ -12,6 +12,7 @@ checkpoints written by an ESPnet3 training run.
 
 from __future__ import annotations
 
+import pickle
 import re
 from pathlib import Path
 from typing import Any, Dict, Mapping
@@ -39,7 +40,9 @@ _GENERATOR_PREFIX = "generator."
 
 
 def load_state_dict_from_path_or_url(
-    checkpoint: str | Path, map_location: str | torch.device = "cpu"
+    checkpoint: str | Path,
+    map_location: str | torch.device = "cpu",
+    trust_pickle: bool = False,
 ) -> Dict[str, Any]:
     """Load a checkpoint from a local path or an ``http(s)://`` URL.
 
@@ -50,22 +53,41 @@ def load_state_dict_from_path_or_url(
     Args:
         checkpoint: Local file path or URL of a ``torch.save``-d object.
         map_location: Device passed to ``torch.load``.
+        trust_pickle: Allow arbitrary pickled objects in the file. Off by
+            default: the file is read with ``weights_only=True``, which accepts
+            tensors and plain containers (what the official WavLM and kNN-VC
+            files and ESPnet3 checkpoints hold) and refuses anything that could
+            execute code. Set it only for a file you trust.
 
     Returns:
         The deserialized object, typically a dict.
 
     Raises:
         FileNotFoundError: If ``checkpoint`` is a local path that does not exist.
+        pickle.UnpicklingError: If the file holds objects that restricted
+            loading refuses and ``trust_pickle`` is ``False``.
     """
     checkpoint = str(checkpoint)
-    if checkpoint.startswith(("http://", "https://")):
-        return torch.hub.load_state_dict_from_url(
-            checkpoint, map_location=map_location, progress=True
-        )
-    path = Path(checkpoint)
-    if not path.is_file():
-        raise FileNotFoundError(f"Checkpoint not found: {path}")
-    return torch.load(path, map_location=map_location, weights_only=False)
+    weights_only = not trust_pickle
+    if not checkpoint.startswith(("http://", "https://")):
+        path = Path(checkpoint)
+        if not path.is_file():
+            raise FileNotFoundError(f"Checkpoint not found: {path}")
+    try:
+        if checkpoint.startswith(("http://", "https://")):
+            return torch.hub.load_state_dict_from_url(
+                checkpoint,
+                map_location=map_location,
+                progress=True,
+                weights_only=weights_only,
+            )
+        return torch.load(path, map_location=map_location, weights_only=weights_only)
+    except pickle.UnpicklingError as err:
+        raise pickle.UnpicklingError(
+            f"{checkpoint} holds objects that restricted loading refuses. If "
+            "you trust the file, pass trust_pickle=True; otherwise do not load "
+            f"it. Original error: {err}"
+        ) from err
 
 
 def convert_knn_vc_generator_state_dict(
@@ -106,13 +128,15 @@ def convert_knn_vc_generator_state_dict(
     return converted
 
 
-def is_knn_vc_generator_state_dict(state_dict: Mapping[str, Any]) -> bool:
+def _is_knn_vc_generator_state_dict(state_dict: Mapping[str, Any]) -> bool:
     """Return whether ``state_dict`` uses the official kNN-VC generator layout."""
     return any(key.startswith(("lin_pre.", "conv_pre.")) for key in state_dict)
 
 
 def load_generator_state_dict(
-    checkpoint: str | Path, map_location: str | torch.device = "cpu"
+    checkpoint: str | Path,
+    map_location: str | torch.device = "cpu",
+    trust_pickle: bool = False,
 ) -> Dict[str, torch.Tensor]:
     """Load HiFi-GAN generator weights from any supported checkpoint layout.
 
@@ -132,6 +156,7 @@ def load_generator_state_dict(
     Args:
         checkpoint: Local path or URL of the checkpoint.
         map_location: Device passed to ``torch.load``.
+        trust_pickle: Forwarded to :func:`load_state_dict_from_path_or_url`.
 
     Returns:
         State dict with ``KNNVCGenerator`` key names (no ``generator.`` prefix).
@@ -139,18 +164,20 @@ def load_generator_state_dict(
     Raises:
         ValueError: If no generator parameters can be found in the file.
     """
-    obj = load_state_dict_from_path_or_url(checkpoint, map_location=map_location)
+    obj = load_state_dict_from_path_or_url(
+        checkpoint, map_location=map_location, trust_pickle=trust_pickle
+    )
     if not isinstance(obj, Mapping):
         raise ValueError(f"Checkpoint {checkpoint} does not contain a dict.")
 
     if "generator" in obj and isinstance(obj["generator"], Mapping):
         inner = obj["generator"]
-        if is_knn_vc_generator_state_dict(inner):
+        if _is_knn_vc_generator_state_dict(inner):
             return convert_knn_vc_generator_state_dict(inner)
         return dict(inner)
 
     state_dict = obj["state_dict"] if "state_dict" in obj else obj
-    if is_knn_vc_generator_state_dict(state_dict):
+    if _is_knn_vc_generator_state_dict(state_dict):
         return convert_knn_vc_generator_state_dict(state_dict)
 
     prefixed = {

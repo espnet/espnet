@@ -122,6 +122,9 @@ schedulers:
 #     - - valid/utmos
 #       - 3
 #       - max
+#     - - valid/mel_loss   # keep: inference loads valid.mel_loss.ave_3best.pth
+#       - 3
+#       - min
 #
 # The callback scores the waveforms that validation already generates for the
 # mel loss, so nothing is synthesized twice, but scoring takes tens of seconds
