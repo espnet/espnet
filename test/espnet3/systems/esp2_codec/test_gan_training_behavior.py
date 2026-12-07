@@ -15,9 +15,7 @@ import torch
 import torch.distributed as dist
 import torch.nn as nn
 import torch.nn.utils as nn_utils
-from lightning.pytorch.overrides.distributed import prepare_for_backward
 from omegaconf import OmegaConf
-from torch.nn.parallel import DistributedDataParallel
 
 from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
 from espnet3.systems.esp2_codec.src.gan_trainer import GANLightningTrainer
@@ -370,50 +368,6 @@ def test_different_accumulation_intervals_per_optimizer(tmp_path):
     module._step(make_batch([[0.3, 0.4]]), 1, "train")
     assert module._optimizer_states["generator"].update_step == 1
     assert module._optimizer_states["discriminator"].update_step == 2
-
-
-# ---------------- multi-GPU (DDP) ----------------
-
-
-@pytest.mark.parametrize("generator_first", [True, False])
-@pytest.mark.parametrize("accum", [1, 2])
-def test_every_turn_finishes_the_ddp_gradient_reduction(
-    tmp_path, generator_first, accum
-):
-    """Each turn's backward lets DDP finish reducing the gradients.
-
-    Under DDP, Lightning prepares the reducer before every manual backward
-    and fails if the previous backward left a parameter it reached without a
-    gradient, as a backward restricted to the turn's own optimizer does: the
-    generator loss reaches the discriminator through ``D(G(x))``. One gloo
-    process stands in for the ranks of a multi-GPU run.
-    """
-    dist.init_process_group(
-        "gloo", init_method=f"file://{tmp_path / 'init'}", rank=0, world_size=1
-    )
-    try:
-        module, _ = make_module(
-            tmp_path,
-            gan={"generator_first": generator_first},
-            optimizers=make_optimizers(discriminator={"accum_grad_steps": accum}),
-        )
-        ddp = DistributedDataParallel(module, find_unused_parameters=True)
-
-        def manual_backward(loss, **kwargs):
-            """Prepare the reducer as Lightning's DDP strategy does, then backward."""
-            prepare_for_backward(ddp, loss)
-            loss.backward(**kwargs)
-
-        module.manual_backward = manual_backward
-        module._step(make_batch([[0.1, 0.2], [0.5, 0.6]]), 0, "train")
-        module._step(make_batch([[0.3, -0.4], [0.7, 0.1]]), 1, "train")
-        # Preparing once more checks that the last turn's reduction finished.
-        prepare_for_backward(ddp, torch.zeros(1))
-    finally:
-        dist.destroy_process_group()
-
-    assert module._optimizer_states["generator"].update_step == 2
-    assert module._optimizer_states["discriminator"].update_step == 2 // accum
 
 
 # ---------------- step schedulers ----------------

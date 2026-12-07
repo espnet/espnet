@@ -216,28 +216,6 @@ class GANLightningModule(ESPnetLightningModule):
             if parameter.requires_grad
         ]
 
-    def _hold_accumulating_gradients(
-        self, name: str
-    ) -> List[Tuple[torch.nn.Parameter, torch.Tensor]]:
-        """Copy the gradients the optimizers other than ``name`` still accumulate.
-
-        Only an optimizer whose accumulation counter is above 0 holds gradients
-        it will step with; the others clear theirs at the start of their next
-        turn.
-        """
-        named_optimizers = self._get_named_optimizers()
-        own = {id(p) for p in self._trainable_parameters(named_optimizers[name])}
-        held = []
-        for other_name, optimizer in named_optimizers.items():
-            if other_name == name:
-                continue
-            if self._optimizer_states[other_name].accum_counter == 0:
-                continue
-            for parameter in self._trainable_parameters(optimizer):
-                if parameter.grad is not None and id(parameter) not in own:
-                    held.append((parameter, parameter.grad.detach().clone()))
-        return held
-
     def _run_gan_optimizer_update(
         self,
         step: OptimizationStep,
@@ -249,9 +227,9 @@ class GANLightningModule(ESPnetLightningModule):
     ) -> None:
         """Backward, accumulate and step one turn's optimizer, then log its stats.
 
-        A loss that also reaches the other network adds to that network's
-        gradients; if the other optimizer is still accumulating, its gradients
-        are put back after the backward, so it steps with its own losses only.
+        The backward is restricted to the parameters of the turn's own
+        optimizer, so a loss that also reaches the other network leaves that
+        network's accumulated gradients untouched.
         """
         named_optimizers = self._get_named_optimizers()
         spec_by_name = {spec.name: spec for spec in self._optimizer_specs}
@@ -279,18 +257,16 @@ class GANLightningModule(ESPnetLightningModule):
             optimizer.zero_grad()
 
         backward_start = time.perf_counter()
-        # The generator loss reaches the discriminator through D(G(x)), so the
-        # backward also adds to the discriminator's gradients. With
-        # ``accum_grad_steps`` or ``step_every_n_iters`` above 1 those may
-        # still be accumulating, so they are copied before the backward and
-        # put back after it. The backward itself covers the whole graph: DDP
-        # expects a gradient for every parameter the loss reaches, and leaves
-        # its reduction unfinished if a restricted backward (``inputs=``)
-        # skips one.
-        held = self._hold_accumulating_gradients(step.name)
-        self.manual_backward(step.loss / spec.accum_grad_steps)
-        for parameter, grad in held:
-            parameter.grad.copy_(grad)
+        # Differentiate this turn's loss only with respect to the parameters
+        # its own optimizer updates. The generator loss reaches the
+        # discriminator through D(G(x)), so a plain backward would also add to
+        # the discriminator's gradients; with ``accum_grad_steps`` or
+        # ``step_every_n_iters`` above 1 those are still being accumulated
+        # and would be stepped with the other turn's loss mixed in.
+        self.manual_backward(
+            step.loss / spec.accum_grad_steps,
+            inputs=self._trainable_parameters(optimizer),
+        )
         extra_stats[f"{turn_name}_backward_time"] = time.perf_counter() - backward_start
         state.accum_counter += 1
 

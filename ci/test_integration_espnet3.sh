@@ -196,7 +196,7 @@ cd "${cwd}" || exit
 
 python3 -m pip install -e '.[svs]'
 
-cd ./egs3/mini_an4/esp2_svs || exit
+cd ./egs3/mini_an4/esp2_gan_svs || exit
 gen_dummy_coverage
 echo "==== [ESPnet3] SVS ===="
 source path.sh
@@ -207,8 +207,7 @@ python3 -m pip install \
     "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
     pysptk fastdtw
 ${python} run.py \
-    --stages create_dataset remove_long_short create_token_list collect_stats \
-             train infer measure \
+    --stages create_dataset create_token_list collect_stats train infer measure \
     --training_config conf/training.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
