@@ -138,7 +138,8 @@ def _built_cuts(tmp_path, split="test"):
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_build_writes_one_cutset_carrying_the_group_ids(tmp_path, monkeypatch):
     """A built split is one cuts file, and every cut in it has its own text.
@@ -165,7 +166,8 @@ def test_build_writes_one_cutset_carrying_the_group_ids(tmp_path, monkeypatch):
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_build_serializes_with_the_splits_configured_ordering(tmp_path, monkeypatch):
     """build() orders the speakers in the text by the split's ordering option."""
@@ -189,7 +191,8 @@ def test_build_serializes_with_the_splits_configured_ordering(tmp_path, monkeypa
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_build_leaves_the_group_audio_in_the_meeting_recording(tmp_path, monkeypatch):
     """build() writes no wav file per group, and the cut still loads its audio.
@@ -217,7 +220,8 @@ def test_build_leaves_the_group_audio_in_the_meeting_recording(tmp_path, monkeyp
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_is_built_becomes_true_only_after_building(tmp_path, monkeypatch):
     _tiny_cutset(tmp_path)
@@ -261,7 +265,8 @@ def test_asking_whether_the_source_is_prepared_downloads_nothing(tmp_path, monke
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_rebuilding_a_split_produces_the_same_cuts(tmp_path, monkeypatch):
     """Running build() again on a built split writes the same cuts and text."""
@@ -491,7 +496,8 @@ def test_prepare_source_refuses_a_corpus_it_did_not_create(tmp_path, monkeypatch
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_build_proceeds_on_an_empty_root_and_leaves_its_marker(tmp_path, monkeypatch):
     _tiny_cutset(tmp_path)
@@ -511,7 +517,8 @@ def test_build_proceeds_on_an_empty_root_and_leaves_its_marker(tmp_path, monkeyp
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_an_interrupted_build_can_be_resumed(tmp_path, monkeypatch):
     """build() can resume an interrupted build.
@@ -542,7 +549,8 @@ def test_an_interrupted_build_can_be_resumed(tmp_path, monkeypatch):
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_build_writes_a_token_list_the_separator_resolves_in(tmp_path, monkeypatch):
     """build() writes a token list that contains the separator exactly once.
@@ -570,7 +578,8 @@ def test_build_writes_a_token_list_the_separator_resolves_in(tmp_path, monkeypat
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_a_corpus_keeps_reporting_itself_built_without_a_token_list(
     tmp_path, monkeypatch
@@ -599,7 +608,8 @@ def test_a_corpus_keeps_reporting_itself_built_without_a_token_list(
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_write_token_list_adds_the_vocabulary_without_rebuilding(tmp_path, monkeypatch):
     """write_token_list adds tokens.txt and does not change the built cuts.

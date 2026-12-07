@@ -22,6 +22,7 @@ def test_load_default_config_train_contains_expected_targets() -> None:
         "expects. Surfaced by wiring test/egs3 into CI for issue #7138; not "
         "introduced by this change. Needs its own fix/issue."
     ),
+    raises=AssertionError,
     strict=True,
 )
 def test_load_default_config_infer_contains_expected_targets() -> None:
@@ -71,6 +72,7 @@ optimizer:
         "expects. Surfaced by wiring test/egs3 into CI for issue #7138; not "
         "introduced by this change. Needs its own fix/issue."
     ),
+    raises=AssertionError,
     strict=True,
 )
 def test_load_and_merge_demo_config_inherits_template_readme(

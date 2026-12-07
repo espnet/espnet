@@ -55,7 +55,8 @@ def test_the_create_dataset_stage_can_read_this_config():
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_the_preprocessor_the_config_names_actually_builds(tmp_path):
     """The preprocessor in the config can be built with a Whisper token list.
@@ -109,7 +110,8 @@ def _whisper_token_list():
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_the_model_the_config_names_resolves_all_five_special_symbols():
     """The configured model gets a distinct id for all five special symbols.

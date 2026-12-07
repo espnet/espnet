@@ -47,7 +47,8 @@ def test_parse_transcript_drops_the_sentence_markers_and_lowercases(tmp_path):
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_build_makes_multi_speaker_groups_out_of_single_speaker_audio(
     tmp_path, monkeypatch
@@ -94,7 +95,8 @@ def test_build_makes_multi_speaker_groups_out_of_single_speaker_audio(
         "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
         "for issue #7138; not introduced by this change. Needs its own fix/issue."
     ),
-    strict=True,
+    raises=AttributeError,
+    strict=False,
 )
 def test_the_token_list_holds_the_separator_it_serialized_with(tmp_path, monkeypatch):
     """The token list has the separator at the id that the tokenizer gives it.

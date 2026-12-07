@@ -163,6 +163,7 @@ def test_dataset_requires_explicit_preparation(tmp_path, monkeypatch):
         "test/egs3 into CI for issue #7138; not introduced by this change. "
         "strict=False since it may pass on faster CI hardware."
     ),
+    raises=pytest.fail.Exception,
     strict=False,
 )
 def test_speed_variants_preserve_labels_and_collect_perturbed_shapes(tmp_path):

@@ -116,6 +116,7 @@ def test_download_subset_skips_a_subset_already_marked_complete(tmp_path, monkey
 
 
 def test_download_subset_reuses_a_correctly_sized_archive(tmp_path, monkeypatch):
+    monkeypatch.setitem(builder._ARCHIVE_SIZES, "dev-clean", 16)
     archive = tmp_path / "dev-clean.tar.gz"
     archive.write_bytes(b"0" * builder._ARCHIVE_SIZES["dev-clean"])
 

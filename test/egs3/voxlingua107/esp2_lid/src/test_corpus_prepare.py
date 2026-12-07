@@ -169,6 +169,7 @@ def test_babel_raw_timestamps(tmp_path, monkeypatch):
         "test/egs3 into CI for issue #7138; not introduced by this change. "
         "strict=False since it may pass on faster CI hardware."
     ),
+    raises=pytest.fail.Exception,
     strict=False,
 )
 def test_voxpopuli_selection_and_archive_download(tmp_path, monkeypatch, parallel):

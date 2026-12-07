@@ -15,6 +15,20 @@ from egs3.meld.esp2_cls.dataset.builder import MELDBuilder
 from egs3.meld.esp2_cls.dataset.dataset import MELDDataset
 from espnet3.components.data.base_dataset import BaseDataset
 
+
+@pytest.fixture(autouse=True)
+def _isolate_meld_environment(monkeypatch):
+    """Keep every test's source and output inside its own tmp_path.
+
+    MELD and MELD_OUTPUT (dataset/config.yaml) can point at a real corpus
+    and real prepared outputs on a developer's machine; without this, a
+    builder/dataset call in these tests would select or overwrite those
+    instead of the fixture under tmp_path.
+    """
+    monkeypatch.delenv("MELD", raising=False)
+    monkeypatch.delenv("MELD_OUTPUT", raising=False)
+
+
 _SPLIT_CSV_ROWS = {
     "train": [
         ("0", "0", "1", "1", "Ross", "joy"),
