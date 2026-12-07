@@ -173,10 +173,17 @@ def test_build_assigns_the_same_speaker_id_to_the_same_speaker_everywhere(tmp_pa
 
     assert recipe_builder.is_built(recipe_dir=tmp_path)
     train_rows = (tmp_path / "data" / "manifest" / "train.tsv").read_text().splitlines()
-    speaker_ids = {
-        row.split("\t")[0].split("-")[0]: row.split("\t")[3] for row in train_rows
-    }
-    assert speaker_ids["100"] == speaker_ids["100"]  # same speaker, same id
+    assert len(train_rows) == 3  # train-clean-100, train-clean-360, train-other-500
+    assigned_ids_by_speaker: dict[str, set] = {}
+    for row in train_rows:
+        fields = row.split("\t")
+        raw_speaker = fields[0].split("-")[0]
+        assigned_ids_by_speaker.setdefault(raw_speaker, set()).add(fields[3])
+    # Speaker 100 appears in both train-clean-100 and train-clean-360, and
+    # must get the same assigned id both times, not one dict entry per row.
+    assert len(assigned_ids_by_speaker["100"]) == 1
+    # A different raw speaker must not collide onto the same assigned id.
+    assert assigned_ids_by_speaker["100"] != assigned_ids_by_speaker["200"]
     # The shared speaker 300 across dev-clean and test-clean also gets one id.
     dev_sid = (
         (tmp_path / "data" / "manifest" / "valid.tsv")

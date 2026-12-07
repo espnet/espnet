@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+import egs3.spgispeech.esp2_asr.dataset.dataset as dataset_module
 from egs3.spgispeech.esp2_asr.dataset import (
     Dataset,
     DatasetBuilder,
@@ -76,16 +77,41 @@ def test_unnorm_split_keeps_the_raw_transcript(tmp_path):
     assert val_unnorm[0]["text"] == "This Is The Val, Row."
 
 
-def test_dev_4k_and_train_nodev_split_the_sorted_train_set(tmp_path):
-    """``dev_4k``/``train_nodev`` slice the utt-id sorted ``train`` set."""
-    _write_corpus(tmp_path)
-    train = SPGISpeechDataset(split="train", recipe_dir=tmp_path)
+def test_dev_4k_and_train_nodev_split_the_sorted_train_set(tmp_path, monkeypatch):
+    """``dev_4k``/``train_nodev`` cut the utt-id *sorted* train set at dev_size.
+
+    dev_size (4000) exceeds a small fixture, which only exercises "every row
+    lands in dev_4k" and would not notice a cutoff off by a few rows, or a
+    split that forgot to sort by utt_id and instead cut the raw csv order.
+    Shrinks dev_size and writes the csv in a shuffled order to catch both.
+    """
+    monkeypatch.setattr(dataset_module, "_DEV_SIZE", 4)
+    source_root = tmp_path / "download" / "spgispeech"
+    source_root.mkdir(parents=True)
+    shuffled = [_TRAIN_ROWS[i] for i in (3, 1, 4, 0, 2, 9, 7, 5, 8, 6)]
+    with (source_root / "train.csv").open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh, delimiter="|")
+        writer.writerow(["wav_filename", "wav_filesize", "transcript"])
+        for wav_filename, wav_filesize, transcript in shuffled:
+            writer.writerow([wav_filename, wav_filesize, transcript])
+    for wav_filename, *_rest in shuffled:
+        wav_path = source_root / "spgispeech" / "train" / wav_filename
+        wav_path.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(wav_path), np.zeros(1600, np.float32), 16000)
+    # _is_valid_source_root requires both csvs and both audio dirs to exist;
+    # dev_4k/train_nodev never read either.
+    (source_root / "val.csv").write_text("wav_filename|wav_filesize|transcript\n")
+    (source_root / "spgispeech" / "val").mkdir(parents=True)
+
     dev_4k = SPGISpeechDataset(split="dev_4k", recipe_dir=tmp_path)
     train_nodev = SPGISpeechDataset(split="train_nodev", recipe_dir=tmp_path)
 
-    # dev_size (4000) exceeds our 10-row fixture, so every row lands in dev_4k.
-    assert len(dev_4k) == len(train) == 10
-    assert len(train_nodev) == 0
+    assert len(dev_4k) == 4
+    assert len(train_nodev) == 6
+    dev_ids = {example.utt_id for example in dev_4k._examples}
+    nodev_ids = {example.utt_id for example in train_nodev._examples}
+    assert dev_ids == {f"aaaa-{i}" for i in range(4)}
+    assert nodev_ids == {f"aaaa-{i}" for i in range(4, 10)}
 
 
 def test_dataset_rejects_unknown_split(tmp_path):
@@ -94,8 +120,11 @@ def test_dataset_rejects_unknown_split(tmp_path):
         SPGISpeechDataset(split="bogus", recipe_dir=tmp_path)
 
 
-def test_missing_source_raises_file_not_found(tmp_path):
+def test_missing_source_raises_file_not_found(tmp_path, monkeypatch):
     """A recipe directory with no SPGISpeech source raises clearly."""
+    # A host that has SPGISPEECH set to a real corpus must not short-circuit
+    # the "nothing found" case this test checks.
+    monkeypatch.delenv("SPGISPEECH", raising=False)
     with pytest.raises(FileNotFoundError, match="SPGISpeech source not found"):
         SPGISpeechDataset(split="val", recipe_dir=tmp_path)
 

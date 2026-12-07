@@ -81,7 +81,12 @@ def test_resolve_source_root_prefers_the_explicit_dir_when_it_is_valid(tmp_path)
     assert resolved == explicit.resolve()
 
 
-def test_resolve_source_root_raises_with_every_location_it_checked(tmp_path):
+def test_resolve_source_root_raises_with_every_location_it_checked(
+    tmp_path, monkeypatch
+):
+    # A host that has SPGISPEECH set to a real corpus must not short-circuit
+    # the "nothing found" case this test checks.
+    monkeypatch.delenv("SPGISPEECH", raising=False)
     with pytest.raises(FileNotFoundError) as excinfo:
         builder.resolve_source_root(tmp_path)
 
@@ -176,7 +181,10 @@ def test_validate_spgi_row_reports_a_missing_file_without_raising(tmp_path):
     assert "error" in result
 
 
-def test_is_source_prepared_matches_resolve_source_root(tmp_path):
+def test_is_source_prepared_matches_resolve_source_root(tmp_path, monkeypatch):
+    # A host that has SPGISPEECH set to a real corpus must not short-circuit
+    # the "not prepared yet" case this test checks.
+    monkeypatch.delenv("SPGISPEECH", raising=False)
     recipe_builder = builder.SPGISpeechBuilder()
 
     assert not recipe_builder.is_source_prepared(tmp_path)

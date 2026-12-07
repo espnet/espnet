@@ -3,6 +3,7 @@
 import importlib.util
 import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import ami_sot_paths
@@ -129,18 +130,31 @@ def _built_cuts(tmp_path, split="test"):
     return list(CutSet.from_file(str(path)))
 
 
+def _stub_export_vocabulary(monkeypatch):
+    """Replace build()'s real (Whisper-dependent) vocabulary export with a stub.
+
+    build()'s last step, write_token_list(), needs a real Whisper tokenizer,
+    broken on this CI image's installed openai-whisper (see
+    test_write_token_list_adds_the_vocabulary_without_rebuilding and
+    test_build_writes_a_token_list_the_separator_resolves_in, which exercise
+    that step directly and keep the real dependency). Tests about build()'s
+    own logic - markers, resuming, cut content - do not care what the token
+    list holds, so they stub this step out instead of inheriting that
+    unrelated failure.
+    """
+
+    def fake_export_vocabulary(
+        output, whisper_model, log_level, sot_asr, speaker_change_symbol
+    ):
+        Path(output).write_text(f"<unk>\n{speaker_change_symbol}\n")
+
+    monkeypatch.setattr(
+        "espnet3.systems.esp2_s2t.src.sot.whisper_export_vocabulary.export_vocabulary",
+        fake_export_vocabulary,
+    )
+
+
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_build_writes_one_cutset_carrying_the_group_ids(tmp_path, monkeypatch):
     """A built split is one cuts file, and every cut in it has its own text.
 
@@ -149,6 +163,7 @@ def test_build_writes_one_cutset_carrying_the_group_ids(tmp_path, monkeypatch):
     """
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
 
     bl.AmiSotBuilder().build()
 
@@ -158,21 +173,11 @@ def test_build_writes_one_cutset_carrying_the_group_ids(tmp_path, monkeypatch):
 
 
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_build_serializes_with_the_splits_configured_ordering(tmp_path, monkeypatch):
     """build() orders the speakers in the text by the split's ordering option."""
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch, ordering="longest_first")
+    _stub_export_vocabulary(monkeypatch)
 
     bl.AmiSotBuilder().build()
 
@@ -183,17 +188,6 @@ def test_build_serializes_with_the_splits_configured_ordering(tmp_path, monkeypa
 
 
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_build_leaves_the_group_audio_in_the_meeting_recording(tmp_path, monkeypatch):
     """build() writes no wav file per group, and the cut still loads its audio.
 
@@ -203,6 +197,7 @@ def test_build_leaves_the_group_audio_in_the_meeting_recording(tmp_path, monkeyp
     """
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
 
     bl.AmiSotBuilder().build()
 
@@ -212,20 +207,10 @@ def test_build_leaves_the_group_audio_in_the_meeting_recording(tmp_path, monkeyp
 
 
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_is_built_becomes_true_only_after_building(tmp_path, monkeypatch):
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
     builder = bl.AmiSotBuilder()
 
     assert builder.is_built() is False
@@ -257,21 +242,11 @@ def test_asking_whether_the_source_is_prepared_downloads_nothing(tmp_path, monke
 
 
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_rebuilding_a_split_produces_the_same_cuts(tmp_path, monkeypatch):
     """Running build() again on a built split writes the same cuts and text."""
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
     bl.AmiSotBuilder().build()
     first = [(cut.id, cut.custom[bl._SOT_TEXT_FIELD]) for cut in _built_cuts(tmp_path)]
 
@@ -488,20 +463,10 @@ def test_prepare_source_refuses_a_corpus_it_did_not_create(tmp_path, monkeypatch
 
 
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_build_proceeds_on_an_empty_root_and_leaves_its_marker(tmp_path, monkeypatch):
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
 
     bl.AmiSotBuilder().build()
 
@@ -509,17 +474,6 @@ def test_build_proceeds_on_an_empty_root_and_leaves_its_marker(tmp_path, monkeyp
 
 
 @pytest.mark.execution_timeout(30)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_an_interrupted_build_can_be_resumed(tmp_path, monkeypatch):
     """build() can resume an interrupted build.
 
@@ -528,6 +482,7 @@ def test_an_interrupted_build_can_be_resumed(tmp_path, monkeypatch):
     """
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
     marker = tmp_path / bl._MARKER_NAME
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text("claimed\n")
@@ -570,17 +525,6 @@ def test_build_writes_a_token_list_the_separator_resolves_in(tmp_path, monkeypat
 
 
 @pytest.mark.execution_timeout(300)
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existing: the installed openai-whisper version's Tokenizer has no "
-        "'.tokenizer' attribute "
-        "(espnet3/systems/esp2_s2t/src/sot/whisper_export_vocabulary.py:100), so every "
-        "path through it raises AttributeError. Surfaced by wiring test/egs3 into CI "
-        "for issue #7138; not introduced by this change. Needs its own fix/issue."
-    ),
-    raises=AttributeError,
-    strict=False,
-)
 def test_a_corpus_keeps_reporting_itself_built_without_a_token_list(
     tmp_path, monkeypatch
 ):
@@ -592,6 +536,7 @@ def test_a_corpus_keeps_reporting_itself_built_without_a_token_list(
     """
     _tiny_cutset(tmp_path)
     _single_split_config(tmp_path, monkeypatch)
+    _stub_export_vocabulary(monkeypatch)
     bl.AmiSotBuilder().build()
     assert bl.AmiSotBuilder().is_built() is True
 
