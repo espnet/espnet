@@ -173,8 +173,9 @@ inventory against `espnet/owsm_v4_medium_1B`'s `bpe.model`.
 
 `conf/inference.yaml` decodes with the long-form backend in
 `espnet3/systems/esp2_s2t/src/longform/`, which returns the joined text as
-`hyp` and one entry per utterance as `segments`. The language and task come
-from each reference's own tags through
+`hyp` and one entry per utterance as `segments`. The `infer` stage writes only
+`hyp`; `segments` reaches `InferenceModel` and the demo. The language and task
+come from each reference's own tags through
 `espnet3.systems.esp2_s2t.src.prompts.PromptFromTags`.
 
 `conf/metrics.yaml` reports **CER, WER and TER**, which is what

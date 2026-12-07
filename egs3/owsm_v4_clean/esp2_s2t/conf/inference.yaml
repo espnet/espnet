@@ -22,7 +22,8 @@ runner:
   _target_: espnet3.systems.esp2_s2t.src.longform.inference_runner.S2TLongFormInferenceRunner
 
 input_key: [speech, language, task]
-output_keys: [hyp, segments]
+# `segments` is a list, which the infer stage cannot write to an SCP file.
+output_keys: [hyp]
 batch_size: 4
 
 contract:
