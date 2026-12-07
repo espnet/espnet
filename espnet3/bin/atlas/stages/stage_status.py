@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omegaconf import OmegaConf
+import yaml
 
-from espnet3.bin.atlas.core.utils import get_utc_now, save_yaml
+from espnet3.bin.atlas.core.utils import get_utc_now, write_text_atomically
 
 _STATUS_FILENAME = "stage_status.yaml"
 
@@ -17,7 +17,7 @@ def _read_stage_status(trial_dir: Path) -> dict[str, Any]:
     path = trial_dir / _STATUS_FILENAME
     if not path.is_file():
         return {"version": 1, "stages": {}}
-    data = OmegaConf.to_container(OmegaConf.load(path), resolve=True)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("stages"), dict):
         raise ValueError(f"Invalid stage status file: {path}")
     return data
@@ -26,7 +26,10 @@ def _read_stage_status(trial_dir: Path) -> dict[str, Any]:
 def _write_stage_status(trial_dir: Path, data: dict[str, Any]) -> None:
     """Atomically write the per-trial stage status file."""
     data["updated_at"] = get_utc_now()
-    save_yaml(trial_dir / _STATUS_FILENAME, data)
+    write_text_atomically(
+        trial_dir / _STATUS_FILENAME,
+        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+    )
 
 
 def _ensure_stage_statuses(trial_dir: Path, stage_names: list[str]) -> dict[str, Any]:
