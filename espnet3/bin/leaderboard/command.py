@@ -47,7 +47,11 @@ def load_subtask_map(path: Optional[str] = None) -> List[Dict[str, Any]]:
     else:
         text = Path(path).read_text(encoding="utf-8")
     entries = yaml.safe_load(text) or []
+    if not isinstance(entries, list):
+        raise ValueError("a subtask map is a YAML list of entries")
     for e in entries:
+        if not isinstance(e, dict):
+            raise ValueError(f"subtask map entry {e!r} is not a mapping")
         missing = {"system", "test_set", "subtask_id"} - set(e or {})
         if missing:
             raise ValueError(f"subtask map entry {e} lacks {sorted(missing)}")
@@ -69,11 +73,16 @@ def _run_update(args) -> int:
     logging.getLogger("espnet3.publication.leaderboard").setLevel(logging.INFO)
     for name in ("httpx", "httpx2", "huggingface_hub"):  # one line per request
         logging.getLogger(name).setLevel(logging.WARNING)
+    try:
+        subtask_map = load_subtask_map(args.subtasks)
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        print(f"espnet3 leaderboard: cannot read the subtask map: {e}")
+        return 2
     report = process_requests(
         args.dataset,
         token=None,  # HF_TOKEN or the stored login, resolved by huggingface_hub
         dry_run=args.dry_run,
-        subtask_map=load_subtask_map(args.subtasks),
+        subtask_map=subtask_map,
         model_ids=args.model or None,
     )
     if not args.dry_run:

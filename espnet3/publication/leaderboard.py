@@ -467,6 +467,13 @@ def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[
     return fitted, [c for c in scores if c not in table.types]
 
 
+# ``commit_version`` of a request the job rejected because the model's
+# repository could not be read. It is not a commit, so the repository is
+# looked up again on every run and the request is reprocessed once it exists;
+# it is not empty, so the rejection is not mistaken for a hand review.
+UNAVAILABLE = "unavailable"
+
+
 def _is_job_managed(request: Mapping[str, Any]) -> bool:
     # A request reviewed without a commit was reviewed by hand; leave it.
     return not request.get("reviewed") or bool(request.get("commit_version"))
@@ -550,7 +557,7 @@ def plan_updates(
         except ModelUnavailable as e:
             if all(r.get("reviewed") and not r.get("valid_repo") for r in rows):
                 continue  # already rejected for this
-            _mark(status, model_id, "", now, ok=False)
+            _mark(status, model_id, UNAVAILABLE, now, ok=False)
             report.changes.append(f"{model_id}: reject: {e}")
             continue
         except Exception as e:  # noqa: BLE001 - one model must not stop the run
@@ -619,6 +626,11 @@ def apply_request_status(
 ) -> Optional[Table]:
     """Return ``requests`` with the new fields of ``status`` applied.
 
+    Only requests the job manages are changed: a request reviewed by hand
+    (reviewed, with no ``commit_version``) keeps its decision, even when the
+    same model has another request the job did review, and even when the
+    hand review happened while the job was running.
+
     Args:
         requests: The ``request_db`` table, as read just before writing.
         status: New field values by model id, from :func:`plan_updates`.
@@ -629,6 +641,9 @@ def apply_request_status(
     rows, touched = [], False
     for r in requests.rows:
         new = dict(r)
+        if not _is_job_managed(r):
+            rows.append(new)
+            continue
         for k, v in status.get(r["model_id"], {}).items():
             if k in requests.types:
                 new[k] = _cast(v, requests.types[k])
@@ -640,6 +655,51 @@ def apply_request_status(
 # --------------------------------------------------------------------------- #
 # The job: Hugging Face Hub
 # --------------------------------------------------------------------------- #
+def train_files(
+    config: str, files: Iterable[str], card: Mapping[str, Any]
+) -> List[str]:
+    """Return the parquet files of the ``train`` split of ``config``.
+
+    The paths the dataset card declares for the config's ``train`` split are
+    used when there are any. Otherwise only ``<config>/train-*.parquet``,
+    the names ``push_to_hub`` writes, is: a broader ``<config>/*.parquet``
+    would also pick up another split's files, and writing the table back
+    would publish them as ``train``.
+
+    Args:
+        config: Config name.
+        files: Every file in the dataset repository.
+        card: The dataset card's metadata, with its ``configs`` list.
+
+    Returns:
+        The matching parquet files, sorted.
+
+    Examples:
+        >>> train_files("vox", ["vox/train-0.parquet", "vox/test-0.parquet"], {})
+        ['vox/train-0.parquet']
+    """
+    patterns: List[str] = []
+    for entry in card.get("configs") or []:
+        if entry.get("config_name") != config:
+            continue
+        data_files = entry.get("data_files") or []
+        if isinstance(data_files, (str, dict)):
+            data_files = [data_files]
+        for d in data_files:
+            if isinstance(d, str):  # a bare path is the train split
+                patterns.append(d)
+            elif d.get("split", "train") == "train":
+                paths = d.get("path") or []
+                patterns.extend([paths] if isinstance(paths, str) else paths)
+    if not patterns:
+        patterns = [f"{config}/train-*.parquet"]
+    return sorted(
+        f
+        for f in files
+        if f.endswith(".parquet") and any(fnmatch.fnmatch(f, p) for p in patterns)
+    )
+
+
 class HubStore:
     """Read and write the tables of the leaderboard dataset.
 
@@ -665,26 +725,8 @@ class HubStore:
 
     def _config_files(self, config: str, revision: str) -> List[str]:
         info = self._api.dataset_info(self.repo_id, revision=revision)
-        files = [s.rfilename for s in info.siblings or []]
-        patterns = [f"{config}/*.parquet"]
         card = info.card_data.to_dict() if info.card_data else {}
-        for entry in card.get("configs") or []:
-            if entry.get("config_name") != config:
-                continue
-            data_files = entry.get("data_files") or []
-            if isinstance(data_files, (str, dict)):
-                data_files = [data_files]
-            for d in data_files:
-                if isinstance(d, str):
-                    patterns.append(d)
-                elif d.get("split", "train") == "train":
-                    paths = d.get("path")
-                    patterns.extend([paths] if isinstance(paths, str) else paths)
-        return sorted(
-            f
-            for f in files
-            if f.endswith(".parquet") and any(fnmatch.fnmatch(f, p) for p in patterns)
-        )
+        return train_files(config, [s.rfilename for s in info.siblings or []], card)
 
     def read_table(self, config: str) -> Table:
         """Read the ``train`` split of ``config`` at the latest commit.

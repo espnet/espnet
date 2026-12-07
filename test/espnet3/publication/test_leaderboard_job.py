@@ -5,14 +5,20 @@ from pathlib import Path
 
 import pytest
 
-from espnet3.bin.leaderboard.command import add_arguments, load_subtask_map
+from espnet3.bin.leaderboard.command import (
+    _run_update,
+    add_arguments,
+    load_subtask_map,
+)
 from espnet3.publication.leaderboard import (
+    UNAVAILABLE,
     LeaderboardError,
     ModelFiles,
     ModelUnavailable,
     Table,
     fit_row,
     process_requests,
+    train_files,
 )
 
 DATA = Path(__file__).parent / "leaderboard_data"
@@ -238,6 +244,56 @@ def test_missing_repository_is_rejected_once():
     assert store.writes == []
 
 
+def test_missing_repository_is_listed_once_it_exists():
+    store = make_store(request(RAWNET3))
+    run(store, FakeHub({}))
+    assert store.tables["request_db"].rows[0]["commit_version"] == UNAVAILABLE
+
+    run(store, FakeHub({RAWNET3: rawnet3()}))
+
+    row = store.tables["request_db"].rows[0]
+    assert (row["valid_repo"], row["commit_version"]) == (True, rawnet3().sha)
+    assert [r["model_id"] for r in store.tables["vox1_o_db"].rows] == [RAWNET3]
+
+
+def test_hand_review_survives_a_second_request_for_the_same_model():
+    by_hand = request(
+        RAWNET3,
+        reviewed=True,
+        date_review="by hand",
+        valid_repo=False,
+        need_review=False,
+    )
+    store = make_store(by_hand, request(RAWNET3))
+
+    run(store, FakeHub({RAWNET3: rawnet3()}))
+
+    kept, reviewed = store.tables["request_db"].rows
+    assert kept == by_hand
+    assert reviewed["commit_version"] == rawnet3().sha
+
+
+def test_train_files_use_the_declared_train_paths():
+    card = {
+        "configs": [
+            {
+                "config_name": "vox",
+                "data_files": [
+                    {"split": "train", "path": "data/vox-*.parquet"},
+                    {"split": "test", "path": "data/vox-test.parquet"},
+                ],
+            }
+        ]
+    }
+    files = ["data/vox-0.parquet", "vox/train-0.parquet", "README.md"]
+    assert train_files("vox", files, card) == ["data/vox-0.parquet"]
+
+
+def test_train_files_fallback_skips_other_splits():
+    files = ["vox/train-00000-of-00001.parquet", "vox/test-00000-of-00001.parquet"]
+    assert train_files("vox", files, {}) == ["vox/train-00000-of-00001.parquet"]
+
+
 def test_bsrnn_without_system_is_not_listed():
     files = ModelFiles(
         "c82bcae32f9586b914982fbe9f2a665b6c87d660",
@@ -317,6 +373,33 @@ def test_subtask_map_entry_without_a_key(tmp_path):
     path.write_text("- system: esp2_spk\n  test_set: vox1_o\n")
     with pytest.raises(ValueError, match="subtask_id"):
         load_subtask_map(str(path))
+
+
+@pytest.mark.parametrize(
+    "text", ["- [not, a, mapping]\n", "system: esp2_spk\n", "- {unclosed\n"]
+)
+def test_command_reports_a_bad_subtask_map_without_a_traceback(tmp_path, capsys, text):
+    import argparse
+
+    path = tmp_path / "map.yaml"
+    path.write_text(text)
+    args = argparse.Namespace(
+        dataset="a/b", dry_run=True, subtasks=str(path), model=None
+    )
+
+    assert _run_update(args) == 2
+    assert "cannot read the subtask map" in capsys.readouterr().out
+
+
+def test_command_reports_a_missing_subtask_map(tmp_path, capsys):
+    import argparse
+
+    args = argparse.Namespace(
+        dataset="a/b", dry_run=True, subtasks=str(tmp_path / "none.yaml"), model=None
+    )
+
+    assert _run_update(args) == 2
+    assert "none.yaml" in capsys.readouterr().out
 
 
 def test_command_has_no_token_option():
