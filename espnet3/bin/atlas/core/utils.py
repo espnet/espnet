@@ -66,7 +66,7 @@ def to_plain_data(value: Any) -> Any:
 
 
 def write_text_atomically(path: Path, text: str) -> None:
-    """Write text to a file atomically via a sibling temp file and rename.
+    r"""Write text to a file atomically via a sibling temp file and rename.
 
     Writes to a ``.tmp_*`` file in the same directory, then ``os.replace``s
     it onto ``path`` so readers never observe a partially written file. The
@@ -179,12 +179,22 @@ def convert_pairs_to_dict(pairs: list[dict]) -> dict:
     return {pair["key"]: pair["value"] for pair in pairs}
 
 
+def normalize_patch_key(key: str) -> str:
+    """Normalize OmegaConf bracket notation (e.g. ``a[b]``) to dotted paths."""
+    import re
+
+    normalized = re.sub(r"\[\s*['\"]?([^\]'\"]+)['\"]?\s*\]", r".\1", str(key))
+    return re.sub(r"\.+", ".", normalized).strip(".")
+
+
 def split_patch_by_search_space(patch: dict, search_space) -> tuple[dict, list[str]]:
     """Split a config patch into allowed keys and keys the search space rules out.
 
     A key is dropped when it matches any ``denied_keys`` pattern, or when
     ``allowed_keys`` is set and it matches none of its patterns. Patterns are
     ``fnmatch`` globs over the dotted key, for example ``optimizer.*``.
+    Bracket-style OmegaConf paths (e.g. ``trainer[max_epochs]``) are normalized
+    to dotted form before matching.
 
     Args:
         patch: Dotted config keys mapped to new values.
@@ -199,18 +209,25 @@ def split_patch_by_search_space(patch: dict, search_space) -> tuple[dict, list[s
         >>> split_patch_by_search_space({"optimizer.lr": 1, "trainer.x": 2}, space)
         ({'optimizer.lr': 1}, ['trainer.x'])
     """
-    allowed = list(getattr(search_space, "allowed_keys", []) or [])
-    denied = list(getattr(search_space, "denied_keys", []) or [])
+    allowed = [
+        normalize_patch_key(p)
+        for p in (getattr(search_space, "allowed_keys", []) or [])
+    ]
+    denied = [
+        normalize_patch_key(p)
+        for p in (getattr(search_space, "denied_keys", []) or [])
+    ]
     kept: dict = {}
     removed: list[str] = []
-    for key, value in patch.items():
-        key = str(key)
-        if any(fnmatch(key, p) for p in denied) or (
-            allowed and not any(fnmatch(key, p) for p in allowed)
+    for raw_key, value in patch.items():
+        key = str(raw_key)
+        norm_key = normalize_patch_key(key)
+        if any(fnmatch(norm_key, p) or fnmatch(key, p) for p in denied) or (
+            allowed and not any(fnmatch(norm_key, p) for p in allowed)
         ):
             removed.append(key)
         else:
-            kept[key] = value
+            kept[norm_key] = value
     return kept, removed
 
 

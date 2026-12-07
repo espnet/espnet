@@ -188,14 +188,31 @@ class DebugTrialStage(BaseStage):
 
         structured = dict(response.structured or {})
         config_patches = structured["config_patches"]
+        _runtime_keys = frozenset(
+            {"exp_dir", "stats_dir", "recipe_dir", "data_dir", "exp_tag"}
+        )
         patch = convert_pairs_to_dict(config_patches["training"])
         patch, removed = split_patch_by_search_space(
             patch, context.config.atlas.search_space
         )
+        runtime_stripped = [k for k in patch if k in _runtime_keys]
+        if runtime_stripped:
+            removed = [*removed, *runtime_stripped]
+            patch = {k: v for k, v in patch.items() if k not in _runtime_keys}
         inference_patch, removed_inference = self._sanitize_inference_patch(
             convert_pairs_to_dict(config_patches["inference"])
         )
+        stage_status_before = _read_stage_status(artifact_dir)
+        stages_before = stage_status_before.get("stages", {})
+        inference_stage_failed = any(
+            stages_before.get(name, {}).get("status") in {"failed", "timeout"}
+            for name in ("infer", "measure")
+        )
+        if inference_patch and not inference_stage_failed:
+            removed_inference = [*removed_inference, *sorted(inference_patch.keys())]
+            inference_patch = {}
         files_modified = list(structured.get("files_modified", []) or [])
+        explicit_refusal = structured.get("should_retry") is False
         should_retry = bool(
             structured.get(
                 "should_retry", bool(patch or inference_patch or files_modified)
@@ -230,9 +247,18 @@ class DebugTrialStage(BaseStage):
                 artifacts={"debug": str(artifact_dir / "debug.md")},
             )
 
-        if not should_retry or (
-            not patch and not inference_patch and not files_modified
-        ):
+        if explicit_refusal:
+            trial.reflection = (trial.reflection + "\n\n" + debug_note).strip()
+            context.state.update_trial(trial)
+            return StageResult(
+                status="continue",
+                message="Debug declined retry for unrecoverable failure.",
+                next_node="reflect",
+                payload={"trial_id": trial.trial_id},
+                artifacts={"debug": str(artifact_dir / "debug.md")},
+            )
+
+        if not patch and not inference_patch and not files_modified:
             trial.reflection = (trial.reflection + "\n\n" + debug_note).strip()
             context.state.update_trial(trial)
             return StageResult(
@@ -244,10 +270,6 @@ class DebugTrialStage(BaseStage):
             )
 
         # Code-only and config-patch fixes both retry the same trial.
-        _runtime_keys = frozenset(
-            {"exp_dir", "stats_dir", "recipe_dir", "data_dir", "exp_tag"}
-        )
-
         trial.reflection = (trial.reflection + "\n\n" + debug_note).strip()
 
         inference_patch_file = artifact_dir / "inference_config_patch.yaml"
@@ -341,12 +363,23 @@ class DebugTrialStage(BaseStage):
                 list(stage_status.get("stages", {})),
                 "source files modified",
             )
+            stale_ckpt = artifact_dir / "exp" / "last.ckpt"
+            if stale_ckpt.exists():
+                stale_ckpt.unlink()
         else:
             invalidated = set()
             if patch:
                 invalidated.update({"train", "infer", "measure"})
                 if any(key.startswith("dataset.preprocessor.") for key in patch):
                     invalidated.add("collect_stats")
+                if any(
+                    key == "tokenizer" or key.startswith("tokenizer.")
+                    for key in patch
+                ):
+                    invalidated.update({"train_tokenizer", "collect_stats"})
+                stale_ckpt = artifact_dir / "exp" / "last.ckpt"
+                if stale_ckpt.exists():
+                    stale_ckpt.unlink()
             if inference_patch:
                 invalidated.update({"infer", "measure"})
             if invalidated:

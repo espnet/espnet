@@ -316,13 +316,23 @@ class ProposeTrialStage(BaseStage):
                 payload={"trial_id": trial_id},
             )
 
-        # Deduplicate
+        # Deduplicate (skip config-only duplicate check when a proposal
+        # requests code changes with a distinct rationale, since the code
+        # implementation has not been written yet).
+        requests_code_change = bool(
+            {"implement_code", "write_files"} & set(extra_stages)
+        )
         hp_patch = {k: v for k, v in patch.items() if k not in _runtime_keys}
         for existing in trials:
             existing_hp = {
                 k: v for k, v in existing.config_patch.items() if k not in _runtime_keys
             }
             if existing_hp == hp_patch and existing.trial_id != trial_id:
+                if (
+                    requests_code_change
+                    and existing.rationale.strip() != rationale.strip()
+                ):
+                    continue
                 dup_id = existing.trial_id
                 trial.status = "cancelled"
                 context.state.update_trial(trial)
@@ -366,6 +376,11 @@ class ProposeTrialStage(BaseStage):
                 existing_config, existing_dir
             )
             if existing_signature == candidate_signature:
+                if (
+                    requests_code_change
+                    and existing.rationale.strip() != rationale.strip()
+                ):
+                    continue
                 trial.status = "cancelled"
                 context.state.update_trial(trial)
                 return StageResult(
@@ -439,12 +454,20 @@ class ProposeTrialStage(BaseStage):
             resolve=False,
         )
 
-        if "write_files" in extra_stages:
-            next_node = "write_files"
-        elif "implement_code" in extra_stages:
-            next_node = "implement_code"
-        else:
-            next_node = None
+        next_node = None
+        if "write_files" in extra_stages or "implement_code" in extra_stages:
+            preferred = (
+                ("write_files", "implement_code")
+                if "write_files" in extra_stages
+                else ("implement_code", "write_files")
+            )
+            if context.graph is not None:
+                for candidate in preferred:
+                    if candidate in context.graph.nodes:
+                        next_node = candidate
+                        break
+            else:
+                next_node = preferred[0]
         return StageResult(
             status=next_node if next_node else "success",
             next_node=next_node,

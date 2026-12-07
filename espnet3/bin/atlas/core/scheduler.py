@@ -437,7 +437,11 @@ class AtlasGraphRuntime:
             if result.next_node
             else (
                 None
-                if current_node == "propose_trial" and result.status == "duplicate"
+                if (
+                    current_node == "propose_trial"
+                    and result.status == "duplicate"
+                    and "duplicate" not in self.graph.nodes[current_node].on
+                )
                 else self.graph.route(current_node, result.status)
             )
         )
@@ -533,16 +537,10 @@ class AtlasGraphRuntime:
         trials = self.state.list_trials(self.study_id)
         if len(trials) >= int(getattr(budget, "max_trials", 0) or 0) > 0:
             return True
-        parent_ids_with_retry = {
-            trial.parent_trial_id
-            for trial in trials
-            if trial.parent_trial_id is not None
-        }
         failures = sum(
             1
             for trial in trials
             if trial.status in {"failed", "timeout", "cancelled"}
-            and trial.trial_id not in parent_ids_with_retry
         )
         if failures >= int(getattr(budget, "max_failures", 0) or 0) > 0:
             return True

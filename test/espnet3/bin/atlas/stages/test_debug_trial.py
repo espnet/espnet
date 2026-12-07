@@ -232,17 +232,27 @@ def test_debug_trial_reflects_after_a_successful_reply_at_the_attempt_limit(env)
     assert "root_cause: bad lr" in env.state.get_trial("trial_000001").reflection
 
 
-def test_debug_trial_retries_unchanged_when_there_is_no_fix(env):
-    """Retry the same trial when the agent declines to change anything."""
+def test_debug_trial_honors_explicit_should_retry_false(env):
+    """Route to reflect when the agent explicitly declines retry."""
     context = _proposed_context(env, _FakeAgent(_debug_reply(should_retry=False)))
+
+    result = DebugTrialStage().run(context)
+
+    assert result.status == "continue"
+    assert result.next_node == "reflect"
+    trial_dir = env.study_dir / "trials" / "trial_000001"
+    assert "should_retry: False" in (trial_dir / "debug.md").read_text()
+    assert "bad lr" in env.state.get_trial("trial_000001").reflection
+
+
+def test_debug_trial_retries_unchanged_when_retry_requested_without_patch(env):
+    """Retry unchanged when should_retry=True but no patch/files were returned."""
+    context = _proposed_context(env, _FakeAgent(_debug_reply(should_retry=True)))
 
     result = DebugTrialStage().run(context)
 
     assert result.status == "success"
     assert result.next_node == "run_trial"
-    trial_dir = env.study_dir / "trials" / "trial_000001"
-    assert "should_retry: False" in (trial_dir / "debug.md").read_text()
-    assert "bad lr" in env.state.get_trial("trial_000001").reflection
 
 
 def test_debug_trial_applies_a_training_patch_and_invalidates_stages(env):
@@ -278,8 +288,12 @@ def test_debug_trial_applies_an_inference_patch_and_strips_runtime_keys(env):
     trial_dir = env.study_dir / "trials" / "trial_000001"
     reply = _debug_reply(inference={"beam": 8, "inference_dir": "/evil", "": 1})
     context = _proposed_context(env, _FakeAgent(reply))
-    for stage in ("train", "infer", "measure"):
-        _set_stage_status(trial_dir, stage, "completed", "a1")
+    for stage, status in (
+        ("train", "completed"),
+        ("infer", "failed"),
+        ("measure", "pending"),
+    ):
+        _set_stage_status(trial_dir, stage, status, "a1")
     (trial_dir / "inference_config_patch.yaml").write_text("old: 1\n")
 
     result = DebugTrialStage().run(context)

@@ -281,7 +281,14 @@ class RunTrialStage(BaseStage):
                 sorted(completed_stages.intersection(stage_names)),
             )
         resume_cfg = None
-        if any(self._is_training_command(command) for command in commands):
+        train_entry = stage_status["stages"].get("train", {})
+        train_invalidated = train_entry.get("reason") in {
+            "source files modified",
+            "debug config patch applied",
+        }
+        if not train_invalidated and any(
+            self._is_training_command(command) for command in commands
+        ):
             resume_cfg = self._prepare_resume_config(
                 training_cfg,
                 attempt_dir,

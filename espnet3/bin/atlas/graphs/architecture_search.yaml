@@ -23,6 +23,7 @@ nodes:
     "on":
       success: run_trial       # config-only change, no code modification needed
       implement_code: implement_code  # agent requested code changes
+      duplicate: propose_trial
       no_budget: select_best
       failure: analyze
 
@@ -39,7 +40,7 @@ nodes:
     "on":
       success: run_trial
       failure: implement_code       # loop back with error context in prompt
-      max_retries_exceeded: run_trial
+      max_retries_exceeded: reflect
 
   run_trial:
     target: espnet3.bin.atlas.stages.run_trial.RunTrialStage
