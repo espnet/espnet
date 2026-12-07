@@ -153,6 +153,10 @@ LID:
           - "espnet2/bin/lid_*"
           - "test/espnet2/lid/**"
           - "egs2/*/lid1/**"
+          - "espnet3/systems/esp2_lid/**"
+          - "test/espnet3/systems/esp2_lid/**"
+          - "egs3/*/esp2_lid/**"
+          - "test/egs3/*/esp2_lid/**"
 
 Diarization:
   - changed-files:
@@ -299,6 +303,12 @@ Documentation:
       - any-glob-to-any-file:
           - "doc/**"
           - "CONTRIBUTING.md"
+
+Evaluation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "splet/**"
+          - "test/splet/**"
 
 # Only the top-level one. `files~=README.md` in mergify matched all 256 of
 # them, so every recipe change was labelled README.
