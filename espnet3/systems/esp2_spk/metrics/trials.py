@@ -14,8 +14,8 @@ from __future__ import annotations
 from typing import Sequence, Tuple
 
 import numpy as np
-from espnet2.utils.eer import ComputeErrorRates, ComputeMinDcf, tuneThresholdfromScore
 
+from espnet2.utils.eer import ComputeErrorRates, ComputeMinDcf, tuneThresholdfromScore
 from espnet3.components.metrics.base_metric import BaseMetric
 from espnet3.contract import Field
 
