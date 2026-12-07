@@ -32,7 +32,6 @@ from typing import Any, List, Optional, Union
 
 import numpy as np
 import torch
-from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from espnet2.text.build_tokenizer import build_tokenizer
@@ -42,6 +41,7 @@ from espnet2.torch_utils.safe_torch_load import safe_torch_load
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.f5tts import VOCOS_DEFAULT_MODEL
 from espnet3.utils.config_utils import load_config_with_defaults
+from espnet3.utils.untrusted_targets import checked_instantiate
 
 logger = logging.getLogger(__name__)
 
@@ -277,7 +277,9 @@ class F5TTSInference:
                 "train_config must set `model._target_` (the F5-TTS model)."
             )
         logger.info("Building TTS model via %s", model_config["_target_"])
-        model = instantiate(model_config)
+        model = checked_instantiate(
+            model_config, source="The `model` block of train_config"
+        )
 
         checkpoint = safe_torch_load(checkpoint_path, map_location="cpu")
         if use_ema and "ema_model_state_dict" in checkpoint:
