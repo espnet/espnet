@@ -21,6 +21,7 @@ Scope: the egs2 ST recipe (``egs2/must_c/st1``).
 
 from __future__ import annotations
 
+import os
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -300,11 +301,13 @@ def _require_hf_cache(cache, recipe_dir, split, tgt_lang=None):
     Raises:
         RuntimeError: If no cache is configured, or it has not been built yet.
     """
+    cache = _resolve_cache(cache)
     if not cache or not cache.get("enabled", False):
         raise RuntimeError(
             "must_c/esp2_st reads its splits from an HF cache. Enable it in the "
             "training config (`cache.enabled: true` with a `cache.cache_dir`), "
-            "or run `--stages create_dataset` to build it."
+            "or set EGS3_HF_CACHE_DIR, or run `--stages create_dataset` to build "
+            "it."
         )
     cached = _load_hf_cache(cache, recipe_dir, split, missing_ok=True)
     if cached is None:
@@ -338,13 +341,24 @@ def _assert_cache_language(cached, tgt_lang, cache):
         raise cache_language_error(found, tgt_lang, where)
 
 
+def _resolve_cache(cache):
+    """Fall back to ``EGS3_HF_CACHE_DIR`` when ``cache`` is omitted.
+
+    Both :func:`_require_hf_cache` and :func:`_load_hf_cache` need this
+    resolved before they check whether the cache is enabled, so an
+    environment-selected cache is not mistaken for "no cache configured".
+    """
+    if cache is not None:
+        return cache
+    environment_root = os.environ.get("EGS3_HF_CACHE_DIR")
+    if environment_root:
+        return {"enabled": True, "backend": "hf", "cache_dir": environment_root}
+    return cache
+
+
 def _load_hf_cache(cache, recipe_dir, split, missing_ok: bool = False):
     """Load one split of the HF cache, or None when it is unavailable."""
-    import os
-
-    environment_root = os.environ.get("EGS3_HF_CACHE_DIR")
-    if cache is None and environment_root:
-        cache = {"enabled": True, "backend": "hf", "cache_dir": environment_root}
+    cache = _resolve_cache(cache)
     if not cache or not cache.get("enabled", False):
         return None
     from datasets import load_from_disk
