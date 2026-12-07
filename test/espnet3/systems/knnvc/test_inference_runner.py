@@ -6,10 +6,11 @@ import numpy as np
 import pytest
 from omegaconf import OmegaConf
 
+from espnet3.components.metrics.base_metric import BaseMetric
+from espnet3.contract import Field
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.metric import measure
-from espnet3.systems.knnvc.metrics.intelligibility import ASRIntelligibility
 from espnet3.systems.knnvc.src.inference_runner import KNNVCInferenceRunner
 from espnet3.utils.config_utils import load_default_config
 
@@ -200,12 +201,23 @@ class ConversionProvider(InferenceProvider):
         ]
 
 
-class FakeASR:
-    def __init__(self, hypotheses):
-        self.hypotheses = list(hypotheses)
+class WordCount(BaseMetric):
+    """Count the reference words and the converted clips, to observe the binding."""
 
-    def __call__(self, speech):
-        return [(self.hypotheses.pop(0), None, None, None)]
+    inputs = (Field("ref", "text"), Field("wav", "audio"))
+    outputs = (Field("words", "number"), Field("clips", "number"))
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.add_state("words", 0, "sum")
+        self.add_state("clips", 0, "sum")
+
+    def update(self, *, ref, wav) -> None:
+        self.words += sum(len(text.split()) for text in ref)
+        self.clips += len(wav)
+
+    def compute(self):
+        return {"words": self.words, "clips": self.clips}
 
 
 def test_measure_scores_wav_against_the_dataset_text(tmp_path: Path):
@@ -235,15 +247,7 @@ def test_measure_scores_wav_against_the_dataset_text(tmp_path: Path):
             "inference_dir": str(inference_dir),
             "metrics": [
                 {
-                    "metric": {
-                        "_target_": (
-                            f"{ASRIntelligibility.__module__}.ASRIntelligibility"
-                        ),
-                        "asr": {
-                            "_target_": f"{FakeASR.__module__}.FakeASR",
-                            "hypotheses": ["THE CAT SAT", "A DOG WALKED"],
-                        },
-                    },
+                    "metric": {"_target_": f"{WordCount.__module__}.WordCount"},
                     "inputs": {"wav": "wav", "ref": "dataset:text"},
                 }
             ],
@@ -253,8 +257,7 @@ def test_measure_scores_wav_against_the_dataset_text(tmp_path: Path):
     results = measure(metrics_config, inference_config=inference_config)
 
     (scores,) = results.values()
-    assert scores["test"]["ASR_WER"] == pytest.approx(100 / 6, abs=0.01)
+    assert scores["test"] == {"words": 6, "clips": 2}
     # The transcript was read from the data, keyed by the conversion's pair_id.
     written = (test_dir / "dataset" / "text.scp").read_text().splitlines()
     assert written == ["u1_to_spkB THE CAT SAT", "u2_to_spkB A DOG RAN"]
-    assert (test_dir / "asr_wer_alignment").is_file()

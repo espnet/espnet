@@ -260,13 +260,12 @@ cls = [
 ]
 
 # kNN-VC (espnet3/systems/knnvc, egs3/*/knnvc): training needs the `train`
-# extra, and `measure` scores intelligibility with an ESPnet2 ASR model (jiwer
-# comes with `asr`). Selecting checkpoints by UTMOS during training also needs
+# extra. `measure` and selecting checkpoints by UTMOS during training need
 # VERSA, which is not on PyPI and so cannot be declared here (PyPI rejects
-# direct references): install it with tools/installers/install_versa.sh.
+# direct references): install it with tools/installers/install_versa.sh, and
+# faster-whisper (`fwhisper_wer`) with VERSA's tools/install_fwhisper.sh.
 knnvc = [
   "espnet[train]",
-  "espnet[asr]",
 ]
 
 egs2 = [

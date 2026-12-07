@@ -133,15 +133,18 @@ python run.py --stages measure \
     --metrics_config conf/metrics.yaml
 ```
 
-`measure` runs `ASRIntelligibility`, inherited from the TEMPLATE's
+`measure` runs VERSA through the `VersaMetric` of the TEMPLATE's
 `metrics.yaml`: it transcribes the converted audio `infer` writes to `wav.scp`
-and scores it against the source transcript, the test set's own `text`
-column (bound as `ref: dataset:text`, written to `dev-clean/dataset/text.scp`
-on first use, keyed by the same `pair_id`), reporting `ASR_WER` and
-`ASR_CER`. That is the protocol behind the authors' dev-clean numbers (6.29%
-WER and 2.34% CER for the prematched vocoder). Scores are only comparable
-across systems scored by the same ASR; `asr` takes any tag
-`Speech2Text.from_pretrained` accepts.
+with faster-whisper `tiny` and scores it against the source transcript, the
+test set's own `text` column (bound as `text: dataset:text`, written to
+`dev-clean/dataset/text.scp` on first use, keyed by the same `pair_id`),
+reporting `fwhisper_wer`, `fwhisper_cer` and `utmos`. The authors' dev-clean
+numbers (6.29% WER and 2.34% CER for the prematched vocoder) come from their
+own ASR, so whisper `tiny` is only a rough reference for them; scores are only
+comparable across systems scored by the same ASR. Set `model_tag` to a larger
+model for numbers to report. VERSA is not on PyPI: install it with
+`tools/installers/install_versa.sh` and faster-whisper with VERSA's
+`tools/install_fwhisper.sh`.
 
 The paper's third metric, speaker-verification EER, is not implemented. It
 needs the target speaker's audio at scoring time; a metric that binds

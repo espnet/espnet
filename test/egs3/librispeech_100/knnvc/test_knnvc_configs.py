@@ -14,7 +14,7 @@ from espnet3.utils.config_utils import load_and_merge_config
 # |                          | encoder and the official split survive the merge.|
 # | test_recipe_publication_config_keeps_features_out_of_the_bundle |          |
 # |                          | The published checkpoint is one pack_model keeps. |
-# | test_recipe_metrics_config_scores_intelligibility |                     |
+# | test_recipe_metrics_config_scores_wer_and_utmos |                     |
 # |                          | measure has a real metric reading wav + text.   |
 # | test_recipe_inference_configs_inherit_the_contract |                    |
 # |                          | model target, input_key, idx_key, contract and  |
@@ -95,7 +95,7 @@ def test_pretrained_inference_config_uses_a_released_generator() -> None:
     assert "_do_" not in Path(checkpoint).name
 
 
-def test_recipe_metrics_config_scores_intelligibility() -> None:
+def test_recipe_metrics_config_scores_wer_and_utmos() -> None:
     """``measure`` must have a metric to run, reading what ``infer`` writes."""
     cfg = load_and_merge_config(
         _REPO_ROOT / "egs3/librispeech_100/knnvc/conf/metrics.yaml",
@@ -104,11 +104,11 @@ def test_recipe_metrics_config_scores_intelligibility() -> None:
     )
     assert cfg.metrics, "the recipe ships no metric, so measure cannot run"
     entry = cfg.metrics[0]
-    assert entry.metric._target_.endswith("intelligibility.ASRIntelligibility")
-    assert entry.metric.asr, "the ASR used for scoring must be named"
+    assert entry.metric._target_.endswith("versa.VersaMetric")
+    assert "fwhisper_wer" in [score.name for score in entry.metric.score_config]
+    assert list(entry.metric.outputs) == ["fwhisper_wer", "fwhisper_cer", "utmos"]
     # The converted audio comes from infer, the transcript from the data.
-    assert dict(entry.inputs) == {"wav": "wav", "ref": "dataset:text"}
-    assert cfg.metrics[1].metric.outputs == ["utmos"]
+    assert entry.inputs.wav == "wav" and entry.inputs.text == "dataset:text"
 
 
 def test_recipe_inference_configs_inherit_the_contract() -> None:

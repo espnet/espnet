@@ -26,20 +26,25 @@ A recipe's dataset class (`dataset/dataset.py`, a `BaseDataset` subclass) offers
 
 ## Metrics
 
-`conf/metrics.yaml` scores the converted audio with two metrics. `ASRIntelligibility` transcribes it and scores the transcript against the source utterance's `text` (WER/CER), the protocol behind the kNN-VC authors' numbers. `VersaMetric` adds the UTMOS predicted MOS from VERSA, which is not on PyPI; install it with `tools/installers/install_versa.sh`, or drop that entry from `metrics:` to score without it. UTMOS is reference-free and says nothing about whether the voice moved to the target speaker, so read it next to the WER.
+`conf/metrics.yaml` scores the converted audio with one `VersaMetric`. `fwhisper_wer` and `fwhisper_cer` transcribe it with faster-whisper (`tiny` by default, so that it runs anywhere) and score the transcript against the source utterance's `text`, the protocol behind the kNN-VC authors' WER/CER; use a larger `model_tag` for numbers to report, since scores only compare across systems scored by the same ASR. `utmos` is the UTMOS predicted MOS: it is reference-free and says nothing about whether the voice moved to the target speaker, so read it next to the WER. VERSA is not on PyPI; install it with `tools/installers/install_versa.sh` and faster-whisper with VERSA's `tools/install_fwhisper.sh`.
 
 ```yaml
 metrics:
   - metric:
-      _target_: espnet3.systems.knnvc.metrics.intelligibility.ASRIntelligibility
-    inputs:
-      wav: wav
-      ref: dataset:text
-  - metric:
       _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: fwhisper_wer
+          model_tag: tiny
+        - name: pseudo_mos
+          predictor_types: [utmos]
+      outputs: [fwhisper_wer, fwhisper_cer, utmos]
+      wav_key: wav
+      ref_key: ref
+      text_key: text
     inputs:
       wav: wav
-      ref: wav
+      ref: wav   # unused by the scores; the contract requires some audio
+      text: dataset:text
 ```
 
 ## Commands
