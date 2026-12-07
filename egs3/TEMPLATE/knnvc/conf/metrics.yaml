@@ -46,7 +46,7 @@ metrics:
           model_tag: tiny
           beam_size: 5
           compute_type: float32
-          text_cleaner: whisper_basic
+          text_cleaner: whisper_en
         - name: pseudo_mos
           predictor_types: [utmos]
           predictor_args:

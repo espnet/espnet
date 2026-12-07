@@ -228,10 +228,25 @@ single-process training is supported.
 `conf/inference.yaml` converts 200 dev-clean utterances with the average of the 3 best
 checkpoints by validation mel loss (`valid.mel_loss.ave_3best.pth`), `k=4`.
 
+Voice conversion, scored by `measure` (VERSA: faster-whisper `tiny` WER/CER and
+UTMOS) on the 200 dev-clean pairs of `conf/inference.yaml` (seed 1234, `k=4`):
+
+| vocoder | WER | CER | UTMOS |
+| --- | --- | --- | --- |
+| official `prematch_g_02500000` (`conf/inference_pretrained.yaml`) | 8.46 | 3.30 | 4.005 |
+| ours, average of epochs 1400/1500/1700 (the published model) | 8.55 | 3.23 | 4.015 |
+
+Both rows convert the same pairs and are scored by the same ASR, so they compare with
+each other; the gap is 0.10 WER, 0.07 CER and 0.010 UTMOS on one run of 200 pairs, which
+does not say that either is better. They do not compare with the authors' 6.29% WER and
+2.34% CER, which come from their own ASR and evaluation lists. Whisper `tiny` is a weak
+ASR chosen so that `measure` runs anywhere: set `model_tag` in the TEMPLATE's
+`metrics.yaml` to a larger model for numbers to report. Speaker similarity is not
+measured.
+
 UTMOS (VERSA, UTMOS22 strong; higher is better) of the vocoder resynthesizing the
 prematched WavLM-Large layer-6 features of each LibriSpeech split. These are
-resynthesis scores, **not** voice-conversion outputs. No WER, CER or speaker metric of
-this recipe has been measured.
+resynthesis scores, **not** voice-conversion outputs.
 
 | split (utterances) | official `prematch_g_02500000` | final (epoch 1800) | mel-loss 3-best average (the default above) | average of epochs 1400/1500/1700 (UTMOS top 3) |
 | --- | --- | --- | --- | --- |
@@ -269,8 +284,8 @@ result = model({"speech": source_wav, "reference_speech": [ref_wav, ...]})
 converted = result["wav"]  # 16 kHz mono; `target_speaker` is an optional cache key
 ```
 
-`trust_user_code=True` is needed because the bundle registers the `reference_audio`
-kind (see "Publishing"). The WavLM-Large checkpoint is not in the repository; it is
+`trust_user_code=True` is needed because the bundle ships the recipe's `dataset/`
+module (see "Publishing"). The WavLM-Large checkpoint is not in the repository; it is
 downloaded from the kNN-VC release on first use.
 
 #### Differences from the official recipe
@@ -330,9 +345,10 @@ Differences introduced by the ESPnet3 port:
 - Inference config: `conf/inference_pretrained.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-Converts with the authors' `prematch_g_02500000.pt` through the same stages. The authors
-report 6.29% WER and 2.34% CER on dev-clean for this vocoder (their paper's protocol;
-this recipe's evaluation pairs differ, see above), and these numbers have not been
+Converts with the authors' `prematch_g_02500000.pt` through the same stages; its scores
+are the first row of the table above (WER 8.46, CER 3.30, UTMOS 4.005 with whisper
+`tiny`). The authors report 6.29% WER and 2.34% CER on dev-clean for this vocoder (their
+paper's protocol, with their ASR and evaluation lists); those numbers have not been
 reproduced here.
 
 #### Pretrained model
