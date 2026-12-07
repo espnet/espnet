@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_runner import InferenceRunner
+from espnet3.systems.knnvc import contracts as _contracts  # noqa: F401
 
 
 def _samples(value):

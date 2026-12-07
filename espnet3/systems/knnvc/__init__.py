@@ -7,3 +7,8 @@ configuration and released checkpoints are theirs
 (https://github.com/bshall/knn-vc, MIT License); this package only adapts them
 to the ESPnet3 stage pipeline.
 """
+
+# Register the knnvc contract kinds as soon as the system is imported: the
+# `infer` stage builds the inference contract before it imports anything else
+# of the recipe.
+from espnet3.systems.knnvc import contracts as _contracts  # noqa: E402, F401

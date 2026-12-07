@@ -1,7 +1,17 @@
-"""The ``reference_audio`` kind: a non-empty list of reference utterances.
+"""knnvc contract kinds: ``reference_audio`` and ``feature``.
 
-kNN-VC trims and encodes each reference utterance of the target speaker on its
-own, so they are a list of ``audio`` values rather than one concatenated signal.
+Two kinds that the built-in ``audio`` / ``text`` / ``segments`` / ``number``
+do not cover:
+
+- ``reference_audio``: the target speaker's reference utterances, a non-empty
+  list of audio values. kNN-VC trims and encodes each one on its own, so they
+  are not concatenated into one ``audio`` signal.
+- ``feature``: a finite real-valued ``(frames, dim)`` matrix, what the vocoder
+  training view reads back from the ``prepare_features`` output.
+
+Importing this module registers both kinds. The knnvc inference runner and
+the recipe datasets import it, so a published bundle needs no
+``contract.imports`` and no ``trust_user_code``.
 """
 
 from __future__ import annotations
@@ -10,6 +20,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from espnet3.contract import KINDS, register_kind
 from espnet3.contract.kinds.audio import AudioKind
 from espnet3.contract.kinds.base import Kind
 
@@ -101,3 +112,56 @@ class ReferenceAudioKind(Kind):
             return False
         element = replace(field, kind="audio")
         return all(self._audio.accepts(item, element) for item in value)
+
+
+class FeatureKind(Kind):
+    """``feature``: a finite real-valued ``(frames, dim)`` matrix; does not join.
+
+    Examples:
+        >>> from espnet3.contract import Field
+        >>> field = Field("feats", "feature")
+        >>> FeatureKind().check(
+        ...     np.zeros((10, 1024), dtype=np.float32), field, None, output=False
+        ... ).shape
+        (10, 1024)
+    """
+
+    def check(self, value, field, model, *, output):
+        """Require a 2-D floating array (or tensor) without NaN or Inf."""
+        if hasattr(value, "detach"):  # a torch tensor, without importing torch
+            value = value.detach().cpu().numpy()
+        array = np.asarray(value)
+        where = "returned" if output else "given"
+        if not np.issubdtype(array.dtype, np.floating):
+            raise TypeError(
+                f"{field.name!r} {where} as {array.dtype}, must be a real-valued array"
+            )
+        if array.ndim != 2:
+            raise TypeError(
+                f"{field.name!r} {where} with shape {array.shape}, "
+                "must be (frames, dim)"
+            )
+        if not np.isfinite(array).all():
+            raise ValueError(f"{field.name!r} {where} with NaN or Inf values")
+        return array
+
+    def accepts(self, value, field) -> bool:
+        """Accept what :meth:`check` would; a non-finite matrix is refused too."""
+        try:
+            self.check(value, field, None, output=False)
+        except (TypeError, ValueError):
+            return False
+        return True
+
+
+def _register() -> None:
+    """Register the knnvc kinds once, however often this module is imported."""
+    for name, kind in (
+        ("reference_audio", ReferenceAudioKind()),
+        ("feature", FeatureKind()),
+    ):
+        if name not in KINDS:
+            register_kind(name, kind)
+
+
+_register()

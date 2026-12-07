@@ -159,7 +159,9 @@ def test_indices_are_grouped_by_pool(tmp_path, monkeypatch):
 def test_prepare_features_resumes_with_same_settings(tmp_path):
     KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
     KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
-    assert (tmp_path / "features" / "shards" / "settings_fingerprint.json").is_file()
+    shards = tmp_path / "features" / "shards"
+    records = list(shards.glob("*/settings_fingerprint.json"))
+    assert len(records) == len(_training_config(tmp_path).prepare_features.dataset)
 
 
 @pytest.mark.parametrize(
@@ -182,6 +184,28 @@ def test_prepare_features_adopts_shards_without_record(tmp_path, caplog):
     """Shards from before the fingerprint existed keep resuming, with a warning."""
     system = KNNVCSystem(training_config=_training_config(tmp_path))
     system.prepare_features()
-    (tmp_path / "features" / "shards" / "settings_fingerprint.json").unlink()
+    for record in (tmp_path / "features" / "shards").glob(
+        "*/settings_fingerprint.json"
+    ):
+        record.unlink()
     system.prepare_features()
     assert "before settings were recorded" in caplog.text
+
+
+def test_prepare_features_keeps_shards_when_the_checkpoint_moves(tmp_path):
+    """A local copy of the same WavLM file must not invalidate the features."""
+    KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
+    config = _training_config(tmp_path)
+    config.prepare_features.encoder.checkpoint = str(tmp_path / "local-copy.pt")
+    KNNVCSystem(training_config=config).prepare_features()
+
+
+def test_prepare_features_checks_each_dataset_entry_on_its_own(tmp_path):
+    """Editing one entry must not demand recomputing the others."""
+    KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
+    config = _training_config(tmp_path)
+    config.prepare_features.dataset[0].data_src_args.interleaved = True
+    with pytest.raises(RuntimeError, match="Delete .*shards") as err:
+        KNNVCSystem(training_config=config).prepare_features()
+    first = config.prepare_features.dataset[0].get("name")
+    assert str(tmp_path / "features" / "shards" / first) in str(err.value)

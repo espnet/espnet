@@ -32,17 +32,23 @@ _FINGERPRINT_FILE = "settings_fingerprint.json"
 
 
 def _feature_settings_fingerprint(
-    dataset_entries, encoder_config, prematch: bool, topk: int
+    dataset_entry, encoder_config, prematch: bool, topk: int
 ) -> str:
-    """Hash the settings that decide what ``prepare_features`` writes.
+    """Hash the settings that decide what one dataset entry's features are.
 
     Shard skipping only compares shard ids and item indices, so a changed
-    encoder checkpoint or layer, ``prematch``, ``topk`` or dataset would
-    silently reuse the features of the old settings. The hash lets
-    :meth:`KNNVCSystem.prepare_features` notice that.
+    encoder layer, ``prematch``, ``topk`` or entry would silently reuse the
+    features of the old settings. The hash lets
+    :meth:`KNNVCSystem.prepare_features` notice that. It covers one entry, so
+    adding or editing another entry leaves this entry's shards valid, and it
+    ignores where the encoder checkpoint is (``checkpoint``), so replacing the
+    URL with a local copy of the same file does not invalidate anything. The
+    checkpoint's identity is not tracked: swap in a different WavLM file and
+    the old shards are reused.
 
     Args:
-        dataset_entries: The ``prepare_features.dataset`` entries.
+        dataset_entry: One ``prepare_features.dataset`` entry (without its
+            ``name``, which only names the shard directory).
         encoder_config: The ``prepare_features.encoder`` Hydra config.
         prematch: Whether features are prematched.
         topk: Number of neighbours averaged by prematching.
@@ -51,16 +57,20 @@ def _feature_settings_fingerprint(
         A hex digest, stable across runs for equal settings.
 
     Examples:
-        >>> a = _feature_settings_fingerprint([], {"layer": 6}, True, 4)
-        >>> a == _feature_settings_fingerprint([], {"layer": 6}, True, 4)
+        >>> a = _feature_settings_fingerprint({}, {"layer": 6}, True, 4)
+        >>> a == _feature_settings_fingerprint({}, {"layer": 6}, True, 4)
         True
-        >>> a == _feature_settings_fingerprint([], {"layer": 7}, True, 4)
+        >>> a == _feature_settings_fingerprint({}, {"layer": 7}, True, 4)
         False
+        >>> moved = {"layer": 6, "checkpoint": "/local/WavLM-Large.pt"}
+        >>> a == _feature_settings_fingerprint({}, moved, True, 4)
+        True
     """
     if OmegaConf.is_config(encoder_config):
         encoder_config = OmegaConf.to_container(encoder_config, resolve=True)
+    encoder_config = {k: v for k, v in encoder_config.items() if k != "checkpoint"}
     payload = {
-        "datasets": dataset_entries,
+        "dataset": dataset_entry,
         "encoder": encoder_config,
         "prematch": bool(prematch),
         "topk": int(topk),
@@ -75,8 +85,9 @@ def _check_feature_settings(
     """Fail if ``shards_dir`` holds features made with other settings.
 
     Args:
-        shards_dir: The ``<features_dir>/shards`` directory.
-        fingerprint: Fingerprint of the current settings.
+        shards_dir: The ``<features_dir>/shards/<name>`` directory of one
+            dataset entry.
+        fingerprint: Fingerprint of that entry's current settings.
         features_dir: Shown in the error message.
 
     Raises:
@@ -89,8 +100,8 @@ def _check_feature_settings(
             raise RuntimeError(
                 f"{features_dir} holds features made with different encoder, "
                 "prematch, topk or dataset settings; resuming would reuse "
-                f"them. Delete {shards_dir} to recompute, or point "
-                "prepare_features.features_dir somewhere else."
+                f"them. Delete {shards_dir} to recompute this dataset, or "
+                "point prepare_features.features_dir somewhere else."
             )
         return
     if shards_dir.is_dir() and any(shards_dir.iterdir()):
@@ -252,13 +263,6 @@ class KNNVCSystem(BaseSystem):
         features_dir.mkdir(parents=True, exist_ok=True)
         prematch = bool(stage_config.get("prematch", True))
         topk = int(stage_config.get("topk", 4))
-        _check_feature_settings(
-            features_dir / "shards",
-            _feature_settings_fingerprint(
-                dataset_entries, encoder_config, prematch, topk
-            ),
-            features_dir,
-        )
         logger.info(
             "prepare_features | features_dir=%s prematch=%s topk=%d datasets=%d",
             features_dir,
@@ -270,6 +274,11 @@ class KNNVCSystem(BaseSystem):
         for index, entry in enumerate(dataset_entries):
             entry = dict(entry)
             name = str(entry.pop("name", None) or f"dataset{index}")
+            _check_feature_settings(
+                features_dir / "shards" / name,
+                _feature_settings_fingerprint(entry, encoder_config, prematch, topk),
+                features_dir,
+            )
             provider = PrepareFeaturesProvider(
                 config=self.training_config,
                 params={

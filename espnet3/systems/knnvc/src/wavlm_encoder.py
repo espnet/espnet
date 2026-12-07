@@ -9,8 +9,10 @@ with ``(frames, feature_dim)`` tensors.
 
 from __future__ import annotations
 
+import ast
 import logging
 from pathlib import Path
+from typing import List, Tuple
 
 import numpy as np
 import torch
@@ -22,6 +24,65 @@ from espnet3.systems.knnvc.src.checkpoint import (
 from espnet3.systems.knnvc.src.vendored_wavlm import WavLM, WavLMConfig
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_conv_feature_layers(spec: str) -> List[Tuple[int, int, int]]:
+    """Parse a checkpoint's ``conv_feature_layers`` without executing it.
+
+    The released WavLM checkpoints store the specification as Python source,
+    e.g. ``"[(512,10,5)] + [(512,3,2)] * 4 + [(512,2,2)] * 2"``. The vendored
+    model ``eval``-s it, which would run whatever a checkpoint puts there. This
+    accepts only lists of ``(dim, kernel, stride)`` integer triples combined
+    with ``+`` and ``* <int>``.
+
+    Args:
+        spec: The ``conv_feature_layers`` string from the checkpoint config.
+
+    Returns:
+        The ``(dim, kernel, stride)`` triples, in order.
+
+    Raises:
+        ValueError: If ``spec`` is not of that form.
+
+    Examples:
+        >>> _parse_conv_feature_layers("[(512,10,5)] + [(512,3,2)] * 2")
+        [(512, 10, 5), (512, 3, 2), (512, 3, 2)]
+    """
+
+    def build(node: ast.AST) -> list:
+        if isinstance(node, ast.List):
+            return [triple(elt) for elt in node.elts]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return build(node.left) + build(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            count = node.right
+            if not (
+                isinstance(count, ast.Constant)
+                and type(count.value) is int
+                and 0 <= count.value <= 64
+            ):
+                raise ValueError("repeat count must be a small non-negative int")
+            return build(node.left) * count.value
+        raise ValueError(f"unsupported expression {type(node).__name__}")
+
+    def triple(node: ast.AST) -> Tuple[int, int, int]:
+        if (
+            isinstance(node, ast.Tuple)
+            and len(node.elts) == 3
+            and all(
+                isinstance(e, ast.Constant) and type(e.value) is int for e in node.elts
+            )
+        ):
+            return tuple(e.value for e in node.elts)
+        raise ValueError("each layer must be a (dim, kernel, stride) int tuple")
+
+    try:
+        layers = build(ast.parse(str(spec).strip(), mode="eval").body)
+    except (SyntaxError, ValueError) as err:
+        raise ValueError(f"Invalid conv_feature_layers {spec!r}: {err}") from err
+    if not layers:
+        raise ValueError(f"Invalid conv_feature_layers {spec!r}: no layers")
+    return layers
 
 
 class WavLMEncoder(torch.nn.Module):
@@ -91,7 +152,13 @@ class WavLMEncoder(torch.nn.Module):
                 "Expected a WavLM checkpoint dict with 'cfg' and 'model' entries, "
                 f"got: {sorted(state.keys()) if isinstance(state, dict) else state}"
             )
-        self.config = WavLMConfig(state["cfg"])
+        cfg = dict(state["cfg"])
+        if "conv_feature_layers" in cfg:
+            # The vendored model eval-s this string; hand it a canonical literal.
+            cfg["conv_feature_layers"] = repr(
+                _parse_conv_feature_layers(cfg["conv_feature_layers"])
+            )
+        self.config = WavLMConfig(cfg)
         if self.layer > self.config.encoder_layers:
             raise ValueError(
                 f"layer={self.layer} exceeds encoder_layers="

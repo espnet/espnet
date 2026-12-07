@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -25,6 +26,18 @@ logger = logging.getLogger(__name__)
 
 # torchaudio's ITU-R BS.1770 loudness needs at least one 400 ms gating block.
 _MIN_LOUDNESS_SECONDS = 0.4
+
+
+def _waveforms_digest(waveforms: Sequence[np.ndarray | torch.Tensor]) -> str:
+    """Hash waveforms (content and lengths) to tell reference sets apart."""
+    digest = hashlib.blake2b(digest_size=16)
+    for wav in waveforms:
+        if isinstance(wav, torch.Tensor):
+            wav = wav.detach().cpu().numpy()
+        wav = np.ascontiguousarray(wav, dtype=np.float32)
+        digest.update(str(wav.shape).encode())
+        digest.update(wav.tobytes())
+    return digest.hexdigest()
 
 
 class KNNVCModel:
@@ -83,7 +96,7 @@ class KNNVCModel:
 
             model:
               _target_: espnet3.systems.knnvc.src.model.KNNVCModel
-              vocoder_checkpoint: ${exp_dir}/valid.mel_loss.ave_3best.pth
+              vocoder_checkpoint: ${exp_dir}/valid.utmos.ave_3best.pth
               wavlm_checkpoint: /path/to/WavLM-Large.pt
               topk: 4
             # input_key, idx_key, contract and runner come from
@@ -92,7 +105,10 @@ class KNNVCModel:
         Direct use:
 
         >>> model = KNNVCModel(
-        ...     "prematch_g_02500000.pt", generator=generator_config, device="cuda"
+        ...     "prematch_g_02500000.pt",
+        ...     generator=generator_config,
+        ...     wavlm_checkpoint="WavLM-Large.pt",
+        ...     device="cuda",
         ... )
         >>> wav = model(source_wav, [ref_wav_1, ref_wav_2])
     """
@@ -135,7 +151,7 @@ class KNNVCModel:
             vocoder_checkpoint,
             sum(p.numel() for p in self.generator.parameters()),
         )
-        self._matching_set_cache: "OrderedDict[str, torch.Tensor]" = OrderedDict()
+        self._matching_set_cache: "OrderedDict[tuple, torch.Tensor]" = OrderedDict()
 
     @staticmethod
     def build_encoder(
@@ -237,8 +253,12 @@ class KNNVCModel:
             cache_key: When given (for example the target speaker id), the
                 resulting matching set is cached so that converting several
                 sources to the same speaker encodes the references only once.
-                At most :attr:`max_cached_speakers` sets are kept, least
-                recently used evicted first.
+                The cache is keyed by this value *and* a digest of the
+                reference waveforms, so the same key with different
+                references encodes them again instead of returning the
+                first references' matching set. At most
+                :attr:`max_cached_speakers` sets are kept, least recently used
+                evicted first.
 
         Returns:
             Matching set of shape ``(total_frames, dim)`` on ``self.device``.
@@ -246,19 +266,22 @@ class KNNVCModel:
         Raises:
             ValueError: If no reference utterance is given.
         """
-        if cache_key is not None and cache_key in self._matching_set_cache:
-            self._matching_set_cache.move_to_end(cache_key)
-            return self._matching_set_cache[cache_key]
         if isinstance(reference_speech, (np.ndarray, torch.Tensor)):
             reference_speech = [reference_speech]
         if len(reference_speech) == 0:
             raise ValueError("reference_speech must contain at least one waveform.")
+        key = None
+        if cache_key is not None:
+            key = (cache_key, _waveforms_digest(reference_speech))
+            if key in self._matching_set_cache:
+                self._matching_set_cache.move_to_end(key)
+                return self._matching_set_cache[key]
         matching_set = torch.cat(
             [self.get_features(self.trim_silence(wav)) for wav in reference_speech],
             dim=0,
         )
-        if cache_key is not None and self.max_cached_speakers > 0:
-            self._matching_set_cache[cache_key] = matching_set
+        if key is not None and self.max_cached_speakers > 0:
+            self._matching_set_cache[key] = matching_set
             while len(self._matching_set_cache) > self.max_cached_speakers:
                 self._matching_set_cache.popitem(last=False)
         return matching_set

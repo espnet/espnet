@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 import torch
 
-from espnet3.systems.knnvc.src.vendored_wavlm import parse_conv_feature_layers
-from espnet3.systems.knnvc.src.wavlm_encoder import WavLMEncoder
+from espnet3.systems.knnvc.src.wavlm_encoder import (
+    WavLMEncoder,
+    _parse_conv_feature_layers,
+)
 
 # ===============================================================
 # Test Case Summary
@@ -91,7 +93,7 @@ def test_encoder_refuses_unsafe_checkpoint_by_default(tmp_path):
 
 def test_parse_conv_feature_layers_matches_released_checkpoint():
     spec = "[(512,10,5)] + [(512,3,2)] * 4 + [(512,2,2)] * 2"
-    layers = parse_conv_feature_layers(spec)
+    layers = _parse_conv_feature_layers(spec)
     assert layers == eval(spec)  # noqa: S307 -- the literal above, as the old code
     assert len(layers) == 7
 
@@ -111,4 +113,15 @@ def test_parse_conv_feature_layers_matches_released_checkpoint():
 )
 def test_parse_conv_feature_layers_rejects_anything_else(spec):
     with pytest.raises(ValueError, match="Invalid conv_feature_layers"):
-        parse_conv_feature_layers(spec)
+        _parse_conv_feature_layers(spec)
+
+
+def test_encoder_never_evaluates_a_checkpoint_conv_spec(tmp_path):
+    marker = tmp_path / "pwned"
+    spec = f"__import__('pathlib').Path({str(marker)!r}).write_text('x')"
+    path = tmp_path / "evil.pt"
+    torch.save({"cfg": {"conv_feature_layers": spec}, "model": {}}, path)
+
+    with pytest.raises(ValueError, match="Invalid conv_feature_layers"):
+        WavLMEncoder(checkpoint=path)
+    assert not marker.exists()

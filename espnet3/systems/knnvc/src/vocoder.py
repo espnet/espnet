@@ -198,8 +198,10 @@ class KNNVCVocoderModel(torch.nn.Module):
 
     Forward returns the **discriminator** :class:`OptimizationStep` first and
     the **generator** one second, which is the order ESPnet3 backwards and
-    steps them in. It matches the official ``hifigan/train.py`` and is what the
-    espnet3 maintainers recommend for GAN models. The training config must
+    steps them in. As in the official ``hifigan/train.py`` the discriminator is
+    updated first, but the generator losses are computed against the
+    discriminator *before* that update (the official script re-runs the
+    updated discriminator); see the recipe README. The training config must
     declare optimizers under both names with matching ``params`` selectors; see
     the recipe ``training.yaml``.
 

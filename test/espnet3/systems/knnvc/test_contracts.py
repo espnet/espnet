@@ -1,4 +1,8 @@
-"""The built-in reference_audio and feature kinds."""
+"""The knnvc contract kinds."""
+
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -6,8 +10,9 @@ import torch
 
 from espnet3.contract import KINDS, Field
 from espnet3.contract.kinds.audio import Audio
-from espnet3.contract.kinds.feature import FeatureKind
-from espnet3.contract.kinds.reference_audio import ReferenceAudioKind
+from espnet3.systems.knnvc.contracts import FeatureKind, ReferenceAudioKind
+
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 # ===============================================================
 # Test Case Summary
@@ -15,8 +20,8 @@ from espnet3.contract.kinds.reference_audio import ReferenceAudioKind
 #
 # | Test Name                                   | Description                  |
 # |---------------------------------------------|------------------------------|
-# | test_kinds_are_built_in                     | Both names resolve with no   |
-# |                                             | import or registration.      |
+# | test_kinds_register_on_import                     | Both names are registered|
+# |                                             | by importing the module.  |
 # | test_reference_audio_checks_each_utterance  | Every element is an Audio at |
 # |                          | the field's rate and channels; empty/ scalar/   |
 # |                          | stereo/ NaN elements are refused.               |
@@ -39,7 +44,7 @@ def _wav(seconds, seed=0, rate=SR):
     )
 
 
-def test_kinds_are_built_in():
+def test_kinds_register_on_import():
     assert isinstance(KINDS["reference_audio"], ReferenceAudioKind)
     assert isinstance(KINDS["feature"], FeatureKind)
     assert "features" not in KINDS
@@ -136,3 +141,21 @@ def test_feature_is_a_finite_real_matrix():
         kind.check(nan, field, None, output=False)
     with pytest.raises(NotImplementedError):
         kind.join(matrix, matrix)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "espnet3.systems.knnvc.system",
+        "espnet3.systems.knnvc.src.inference_runner",
+    ],
+)
+def test_importing_the_system_registers_the_kinds(module):
+    """`infer` builds the contract right after importing the system, no more."""
+    code = (
+        f"import sys; sys.path.insert(0, {str(_REPO_ROOT)!r})\n"
+        f"import {module}\n"
+        "from espnet3.contract import KINDS\n"
+        "assert 'reference_audio' in KINDS and 'feature' in KINDS\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=_REPO_ROOT)

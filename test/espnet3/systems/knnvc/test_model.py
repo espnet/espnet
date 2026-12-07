@@ -20,6 +20,8 @@ from test.espnet3.systems.knnvc.tiny import TINY_GENERATOR, TINY_HOP
 # |                          | with frames * hop samples; loudness applied.    |
 # | test_matching_set_cached_by_key             | Same target_speaker reuses   |
 # |                          | the encoded references; the cache stays bounded. |
+# | test_matching_set_cache_distinguishes_references_under_one_key |        |
+# |                          | Same key, other references: encoded again.      |
 # | test_reference_speech_validation            | Empty references raise.      |
 # | test_loudness_disabled                      | tgt_loudness_db=None leaves  |
 # |                                             | the vocoder output as is.    |
@@ -92,7 +94,7 @@ def test_call_returns_waveform(model):
 def test_matching_set_cached_by_key(model):
     references = [_wav(0.5, 1)]
     first = model.get_matching_set(references, cache_key="spk")
-    second = model.get_matching_set([_wav(0.9, 5)], cache_key="spk")
+    second = model.get_matching_set(references, cache_key="spk")
     assert first is second
     uncached = model.get_matching_set([_wav(0.9, 5)])
     assert uncached.shape[0] != first.shape[0]
@@ -100,10 +102,20 @@ def test_matching_set_cached_by_key(model):
     # The cache holds tensors on the compute device, so it must stay bounded.
     assert model.max_cached_speakers == 1
     model.get_matching_set([_wav(0.6, 6)], cache_key="other")
-    assert list(model._matching_set_cache) == ["other"]
+    assert [key for key, _ in model._matching_set_cache] == ["other"]
     model.max_cached_speakers = 0
     model.get_matching_set(references, cache_key="nocache")
-    assert "nocache" not in model._matching_set_cache
+    assert "nocache" not in [key for key, _ in model._matching_set_cache]
+
+
+def test_matching_set_cache_distinguishes_references_under_one_key(model):
+    """The key is a model input: other references must not get a stale set."""
+    model.max_cached_speakers = 2
+    first = model.get_matching_set([_wav(0.5, 1)], cache_key="spk")
+    other = model.get_matching_set([_wav(0.9, 5)], cache_key="spk")
+    assert other is not first
+    assert other.shape[0] != first.shape[0]
+    assert model.get_matching_set([_wav(0.5, 1)], cache_key="spk") is first
 
 
 def test_reference_speech_validation(model):

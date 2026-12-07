@@ -4,10 +4,32 @@
 # Github source: https://github.com/microsoft/unilm/tree/master/wavlm
 # Copyright (c) 2021 Microsoft
 # Licensed under The MIT License [see LICENSE for details]
+#
+# MIT License
+#
+# Copyright (c) Microsoft Corporation.
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
 # Based on fairseq code bases
 # https://github.com/pytorch/fairseq
 # --------------------------------------------------------
-"""Vendored WavLM model definition used by the knnvc voice conversion system.
+"""Vendored WavLM model definition used by the kNN-VC voice conversion system.
 
 Merged copy of ``wavlm/modules.py`` and ``wavlm/WavLM.py`` from the official
 kNN-VC repository (https://github.com/bshall/knn-vc), which itself carries
@@ -27,7 +49,6 @@ than these classes directly.
 # Vendored code: flake8 docstring rules are not enforced on it.
 # flake8: noqa
 
-import ast
 import logging
 import math
 import warnings
@@ -1013,65 +1034,6 @@ def compute_mask_indices(
     return mask
 
 
-def parse_conv_feature_layers(spec: str) -> List[Tuple[int, int, int]]:
-    """Parse a checkpoint's ``conv_feature_layers`` without executing it.
-
-    The released WavLM checkpoints store the specification as Python source,
-    e.g. ``"[(512,10,5)] + [(512,3,2)] * 4 + [(512,2,2)] * 2"``. The original
-    code ``eval``-ed it, which runs whatever a checkpoint puts there. This
-    accepts only lists of ``(dim, kernel, stride)`` integer triples combined
-    with ``+`` and ``* <int>``.
-
-    Args:
-        spec: The ``conv_feature_layers`` string from the checkpoint config.
-
-    Returns:
-        The ``(dim, kernel, stride)`` triples, in order.
-
-    Raises:
-        ValueError: If ``spec`` is not of that form.
-
-    Examples:
-        >>> parse_conv_feature_layers("[(512,10,5)] + [(512,3,2)] * 2")
-        [(512, 10, 5), (512, 3, 2), (512, 3, 2)]
-    """
-
-    def build(node: ast.AST) -> list:
-        if isinstance(node, ast.List):
-            return [triple(elt) for elt in node.elts]
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            return build(node.left) + build(node.right)
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
-            count = node.right
-            if not (
-                isinstance(count, ast.Constant)
-                and type(count.value) is int
-                and 0 <= count.value <= 64
-            ):
-                raise ValueError("repeat count must be a small non-negative int")
-            return build(node.left) * count.value
-        raise ValueError(f"unsupported expression {type(node).__name__}")
-
-    def triple(node: ast.AST) -> Tuple[int, int, int]:
-        if (
-            isinstance(node, ast.Tuple)
-            and len(node.elts) == 3
-            and all(
-                isinstance(e, ast.Constant) and type(e.value) is int for e in node.elts
-            )
-        ):
-            return tuple(e.value for e in node.elts)
-        raise ValueError("each layer must be a (dim, kernel, stride) int tuple")
-
-    try:
-        layers = build(ast.parse(str(spec).strip(), mode="eval").body)
-    except (SyntaxError, ValueError) as err:
-        raise ValueError(f"Invalid conv_feature_layers {spec!r}: {err}") from err
-    if not layers:
-        raise ValueError(f"Invalid conv_feature_layers {spec!r}: no layers")
-    return layers
-
-
 class WavLMConfig:
     def __init__(self, cfg=None):
         self.extractor_mode: str = (
@@ -1184,7 +1146,7 @@ class WavLM(nn.Module):
         logger.info(f"WavLM Config: {cfg.__dict__}")
 
         self.cfg = cfg
-        feature_enc_layers = parse_conv_feature_layers(cfg.conv_feature_layers)
+        feature_enc_layers = eval(cfg.conv_feature_layers)
         self.embed = feature_enc_layers[-1][0]
 
         self.feature_extractor = ConvFeatureExtractionModel(
