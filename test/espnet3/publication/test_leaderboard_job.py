@@ -297,8 +297,19 @@ def test_fit_row_without_a_shared_score_column():
         fit_row({"model_id": "a/b", "vox1_o:EER": 1.0}, table)
 
 
-def test_shipped_subtask_map_has_vox1_o():
-    assert SUBTASKS[0] in load_subtask_map()
+def test_shipped_subtask_map_points_vox1_o_at_the_voxceleb_table():
+    [entry] = [e for e in load_subtask_map() if e["test_set"] == "vox1_o"]
+    assert entry["subtask_id"] == "voxceleb_spk1"
+    assert entry["columns"] == {"vox1_o:EER": "eer", "vox1_o:minDCF": "mindcf"}
+
+
+def test_subtask_map_columns_must_be_a_mapping(tmp_path):
+    path = tmp_path / "map.yaml"
+    path.write_text(
+        "- system: esp2_spk\n  test_set: vox1_o\n  subtask_id: x\n  columns: [eer]\n"
+    )
+    with pytest.raises(ValueError, match="mapping"):
+        load_subtask_map(str(path))
 
 
 def test_subtask_map_entry_without_a_key(tmp_path):
@@ -315,3 +326,110 @@ def test_command_has_no_token_option():
     add_arguments(parser.add_subparsers(dest="command"))
     with pytest.raises(SystemExit):
         parser.parse_args(["leaderboard", "update", "--dataset", "a/b", "--token", "x"])
+
+
+# --------------------------------------------------------------------------- #
+# A store shaped like espnet/leaderboard_results
+# --------------------------------------------------------------------------- #
+PROD_MAP = [
+    {
+        "system": "esp2_spk",
+        "test_set": "vox1_o",
+        "subtask_id": "voxceleb_spk1",
+        "columns": {"vox1_o:EER": "eer", "vox1_o:minDCF": "mindcf"},
+    }
+]
+PROD_VOX = [  # espnet/leaderboard_results, voxceleb_spk1_db, 2026-12-08
+    ("espnet/voxcelebs12_ecapa_wavlm_joint", 0.394, 0.0379),
+    ("espnet/voxcelebs12_ska_wavlm_joint", 0.516, 0.0429),
+    ("espnet/voxcelebs12_ska_wavlm_frozen", 0.564, 0.0548),
+    ("espnet/voxcelebs12_ecapa_frozen", 0.638, 0.0499),
+    ("espnet/voxcelebs12_ska_mel", 0.729, 0.0457),
+    ("espnet/voxcelebs12_rawnet3", 0.739, 0.0581),
+    ("espnet/voxcelebs12_mfaconformer_mel", 0.782, 0.0656),
+    ("espnet/voxcelebs12_ecapa_mel", 0.856, 0.0666),
+    ("espnet/voxcelebs12_xvector_mel", 1.81, 0.1251),
+]
+
+
+def make_prod_store(*requests):
+    prod_request_types = dict(REQUEST_TYPES, sub_task_id="string")
+    return FakeStore(
+        {
+            "request_db": Table(
+                [dict(r, sub_task_id=None) for r in requests], prod_request_types
+            ),
+            "sub_task_db": Table(
+                [
+                    {
+                        "task_id": "spk",
+                        "sub_task_id": "voxceleb_spk1",
+                        "metrics": [":eer:min", ":mindcf:max"],
+                    }
+                ],
+                {"task_id": "string", "sub_task_id": "string", "metrics": "list"},
+            ),
+            "voxceleb_spk1_db": Table(
+                [
+                    {"model_id": m, "url": True, "params": 0, "eer": e, "mindcf": d}
+                    for m, e, d in PROD_VOX
+                ],
+                {
+                    "model_id": "string",
+                    "url": "bool",
+                    "params": "int64",
+                    "eer": "double",
+                    "mindcf": "double",
+                },
+            ),
+        }
+    )
+
+
+def run_prod(store, hub, model_ids=None):
+    return process_requests(
+        "espnet/leaderboard_results",
+        subtask_map=PROD_MAP,
+        model_ids=model_ids,
+        store=store,
+        fetch=hub,
+        now=NOW,
+    )
+
+
+HAND_REVIEWED = request(
+    "espnet/voxcelebs12_rawnet3", reviewed=True, date_review="now", need_review=False
+)
+
+
+def test_rawnet3_goes_in_at_its_rank_with_the_table_columns():
+    store = make_prod_store(HAND_REVIEWED, request(RAWNET3))
+    report = run_prod(store, FakeHub({RAWNET3: rawnet3()}))
+    rows = store.tables["voxceleb_spk1_db"].rows
+    assert [r["model_id"] for r in rows] == [m for m, _, _ in PROD_VOX[:6]] + [
+        RAWNET3
+    ] + [m for m, _, _ in PROD_VOX[6:]]
+    assert rows[6] == {
+        "model_id": RAWNET3,
+        "url": True,
+        "params": 29,
+        "eer": 0.755,
+        "mindcf": 0.06078,
+    }
+    assert "rank 7 of 10" in report.changes[0]
+
+
+def test_hand_reviewed_requests_are_not_touched_or_fetched():
+    store = make_prod_store(HAND_REVIEWED)
+    hub = FakeHub({})  # fetching anything would reject it as missing
+    report = run_prod(store, hub)
+    assert report.changes == [] and store.writes == []
+
+
+def test_only_the_named_model_is_processed():
+    store = make_prod_store(request("someone/other"), request(RAWNET3))
+    hub = FakeHub({RAWNET3: rawnet3()})  # someone/other would be rejected
+    run_prod(store, hub, model_ids=[RAWNET3])
+    other, mine = store.tables["request_db"].rows
+    assert other == dict(request("someone/other"), sub_task_id=None)
+    assert mine["reviewed"] and mine["commit_version"] == rawnet3().sha

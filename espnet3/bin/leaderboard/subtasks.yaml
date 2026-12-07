@@ -6,7 +6,14 @@
 # meta.yaml and a test set in its metrics.json match an entry here. A model
 # with no match is not listed, and its request is marked for review.
 # The subtask (a row of `sub_task_db`) and its table must already exist.
+#
+# `columns` renames the row's `<test set>:<metric>` columns to the ones the
+# table uses, for tables made before ESPnet3 (`voxceleb_spk1_db` has `eer`
+# and `mindcf`).
 
 - system: esp2_spk
   test_set: vox1_o
-  subtask_id: vox1_o
+  subtask_id: voxceleb_spk1
+  columns:
+    vox1_o:EER: eer
+    vox1_o:minDCF: mindcf

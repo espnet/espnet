@@ -16,28 +16,30 @@ import argparse
 import logging
 from importlib import resources
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import yaml
 
 
-def load_subtask_map(path: Optional[str] = None) -> List[Dict[str, str]]:
+def load_subtask_map(path: Optional[str] = None) -> List[Dict[str, Any]]:
     """Read a subtask map, by default the one shipped with this command.
 
     Args:
-        path: A YAML list of ``{system, test_set, subtask_id}`` entries;
+        path: A YAML list of ``{system, test_set, subtask_id}`` entries,
+            each optionally with ``columns`` (score column renames);
             ``None`` reads ``subtasks.yaml`` next to this module.
 
     Returns:
         The entries.
 
     Raises:
-        ValueError: An entry lacks one of the three keys.
+        ValueError: An entry lacks one of the three keys, or its
+            ``columns`` is not a mapping.
 
     Examples:
-        >>> {"system": "esp2_spk", "test_set": "vox1_o",
-        ...  "subtask_id": "vox1_o"} in load_subtask_map()
-        True
+        >>> [e["subtask_id"] for e in load_subtask_map()
+        ...  if e["system"] == "esp2_spk" and e["test_set"] == "vox1_o"]
+        ['voxceleb_spk1']
     """
     if path is None:
         res = resources.files("espnet3.bin.leaderboard").joinpath("subtasks.yaml")
@@ -49,8 +51,14 @@ def load_subtask_map(path: Optional[str] = None) -> List[Dict[str, str]]:
         missing = {"system", "test_set", "subtask_id"} - set(e or {})
         if missing:
             raise ValueError(f"subtask map entry {e} lacks {sorted(missing)}")
+        if not isinstance(e.get("columns") or {}, dict):
+            raise ValueError(f"columns of subtask map entry {e} must be a mapping")
     return [
-        {k: str(e[k]) for k in ("system", "test_set", "subtask_id")} for e in entries
+        {
+            **{k: str(e[k]) for k in ("system", "test_set", "subtask_id")},
+            "columns": {str(k): str(v) for k, v in (e.get("columns") or {}).items()},
+        }
+        for e in entries
     ]
 
 
@@ -66,6 +74,7 @@ def _run_update(args) -> int:
         token=None,  # HF_TOKEN or the stored login, resolved by huggingface_hub
         dry_run=args.dry_run,
         subtask_map=load_subtask_map(args.subtasks),
+        model_ids=args.model or None,
     )
     if not args.dry_run:
         print(f"written: {report.written or 'nothing'}")
@@ -101,6 +110,11 @@ def add_arguments(sub) -> argparse.ArgumentParser:
     )
     u.add_argument(
         "--subtasks", help="subtask map YAML (default: the one shipped here)"
+    )
+    u.add_argument(
+        "--model",
+        action="append",
+        help="process only the requests of this model (repeatable)",
     )
     u.set_defaults(func=_run_update)
     return p

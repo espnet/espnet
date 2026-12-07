@@ -234,14 +234,15 @@ def metrics_to_row(
 def find_subtasks(
     system: Optional[str],
     test_sets: Iterable[str],
-    subtask_map: Iterable[Mapping[str, str]],
+    subtask_map: Iterable[Mapping[str, Any]],
 ) -> Dict[str, List[str]]:
     """Group a model's test sets by the leaderboard subtask they belong to.
 
     Args:
         system: ``system`` from the model's ``meta.yaml``.
         test_sets: Test-set names from its ``metrics.json``.
-        subtask_map: Entries ``{"system", "test_set", "subtask_id"}``.
+        subtask_map: Entries ``{"system", "test_set", "subtask_id"}``, and
+            optionally ``"columns"`` (see :func:`rename_columns`).
 
     Returns:
         ``{subtask_id: [test set, ...]}``.
@@ -342,6 +343,96 @@ def _cast(value: Any, dtype: str) -> Any:
     return value
 
 
+_ROW_FIELDS = ("model_id", "params", "url")
+
+
+def rename_columns(
+    row: Mapping[str, Any],
+    system: str,
+    subtask_id: str,
+    subtask_map: Iterable[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Rename a row's score columns to the names a subtask table uses.
+
+    A subtask-map entry may carry ``columns: {<test set>:<metric>: name}``
+    for a table whose columns are named otherwise (for example ``eer``
+    instead of ``vox1_o:EER``).
+
+    Args:
+        row: A row from :func:`metrics_to_row`.
+        system: The model's system.
+        subtask_id: The subtask the row goes to.
+        subtask_map: See :func:`find_subtasks`.
+
+    Returns:
+        The row with its columns renamed.
+
+    Examples:
+        >>> entry = {"system": "esp2_spk", "test_set": "vox1_o",
+        ...          "subtask_id": "voxceleb_spk1",
+        ...          "columns": {"vox1_o:EER": "eer"}}
+        >>> rename_columns({"model_id": "a/b", "vox1_o:EER": 0.7},
+        ...                "esp2_spk", "voxceleb_spk1", [entry])
+        {'model_id': 'a/b', 'eer': 0.7}
+    """
+    names: Dict[str, str] = {}
+    for e in subtask_map:
+        if e["system"] == system and e["subtask_id"] == subtask_id:
+            names.update(e.get("columns") or {})
+    return {names.get(k, k): v for k, v in row.items()}
+
+
+def parse_sort_metric(metrics: Optional[Iterable[str]]) -> Optional[Tuple[str, bool]]:
+    """Return the column a subtask table is ranked by, from ``sub_task_db``.
+
+    The ``metrics`` field of a subtask lists ``<test set>:<metric>:min|max``
+    (``<test set>`` may be empty); the first entry ranks the table.
+
+    Args:
+        metrics: The subtask's ``metrics`` list, or ``None``.
+
+    Returns:
+        ``(column, descending)``, or ``None`` when there is no usable entry.
+
+    Examples:
+        >>> parse_sort_metric([":eer:min", ":mindcf:max"])
+        ('eer', False)
+        >>> parse_sort_metric(["test:bleu:max"])
+        ('test:bleu', True)
+    """
+    for entry in metrics or []:
+        parts = str(entry).split(":")
+        if len(parts) == 3 and parts[1] and parts[2] in ("min", "max"):
+            column = f"{parts[0]}:{parts[1]}" if parts[0] else parts[1]
+            return column, parts[2] == "max"
+        return None
+    return None
+
+
+def sort_rows(rows: List[Dict[str, Any]], column: str, descending: bool):
+    """Sort table rows by ``column``; rows without a value go last.
+
+    The sort is stable, so rows with equal values keep their order.
+
+    Args:
+        rows: Table rows.
+        column: Column to rank by.
+        descending: Higher is better.
+
+    Returns:
+        The sorted rows.
+
+    Examples:
+        >>> [r["eer"] for r in sort_rows(
+        ...     [{"eer": 1.8}, {"eer": None}, {"eer": 0.7}], "eer", False)]
+        [0.7, 1.8, None]
+    """
+    with_value = [r for r in rows if r.get(column) is not None]
+    without = [r for r in rows if r.get(column) is None]
+    with_value.sort(key=lambda r: r[column], reverse=descending)
+    return with_value + without
+
+
 def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[str]]:
     """Fit a leaderboard row to the columns of an existing table.
 
@@ -366,14 +457,19 @@ def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[
         >>> row["vox1_o:EER"], left_out
         (0.755, ['vox1_o:actDCF'])
     """
-    scores = [c for c in row if ":" in c]
+    scores = [c for c in row if c not in _ROW_FIELDS]
     if not any(c in table.types for c in scores):
         raise LeaderboardError(
             f"the subtask table has none of the columns {scores}; its score "
-            f"columns are {[c for c in table.types if ':' in c]}"
+            f"columns are {[c for c in table.types if c not in _ROW_FIELDS]}"
         )
     fitted = {c: _cast(row.get(c), t) for c, t in table.types.items()}
     return fitted, [c for c in scores if c not in table.types]
+
+
+def _is_job_managed(request: Mapping[str, Any]) -> bool:
+    # A request reviewed without a commit was reviewed by hand; leave it.
+    return not request.get("reviewed") or bool(request.get("commit_version"))
 
 
 def _needs_review(requests: List[Mapping[str, Any]], sha: str) -> bool:
@@ -396,9 +492,11 @@ def plan_updates(
     requests: Table,
     fetch: Callable[[str], ModelFiles],
     load_table: Callable[[str], Table],
-    subtask_map: Iterable[Mapping[str, str]],
+    subtask_map: Iterable[Mapping[str, Any]],
     now: str,
     report: JobReport,
+    model_ids: Optional[Iterable[str]] = None,
+    rankings: Optional[Mapping[str, Tuple[str, bool]]] = None,
 ) -> Tuple[Dict[str, Table], Dict[str, Dict[str, Any]]]:
     """Decide the rows to write and the requests to mark, without writing.
 
@@ -411,6 +509,8 @@ def plan_updates(
     ``valid_repo=False``, ``need_review=True``; its rows already in a table
     are kept. Any other failure (network, a missing subtask table) leaves
     the model's requests as they are, to be retried by the next run.
+    A request marked reviewed without a ``commit_version`` was reviewed by
+    hand and is left alone.
 
     Args:
         requests: The ``request_db`` table.
@@ -420,12 +520,17 @@ def plan_updates(
         subtask_map: See :func:`find_subtasks`.
         now: Review time, written to ``date_review``.
         report: Receives one line per change and per error.
+        model_ids: Process only these models; ``None`` processes all.
+        rankings: ``{config: (column, descending)}``; a changed table is
+            sorted by its column, as the Space ranks rows by their order.
 
     Returns:
         The changed subtask tables, by config name, and the new request
         fields, by model id.
     """
     subtask_map = list(subtask_map)
+    only = None if model_ids is None else set(model_ids)
+    rankings = rankings or {}
     tables: Dict[str, Table] = {}
     changed: Dict[str, Table] = {}
     status: Dict[str, Dict[str, Any]] = {}
@@ -435,6 +540,11 @@ def plan_updates(
         by_model.setdefault(r["model_id"], []).append(r)
 
     for model_id, rows in by_model.items():
+        if only is not None and model_id not in only:
+            continue
+        rows = [r for r in rows if _is_job_managed(r)]
+        if not rows:
+            continue
         try:
             files = fetch(model_id)
         except ModelUnavailable as e:
@@ -454,8 +564,13 @@ def plan_updates(
             system = (files.meta or {}).get("system")
             targets = find_subtasks(system, list_test_sets(metrics), subtask_map)
             new_rows = {
-                f"{sid}_db": metrics_to_row(
-                    model_id, metrics, files.meta, files.readme, test_sets
+                f"{sid}_db": rename_columns(
+                    metrics_to_row(
+                        model_id, metrics, files.meta, files.readme, test_sets
+                    ),
+                    system,
+                    sid,
+                    subtask_map,
                 )
                 for sid, test_sets in targets.items()
             }
@@ -480,9 +595,17 @@ def plan_updates(
             ]:
                 verb = "keep"
             else:
-                changed[config] = Table(kept + [row], table.types)
-            scores = ", ".join(f"{k}={v}" for k, v in row.items() if ":" in k)
+                new = kept + [row]
+                if config in rankings:
+                    new = sort_rows(new, *rankings[config])
+                changed[config] = Table(new, table.types)
+            scores = ", ".join(
+                f"{k}={v}" for k, v in row.items() if k not in _ROW_FIELDS
+            )
             line = f"{at}: {verb} row in {config} ({scores})"
+            if verb != "keep" and config in rankings:
+                rank = [r.get("model_id") for r in changed[config].rows]
+                line += f", rank {rank.index(model_id) + 1} of {len(rank)}"
             if left_out:
                 line += f"; no column for {left_out}"
             report.changes.append(line)
@@ -684,8 +807,9 @@ def process_requests(
     dataset_repo: str,
     token: Optional[str] = None,
     dry_run: bool = False,
-    subtask_map: Iterable[Mapping[str, str]] = (),
+    subtask_map: Iterable[Mapping[str, Any]] = (),
     *,
+    model_ids: Optional[Iterable[str]] = None,
     store: Any = None,
     fetch: Optional[Callable[[str], ModelFiles]] = None,
     now: Optional[str] = None,
@@ -704,6 +828,8 @@ def process_requests(
             ``None`` uses the logged-in one. Never logged.
         dry_run: Print the planned changes and write nothing.
         subtask_map: See :func:`find_subtasks`.
+        model_ids: Process only the requests of these models; ``None``
+            processes every request.
         store: Object with ``read_table`` and ``write_table`` (default
             :class:`HubStore`); for tests.
         fetch: Model fetcher (default :class:`HubModelFetcher`); for tests.
@@ -724,8 +850,24 @@ def process_requests(
     report = JobReport()
 
     requests = store.read_table("request_db")
+    rankings = {}
+    try:
+        subtasks = store.read_table("sub_task_db").rows
+    except LookupError:
+        subtasks = []
+    for st in subtasks:
+        ranking = parse_sort_metric(st.get("metrics"))
+        if ranking is not None:
+            rankings[f"{st['sub_task_id']}_db"] = ranking
     changed, status = plan_updates(
-        requests, fetch, store.read_table, subtask_map, now, report
+        requests,
+        fetch,
+        store.read_table,
+        subtask_map,
+        now,
+        report,
+        model_ids=model_ids,
+        rankings=rankings,
     )
     if dry_run:
         for line in report.changes or ["nothing to do"]:
