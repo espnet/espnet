@@ -11,14 +11,14 @@
 # - BAGPIPER_INIT: Path to initial weights (`.pt` or DCP dir), required on a fresh run.
 # - BAGPIPER_PREPARED: Root directory containing `{generation,understanding}/{train,valid}.json`.
 # - BAGPIPER_LORA_NGPU: Number of GPUs per node (default: 1).
-# - BAGPIPER_LORA_CONFIG: Override the native engine YAML (default: conf/speechlm/lora.yaml).
+# - BAGPIPER_LORA_CONFIG: Override the native engine YAML (default: conf/tuning/lora.yaml).
 
 ##########################################################
 #                    PATHS AND ENGINE                    #
 ##########################################################
 exp_dir: exp/bagpiper_lora
 stats_dir: exp/sft_stats
-speechlm_config: ${oc.env:BAGPIPER_LORA_CONFIG,${config_path:speechlm/lora.yaml}}
+speechlm_config: ${oc.env:BAGPIPER_LORA_CONFIG,${config_path:tuning/lora.yaml}}
 prepared_dir: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}
 num_device: ${oc.decode:${oc.env:BAGPIPER_LORA_NGPU,1}}
 require_checkpoint: true

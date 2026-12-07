@@ -7,6 +7,7 @@ import torch
 
 pytest.importorskip("torchtitan.distributed.parallel_dims")
 
+from espnet3.systems.speechlm.src.trainer import titan_trainer_pp as mod  # noqa: E402
 from espnet3.systems.speechlm.src.trainer.titan_trainer_pp import (  # noqa: E402
     TitanPPTrainer,
 )
@@ -43,22 +44,61 @@ def _fake_pp_dims(pp_rank: int = 0, pp_degree: int = 2, dp_replicate: bool = Fal
     return dims
 
 
+def test_valid_is_noop():
+    trainer = TitanPPTrainer.__new__(TitanPPTrainer)
+    assert trainer.valid() is None
+
+
+@pytest.mark.parametrize(
+    "pp_rank, pp_degree, step, expected",
+    [
+        (0, 1, 5, "checkpoints/step_5/pp_00_01"),
+        (3, 4, 12, "checkpoints/step_12/pp_03_04"),
+        (10, 16, 99999, "checkpoints/step_99999/pp_10_16"),
+    ],
+)
+def test_pp_checkpoint_dir_format(tmp_path, pp_rank, pp_degree, step, expected):
+    trainer = TitanPPTrainer.__new__(TitanPPTrainer)
+    trainer.output_dir = tmp_path
+    trainer.pp_rank = pp_rank
+    trainer.pp_degree = pp_degree
+    assert trainer._pp_checkpoint_dir(step) == tmp_path / expected
+
+
+def test_broadcast_stats_across_pp():
+    trainer = TitanPPTrainer.__new__(TitanPPTrainer)
+    trainer.pp_degree = 4
+    trainer.pp_pg = "mock_pg"
+    trainer.device = torch.device("cpu")
+    stats = {"loss": 1.5, "my_custom": torch.tensor(7.0)}
+
+    with patch.object(mod.dist, "broadcast", return_value=None) as mock_bcast:
+        result = trainer._broadcast_stats_across_pp(stats)
+
+    expected_keys = set(TitanPPTrainer.count_normalized_keys) | set(stats)
+    assert set(result) == expected_keys
+    assert all(isinstance(v, float) for v in result.values())
+    assert result["loss"] == pytest.approx(1.5)
+    assert result["my_custom"] == pytest.approx(7.0)
+    assert result["z_loss"] == pytest.approx(0.0)
+    for call in mock_bcast.call_args_list:
+        assert call.kwargs["group_src"] == 3
+        assert call.kwargs["group"] == "mock_pg"
+
+
 def test_load_checkpoint_initializes_pp_topology_and_validates_resume_path(tmp_path):
     """_load_checkpoint must work even when called inside super().__init__()."""
     trainer = TitanPPTrainer.__new__(TitanPPTrainer)
     trainer.parallel_dims = _fake_pp_dims(pp_rank=1, pp_degree=2)
     trainer.output_dir = tmp_path
 
-    # No checkpoints -> cleanly starts at step 0 and populates pp_rank/pp_degree.
     trainer._load_checkpoint(None)
     assert trainer.pp_rank == 1
     assert trainer.pp_degree == 2
 
-    # Missing explicit resume_path must fail loudly instead of silently starting at 0.
     with pytest.raises(FileNotFoundError, match="does not exist"):
         trainer._load_checkpoint(tmp_path / "missing_step")
 
-    # File instead of DCP directory must raise ValueError.
     file_ckpt = tmp_path / "weights.pt"
     file_ckpt.touch()
     with pytest.raises(ValueError, match="must be a DCP directory"):
@@ -73,7 +113,6 @@ def test_pp_process_group_handles_fsdp_and_hsdp():
     trainer.parallel_dims = _fake_pp_dims(dp_replicate=True)
     assert trainer._pp_process_group() == "loss_group"
 
-    # When optional "loss" mesh is absent, flatten [dp_replicate, fsdp].
     trainer.parallel_dims.get_optional_mesh.return_value = None
     assert trainer._pp_process_group() == "flattened_dp_group"
 

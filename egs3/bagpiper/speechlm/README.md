@@ -25,7 +25,7 @@ Run the commands below from `egs3/bagpiper/speechlm/` with your SpeechLM environ
 
 ### Full-parameter supervised fine-tuning
 
-The full-parameter preset uses eight H100 80 GB GPUs on one node, BF16, FlashAttention 3 and a 4,096-token pack per GPU. It trains the whole decoder, multimodal embeddings, continuous audio encoder and audio projection. The discrete Xcodec tokenizer stays fixed because training consumes its integer token IDs. The loader skips dialogues longer than the pack budget. To include longer dialogues in either mode, increase `data_loading.batch_size` in a copy of the native YAML and check peak memory with that setting. [Full training settings](conf/speechlm/full.yaml)
+The full-parameter preset uses eight H100 80 GB GPUs on one node, BF16, FlashAttention 3 and a 4,096-token pack per GPU. It trains the whole decoder, multimodal embeddings, continuous audio encoder and audio projection. The discrete Xcodec tokenizer stays fixed because training consumes its integer token IDs. The loader skips dialogues longer than the pack budget. To include longer dialogues in either mode, increase `data_loading.batch_size` in a copy of the native YAML and check peak memory with that setting. [Full training settings](conf/tuning/full.yaml)
 
 Collect lengths once for both runs. Use a fresh `stats_dir` when changing the data or preprocessing because the collector reuses files by dataset name.
 
@@ -50,7 +50,7 @@ For existing decoder-only experiments in `exp/bagpiper_sft`, continue to use `co
 
 ### LoRA supervised fine-tuning
 
-LoRA starts a separate experiment in `exp/bagpiper_lora` from the same released base checkpoint. It trains rank-16 adapters on the query, key, value and output projections in every decoder layer. The base weights stay frozen. The default uses one H100 80 GB, a 4,096-token pack and eight gradient accumulation steps. For two sharded workers, set `BAGPIPER_LORA_NGPU=2`. To keep the same 32,768 token slots per update, set `trainer.gradient_accumulation_steps` to 4 in a copy of the native YAML and point `BAGPIPER_LORA_CONFIG` at that file. [LoRA training settings](conf/speechlm/lora.yaml)
+LoRA starts a separate experiment in `exp/bagpiper_lora` from the same released base checkpoint. It trains rank-16 adapters on the query, key, value and output projections in every decoder layer. The base weights stay frozen. The default uses one H100 80 GB, a 4,096-token pack and eight gradient accumulation steps. For two sharded workers, set `BAGPIPER_LORA_NGPU=2`. To keep the same 32,768 token slots per update, set `trainer.gradient_accumulation_steps` to 4 in a copy of the native YAML and point `BAGPIPER_LORA_CONFIG` at that file. [LoRA training settings](conf/tuning/lora.yaml)
 
 ```bash
 . ./path.sh
@@ -121,7 +121,7 @@ Both BF16 exports reloaded for audio understanding and generation through the ES
 
 ### Full-parameter fine-tuning
 
-- Training config: `conf/training_full.yaml` (native engine: `conf/speechlm/full.yaml`)
+- Training config: `conf/training_full.yaml` (native engine: `conf/tuning/full.yaml`)
 - Inference config: `conf/inference.yaml` (understanding), `conf/inference_generation.yaml` (generation)
 - Metrics config: None (`measure` is not used; validation cross-entropy is reported during training)
 
@@ -133,7 +133,7 @@ No pretrained model has been published for this configuration.
 
 ### LoRA fine-tuning
 
-- Training config: `conf/training_lora.yaml` (native engine: `conf/speechlm/lora.yaml`)
+- Training config: `conf/training_lora.yaml` (native engine: `conf/tuning/lora.yaml`)
 - Inference config: `conf/inference.yaml` (understanding), `conf/inference_generation.yaml` (generation)
 - Metrics config: None (`measure` is not used; validation cross-entropy is reported during training)
 
@@ -147,7 +147,7 @@ No pretrained model has been published for this configuration.
 
 ### Released instruction-tuned model
 
-- Training config: `conf/training.yaml` (native engine: `conf/speechlm/sft.yaml`)
+- Training config: `conf/training.yaml` (native engine: `conf/tuning/sft.yaml`)
 - Inference config: `conf/inference.yaml` (understanding), `conf/inference_generation.yaml` (generation)
 - Metrics config: None (`measure` is not used)
 
