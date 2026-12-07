@@ -12,7 +12,10 @@ from typeguard import typechecked
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
 from espnet2.legacy.nets.pytorch_backend.conformer.convolution import ConvolutionModule
 from espnet2.legacy.nets.pytorch_backend.conformer.encoder_layer import EncoderLayer
-from espnet2.legacy.nets.pytorch_backend.nets_utils import get_activation
+from espnet2.legacy.nets.pytorch_backend.nets_utils import (
+    get_activation,
+    make_pad_mask,
+)
 from espnet2.legacy.nets.pytorch_backend.transformer.attention import (
     LegacyRelPositionMultiHeadedAttention,
     MultiHeadedAttention,
@@ -295,17 +298,26 @@ class MfaConformerEncoder(AbsEncoder):
     def forward(
         self,
         x: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        x_lengths: Optional[torch.Tensor] = None,
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
         """Calculate forward propagation.
 
         Args:
             x (torch.Tensor): Input tensor (#batch, L, input_size).
+            x_lengths (torch.Tensor): Optional valid lengths (#batch,).
 
         Returns:
-            torch.Tensor: Output tensor (#batch, L, output_size).
+            torch.Tensor: Output tensor (#batch, output_size, L').
+            torch.Tensor: Output lengths (#batch,), only when ``x_lengths``
+                is given.
 
         """
         masks = None
+        # only used to get the subsampled lengths; attention stays unmasked
+        length_masks = None
+        if x_lengths is not None:
+            length_masks = ~make_pad_mask(x_lengths, maxlen=x.size(1))[:, None, :]
+            length_masks = length_masks.to(x.device)
 
         if (
             isinstance(self.embed, Conv2dSubsampling)
@@ -314,7 +326,7 @@ class MfaConformerEncoder(AbsEncoder):
             or isinstance(self.embed, Conv2dSubsampling6)
             or isinstance(self.embed, Conv2dSubsampling8)
         ):
-            x, _ = self.embed(x, masks)
+            x, length_masks = self.embed(x, length_masks)
         else:
             raise NotImplementedError(
                 "Supposed to be one of the Conv subsampling layers"
@@ -330,4 +342,6 @@ class MfaConformerEncoder(AbsEncoder):
         x = self.ln(x).transpose(1, 2)  # (#batch, L, output_size)
         # to (#batch, output_size, L)
 
-        return x
+        if length_masks is None:
+            return x
+        return x, length_masks.squeeze(1).sum(dim=-1)

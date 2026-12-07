@@ -70,9 +70,7 @@ class PFER(BaseMetric):
             hyp_clean = clean_ipa_text(hyp_text)
             # feature_edit_distance segments internally, so it takes the
             # normalized strings while the denominator needs explicit phones.
-            self.total_distance += distance.feature_edit_distance(
-                hyp_clean, ref_clean
-            )
+            self.total_distance += distance.feature_edit_distance(hyp_clean, ref_clean)
             self.total_phones += len(segment_ipa(ref_clean))
 
     def compute(self) -> Dict[str, float]:

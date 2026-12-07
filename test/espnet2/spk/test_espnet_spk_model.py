@@ -2,17 +2,21 @@ import pytest
 import torch
 
 from espnet2.asr.frontend.asteroid_frontend import AsteroidFrontend
+from espnet2.asr.frontend.default import DefaultFrontend
 from espnet2.asr.frontend.melspec_torch import MelSpectrogramTorch
 from espnet2.asr.specaug.specaug import SpecAug
 from espnet2.layers.utterance_mvn import UtteranceMVN
+from espnet2.spk.encoder.conformer_encoder import MfaConformerEncoder
 from espnet2.spk.encoder.ecapa_tdnn_encoder import EcapaTdnnEncoder
 from espnet2.spk.encoder.rawnet3_encoder import RawNet3Encoder
+from espnet2.spk.encoder.resnet_encoder import ResNetEncoder
 from espnet2.spk.espnet_model import ESPnetSpeakerModel
 from espnet2.spk.loss.aamsoftmax import AAMSoftmax
 from espnet2.spk.loss.aamsoftmax_subcenter_intertopk import (
     ArcMarginProduct_intertopk_subcenter,
 )
 from espnet2.spk.pooling.chn_attn_stat_pooling import ChnAttnStatPooling
+from espnet2.spk.pooling.mean_pooling import MeanPooling
 from espnet2.spk.projector.rawnet3_projector import RawNet3Projector
 
 frontend = AsteroidFrontend(sinc_filters=256, sinc_stride=16)
@@ -152,3 +156,85 @@ def test_spk_loss(training, loss):
         loss, stats, weight = spk_model(**kwargs)
     else:
         loss, stats, weight = spk_model(**kwargs)
+
+
+class _RecordingMeanPooling(MeanPooling):
+    def forward(self, x, feat_lengths=None):
+        self.frames = x.size(-1)
+        self.lengths = feat_lengths
+        return super().forward(x, feat_lengths=feat_lengths)
+
+
+def _subsampling_encoder(name, input_size):
+    if name == "resnet":
+        return ResNetEncoder(input_size, m_channels=4)
+    return MfaConformerEncoder(
+        input_size,
+        output_size=8,
+        attention_heads=2,
+        linear_units=16,
+        num_blocks=1,
+        input_layer="conv2d2",
+    )
+
+
+@pytest.mark.parametrize("encoder_name", ["resnet", "mfaconformer"])
+@pytest.mark.parametrize("ilens", [[8000, 5600], [8000, 8000]])
+def test_pooling_gets_encoded_lengths(encoder_name, ilens):
+    torch.manual_seed(0)
+    # unlike MelSpectrogramTorch, DefaultFrontend returns per-utterance lengths
+    frontend = DefaultFrontend(n_fft=128, hop_length=64, n_mels=16)
+    encoder = _subsampling_encoder(encoder_name, frontend.output_size())
+    pooling = _RecordingMeanPooling(input_size=encoder.output_size())
+    spk_model = ESPnetSpeakerModel(
+        frontend=frontend,
+        specaug=None,
+        normalize=None,
+        encoder=encoder,
+        pooling=pooling,
+        projector=None,
+        loss=None,
+    ).eval()
+    speech = torch.randn(2, 8000)
+    speech_lengths = torch.tensor(ilens)
+
+    with torch.no_grad():
+        spk_model(speech, speech_lengths, extract_embd=True)
+        expected = []
+        for i, length in enumerate(ilens):
+            feats, _ = spk_model.extract_feats(
+                speech[i : i + 1, :length], speech_lengths[i : i + 1]
+            )
+            expected.append(encoder(feats).size(-1))
+
+    assert pooling.lengths.tolist() == expected
+    assert max(expected) == pooling.frames
+
+
+def test_attentive_pooling_rejects_zero_encoded_frames():
+    encoder = _subsampling_encoder("mfaconformer", input_size=16).eval()
+    pooling = ChnAttnStatPooling(input_size=encoder.output_size()).eval()
+    feats = torch.randn(2, 32, 16)
+    feats[0, 4:] = 0
+
+    with torch.inference_mode():
+        frames, lengths = encoder(feats, torch.tensor([4, 32]))
+        assert lengths.tolist() == [0, 13]
+        with pytest.raises(ValueError, match="at least one valid frame per utterance"):
+            pooling(frames, feat_lengths=lengths)
+
+
+def test_pooling_gets_no_lengths_without_frontend():
+    pooling = _RecordingMeanPooling(input_size=rawnet3_encoder.output_size())
+    spk_model = ESPnetSpeakerModel(
+        frontend=None,
+        specaug=None,
+        normalize=None,
+        encoder=rawnet3_encoder,
+        pooling=pooling,
+        projector=None,
+        loss=None,
+    ).eval()
+    with torch.no_grad():
+        spk_model(torch.randn(2, 64, 256), extract_embd=True)
+    assert pooling.lengths is None
