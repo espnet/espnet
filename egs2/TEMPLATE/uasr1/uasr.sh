@@ -579,6 +579,12 @@ if ! "${skip_data_prep}"; then
                     --audio-format "${audio_format}" --fs "${fs}" ${_opts} \
                     "data/${dset}/wav.scp" "${data_feats}${_suf}/${dset}"
 
+                if "${silence_trim}"; then
+                    # Keep the scoring metadata aligned with the trimmed wav.scp.
+                    utils/fix_data_dir.sh --utt_extra_files utt2num_samples \
+                        "${data_feats}${_suf}/${dset}"
+                fi
+
                 echo "${feats_type}" > "${data_feats}${_suf}/${dset}/feats_type"
             done
 

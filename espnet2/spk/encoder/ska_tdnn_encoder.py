@@ -2,12 +2,14 @@
 # adapted for ESPnet-SPK by Jee-weon Jung
 import math
 from collections import OrderedDict
+from typing import Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
 from typeguard import typechecked
 
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
+from espnet2.spk.layers.length_utils import compute_time_lengths
 
 
 class SEModule(nn.Module):
@@ -412,7 +414,19 @@ class SkaTdnnEncoder(AbsEncoder):
     def output_size(self) -> int:
         return self._output_size
 
-    def forward(self, x):
+    def forward(
+        self, x: torch.Tensor, x_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        """Calculate forward propagation.
+
+        Args:
+            x: Input features (#batch, time, input_size).
+            x_lengths: Optional valid lengths (#batch,).
+
+        Returns:
+            Frame-level features (#batch, output_size, time'). With
+            ``x_lengths``, also the valid output lengths (#batch,).
+        """
         x = x.permute(0, 2, 1)  # (B, S, D) -> (B, D, S)
         x = x.unsqueeze(1)  # (B, D, S) -> (B, 1, D, S)
 
@@ -436,4 +450,9 @@ class SkaTdnnEncoder(AbsEncoder):
         x = self.layer4(torch.cat((x1, x2, x3), dim=1))
         x = self.relu(x)
 
-        return x
+        if x_lengths is None:
+            return x
+        # only these change the time axis; the blocks keep it
+        for layer in (self.frt_conv1, self.frt_conv2, self.conv1):
+            x_lengths = compute_time_lengths(x_lengths, layer)
+        return x, x_lengths
