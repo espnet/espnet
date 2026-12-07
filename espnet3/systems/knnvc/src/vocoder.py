@@ -11,7 +11,6 @@ through its multi-optimizer path (``optimizers: {generator: ..., discriminator:
 
 from __future__ import annotations
 
-import copy
 from typing import Any, Dict, List, Optional, Tuple
 
 import torch
@@ -28,38 +27,6 @@ from espnet2.gan_tts.hifigan.loss import (
     GeneratorAdversarialLoss,
 )
 from espnet3.components.modeling.optimization_spec import OptimizationStep
-
-# HiFi-GAN "V1" generator adapted to 1024-dim WavLM features at a 320-sample
-# hop (16 kHz), i.e. ``hifigan/config_v1_wavlm.json`` of the official kNN-VC
-# repository expressed with :class:`KNNVCGenerator` argument names
-# (``in_channels`` = ``hubert_dim``, ``projection_channels`` = ``hifi_dim``).
-DEFAULT_GENERATOR_PARAMS: Dict[str, Any] = {
-    "in_channels": 1024,
-    "projection_channels": 512,
-    "out_channels": 1,
-    "channels": 512,
-    "kernel_size": 7,
-    "upsample_scales": [10, 8, 2, 2],
-    "upsample_kernel_sizes": [20, 16, 4, 4],
-    "resblock_kernel_sizes": [3, 7, 11],
-    "resblock_dilations": [[1, 3, 5], [1, 3, 5], [1, 3, 5]],
-    "use_additional_convs": True,
-    "bias": True,
-    "nonlinear_activation": "LeakyReLU",
-    "nonlinear_activation_params": {"negative_slope": 0.1},
-    "use_weight_norm": True,
-}
-
-# Mel-spectrogram settings of ``config_v1_wavlm.json``.
-DEFAULT_MEL_PARAMS: Dict[str, Any] = {
-    "fs": 16000,
-    "n_fft": 1024,
-    "hop_length": 320,
-    "win_length": 1024,
-    "n_mels": 80,
-    "fmin": 0,
-    "fmax": 8000,
-}
 
 
 def _apply_official_period_output_kernel(
@@ -103,25 +70,6 @@ def _apply_official_period_output_kernel(
         period_discriminator.output_conv = replacement
 
 
-def build_generator_params(overrides: Optional[Dict[str, Any]] = None) -> Dict:
-    """Merge user overrides into :data:`DEFAULT_GENERATOR_PARAMS`.
-
-    Args:
-        overrides: Subset of :class:`KNNVCGenerator` keyword arguments. ``None``
-            or ``{}`` returns the kNN-VC defaults unchanged.
-
-    Returns:
-        A new dict of :class:`KNNVCGenerator` keyword arguments.
-    """
-    # Deep copy: the defaults hold nested lists (``upsample_scales``,
-    # ``resblock_dilations``), and a shallow copy would hand every model the
-    # module-level objects to mutate.
-    params = copy.deepcopy(DEFAULT_GENERATOR_PARAMS)
-    if overrides:
-        params.update(copy.deepcopy(dict(overrides)))
-    return params
-
-
 class KNNVCGenerator(torch.nn.Module):
     """kNN-VC generator: linear feature projection + HiFi-GAN V1.
 
@@ -143,8 +91,8 @@ class KNNVCGenerator(torch.nn.Module):
 
     def __init__(
         self,
-        in_channels: int = 1024,
-        projection_channels: int = 512,
+        in_channels: int,
+        projection_channels: int,
         **hifigan_params: Any,
     ) -> None:
         """Build the projection and the HiFi-GAN generator."""
@@ -204,13 +152,13 @@ class LogMelSpectrogram(torch.nn.Module):
 
     def __init__(
         self,
-        fs: int = 16000,
-        n_fft: int = 1024,
-        hop_length: int = 320,
-        win_length: int = 1024,
-        n_mels: int = 80,
-        fmin: int = 0,
-        fmax: Optional[int] = 8000,
+        fs: int,
+        n_fft: int,
+        hop_length: int,
+        win_length: int,
+        n_mels: int,
+        fmin: int,
+        fmax: Optional[int],
     ) -> None:
         """Build the underlying torchaudio mel transform."""
         super().__init__()
@@ -261,7 +209,8 @@ class KNNVCVocoderModel(torch.nn.Module):
     the discriminator step has already updated in place -- without the freeze,
     that backward pass fails.
 
-    The default loss weights are the official ones.
+    Every setting comes from the config (``egs3/TEMPLATE/knnvc/conf/training.yaml``
+    holds the official kNN-VC values); this class has no defaults of its own.
 
     Batch contract (what ``forward`` receives after ``CommonCollateFn``):
 
@@ -273,11 +222,11 @@ class KNNVCVocoderModel(torch.nn.Module):
       recipe dataset already crops every training item to a fixed segment.
 
     Args:
-        generator: Overrides for :data:`DEFAULT_GENERATOR_PARAMS`.
+        generator: Keyword arguments of :class:`KNNVCGenerator`.
+        mel: Keyword arguments of :class:`LogMelSpectrogram`.
         discriminator: Keyword arguments for
-            ``HiFiGANMultiScaleMultiPeriodDiscriminator`` (defaults are the
-            official HiFi-GAN MSD + MPD).
-        mel: Overrides for :data:`DEFAULT_MEL_PARAMS`.
+            ``HiFiGANMultiScaleMultiPeriodDiscriminator``; ``None`` takes that
+            class's own defaults, the official HiFi-GAN MSD + MPD.
         lambda_adv: Weight of the generator adversarial loss.
         lambda_feat_match: Weight of the feature matching loss.
         lambda_mel: Weight of the L1 log-mel loss.
@@ -289,26 +238,23 @@ class KNNVCVocoderModel(torch.nn.Module):
 
     def __init__(
         self,
-        generator: Optional[Dict[str, Any]] = None,
+        generator: Dict[str, Any],
+        mel: Dict[str, Any],
+        lambda_adv: float,
+        lambda_feat_match: float,
+        lambda_mel: float,
+        official_period_output_kernel: bool,
         discriminator: Optional[Dict[str, Any]] = None,
-        mel: Optional[Dict[str, Any]] = None,
-        lambda_adv: float = 1.0,
-        lambda_feat_match: float = 2.0,
-        lambda_mel: float = 45.0,
-        official_period_output_kernel: bool = True,
     ) -> None:
         """Build generator, discriminator and loss modules."""
         super().__init__()
-        self.generator = KNNVCGenerator(**build_generator_params(generator))
+        self.generator = KNNVCGenerator(**dict(generator))
         self.discriminator = HiFiGANMultiScaleMultiPeriodDiscriminator(
             **(dict(discriminator) if discriminator else {})
         )
         if official_period_output_kernel:
             _apply_official_period_output_kernel(self.discriminator)
-        mel_params = dict(DEFAULT_MEL_PARAMS)
-        if mel:
-            mel_params.update(dict(mel))
-        self.mel_spectrogram = LogMelSpectrogram(**mel_params)
+        self.mel_spectrogram = LogMelSpectrogram(**dict(mel))
 
         # Official HiFi-GAN sums (does not average) over discriminators and
         # layers, and its feature maps include the final discriminator output.

@@ -103,7 +103,7 @@ def _convert_knn_vc_generator_state_dict(
 
     Returns:
         A new state dict loadable into a ``KNNVCGenerator`` built with
-        :data:`espnet3.systems.knnvc.src.vocoder.DEFAULT_GENERATOR_PARAMS`.
+        the ``model.generator`` settings of ``egs3/TEMPLATE/knnvc/conf``.
 
     Raises:
         KeyError: If a key does not match any known HiFi-GAN generator parameter,

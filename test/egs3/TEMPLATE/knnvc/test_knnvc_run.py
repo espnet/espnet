@@ -1,6 +1,7 @@
 """The kNN-VC TEMPLATE: launcher stages and the shared default configs."""
 
 from hydra.utils import instantiate
+from omegaconf import OmegaConf
 
 from espnet3.contract.stages import stage_names
 from espnet3.systems.knnvc.system import KNNVCSystem
@@ -106,3 +107,23 @@ def test_load_default_config_metrics_scores_utmos_with_versa() -> None:
     assert dict(utmos.inputs) == {"wav": "wav", "ref": "wav"}
     metric = instantiate(utmos.metric)
     assert [f.name for f in metric.outputs] == ["utmos"]
+
+
+def test_template_configs_carry_the_official_vocoder_settings() -> None:
+    """The vocoder's defaults live in the configs, not in Python."""
+    train = load_default_config("training.yaml", "egs3.TEMPLATE.knnvc").model
+    infer = load_default_config("inference.yaml", "egs3.TEMPLATE.knnvc").model
+    assert train._target_.endswith("vocoder.KNNVCVocoderModel")
+    assert train.generator.in_channels == 1024
+    assert list(train.generator.upsample_scales) == [10, 8, 2, 2]
+    assert train.mel.hop_length == 320 and train.mel.n_mels == 80
+    assert (train.lambda_adv, train.lambda_feat_match, train.lambda_mel) == (
+        1.0,
+        2.0,
+        45.0,
+    )
+    assert train.official_period_output_kernel is True
+    # Inference must rebuild the network training used.
+    assert OmegaConf.to_container(infer.generator) == OmegaConf.to_container(
+        train.generator
+    )

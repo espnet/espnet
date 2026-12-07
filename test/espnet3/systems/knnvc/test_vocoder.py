@@ -4,11 +4,9 @@ import torch
 
 from espnet3.components.modeling.optimization_spec import OptimizationStep
 from espnet3.systems.knnvc.src.vocoder import (
-    DEFAULT_GENERATOR_PARAMS,
     KNNVCGenerator,
     KNNVCVocoderModel,
     LogMelSpectrogram,
-    build_generator_params,
 )
 from test.espnet3.systems.knnvc.tiny import (
     TINY_DISCRIMINATOR,
@@ -23,11 +21,6 @@ from test.espnet3.systems.knnvc.tiny import (
 #
 # | Test Name                                   | Description                  |
 # |---------------------------------------------|------------------------------|
-# | test_build_generator_params_overrides       | Overrides merge into the     |
-# |                                             | kNN-VC defaults.             |
-# | test_build_generator_params_does_not_share_nested_defaults                 |
-# |                          | Returned nested lists are copies, so the        |
-# |                          | module-level defaults cannot be mutated.        |
 # | test_generator_shapes                       | forward/inference upsample   |
 # |                                             | by prod(upsample_scales).    |
 # | test_log_mel_frame_count                    | frames == samples / hop.     |
@@ -45,10 +38,22 @@ from test.espnet3.systems.knnvc.tiny import (
 # |                          | Opting out leaves espnet2's stock (2, 1).       |
 
 
+# The model has no defaults of its own; the recipe configs supply these.
+_SETTINGS = dict(
+    lambda_adv=1.0,
+    lambda_feat_match=2.0,
+    lambda_mel=45.0,
+    official_period_output_kernel=True,
+)
+
+
 def _model():
     torch.manual_seed(0)
     return KNNVCVocoderModel(
-        generator=TINY_GENERATOR, discriminator=TINY_DISCRIMINATOR, mel=TINY_MEL
+        generator=TINY_GENERATOR,
+        discriminator=TINY_DISCRIMINATOR,
+        mel=TINY_MEL,
+        **_SETTINGS,
     )
 
 
@@ -62,33 +67,6 @@ def _batch(batch_size=2, frames=12):
         "speech": speech,
         "speech_lengths": lengths * TINY_HOP,
     }
-
-
-def test_build_generator_params_overrides():
-    params = build_generator_params({"channels": 64})
-    assert params["channels"] == 64
-    assert params["in_channels"] == DEFAULT_GENERATOR_PARAMS["in_channels"] == 1024
-    assert params["projection_channels"] == 512
-    assert build_generator_params(None) == DEFAULT_GENERATOR_PARAMS
-
-
-def test_build_generator_params_does_not_share_nested_defaults():
-    """Each call gets its own nested lists, not the module-level objects.
-
-    ``DEFAULT_GENERATOR_PARAMS`` holds lists (``upsample_scales``,
-    ``resblock_dilations``); a shallow copy would let one model's in-place edit
-    change the defaults for every model built afterwards.
-    """
-    first = build_generator_params()
-    second = build_generator_params()
-    assert first["upsample_scales"] is not second["upsample_scales"]
-    assert first["upsample_scales"] is not DEFAULT_GENERATOR_PARAMS["upsample_scales"]
-
-    first["upsample_scales"].append(99)
-    first["resblock_dilations"][0].append(99)
-    assert DEFAULT_GENERATOR_PARAMS["upsample_scales"] == [10, 8, 2, 2]
-    assert DEFAULT_GENERATOR_PARAMS["resblock_dilations"][0] == [1, 3, 5]
-    assert second["upsample_scales"] == [10, 8, 2, 2]
 
 
 def test_generator_shapes():
@@ -178,7 +156,10 @@ def test_period_discriminators_use_official_output_kernel():
     what kNN-VC's HiFi-GAN is trained with.
     """
     model = KNNVCVocoderModel(
-        generator=TINY_GENERATOR, discriminator=TINY_DISCRIMINATOR
+        generator=TINY_GENERATOR,
+        discriminator=TINY_DISCRIMINATOR,
+        mel=TINY_MEL,
+        **_SETTINGS,
     )
     for period_discriminator in model.discriminator.mpd.discriminators:
         weight = dict(period_discriminator.named_parameters())["output_conv.weight_v"]
@@ -191,7 +172,8 @@ def test_official_output_kernel_can_be_disabled():
     model = KNNVCVocoderModel(
         generator=TINY_GENERATOR,
         discriminator=TINY_DISCRIMINATOR,
-        official_period_output_kernel=False,
+        mel=TINY_MEL,
+        **{**_SETTINGS, "official_period_output_kernel": False},
     )
     for period_discriminator in model.discriminator.mpd.discriminators:
         weight = dict(period_discriminator.named_parameters())["output_conv.weight_v"]

@@ -18,7 +18,6 @@ from espnet3.systems.knnvc.src.checkpoint import load_generator_state_dict
 from espnet3.systems.knnvc.src.matcher import match_features
 from espnet3.systems.knnvc.src.vocoder import (
     KNNVCGenerator,
-    build_generator_params,
 )
 from espnet3.systems.knnvc.src.wavlm_encoder import WavLMEncoder
 
@@ -45,6 +44,10 @@ class KNNVCModel:
             :func:`espnet3.systems.knnvc.src.checkpoint.load_generator_state_dict`
             works, so both an ESPnet3 training checkpoint and the official
             ``prematch_g_02500000.pt`` can be used.
+        generator: Keyword arguments of
+            :class:`~espnet3.systems.knnvc.src.vocoder.KNNVCGenerator`; they
+            must match the ones the checkpoint was trained with. The TEMPLATE
+            configs hold the official kNN-VC values.
         encoder: Optional frozen feature encoder, either a built instance or a
             Hydra config. Leave it unset for the paper's setup, which builds a
             :class:`espnet3.systems.knnvc.src.wavlm_encoder.WavLMEncoder`
@@ -58,8 +61,6 @@ class KNNVCModel:
             ``wavlm_checkpoint`` key; see ``egs3/TEMPLATE/knnvc/conf``.
         layer: 1-based WavLM layer used for matching and synthesis (``6``).
             Ignored when ``encoder`` is given.
-        generator: Overrides for the HiFi-GAN generator hyperparameters; must
-            match the ones the checkpoint was trained with.
         topk: ``k`` of the kNN regression.
         vad_trigger_level: ``torchaudio.transforms.Vad`` trigger level used to
             trim leading and trailing silence from every *reference* utterance
@@ -90,17 +91,19 @@ class KNNVCModel:
 
         Direct use:
 
-        >>> model = KNNVCModel("prematch_g_02500000.pt", device="cuda")
+        >>> model = KNNVCModel(
+        ...     "prematch_g_02500000.pt", generator=generator_config, device="cuda"
+        ... )
         >>> wav = model(source_wav, [ref_wav_1, ref_wav_2])
     """
 
     def __init__(
         self,
         vocoder_checkpoint: str | Path,
+        generator: Dict[str, Any],
         encoder: Optional[Dict[str, Any]] = None,
         wavlm_checkpoint: Optional[str | Path] = None,
         layer: int = 6,
-        generator: Optional[Dict[str, Any]] = None,
         topk: int = 4,
         vad_trigger_level: float = 7.0,
         tgt_loudness_db: Optional[float] = -16.0,
@@ -122,7 +125,7 @@ class KNNVCModel:
         )
         self.sample_rate = int(self.encoder.sample_rate)
 
-        self.generator = KNNVCGenerator(**build_generator_params(generator))
+        self.generator = KNNVCGenerator(**dict(generator))
         self.generator.load_state_dict(load_generator_state_dict(vocoder_checkpoint))
         self.generator.eval()
         self.generator.remove_weight_norm()

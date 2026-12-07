@@ -92,6 +92,45 @@ dataset:
 #                      MODEL SETTING                     #
 ##########################################################
 model:
+  _target_: espnet3.systems.knnvc.src.vocoder.KNNVCVocoderModel
+  # HiFi-GAN "V1" generator adapted to 1024-dim WavLM features at a 320-sample
+  # hop (16 kHz): `hifigan/config_v1_wavlm.json` of the official kNN-VC
+  # repository, with `KNNVCGenerator` argument names (`in_channels` is
+  # `hubert_dim`, `projection_channels` is `hifi_dim`).
+  generator:
+    in_channels: 1024
+    projection_channels: 512
+    out_channels: 1
+    channels: 512
+    kernel_size: 7
+    upsample_scales: [10, 8, 2, 2]
+    upsample_kernel_sizes: [20, 16, 4, 4]
+    resblock_kernel_sizes: [3, 7, 11]
+    resblock_dilations: [[1, 3, 5], [1, 3, 5], [1, 3, 5]]
+    use_additional_convs: true
+    bias: true
+    nonlinear_activation: LeakyReLU
+    nonlinear_activation_params:
+      negative_slope: 0.1
+    use_weight_norm: true
+  # The discriminator is left to `espnet2.gan_tts.hifigan`, whose defaults are
+  # the official HiFi-GAN MSD + MPD.
+  # Log-mel front end of `config_v1_wavlm.json`.
+  mel:
+    fs: 16000
+    n_fft: 1024
+    hop_length: 320
+    win_length: 1024
+    n_mels: 80
+    fmin: 0
+    fmax: 8000
+  # The official loss weights.
+  lambda_adv: 1.0
+  lambda_feat_match: 2.0
+  lambda_mel: 45.0
+  # Rebuild the period discriminators' output convolution with the official
+  # `(3, 1)` kernel; `false` keeps the stock `espnet2` `(2, 1)`.
+  official_period_output_kernel: true
 
 ##########################################################
 #            OPTIMIZER & SCHEDULER SETTING               #
