@@ -67,11 +67,10 @@ class PER(BaseMetric):
             text: Raw IPA transcript.
 
         Returns:
-            Space-joined phones, or a placeholder when nothing is recognizable,
-            because jiwer rejects empty references.
+            Space-joined phones, or an empty string when none are recognizable.
         """
         phones = segment_ipa(clean_ipa_text(text))
-        return " ".join(phones) if phones else "."
+        return " ".join(phones)
 
     def _ensure_jiwer(self) -> None:
         """Raise an error if the optional jiwer dependency is missing.
@@ -82,7 +81,7 @@ class PER(BaseMetric):
         if jiwer is None:
             raise RuntimeError(
                 "jiwer is required to compute PER. "
-                "Please install it with `pip install espnet[asr]`."
+                "Please install it with `pip install espnet[pr]`."
             )
 
     def update(self, *, ref: Sequence[str], hyp: Sequence[str]) -> None:

@@ -15,7 +15,10 @@
 | test_pfer_is_below_per_for_near_miss | Feature distance gives partial credit |
 | test_pfer_is_zero_for_identical_transcripts | Identical input scores 0 |
 | test_pfer_raises_when_nothing_to_score | Empty reference raises, not a misleading 0 |
-| test_per_raises_when_nothing_to_score | Scoring nothing raises the same way |
+| test_per_raises_when_all_references_are_empty | No reference phones raises |
+| test_per_empty_references_add_no_phantom_hits | Empty references add no hits |
+| test_per_empty_sides_count_errors | Empty sides contribute the correct errors |
+| test_per_empty_refs_chunk_consistency | Empty refs preserve chunked totals |
 | test_pfer_update_compute_across_chunks | update() accumulates state across chunks |
 | test_metrics_reject_misaligned_scp | iter_inputs enforces matching utterance ids |
 | test_metrics_require_panphon | A clear error when the optional dependency is absent |
@@ -132,13 +135,37 @@ def test_pfer_raises_when_nothing_to_score(tmp_path: Path):
         PFER()(data, "test", tmp_path)
 
 
-def test_per_raises_when_nothing_to_score():
-    # Unlike PFER, PER's "." placeholder for an unrecognizable transcript
-    # still counts as one scoreable phone (see PER._tokenize), so this
-    # condition only arises when compute() is called having scored nothing
-    # at all, not merely on an empty/unscoreable reference string.
+@pytest.mark.parametrize("hypothesis", ["", "a"])
+def test_per_raises_when_all_references_are_empty(hypothesis):
+    metric = PER()
+    metric.update(ref=[""], hyp=[hypothesis])
     with pytest.raises(ValueError, match="nothing to score"):
-        PER().compute()
+        metric.compute()
+
+
+def test_per_empty_references_add_no_phantom_hits():
+    metric = PER()
+    metric.update(ref=["a", ""], hyp=["b", ""])
+    assert metric.compute() == {"PER": 100.0}
+    assert metric.hits == 0
+    assert metric.substitutions == 1
+
+
+def test_per_empty_sides_count_errors():
+    metric = PER()
+    metric.update(ref=["a bi", "", ""], hyp=["", "ba", ""])
+    assert metric.deletions == 3
+    assert metric.insertions == 2
+    assert metric.compute() == {"PER": pytest.approx(166.7)}
+
+
+def test_per_empty_refs_chunk_consistency():
+    whole = PER()
+    whole.update(ref=["a", "", ""], hyp=["b", "a", ""])
+    chunks = PER()
+    chunks.update(ref=["a"], hyp=["b"])
+    chunks.update(ref=["", ""], hyp=["a", ""])
+    assert whole.compute() == chunks.compute() == {"PER": 200.0}
 
 
 def test_pfer_update_compute_across_chunks():

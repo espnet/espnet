@@ -188,10 +188,10 @@ asr = [
 
 # Phone recognition (espnet3/systems/pr, egs3/*/pr). panphon supplies the IPA
 # segmenter and the articulatory feature table that PER and PFER score with.
-# PER additionally uses jiwer from the asr extra.
+# PER uses jiwer 4 or later to score empty references without a placeholder.
 pr = [
   "panphon==0.22.2",
-  "jiwer",
+  "jiwer>=4.0",
 ]
 
 tts = [
