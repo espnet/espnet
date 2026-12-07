@@ -168,7 +168,10 @@ def test_local_cluster_defaults_to_one_thread_per_worker():
         workers = client.scheduler_info()["workers"]
         assert [info["nthreads"] for info in workers.values()] == [1]
     finally:
+        cluster = client.cluster
         client.close()
+        if cluster is not None:
+            cluster.close()
 
     explicit_cfg = OmegaConf.create(
         {
@@ -182,7 +185,10 @@ def test_local_cluster_defaults_to_one_thread_per_worker():
         workers = client.scheduler_info()["workers"]
         assert [info["nthreads"] for info in workers.values()] == [2]
     finally:
+        cluster = client.cluster
         client.close()
+        if cluster is not None:
+            cluster.close()
 
 
 def test_multithreaded_worker_serializes_shared_model_access(tmp_path):
