@@ -146,6 +146,15 @@ def inference(
         **speech2embedding_kwargs,
     )
 
+    # The speaker trial preprocessor expects paired utterances. This command
+    # embeds each waveform independently, just like Speech2Embedding.
+    train_args = speech2embedding.spk_train_args
+    preprocess_fn = (
+        None
+        if getattr(train_args, "preprocessor", None) == "spk"
+        else SpeakerTask.build_preprocess_fn(train_args, False)
+    )
+
     # 3. Build data-iterator
     loader = SpeakerTask.build_streaming_iterator(
         data_path_and_name_and_type,
@@ -153,15 +162,14 @@ def inference(
         batch_size=batch_size,
         key_file=key_file,
         num_workers=num_workers,
-        preprocess_fn=SpeakerTask.build_preprocess_fn(
-            speech2embedding.spk_train_args, False
-        ),
-        collate_fn=SpeakerTask.build_colate_fn(speech2embedding.spk_train_args, False),
+        preprocess_fn=preprocess_fn,
+        collate_fn=SpeakerTask.build_collate_fn(train_args, False),
         inference=True,
     )
 
     # 4. Start for-loop
-    with NpyScpWriter(output_dir / "embed", output_dir / "embed.scp") as writer:
+    output_path = Path(output_dir)
+    with NpyScpWriter(output_path / "embed", output_path / "embed.scp") as writer:
         for keys, batch in loader:
             assert isinstance(batch, dict), type(batch)
             assert all(isinstance(s, str) for s in keys), keys
