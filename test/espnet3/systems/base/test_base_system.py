@@ -246,14 +246,13 @@ def test_base_system_pack_model_bundles_no_config_for_a_role_not_given(
 def test_base_system_pack_model_drops_training_only_keys_from_inference_bundle(
     tmp_path, monkeypatch
 ):
-    """Training-only keys inherited into infer's resolved config must not be
-    written into the packed inference config, even when inference's own
-    config interpolates into one of them.
+    """Training-only keys must not leak into the packed inference config.
 
-    This is the own_keys-based fix for the false-positive the loader's
-    bundled-code trust check raised on a leaked ``tokenizer``/``dataset``
-    section: ``pack_model`` now writes back only the keys each stage's own
-    (unmerged) config actually declared.
+    This holds even when inference's own config interpolates into one of
+    them. This is the own_keys-based fix for the false-positive the
+    loader's bundled-code trust check raised on a leaked
+    ``tokenizer``/``dataset`` section: ``pack_model`` now writes back only
+    the keys each stage's own (unmerged) config actually declared.
     """
     train_cfg = OmegaConf.create(
         {
@@ -305,10 +304,11 @@ def test_base_system_pack_model_drops_training_only_keys_from_inference_bundle(
 def test_base_system_pack_model_keeps_full_config_when_a_stage_has_no_own_keys(
     tmp_path, monkeypatch
 ):
-    """A stage whose config role was never supplied in isolation (so its
-    ``own_keys`` entry is empty) bundles its full resolved config, matching
-    pre-own_keys behavior - there is nothing stage-specific to filter down
-    to.
+    """A stage with no ``own_keys`` entry bundles its full resolved config.
+
+    This happens when a stage's config role was never supplied in
+    isolation, matching pre-own_keys behavior - there is nothing
+    stage-specific to filter down to.
     """
     train_cfg = OmegaConf.create({"exp_dir": str(tmp_path / "exp")})
     publication_cfg = OmegaConf.create({"pack_model": {"out_dir": "./pack"}})
