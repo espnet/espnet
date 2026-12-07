@@ -9,7 +9,7 @@
    ``<dump_root>/audio/esc50/all`` and one JSON record per clip
    (``label``, ``target``, ``fold``, ``esc10``) to
    ``<dump_root>/text/esc50/all``, both keyed by the clip's file stem. It then
-   writes the label manifests ``prepare_labels`` reads.
+   leaves label inventory creation to the ``prepare_labels`` stage.
 
 Training and inference read only the dump (see ``dataset.py``). A dump made
 elsewhere, for example one shared by another user, needs no raw corpus.
@@ -26,13 +26,9 @@ from egs3.esc50.esp2_cls.dataset.builder import _CFG as _SOURCE_CFG
 from egs3.esc50.esp2_cls.dataset.builder import (
     ESC50Builder,
     _read_metadata,
-    _resolve_fold,
     _resolve_source_root,
-    resolve_data_root,
 )
-from egs3.esc50.esp2_cls.dataset.omniio.dataset import LABEL_QUERY, read_label
 from espnet3.components.data.omniio_dataset import (
-    OmniIODataset,
     dump_blob,
     get_blob_dir,
     is_blob_dumped,
@@ -95,12 +91,8 @@ class ESC50OmniIOBuilder(ESC50Builder):
         dump_root: str | Path | None = None,
         **_kwargs,
     ) -> bool:
-        """Return whether the dump is finished and the label manifests exist."""
-        data_root = resolve_data_root(Path(recipe_dir).resolve())
-        return self._is_dumped(dump_root) and all(
-            (data_root / relpath).is_file()
-            for relpath in _CFG["manifest_paths"].values()
-        )
+        """Return whether both audio and text dumps are complete."""
+        return self._is_dumped(dump_root)
 
     def build(
         self,
@@ -110,7 +102,7 @@ class ESC50OmniIOBuilder(ESC50Builder):
         num_workers: int | None = None,
         **_kwargs,
     ) -> None:
-        """Dump the clips if the dump is missing, then write the manifests.
+        """Dump the clips if the dump is missing.
 
         Raises:
             FileNotFoundError: If the raw corpus is needed but not found.
@@ -121,7 +113,6 @@ class ESC50OmniIOBuilder(ESC50Builder):
             self._dump(recipe_root, source_dir, root, num_workers)
         else:
             logger.info("omniio dump of ESC-50 already exists; skipping")
-        self._write_manifests(recipe_root, root)
 
     @staticmethod
     def _dump(
@@ -167,32 +158,3 @@ class ESC50OmniIOBuilder(ESC50Builder):
             is_path=False,
             compression_level=3,
         )
-
-    @staticmethod
-    def _write_manifests(recipe_root: Path, root: Path) -> None:
-        """Write ``<id> TAB - TAB <label>`` per clip of each split.
-
-        Only ``prepare_labels`` reads these, and only their label column; the
-        audio comes from the dump, so the path column is ``-``. The held-out
-        fold is both valid and test, as in the raw recipe.
-        """
-        data_root = resolve_data_root(recipe_root)
-        for split, relpath in _CFG["manifest_paths"].items():
-            rows = OmniIODataset(
-                query=LABEL_QUERY,
-                fields={"label": "text"},
-                params={"split": split, "fold": int(_resolve_fold())},
-                dump_root=root,
-            )
-            ids = rows.keys()
-            labels = [read_label(record) for record in rows.iter_field("label")]
-            if not ids:
-                raise RuntimeError(f"No clip found in the omniio dump for {split}")
-            manifest = data_root / relpath
-            manifest.parent.mkdir(parents=True, exist_ok=True)
-            part = manifest.with_suffix(manifest.suffix + ".part")
-            with part.open("w", encoding="utf-8") as fh:
-                for utt_id, label in zip(ids, labels):
-                    fh.write(f"{utt_id}\t-\t{label}\n")
-            part.replace(manifest)
-            logger.info("%s: wrote %d entries to %s", split, len(ids), manifest)

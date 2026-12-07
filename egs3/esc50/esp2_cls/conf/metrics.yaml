@@ -1,3 +1,38 @@
-# The five metrics come from egs3/TEMPLATE/esp2_cls/conf/metrics.yaml and read
-# ${data_dir}/token_list. WA is comparable to ESPnet2's reported accuracy.
+# The metrics use the fold-specific token list. WA is comparable to ESPnet2 accuracy.
 data_dir: ${oc.env:ESC50_OUTPUT,./data}/fold${oc.env:ESC50_FOLD,1}
+
+recipe_dir: .
+exp_tag: null
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+dataset: null
+
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_cls.metrics.wa.WA
+    inputs:
+      ref: dataset:label
+      hyp: hyp
+  - metric:
+      _target_: espnet3.systems.esp2_cls.metrics.ua.UA
+      token_list: ${data_dir}/token_list
+    inputs:
+      ref: dataset:label
+      hyp: hyp
+  - metric:
+      _target_: espnet3.systems.esp2_cls.metrics.macro_f1.MacroF1
+      token_list: ${data_dir}/token_list
+    inputs:
+      ref: dataset:label
+      hyp: hyp
+  - metric:
+      _target_: espnet3.systems.esp2_cls.metrics.mean_ap.MAP
+      token_list: ${data_dir}/token_list
+    inputs:
+      ref: dataset:label
+      score: score
+  - metric:
+      _target_: espnet3.systems.esp2_cls.metrics.auc.AUC
+      token_list: ${data_dir}/token_list
+    inputs:
+      ref: dataset:label
+      score: score

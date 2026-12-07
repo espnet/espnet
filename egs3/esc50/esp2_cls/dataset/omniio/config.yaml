@@ -9,12 +9,6 @@ builder:
     # Blob.append worker processes
     num_workers: 8
 
-  # Label-only manifests for the prepare_labels stage, written under the
-  # fold's data root (see builder.py). Same layout as the raw recipe's.
-  manifest_paths:
-    train: manifest/train.tsv
-    valid: manifest/valid.tsv
-    test: manifest/test.tsv
 
 dataset:
   sampling_rate: 16000
@@ -39,7 +33,7 @@ dataset:
     FROM read_parquet('audio/esc50/all/metadata.parquet') AS a
     JOIN read_parquet('text/esc50/all/metadata.parquet') AS t
       USING (id)
-    WHERE (CAST(split_part(a.id, '-', 1) AS INTEGER) = $fold) = ($split <> 'train')
+    WHERE (split_part(a.id, '-', 1) = CAST($fold AS VARCHAR)) = ($split <> 'train')
     ORDER BY a.id
 
   # Every label record of `$split`, in id order: what prepare_labels counts.
@@ -48,5 +42,5 @@ dataset:
            t.path AS label_path, t.start_byte AS label_start,
            t.end_byte - t.start_byte AS label_size
     FROM read_parquet('text/esc50/all/metadata.parquet') AS t
-    WHERE (CAST(split_part(t.id, '-', 1) AS INTEGER) = $fold) = ($split <> 'train')
+    WHERE (split_part(t.id, '-', 1) = CAST($fold AS VARCHAR)) = ($split <> 'train')
     ORDER BY t.id

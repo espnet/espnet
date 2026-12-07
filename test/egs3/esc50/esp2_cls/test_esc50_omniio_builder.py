@@ -5,11 +5,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
+from omegaconf import OmegaConf
 
 pytest.importorskip("omniio")
 pytest.importorskip("duckdb")
 
 from egs3.esc50.esp2_cls.dataset.omniio import Dataset, DatasetBuilder  # noqa: E402
+from egs3.esc50.esp2_cls.src.system import ESC50System  # noqa: E402
 
 # (file stem, fold, category): two clips in each of two folds
 CLIPS = [
@@ -97,12 +99,68 @@ def test_items_are_resampled_with_underscored_labels(corpus):
     assert np.isclose(item["speech"].std(), raw.std(), rtol=0.02)
 
 
-def test_label_manifest_for_prepare_labels(corpus):
-    _build(corpus)
+def test_prepare_labels_from_dump_without_overwriting_raw_manifests(corpus):
+    recipe, _, dump = corpus
     manifest = corpus[0].parent / "out" / "fold1" / "manifest" / "train.tsv"
-    rows = [ln.split("\t") for ln in manifest.read_text().splitlines()]
-    assert [r[0] for r in rows] == ["2-200-A-0", "2-201-A-36"]
-    assert [r[2] for r in rows] == ["dog", "vacuum_cleaner"]
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("original raw manifest\n")
+    _build(corpus)
+    assert manifest.read_text() == "original raw manifest\n"
+    assert not (manifest.parent / "valid.tsv").exists()
+
+    data_root = manifest.parent.parent
+    system = ESC50System(
+        training_config=OmegaConf.create(
+            {
+                "exp_dir": str(recipe / "exp"),
+                "prepare_labels": {
+                    "save_path": str(data_root),
+                    "filename": "token_list",
+                    "label_source": {
+                        "_target_": (
+                            "egs3.esc50.esp2_cls.dataset.omniio.dataset."
+                            "iter_training_labels"
+                        ),
+                        "dump_root": str(dump),
+                    },
+                    "add_symbol": ["<unk>:-1"],
+                },
+            }
+        )
+    )
+    system.prepare_labels()
+    assert (data_root / "token_list").read_text().splitlines() == [
+        "dog",
+        "vacuum_cleaner",
+        "<unk>",
+    ]
+    assert manifest.read_text() == "original raw manifest\n"
+
+
+def test_prepare_labels_rejects_empty_training_split(corpus, monkeypatch):
+    _build(corpus)
+    monkeypatch.setenv("ESC50_FOLD", "2")
+    monkeypatch.setattr("egs3.esc50.esp2_cls.src.system.call", lambda _: iter(()))
+    system = ESC50System(
+        training_config=OmegaConf.create(
+            {
+                "exp_dir": str(corpus[0] / "exp"),
+                "prepare_labels": {
+                    "save_path": str(corpus[0] / "labels"),
+                    "filename": "token_list",
+                    "label_source": {
+                        "_target_": (
+                            "egs3.esc50.esp2_cls.dataset.omniio.dataset."
+                            "iter_training_labels"
+                        ),
+                        "dump_root": str(corpus[2]),
+                    },
+                },
+            }
+        )
+    )
+    with pytest.raises(RuntimeError, match="No label found"):
+        system.prepare_labels()
 
 
 def test_rejects_unknown_split(corpus):

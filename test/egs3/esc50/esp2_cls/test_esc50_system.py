@@ -56,6 +56,6 @@ def test_embed_beats_config_needs_an_encoder(tmp_path):
 
 
 def test_system_keeps_the_cls_stages():
-    """Only pack_model differs from the shared classification system."""
+    """The recipe keeps the shared classification stages."""
     assert ESC50System.stages == ESP2CLSSystem.stages
     assert ESC50System.pack_model is not ESP2CLSSystem.pack_model

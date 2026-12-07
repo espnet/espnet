@@ -1,12 +1,20 @@
 # Port of egs2/esc50/asr1/conf/beats_classification.yaml to CLSTask.
 # One fold per run; ESC50_FOLD picks it. ESPnet2 reports 94.8 over five folds.
 
+num_device: 1
+num_nodes: 1
+recipe_dir: .
 task: espnet3.systems.esp2_cls.task.CLSTask
 data_dir: ${oc.env:ESC50_OUTPUT,./data}/fold${oc.env:ESC50_FOLD,1}
 exp_tag: train_cls_beats_iter3_fold${oc.env:ESC50_FOLD,1}
 # Per-fold, unlike the TEMPLATE default: each fold has its own 1600-clip train
 # set, so folds running side by side must not share one feats_shape.
 stats_dir: ${recipe_dir}/exp/stats/fold${oc.env:ESC50_FOLD,1}
+
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+
+create_dataset:
+  recipe_dir: ${recipe_dir}
 
 # Every clip is exactly 5.00 s, so this drops nothing. Kept because ESPnet2
 # runs it (--max_wav_duration 6) and a non-zero drop means a broken corpus.
@@ -32,6 +40,10 @@ prepare_labels:
     - "<unk>:-1"
 
 dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  test: null
   train:
     - data_src_args:
         split: train
@@ -95,20 +107,38 @@ scheduler:
   max_lr: 1.0e-4
   min_lr: 5.0e-6
 
+scheduler_interval: step
+scheduler_monitor: null
+
 best_model_criterion:
   - - valid/acc
     - 1
     - max
 
 seed: 0
+init: null
+
+parallel:
+  env: local
+  n_workers: 1
+  allow_overwrite_lock: false
 
 # feats_shape is 80000 for every clip (5 s at 16 kHz). fold_lengths must stay
 # above it: at exactly 80000 the folding factor becomes 1 and FoldedBatchSampler
 # halves the batch to 64. 100000 is ESPnet2's bound (fold_length 1000 x 100).
 dataloader:
+  collate_fn:
+    _target_: espnet2.train.collate_fn.CommonCollateFn
+    int_pad_value: -1
   train:
     iter_factory:
+      _target_: espnet2.iterators.sequence_iter_factory.SequenceIterFactory
+      shuffle: true
+      collate_fn: ${dataloader.collate_fn}
       batches:
+        shape_files:
+          - ${stats_dir}/train/feats_shape
+        batch_bins: 4000000
         type: folded
         batch_size: 128
         fold_lengths: [100000]
@@ -116,7 +146,15 @@ dataloader:
         sort_batch: descending
   valid:
     iter_factory:
+      _target_: espnet2.iterators.sequence_iter_factory.SequenceIterFactory
+      shuffle: false
+      collate_fn: ${dataloader.collate_fn}
       batches:
+        type: ${dataloader.train.iter_factory.batches.type}
+        shape_files:
+          - ${stats_dir}/valid/feats_shape
+        batch_size: ${dataloader.train.iter_factory.batches.batch_size}
+        batch_bins: ${dataloader.train.iter_factory.batches.batch_bins}
         fold_lengths: [100000]
         sort_in_batch: descending
         sort_batch: descending
@@ -127,6 +165,16 @@ dataloader:
 # 6000-step cosine cycle bottoms out near epoch 460 and accuracy peaks just
 # after it. The epochs beyond that only climb back up the next cycle.
 trainer:
+  accelerator: auto
+  num_nodes: ${num_nodes}
+  accumulate_grad_batches: 1
+  check_val_every_n_epoch: 1
+  gradient_clip_val: 1.0
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger
+  strategy: auto
   devices: 1
   max_epochs: 700
   log_every_n_steps: 10

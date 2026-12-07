@@ -14,11 +14,13 @@ unchanged and still reads the checkpoint.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import yaml
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
+from hydra.utils import call
 
 from espnet3.systems.esp2_cls.system import ESP2CLSSystem
 
@@ -81,6 +83,48 @@ def _locate(path: str, recipe_root: Path) -> Path:
 
 class ESC50System(ESP2CLSSystem):
     """``ESP2CLSSystem`` whose packed model does not need the BEATs checkpoint."""
+
+    def prepare_labels(self, *args, **kwargs):
+        """Build labels from a configured source, or use the manifest stage."""
+        config = self._get_required_config(
+            self.training_config,
+            "prepare_labels",
+            "training_config.prepare_labels must be set for prepare_labels stage.",
+        )
+        source = config.get("label_source")
+        if source is None:
+            return super().prepare_labels(*args, **kwargs)
+        self._reject_stage_args("prepare_labels", args, kwargs)
+        output_dir = Path(
+            self._get_required_config(
+                config,
+                "save_path",
+                "training_config.prepare_labels.save_path must be set.",
+            )
+        )
+        filename = self._get_required_config(
+            config, "filename", "training_config.prepare_labels.filename must be set."
+        )
+        counts = Counter(label for text in call(source) for label in text.split())
+        if not counts:
+            raise RuntimeError("No label found in the configured label source.")
+        labels = [label for label, _ in sorted(counts.items(), key=lambda x: -x[1])]
+        for entry in config.get("add_symbol", []):
+            try:
+                symbol, index = str(entry).split(":")
+                index = int(index)
+            except ValueError:
+                raise RuntimeError(f"Format error: e.g. '<unk>:-1': {entry}") from None
+            if index < 0:
+                index = len(labels) + 1 + index
+            labels.insert(index, symbol.strip())
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / filename).write_text(
+            "".join(f"{label}\n" for label in labels), encoding="utf-8"
+        )
+        logger.info(
+            "prepare_labels: wrote %d labels to %s", len(labels), output_dir / filename
+        )
 
     def pack_model(self, *args, **kwargs):
         """Pack the model, then make its ``config.yaml`` self-contained.

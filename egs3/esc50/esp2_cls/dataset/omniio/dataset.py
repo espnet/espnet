@@ -55,6 +55,25 @@ def read_label(record: str) -> str:
     return str(json.loads(record)["label"]).strip().replace(" ", "_")
 
 
+def iter_training_labels(dump_root: str | Path | None = None):
+    """Yield raw training labels in dump ID order without reading audio.
+
+    Args:
+        dump_root: Root containing the omniio text dump.
+
+    Yields:
+        Normalized classification labels for the selected held-out fold.
+    """
+    rows = OmniIODataset(
+        query=LABEL_QUERY,
+        fields={"label": "text"},
+        params={"split": "train", "fold": int(_resolve_fold())},
+        dump_root=dump_root,
+    )
+    for record in rows.iter_field("label"):
+        yield read_label(record)
+
+
 class ESC50OmniIODataset(OmniIODataset):
     """ESC-50 items (``speech``, ``label``) selected by a DuckDB query.
 

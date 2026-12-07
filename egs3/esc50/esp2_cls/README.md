@@ -128,6 +128,8 @@ resampled WAV files (`audio/esc50/all` and `text/esc50/all` under
 `$OMNIIO_DUMP_ROOT`). The dump keeps the corpus's 44.1 kHz audio; the dataset
 resamples to 16 kHz when a clip is read. `create_dataset` reuses a finished
 dump, so the raw corpus is then not needed, and otherwise dumps `$ESC50`.
+`prepare_labels` reads training labels directly from the text dump; it does not
+create or overwrite the WAV recipe’s manifests.
 
 ```bash
 export OMNIIO_DUMP_ROOT=/path/to/omniio_dump

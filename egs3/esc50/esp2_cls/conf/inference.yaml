@@ -1,9 +1,19 @@
 # infer rebuilds the encoder from ${exp_dir}/config.yaml, so BEATS_CKPT must
 # still resolve here even though those weights are replaced by the checkpoint.
 
+recipe_dir: .
+exp_tag: null
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir: ${exp_dir}/${self_name:}
+
 # Only `test`: the held-out fold is also the valid split, so scoring both
 # would run the same 400 clips twice.
 dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  preprocessor: null
   test:
     - name: test
       data_src_args:
@@ -15,3 +25,26 @@ model:
   classification_model_file: ${exp_dir}/valid.acc.ave_1best.pth
 
 input_key: speech
+
+parallel:
+  env: local
+  n_workers: 1
+
+contract:
+  inputs:
+    speech:
+      kind: audio
+      sample_rate: 16000
+      channels: 1
+      normalize:
+        - mean_channels
+  outputs:
+    hyp:
+      kind: text
+    score:
+      kind: text
+
+provider:
+  _target_: espnet3.systems.base.inference_provider.InferenceProvider
+runner:
+  _target_: espnet3.systems.esp2_cls.src.inference_runner.ESP2CLSInferenceRunner
