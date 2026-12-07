@@ -348,7 +348,13 @@ class AtlasGraphRuntime:
         # mode the worker is the controller, so it must release its own slot
         # before selecting and submitting the next trial.
         job = self.state.find_job_by_node_run(run_id)
-        if job and job.status in {"submitted", "pending", "running", "unknown"}:
+        if job and job.status in {
+            "submitting",
+            "submitted",
+            "pending",
+            "running",
+            "unknown",
+        }:
             terminal_status = (
                 "failed" if result.status in {"failure", "timeout"} else "completed"
             )
@@ -364,6 +370,7 @@ class AtlasGraphRuntime:
                     "status": terminal_status,
                 },
             )
+        self._maybe_finalize_deferred_study()
         self._submit_pending_trial_nodes()
         return result
 
@@ -566,6 +573,57 @@ class AtlasGraphRuntime:
             for node_run in self.state.list_node_runs(self.study_id)
         )
 
+    def _has_deferred_study_completion(self) -> bool:
+        """Whether a study completion was deferred and not yet finalized/resumed."""
+        for event in reversed(self.state.list_events(self.study_id)):
+            event_type = event.get("event_type")
+            if event_type == "study_completion_deferred":
+                return True
+            if event_type in {"study_completed", "study_resumed"}:
+                return False
+        return False
+
+    def _maybe_finalize_deferred_study(self) -> bool:
+        """Finalize a deferred study completion once no in-flight work remains."""
+        study = self.state.get_study(self.study_id)
+        if study.status == "completed":
+            return False
+        if not self._has_deferred_study_completion():
+            return False
+        if self._has_inflight_trial_work():
+            return False
+        if self.state.get_pending_node_runs(self.study_id):
+            return False
+        self.state.update_study_status(self.study_id, "completed")
+        self.state.append_event(
+            self.study_id,
+            "study_completed",
+            {"deferred_finalization": True},
+        )
+        return True
+
+    def _reconcile_unreconciled_terminal_jobs(
+        self,
+        trial_id: str | None = None,
+        include_trial_jobs: bool = True,
+    ) -> None:
+        """Replay reconciliation for terminal jobs whose node run is still open."""
+        terminal_statuses = {"completed", "failed", "cancelled", "timeout"}
+        for job in self.state.list_jobs(self.study_id):
+            if (
+                job.job_type == "tick"
+                or job.status not in terminal_statuses
+                or not job.node_run_id
+            ):
+                continue
+            if trial_id is not None and job.trial_id != trial_id:
+                continue
+            if not include_trial_jobs and job.job_type == "trial":
+                continue
+            node_run = self.state.get_node_run(job.node_run_id)
+            if node_run and node_run["status"] in {"pending", "running"}:
+                self._reconcile_terminal_job(job, job.status)
+
     def _refresh_active_jobs(
         self,
         trial_id: str | None = None,
@@ -586,6 +644,9 @@ class AtlasGraphRuntime:
                 jobs in the query (set ``False`` to check only non-trial
                 jobs, e.g. during a per-trial-only refresh).
         """
+        self._reconcile_unreconciled_terminal_jobs(
+            trial_id=trial_id, include_trial_jobs=include_trial_jobs
+        )
         jobs = [
             job
             for job in self.state.list_active_jobs(self.study_id)
@@ -895,20 +956,15 @@ class AtlasGraphRuntime:
                 "metadata": job_metadata,
             }
         }
-        result = self._run_submission_action("submit", context)
-        if result.get("status") != "submitted" or not result.get("external_id"):
-            raise RuntimeError(
-                f"Job submission failed: {result.get('message', result)}"
-            )
-        backend = str(result.get("backend") or "custom")
-        record = JobRecord(
+        now = get_utc_now()
+        reserved = JobRecord(
             job_id=job_id,
             study_id=self.study_id,
             trial_id=trial_id,
             node_run_id=node_run_id,
-            backend=backend,
-            external_id=str(result["external_id"]),
-            status="submitted",
+            backend="pending",
+            external_id=None,
+            status="submitting",
             command_json=json.dumps(
                 {"command": command, "metadata": job_metadata},
                 ensure_ascii=False,
@@ -919,11 +975,38 @@ class AtlasGraphRuntime:
             stdout_path=str(stdout),
             stderr_path=str(stderr),
             job_type=job_type,
-            created_at=get_utc_now(),
+            created_at=now,
+            updated_at=now,
+        )
+        self.state.create_job(reserved)
+        result = self._run_submission_action("submit", context)
+        if result.get("status") != "submitted" or not result.get("external_id"):
+            self.state.update_job_status(job_id, "failed")
+            raise RuntimeError(
+                f"Job submission failed: {result.get('message', result)}"
+            )
+        backend = str(result.get("backend") or "custom")
+        external_id = str(result["external_id"])
+        self.state.update_job_status(
+            job_id, "submitted", external_id=external_id, backend=backend
+        )
+        return JobRecord(
+            job_id=job_id,
+            study_id=self.study_id,
+            trial_id=trial_id,
+            node_run_id=node_run_id,
+            backend=backend,
+            external_id=external_id,
+            status="submitted",
+            command_json=reserved.command_json,
+            resources_json=reserved.resources_json,
+            workdir=reserved.workdir,
+            stdout_path=reserved.stdout_path,
+            stderr_path=reserved.stderr_path,
+            job_type=job_type,
+            created_at=reserved.created_at,
             updated_at=get_utc_now(),
         )
-        self.state.create_job(record)
-        return record
 
     def _reconcile_terminal_job(self, job: JobRecord, status: str) -> None:
         """Finish a job's node run once its backend job reaches a terminal status.
@@ -999,13 +1082,29 @@ class AtlasGraphRuntime:
     def _advance_local_ready_nodes(self, trial_id: str | None = None) -> None:
         """Run every pending ``execution: local`` node run matching ``trial_id``.
 
+        On a study-wide tick (``trial_id is None``), advances study-level
+        local nodes and any orphaned trial-scoped local nodes whose trial no
+        longer has an active trial job.
+
         Args:
             trial_id: If given, only advance that trial's local node runs;
-                ``None`` only advances study-level (no-trial) node runs.
+                ``None`` advances study-level and orphaned trial-local nodes.
         """
+        active_job_trial_ids = (
+            {
+                job.trial_id
+                for job in self.state.list_active_jobs(self.study_id)
+                if job.job_type == "trial" and job.trial_id
+            }
+            if trial_id is None
+            else set()
+        )
         for node_run in self.state.get_pending_node_runs(self.study_id):
             if trial_id is None:
-                if node_run["trial_id"] is not None:
+                if (
+                    node_run["trial_id"] is not None
+                    and node_run["trial_id"] in active_job_trial_ids
+                ):
                     continue
             elif node_run["trial_id"] != trial_id:
                 continue
@@ -1537,6 +1636,58 @@ class AtlasGraphRuntime:
                 },
             )
 
+    def _resume_stopped_study_if_needed(self) -> None:
+        """Re-open a stopped study after ``STOP`` is removed and retry its node."""
+        study = self.state.get_study(self.study_id)
+        if study.status != "stopped":
+            return
+        self.state.update_study_status(self.study_id, "running")
+        self.state.append_event(self.study_id, "study_resumed", {})
+        if self._has_inflight_trial_work():
+            return
+        if self.state.get_pending_node_runs(self.study_id):
+            return
+        node_runs = self.state.list_node_runs(self.study_id)
+        if any(nr["status"] in {"pending", "running"} for nr in node_runs):
+            return
+        failed_runs = [nr for nr in node_runs if nr["status"] == "failed"]
+        if not failed_runs:
+            return
+        latest = max(
+            failed_runs,
+            key=lambda nr: (
+                nr.get("finished_at") or "",
+                nr.get("started_at") or "",
+                nr["run_id"],
+            ),
+        )
+        try:
+            payload = json.loads(latest.get("result_payload_json") or "{}").get(
+                "payload", {}
+            )
+        except json.JSONDecodeError:
+            payload = {}
+        if not isinstance(payload, dict) or not payload.get("invalid_agent_response"):
+            return
+        retry_run_id = f"run_{uuid.uuid4().hex}"
+        self.state.create_node_run(
+            run_id=retry_run_id,
+            study_id=self.study_id,
+            node_name=latest["node_name"],
+            trial_id=latest["trial_id"],
+            attempt=int(latest.get("attempt") or 0),
+        )
+        self.state.append_event(
+            self.study_id,
+            "node_scheduled",
+            {
+                "run_id": retry_run_id,
+                "node_name": latest["node_name"],
+                "trial_id": latest["trial_id"],
+                "resumed_after_invalid_agent_response": True,
+            },
+        )
+
     def tick(self, trial_id: str | None = None) -> None:
         """Run one scheduler cycle: bootstrap, reconcile jobs, advance.
 
@@ -1560,6 +1711,8 @@ class AtlasGraphRuntime:
         """
         if (self.study_dir / "STOP").exists():
             return
+        if trial_id is None:
+            self._resume_stopped_study_if_needed()
         if trial_id is None and not self.state.list_node_runs(self.study_id):
             self.state.create_node_run(
                 run_id=f"run_{uuid.uuid4().hex}",
@@ -1579,3 +1732,5 @@ class AtlasGraphRuntime:
         self._submit_pending_trial_nodes()
         self._advance_local_ready_nodes(trial_id=trial_id)
         self._submit_pending_trial_nodes()
+        if trial_id is None:
+            self._maybe_finalize_deferred_study()

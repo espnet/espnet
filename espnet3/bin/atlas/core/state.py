@@ -18,6 +18,12 @@ from espnet3.bin.atlas.core.utils import get_utc_now, write_text_atomically
 TABLES = ("studies", "trials", "node_runs", "jobs", "events")
 
 
+_TERMINAL_JOB_STATUSES = frozenset({"completed", "failed", "cancelled", "timeout"})
+_ACTIVE_JOB_STATUSES = frozenset(
+    {"submitting", "submitted", "pending", "running", "unknown"}
+)
+
+
 class StateStore:
     """Persist state in one CSV file per record type.
 
@@ -589,9 +595,17 @@ class StateStore:
         self._upsert("jobs", job.job_id, asdict(job))
 
     def update_job_status(
-        self, job_id: str, status: str, external_id: str | None = None
+        self,
+        job_id: str,
+        status: str,
+        external_id: str | None = None,
+        backend: str | None = None,
     ) -> None:
         """Update a job's status (and, once known, its backend-native id).
+
+        Terminal statuses (``completed``, ``failed``, ``cancelled``,
+        ``timeout``) are monotonic: a stale non-terminal observation will not
+        reopen an already-terminal job.
 
         Args:
             job_id: The job to update.
@@ -599,6 +613,7 @@ class StateStore:
                 ``"failed"``.
             external_id: Backend-native job id to set, or ``None`` to leave
                 the existing value unchanged.
+            backend: Backend name to set, or ``None`` to leave unchanged.
 
         Returns:
             None.
@@ -610,8 +625,20 @@ class StateStore:
             rows = self._read_unlocked("jobs")
             for row in rows:
                 if row["job_id"] == job_id:
+                    current_status = row.get("status")
+                    if (
+                        current_status in _TERMINAL_JOB_STATUSES
+                        and status not in _TERMINAL_JOB_STATUSES
+                    ):
+                        if external_id and not row.get("external_id"):
+                            row["external_id"] = external_id
+                        if backend and not row.get("backend"):
+                            row["backend"] = backend
+                        continue
                     row["status"] = status
                     row["external_id"] = external_id or row.get("external_id")
+                    if backend is not None:
+                        row["backend"] = backend
                     row["updated_at"] = get_utc_now()
             self._write_unlocked("jobs", rows)
 
@@ -622,18 +649,17 @@ class StateStore:
             study_id: Study whose jobs to list.
 
         Returns:
-            list[JobRecord]: Jobs with status in ``{"submitted", "pending",
-            "running", "unknown"}``.
+            list[JobRecord]: Jobs with status in ``{"submitting", "submitted",
+            "pending", "running", "unknown"}``.
 
         Example:
             >>> len(store.list_active_jobs("my_study"))
             1
         """
-        active = {"submitted", "pending", "running", "unknown"}
         return [
             JobRecord(**{k: v for k, v in row.items() if k != "id"})
             for row in self._read_table_rows("jobs")
-            if row["study_id"] == study_id and row["status"] in active
+            if row["study_id"] == study_id and row["status"] in _ACTIVE_JOB_STATUSES
         ]
 
     def list_jobs(self, study_id: str, job_type: str | None = None) -> list[JobRecord]:
@@ -723,6 +749,15 @@ class StateStore:
             return None
         row = max(rows, key=lambda r: r["created_at"])
         return JobRecord(**{k: v for k, v in row.items() if k != "id"})
+
+    def list_events(self, study_id: str) -> list[dict]:
+        """List all recorded events for a study, ordered by event id."""
+        rows = [
+            row
+            for row in self._read_table_rows("events")
+            if row["study_id"] == study_id
+        ]
+        return sorted(rows, key=lambda r: int(r.get("id") or 0))
 
     def append_event(self, study_id: str, event_type: str, payload: dict) -> None:
         """Append one timestamped event row to the study's event log.
