@@ -514,7 +514,18 @@ class BaseSystem:
 
         def own_stage_config(stage):
             config = self.stage_configs.get(stage)
-            return config if config is not None and self.own_keys.get(stage) else None
+            if config is None:
+                return None
+            keys = self.own_keys.get(stage, ())
+            if keys is None:
+                logger.warning(
+                    "Bundling the full saved %s config because the snapshot "
+                    "predates stage keys. Supply the corresponding role config "
+                    "to exclude inherited settings.",
+                    stage,
+                )
+                return config
+            return OmegaConf.masked_copy(config, list(keys)) if keys else None
 
         return _pack_model(
             training_config=self.stage_configs.get("train"),

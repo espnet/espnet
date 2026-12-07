@@ -1,9 +1,11 @@
 import logging
 from pathlib import Path
 
+import pytest
 from omegaconf import OmegaConf
 
 from espnet3.contract.stages import StageSpec
+from espnet3.utils.run_utils import ConfigError
 from espnet3.utils.stage_configs import resolve_stage_configs, snapshot_config
 
 
@@ -113,23 +115,27 @@ def test_replay_from_metrics_leaf_recovers_inference_and_training(tmp_path):
     )
     snapshot_config(train_dir, "train", train_cfgs["train"])
 
-    infer_cfgs, _, _ = resolve_stage_configs(
+    infer_cfgs, infer_keys, _ = resolve_stage_configs(
         _TreeSystem,
         ["infer"],
         {"training": None, "inference": _inference("beam20"), "metrics": None},
         {"exp_dir": str(train_dir)},
     )
     inference_dir = Path(infer_cfgs["infer"].inference_dir)
-    snapshot_config(inference_dir, "infer", infer_cfgs["infer"])
+    snapshot_config(
+        inference_dir, "infer", infer_cfgs["infer"], own_keys=infer_keys["infer"]
+    )
 
-    metric_cfgs, _, _ = resolve_stage_configs(
+    metric_cfgs, metric_keys, _ = resolve_stage_configs(
         _TreeSystem,
         ["measure"],
         {"training": None, "inference": None, "metrics": _metrics("wer")},
         {"inference_dir": str(inference_dir)},
     )
     metrics_dir = Path(metric_cfgs["measure"].metrics_dir)
-    snapshot_config(metrics_dir, "measure", metric_cfgs["measure"])
+    snapshot_config(
+        metrics_dir, "measure", metric_cfgs["measure"], own_keys=metric_keys["measure"]
+    )
 
     replay, own_keys, available = resolve_stage_configs(
         _TreeSystem,
@@ -142,8 +148,26 @@ def test_replay_from_metrics_leaf_recovers_inference_and_training(tmp_path):
     assert replay["infer"].inference_dir == str(inference_dir)
     assert replay["measure"].metrics_dir == str(metrics_dir)
     assert {"train", "infer", "measure"} <= available
-    assert own_keys["infer"]
-    assert own_keys["measure"]
+    assert own_keys["train"] is None
+    assert (
+        own_keys["infer"] == infer_keys["infer"] == ("inference_dir", "inference_value")
+    )
+    assert (
+        own_keys["measure"]
+        == metric_keys["measure"]
+        == ("metrics_dir", "metrics_value")
+    )
+
+
+def test_snapshot_with_invalid_stage_keys_is_rejected(tmp_path):
+    (tmp_path / "infer.yaml").write_text(
+        '# espnet3 stage keys: ["unknown"]\nmodel: {}\n', encoding="utf-8"
+    )
+
+    with pytest.raises(ConfigError, match=r"infer.yaml: invalid stage keys"):
+        resolve_stage_configs(
+            _TreeSystem, ["infer"], {}, {"inference_dir": str(tmp_path)}
+        )
 
 
 def test_leaf_replay_ignores_stale_downstream_hint_from_data_snapshot(tmp_path):

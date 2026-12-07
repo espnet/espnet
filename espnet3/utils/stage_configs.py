@@ -8,6 +8,7 @@ not through a separate experiment config registry.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -23,6 +24,8 @@ from espnet3.utils.run_utils import ConfigError, resolve_loaded_configs
 from espnet3.utils.stage_cli import build_stage_flag_parser
 
 logger = logging.getLogger(__name__)
+
+_OWN_KEYS_HEADER = "# espnet3 stage keys: "
 
 
 def _own_config_for(
@@ -62,10 +65,19 @@ def _snapshot_path(directory: Path, stage: str) -> Path:
     return Path(directory) / f"{stage}.yaml"
 
 
-def _load_snapshot(path: Path, stage: str) -> DictConfig:
-    """Load a full stage-instance snapshot with a useful error."""
+def _load_snapshot(path: Path, stage: str) -> tuple[DictConfig, tuple[str, ...] | None]:
+    """Load the full config and the stage's original keys, if recorded."""
     try:
-        config = OmegaConf.load(path)
+        text = path.read_text(encoding="utf-8")
+        config = OmegaConf.create(text)
+        header = text.partition("\n")[0]
+        keys = None
+        if header.startswith(_OWN_KEYS_HEADER):
+            keys = json.loads(header.removeprefix(_OWN_KEYS_HEADER))
+            if not isinstance(keys, list) or not all(
+                isinstance(key, str) and key in config.keys() for key in keys
+            ):
+                raise ValueError("invalid stage keys")
     except Exception as exc:
         raise ConfigError(
             f"stage {stage!r}: could not read saved config snapshot at {path}: {exc}"
@@ -74,7 +86,7 @@ def _load_snapshot(path: Path, stage: str) -> DictConfig:
         raise ConfigError(
             f"stage {stage!r}: expected a mapping in saved config snapshot {path}"
         )
-    return config
+    return config, tuple(keys) if keys is not None else None
 
 
 def _top_level_differences(left: DictConfig, right: DictConfig) -> list[str]:
@@ -145,10 +157,11 @@ def _discover_snapshots(
     specs: tuple,
     own: Mapping[str, Optional[DictConfig]],
     overrides: Mapping[str, str],
-) -> tuple[Dict[str, DictConfig], Dict[str, Path]]:
+) -> tuple[Dict[str, DictConfig], Dict[str, Path], Dict[str, tuple[str, ...] | None]]:
     """Discover saved stage snapshots from explicit and descendant directories."""
     loaded: Dict[str, DictConfig] = {}
     loaded_paths: Dict[str, Path] = {}
+    loaded_keys: Dict[str, tuple[str, ...] | None] = {}
 
     context = {}
     for spec in specs:
@@ -199,7 +212,7 @@ def _discover_snapshots(
             if not path.is_file() or loaded_paths.get(spec.name) == path:
                 continue
 
-            loaded[spec.name] = _load_snapshot(path, spec.name)
+            loaded[spec.name], loaded_keys[spec.name] = _load_snapshot(path, spec.name)
             loaded_paths[spec.name] = path
             discovered = True
 
@@ -225,7 +238,7 @@ def _discover_snapshots(
         if not discovered:
             break
 
-    return loaded, loaded_paths
+    return loaded, loaded_paths, loaded_keys
 
 
 def _validate_parent_links(
@@ -315,8 +328,9 @@ def _build_resolved_stage_configs(
     requested: set[str],
     own: Mapping[str, Optional[DictConfig]],
     loaded: Mapping[str, DictConfig],
+    loaded_keys: Mapping[str, tuple[str, ...] | None],
     overrides: Mapping[str, str],
-) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
+) -> Tuple[Dict[str, DictConfig], Dict[str, tuple[str, ...] | None], set[str]]:
     """Build one resolved config per stage from selected snapshot/config inputs."""
     selected = {}
     for spec in specs:
@@ -330,7 +344,7 @@ def _build_resolved_stage_configs(
 
     directory_help = build_stage_flag_parser(system_cls.stages).format_help()
     stage_configs: Dict[str, DictConfig] = {}
-    own_keys: Dict[str, Tuple[str, ...]] = {}
+    own_keys: Dict[str, tuple[str, ...] | None] = {}
     available = set()
 
     for index, spec in enumerate(specs):
@@ -370,8 +384,24 @@ def _build_resolved_stage_configs(
         contribution = selected[spec.name]
         if contribution is not None:
             payload = OmegaConf.to_container(contribution, resolve=False)
+            if contribution is loaded.get(spec.name):
+                keys = loaded_keys[spec.name]
+                if keys is None and has_own_config:
+                    declared = OmegaConf.to_container(own[spec.name], resolve=False)
+                    keys = tuple(
+                        key
+                        for key, value in declared.items()
+                        if key in payload
+                        and (value is not None or payload[key] is None)
+                    )
+                own_keys[spec.name] = keys
+            else:
+                own_keys[spec.name] = tuple(
+                    key
+                    for key, value in payload.items()
+                    if value is not None or running.get(key) is None
+                )
             _merge_top_level(running, payload)
-            own_keys[spec.name] = tuple(payload)
             available.add(spec.name)
         else:
             own_keys[spec.name] = ()
@@ -397,7 +427,7 @@ def resolve_stage_configs(
     requested_stages: Iterable[str],
     configs_by_role: Mapping[str, Optional[DictConfig]],
     cli_dir_overrides: Mapping[str, "str | Path"],
-) -> Tuple[Dict[str, DictConfig], Dict[str, Tuple[str, ...]], set[str]]:
+) -> Tuple[Dict[str, DictConfig], Dict[str, tuple[str, ...] | None], set[str]]:
     """Resolve configs by following the filesystem tree of stage directories."""
     requested = set(requested_stages)
     specs = _in_scope_specs(system_cls, requested)
@@ -409,11 +439,11 @@ def resolve_stage_configs(
     }
     own = {spec.name: _own_config_for(spec, configs_by_role) for spec in specs}
 
-    loaded, loaded_paths = _discover_snapshots(specs, own, overrides)
+    loaded, loaded_paths, loaded_keys = _discover_snapshots(specs, own, overrides)
     _validate_parent_links(specs, loaded, loaded_paths, overrides)
     _warn_saved_predecessor_differences(specs, requested, own, loaded, loaded_paths)
     return _build_resolved_stage_configs(
-        system_cls, specs, requested, own, loaded, overrides
+        system_cls, specs, requested, own, loaded, loaded_keys, overrides
     )
 
 
@@ -422,6 +452,7 @@ def snapshot_config(
     stage,
     resolved,
     *,
+    own_keys: tuple[str, ...] | None = None,
     dry_run: bool = False,
     is_rank0: bool = True,
 ) -> Optional[Path]:
@@ -433,6 +464,10 @@ def snapshot_config(
     directory.mkdir(parents=True, exist_ok=True)
     path = _snapshot_path(directory, stage)
     new_text = OmegaConf.to_yaml(resolved, resolve=True)
+    if own_keys is not None:
+        # Commit the keys atomically with the YAML while keeping the file a
+        # plain resolved config for OmegaConf callers and stage retries.
+        new_text = f"{_OWN_KEYS_HEADER}{json.dumps(own_keys)}\n{new_text}"
 
     if path.exists():
         old_text = path.read_text(encoding="utf-8")

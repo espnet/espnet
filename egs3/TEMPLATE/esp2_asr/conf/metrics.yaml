@@ -59,10 +59,11 @@ metrics:
 
 # TER (token error rate) scores on the model's subword tokens, so it needs the
 # recipe's trained SentencePiece model. It is recipe-specific and off by default.
-# To enable it, uncomment below and point `bpemodel` at your trained model:
+# To enable it, uncomment below. The model path comes from the tokenizer
+# settings inherited from training, including when measure runs separately.
 # - metric:
 #     _target_: espnet3.systems.esp2_asr.metrics.ter.TER
-#     bpemodel: exp/bpe_5000/bpe.model  # path to the trained SentencePiece model
+#     bpemodel: ${tokenizer.save_path}/${tokenizer.model_type}.model
 #     clean_types:        # optional TextCleaner pipeline
 #   inputs:
 #     ref: dataset:text  # the test set's transcript

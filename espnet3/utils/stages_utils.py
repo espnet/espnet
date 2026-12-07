@@ -262,6 +262,7 @@ def run_stages(
                     log_dir=log_dir,
                     stage=stage,
                     resolved=config,
+                    own_keys=getattr(system, "own_keys", {}).get(stage),
                     is_rank0=(rank == 0),
                 )
 
