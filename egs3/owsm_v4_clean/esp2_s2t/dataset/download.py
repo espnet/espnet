@@ -1,6 +1,6 @@
 """Fetching the corpora whose licence lets us redistribute a model trained on them.
 
-``OWSMBuilder.prepare_source`` raises by default, because most of OWSM's
+``BaseOWSMBuilder.prepare_source`` raises by default, because most of OWSM's
 corpora are licence-gated or shipped out of band. The permissive ones can be
 fetched, and the builders that can do so call into here.
 

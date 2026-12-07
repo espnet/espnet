@@ -113,6 +113,11 @@ tokenizer:
 # total. multiprocessing_context must be spawn: forked workers die with
 # "CUDA error: initialization error", and because the loaders reload per epoch
 # a fork failure surfaces at the first epoch boundary, not at startup.
+#
+# A flat batch_size, as egs2/owsm_v4 uses, not a numel sampler with
+# batch_bins: S2TPreprocessor pads every utterance to one 30 s window, so
+# feats_shape is constant and a numel sampler would only emit batches in
+# cache order instead of balancing them.
 dataloader:
   collate_fn:
     _target_: espnet2.train.collate_fn.CommonCollateFn
@@ -135,18 +140,14 @@ dataloader:
     prefetch_factor: 2
 
 # Governs every run_parallel call site and overrides the per-corpus `workers`
-# in the sub-dataset configs.
-#
-# The default, 128 local processes, is one whole CPU node and is what a
-# training run wants: `train` calls set_parallel too, and a cluster it never
-# uses would be 64 idle jobs. For create_dataset, export
-#   OWSM_PARALLEL_ENV=slurm OWSM_PARALLEL_WORKERS=64
-# and the same block becomes a dask-jobqueue cluster, one Slurm job per
-# worker. Its account, partition and walltime come from the dask config
-# (DASK_CONFIG), not from here, because they are machine-local.
+# in the sub-dataset configs. One local worker by default; scale up with
+#   OWSM_PARALLEL_WORKERS=128                            (one CPU node)
+#   OWSM_PARALLEL_ENV=slurm OWSM_PARALLEL_WORKERS=64     (create_dataset)
+# A Slurm cluster takes its account, partition and walltime from the dask
+# config (DASK_CONFIG), not from here, because they are machine-local.
 parallel:
   env: ${oc.env:OWSM_PARALLEL_ENV,local}
-  n_workers: ${oc.decode:${oc.env:OWSM_PARALLEL_WORKERS,128}}
+  n_workers: ${oc.decode:${oc.env:OWSM_PARALLEL_WORKERS,1}}
   options: {}
 
 ##########################################################

@@ -34,10 +34,10 @@ from espnet2.text.cleaner import TextCleaner
 from espnet2.text.sentencepiece_tokenizer import SentencepiecesTokenizer
 from espnet3.components.metrics.base_metric import BaseMetric
 from espnet3.contract import Field
-from espnet3.systems.esp2_s2t.src.tags import configured_pattern, strip_tags
+from espnet3.systems.esp2_s2t.metrics.tag_utils import configured_pattern, strip_tags
 
 
-class _ErrorRate(BaseMetric):
+class BaseErrorRate(BaseMetric):
     """Error rate over every row, tags removed from both sides.
 
     Subclasses set ``name`` (the output key and the alignment file stem),
@@ -177,7 +177,7 @@ class _ErrorRate(BaseMetric):
         self._alignments = []
 
 
-class CER(_ErrorRate):
+class CER(BaseErrorRate):
     """Character error rate, ``s2t.sh``'s ``--token_type char`` pass.
 
     A space is one of the characters counted, which is what espnet2's
@@ -200,7 +200,7 @@ class CER(_ErrorRate):
         return jiwer.process_characters(refs, hyps)
 
 
-class WER(_ErrorRate):
+class WER(BaseErrorRate):
     """Word error rate, ``s2t.sh``'s ``--token_type word`` pass.
 
     Examples:
@@ -217,7 +217,7 @@ class WER(_ErrorRate):
         return jiwer.process_words(refs, hyps)
 
 
-class TER(_ErrorRate):
+class TER(BaseErrorRate):
     """Token error rate over BPE pieces, ``s2t.sh``'s ``--token_type bpe`` pass.
 
     Not sacreBLEU's TER (translation edit rate), which

@@ -9,7 +9,7 @@ import pytest
 from espnet3.contract import Field
 from espnet3.contract.metrics import MetricContractError
 from espnet3.systems.esp2_s2t.metrics.error_rate import CER, TER, WER
-from espnet3.systems.esp2_s2t.src.tags import strip_tags, tag_pattern
+from espnet3.systems.esp2_s2t.metrics.tag_utils import strip_tags, tag_pattern
 
 ASR = "<eng><asr><0.00> the quick brown fox<2.50>"
 DE = "<eng><st_deu><0.00> der schnelle braune Fuchs<2.50>"

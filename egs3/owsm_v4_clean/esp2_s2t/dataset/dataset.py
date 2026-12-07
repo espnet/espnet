@@ -68,7 +68,7 @@ def read_span(
     return np.ascontiguousarray(span, dtype="float32")
 
 
-class OWSMDataset(BaseDataset):
+class BaseOWSMDataset(BaseDataset):
     """OWSM samples for one split of one corpus.
 
     Every sub-dataset writes the same cache columns, so they differ only in
@@ -113,7 +113,7 @@ class OWSMDataset(BaseDataset):
     SPLITS: tuple[str, ...] = ()
 
     def __init_subclass__(cls, **kwargs) -> None:
-        """Read the subclass's ``config.yaml``, as :class:`OWSMBuilder` does."""
+        """Read the subclass's ``config.yaml``, as :class:`BaseOWSMBuilder` does."""
         super().__init_subclass__(**kwargs)
         config = sub_dataset_config(cls.__module__)
         if config is None:
@@ -248,7 +248,7 @@ def iter_text(recipe_dir, cache: dict | None, entries: list) -> Iterator[str]:
 
     The tokenizer needs exactly what the model will see -- the ``<lang><task>``
     prefix and the timestamps included -- but not the audio, so this reads the
-    cache columns directly rather than going through :class:`OWSMDataset`.
+    cache columns directly rather than going through :class:`BaseOWSMDataset`.
     It is a generator: the mixture's text does not fit in memory, and the
     caller samples from the stream.
 

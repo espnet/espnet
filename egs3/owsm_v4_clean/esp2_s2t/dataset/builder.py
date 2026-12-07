@@ -20,7 +20,7 @@ from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
 from espnet3.components.data.dataset_builder import DatasetBuilder
 
 
-class OWSMBuilder(DatasetBuilder):
+class BaseOWSMBuilder(DatasetBuilder):
     """Write one OWSM utterance index per split under the cache root.
 
     Subclasses set the four class attributes and implement

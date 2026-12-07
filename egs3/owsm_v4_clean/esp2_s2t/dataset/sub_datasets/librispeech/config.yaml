@@ -17,10 +17,15 @@ builder:
   # LibriSpeech_116_288045_000083490_000094140.
   source_env_var: LIBRISPEECH
   # Only consulted when the two releases are kept apart. prepare_source
-  # unpacks both into one LibriSpeech/ tree, and mp3_root then falls back to
-  # the corpus root, so this may stay unset.
+  # unpacks both into one LibriSpeech/ tree, and resolve_mp3_root then falls
+  # back to the corpus root, so this may stay unset.
   mp3_env_var: LIBRISPEECH_MP3
   mp3_subdir: mp3
+
+  # OpenSLR resource 12. prepare_source fetches <download_url>/<name>.tar.gz
+  # for every split source, then the mp3 archive.
+  download_url: https://openslr.trmal.net/resources/12
+  mp3_archive: original-mp3.tar.gz
 
   # prepare_librispeech.sh passes these five; the dump folds them into two.
   # The split names the speakers, and every chapter those speakers have in the

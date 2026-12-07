@@ -4,8 +4,8 @@ The organizer-facing ``Dataset`` / ``DatasetBuilder`` pairs live one level down,
 in ``sub_datasets/<corpus>/``; this package only holds what they share.
 """
 
-from egs3.owsm_v4_clean.esp2_s2t.dataset.builder import OWSMBuilder
-from egs3.owsm_v4_clean.esp2_s2t.dataset.dataset import OWSMDataset
+from egs3.owsm_v4_clean.esp2_s2t.dataset.builder import BaseOWSMBuilder
+from egs3.owsm_v4_clean.esp2_s2t.dataset.dataset import BaseOWSMDataset
 from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
     CACHE_COLUMNS,
     LANGUAGES,
@@ -29,8 +29,8 @@ from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
 
 __all__ = [
     "CACHE_COLUMNS",
-    "OWSMBuilder",
-    "OWSMDataset",
+    "BaseOWSMBuilder",
+    "BaseOWSMDataset",
     "LANGUAGES",
     "SPEECH_MAX_LEN",
     "SPEECH_RESOLUTION",

@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Iterable, Iterator
 
-from egs3.owsm_v4_clean.esp2_s2t.dataset.builder import OWSMBuilder
+from egs3.owsm_v4_clean.esp2_s2t.dataset.builder import BaseOWSMBuilder
 from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
     Utterance,
     generate_long_utterances,
@@ -35,6 +35,8 @@ SPLIT_SOURCES = {
 SEGMENTS_SUFFIX = str(_BUILDER["segments_suffix"])
 TRANSCRIPT_SUFFIX = str(_BUILDER["transcript_suffix"])
 LOWERCASE = bool(_BUILDER["lowercase"])
+DOWNLOAD_URL = str(_BUILDER["download_url"]).rstrip("/")
+MP3_ARCHIVE = str(_BUILDER["mp3_archive"])
 
 
 def read_pairs(segments: Path, transcripts: Path) -> Iterator[tuple]:
@@ -62,20 +64,17 @@ def read_pairs(segments: Path, transcripts: Path) -> Iterator[tuple]:
             yield utt_id, float(start), float(end), text
 
 
-OPENSLR = "https://openslr.trmal.net/resources"
-
-
-class LibriSpeechBuilder(OWSMBuilder):
+class LibriSpeechBuilder(BaseOWSMBuilder):
     """Build LibriSpeech split caches from the chapter mp3s and sentence files."""
 
     CORPUS = "librispeech"
 
-    def flac_root(self, source_root: Path) -> Path:
+    def resolve_flac_root(self, source_root: Path) -> Path:
         """Return the directory holding the ``<split>-<condition>`` trees."""
         nested = source_root / "LibriSpeech"
         return nested if (nested / "dev-clean").is_dir() else source_root
 
-    def mp3_root(self, source_root: Path, mp3_dir: str | None = None) -> Path:
+    def resolve_mp3_root(self, source_root: Path, mp3_dir: str | None = None) -> Path:
         """Return the directory holding ``mp3/<speaker>/<chapter>/``.
 
         ``original-mp3.tar.gz`` unpacks beside the flac release's split
@@ -95,7 +94,7 @@ class LibriSpeechBuilder(OWSMBuilder):
                 return root / MP3_SUBDIR
         return Path(source_root) / MP3_SUBDIR
 
-    def mp3_destination(self, corpora=None) -> Path:
+    def resolve_mp3_destination(self, corpora=None) -> Path:
         """Where the original-mp3 release should be downloaded to."""
         import os
 
@@ -117,9 +116,9 @@ class LibriSpeechBuilder(OWSMBuilder):
         dest = self.source_destination(corpora)
         for names in SPLIT_SOURCES.values():
             for name in names:
-                download.fetch_and_extract(f"{OPENSLR}/12/{name}.tar.gz", dest)
+                download.fetch_and_extract(f"{DOWNLOAD_URL}/{name}.tar.gz", dest)
         download.fetch_and_extract(
-            f"{OPENSLR}/12/original-mp3.tar.gz", self.mp3_destination(corpora)
+            f"{DOWNLOAD_URL}/{MP3_ARCHIVE}", self.resolve_mp3_destination(corpora)
         )
         download.require(dest, f"LibriSpeech download left nothing in {dest}")
 
@@ -129,22 +128,22 @@ class LibriSpeechBuilder(OWSMBuilder):
             return False
         options = self.corpus_options(corpora)
         source_root = self.resolve_source_root(options.get("source_dir"))
-        return self.mp3_root(source_root, options.get("mp3_dir")).is_dir()
+        return self.resolve_mp3_root(source_root, options.get("mp3_dir")).is_dir()
 
     def is_valid_source_root(self, candidate: Path) -> bool:
         """Expect the flac release's split directories."""
-        root = self.flac_root(candidate)
+        root = self.resolve_flac_root(candidate)
         return all(
             (root / name).is_dir() for names in SPLIT_SOURCES.values() for name in names
         )
 
-    def speakers(self, source_root: Path, split: str) -> list:
+    def list_speakers(self, source_root: Path, split: str) -> list:
         """Return the speakers of ``split``, from the flac release.
 
         The split only names the speakers; every chapter they have in the mp3
         tree is taken, which is why the counts do not match the flac release's.
         """
-        root = self.flac_root(source_root)
+        root = self.resolve_flac_root(source_root)
         found = []
         for name in SPLIT_SOURCES.get(split, [split]):
             directory = root / name
@@ -165,7 +164,7 @@ class LibriSpeechBuilder(OWSMBuilder):
         **_options,
     ) -> Iterator[dict]:
         """Yield cache rows for ``split``, one chapter at a time."""
-        mp3 = self.mp3_root(source_root, mp3_dir)
+        mp3 = self.resolve_mp3_root(source_root, mp3_dir)
         if not mp3.is_dir():
             raise RuntimeError(
                 f"No {MP3_SUBDIR}/ tree at {mp3!r}. It is the original-mp3 "
@@ -174,7 +173,7 @@ class LibriSpeechBuilder(OWSMBuilder):
             )
         count = 0
 
-        for speaker in self.speakers(source_root, split):
+        for speaker in self.list_speakers(source_root, split):
             speaker_dir = mp3 / speaker
             if not speaker_dir.is_dir():
                 continue

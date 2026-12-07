@@ -34,7 +34,7 @@ aborting the build.
 ### What one utterance looks like
 
 OWSM packs short segments into spans of at most 30 s and conditions each span on
-the previous one. A cached row carries the pieces, and `OWSMDataset` composes
+the previous one. A cached row carries the pieces, and `BaseOWSMDataset` composes
 the prefix on read:
 
 ```
@@ -62,9 +62,9 @@ A new corpus is a directory under `dataset/sub_datasets/` plus its entries in
 
 - `dataset/utils.py`: the egs2 utterance layer (`merge_short_utterances`,
   `generate_long_utterances`), the ISO tables, and `nlsyms()`.
-- `dataset/builder.py`: `OWSMBuilder`, with source resolution, split selection,
+- `dataset/builder.py`: `BaseOWSMBuilder`, with source resolution, split selection,
   atomic writes and per-file failure logging.
-- `dataset/dataset.py`: `OWSMDataset`, which loads a split, composes the
+- `dataset/dataset.py`: `BaseOWSMDataset`, which loads a split, composes the
   prefix and reads the audio span.
 - `dataset/download.py`: resumable fetching for corpora whose licence allows
   it.
@@ -189,14 +189,14 @@ environment because the right answer differs by stage:
 ```yaml
 parallel:
   env: ${oc.env:OWSM_PARALLEL_ENV,local}
-  n_workers: ${oc.decode:${oc.env:OWSM_PARALLEL_WORKERS,128}}
+  n_workers: ${oc.decode:${oc.env:OWSM_PARALLEL_WORKERS,1}}
   options: {}
 ```
 
-The default, 128 local processes, suits training. For `create_dataset` and
-`collect_stats`, export `OWSM_PARALLEL_ENV=slurm` and
-`OWSM_PARALLEL_WORKERS=64`, and the work fans out as a dask-jobqueue cluster,
-one Slurm job per worker. The account, partition and walltime are
+The default is one local process. For training on a whole CPU node, export
+`OWSM_PARALLEL_WORKERS=128`. For `create_dataset` and `collect_stats`, export
+`OWSM_PARALLEL_ENV=slurm` and `OWSM_PARALLEL_WORKERS=64`, and the work fans
+out as a dask-jobqueue cluster, one Slurm job per worker. The account, partition and walltime are
 machine-local, so they come from the dask config that `DASK_CONFIG` points at,
 not from the recipe:
 
