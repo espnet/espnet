@@ -21,7 +21,6 @@ Scope: the egs2 ST recipe (``egs2/must_c/st1``).
 
 from __future__ import annotations
 
-import os
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -341,24 +340,13 @@ def _assert_cache_language(cached, tgt_lang, cache):
         raise cache_language_error(found, tgt_lang, where)
 
 
-def _resolve_cache(cache):
-    """Fall back to ``EGS3_HF_CACHE_DIR`` when ``cache`` is omitted.
-
-    Both :func:`_require_hf_cache` and :func:`_load_hf_cache` need this
-    resolved before they check whether the cache is enabled, so an
-    environment-selected cache is not mistaken for "no cache configured".
-    """
-    if cache is not None:
-        return cache
-    environment_root = os.environ.get("EGS3_HF_CACHE_DIR")
-    if environment_root:
-        return {"enabled": True, "backend": "hf", "cache_dir": environment_root}
-    return cache
-
-
 def _load_hf_cache(cache, recipe_dir, split, missing_ok: bool = False):
     """Load one split of the HF cache, or None when it is unavailable."""
-    cache = _resolve_cache(cache)
+    import os
+
+    environment_root = os.environ.get("EGS3_HF_CACHE_DIR")
+    if cache is None and environment_root:
+        cache = {"enabled": True, "backend": "hf", "cache_dir": environment_root}
     if not cache or not cache.get("enabled", False):
         return None
     from datasets import load_from_disk
