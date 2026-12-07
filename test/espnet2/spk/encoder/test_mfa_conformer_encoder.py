@@ -62,3 +62,45 @@ def test_abs_pos_keeps_every_batch_item():
         single = encoder(x[1:])
     assert out.shape == (2, 16, 7)
     assert torch.allclose(out[1:], single, atol=1e-5)
+
+
+@pytest.mark.parametrize("block_inputs", [None, "sequential", "shared"])
+@pytest.mark.parametrize(
+    "pos_enc_layer_type, selfattention_layer_type",
+    [("abs_pos", "selfattn"), ("rel_pos", "rel_selfattn")],
+)
+def test_block_inputs(block_inputs, pos_enc_layer_type, selfattention_layer_type):
+    kwargs = {} if block_inputs is None else {"block_inputs": block_inputs}
+    encoder = _encoder(
+        "latest", pos_enc_layer_type, selfattention_layer_type, **kwargs
+    ).eval()
+    embedded = []
+    block_inputs_seen = []
+    block_outputs = []
+
+    def record_embedding(_module, _args, output):
+        embedded.append(output[0])
+
+    def record_block(_module, args, output):
+        features, mask = args
+        assert mask is None
+        block_inputs_seen.append(features)
+        block_outputs.append(output[0])
+
+    encoder.embed.register_forward_hook(record_embedding)
+    for block in encoder.encoders:
+        block.register_forward_hook(record_block)
+
+    with torch.no_grad():
+        output = encoder(torch.randn(2, 20, 16))
+
+    assert output.shape == (2, 16, 7)
+    assert len(block_inputs_seen) == 2
+    assert block_inputs_seen[0] is embedded[0]
+    expected = embedded[0] if block_inputs == "shared" else block_outputs[0]
+    assert block_inputs_seen[1] is expected
+
+
+def test_invalid_block_inputs_raises():
+    with pytest.raises(ValueError, match="block_inputs.*sequential.*shared"):
+        _encoder("latest", "rel_pos", "rel_selfattn", block_inputs="invalid")

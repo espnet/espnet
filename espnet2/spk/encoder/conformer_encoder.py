@@ -74,6 +74,9 @@ class MfaConformerEncoder(AbsEncoder):
         cnn_module_kernel (int): Kernerl size of convolution module.
         padding_idx (int): Padding idx for input_layer=embed.
         use_sdpa (bool): Whether to use PyTorch's scaled_dot_product_attention.
+        block_inputs (str): "sequential" feeds each block output to the next block.
+            "shared" feeds the subsampled features to every block, as used by the
+            released espnet/voxcelebs12_mfaconformer_mel checkpoint.
 
     """
 
@@ -105,8 +108,14 @@ class MfaConformerEncoder(AbsEncoder):
         max_pos_emb_len: int = 5000,
         padding_idx: Optional[int] = None,
         use_sdpa: bool = False,
+        block_inputs: str = "sequential",
     ):
         super().__init__()
+        if block_inputs not in ("sequential", "shared"):
+            raise ValueError(
+                f"block_inputs must be 'sequential' or 'shared', got {block_inputs!r}"
+            )
+        self.block_inputs = block_inputs
         self._output_size = output_size * num_blocks
 
         if rel_pos_type == "legacy":
@@ -320,9 +329,11 @@ class MfaConformerEncoder(AbsEncoder):
                 "Supposed to be one of the Conv subsampling layers"
             )
 
+        subsampled = x
         intermediate_outs = []
-        for layer_idx, encoder_layer in enumerate(self.encoders):
-            x, _ = encoder_layer(x, masks)
+        for encoder_layer in self.encoders:
+            block_input = subsampled if self.block_inputs == "shared" else x
+            x, _ = encoder_layer(block_input, masks)
             # rel_pos layers return (x, pos_emb); abs_pos returns x alone.
             intermediate_outs.append(x[0] if isinstance(x, tuple) else x)
 
