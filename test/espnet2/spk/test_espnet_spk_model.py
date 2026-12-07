@@ -211,6 +211,19 @@ def test_pooling_gets_encoded_lengths(encoder_name, ilens):
     assert max(expected) == pooling.frames
 
 
+def test_attentive_pooling_rejects_zero_encoded_frames():
+    encoder = _subsampling_encoder("mfaconformer", input_size=16).eval()
+    pooling = ChnAttnStatPooling(input_size=encoder.output_size()).eval()
+    feats = torch.randn(2, 32, 16)
+    feats[0, 4:] = 0
+
+    with torch.inference_mode():
+        frames, lengths = encoder(feats, torch.tensor([4, 32]))
+        assert lengths.tolist() == [0, 13]
+        with pytest.raises(ValueError, match="at least one valid frame per utterance"):
+            pooling(frames, feat_lengths=lengths)
+
+
 def test_pooling_gets_no_lengths_without_frontend():
     pooling = _RecordingMeanPooling(input_size=rawnet3_encoder.output_size())
     spk_model = ESPnetSpeakerModel(
