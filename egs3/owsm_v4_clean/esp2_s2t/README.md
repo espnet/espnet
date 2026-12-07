@@ -218,9 +218,26 @@ jobqueue:
 
 ## Results
 
-### Base, small and medium
+### Base
 
-Configs: `conf/training_{base,small,medium}.yaml`, `conf/inference.yaml`,
-`conf/metrics.yaml`.
+- Training config: `conf/training_base.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
 
-No results or pretrained models yet.
+No results or pretrained model yet.
+
+### Small
+
+- Training config: `conf/training_small.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+
+No results or pretrained model yet.
+
+### Medium
+
+- Training config: `conf/training_medium.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+
+No results or pretrained model yet.
