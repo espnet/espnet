@@ -102,10 +102,10 @@ python run.py --stages infer measure \
 
 ```bash
 python run.py --stages train \
-    --training_config conf/tuning/train_slu_bert_conformer_deliberation.yaml
+    --training_config conf/tuning/training_bert_conformer_deliberation.yaml
 
 python run.py --stages infer measure \
-    --training_config conf/tuning/train_slu_bert_conformer_deliberation.yaml \
+    --training_config conf/tuning/training_bert_conformer_deliberation.yaml \
     --inference_config conf/inference_slu.yaml \
     --metrics_config conf/metrics.yaml
 ```
@@ -121,10 +121,10 @@ python run.py --stages infer \
     --inference_config conf/inference_transcripts.yaml
 
 python run.py --stages train \
-    --training_config conf/tuning/train_slu_bert_conformer_deliberation_asr.yaml
+    --training_config conf/tuning/training_bert_conformer_deliberation_asr.yaml
 
 python run.py --stages infer measure \
-    --training_config conf/tuning/train_slu_bert_conformer_deliberation_asr.yaml \
+    --training_config conf/tuning/training_bert_conformer_deliberation_asr.yaml \
     --inference_config conf/inference_slu_asr.yaml \
     --metrics_config conf/metrics.yaml
 ```
@@ -160,7 +160,7 @@ hands the second pass is that hypothesis with the label removed.
 
 ### Conformer deliberation, reference transcript
 
-- training: `conf/tuning/train_slu_bert_conformer_deliberation.yaml`
+- training: `conf/tuning/training_bert_conformer_deliberation.yaml`
 - inference: `conf/inference_slu.yaml`
 - metrics: `conf/metrics.yaml`
 
@@ -171,7 +171,7 @@ hands the second pass is that hypothesis with the label removed.
 
 ### Conformer deliberation, first-pass transcript
 
-- training: `conf/tuning/train_slu_bert_conformer_deliberation_asr.yaml`
+- training: `conf/tuning/training_bert_conformer_deliberation_asr.yaml`
 - inference: `conf/inference_slu_asr.yaml`
 - metrics: `conf/metrics.yaml`
 

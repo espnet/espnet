@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
-from egs3.mini_an4.esp2_slu.dataset.builder import MiniAn4SluBuilder, resolve_data_root
+from egs3.mini_an4.esp2_slu.dataset.builder import require_manifest
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
 from espnet3.utils.config_utils import load_config_with_defaults
@@ -76,11 +76,7 @@ class MiniAn4SluDataset(BaseDataset):
             if recipe_dir is not None
             else Path(__file__).resolve().parents[1]
         )
-        builder = MiniAn4SluBuilder()
-        if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
-
-        manifest = resolve_data_root(recipe_root) / _SPLIT_MANIFEST_PATHS[self.split]
+        manifest = require_manifest(recipe_root, _SPLIT_MANIFEST_PATHS[self.split])
         self._rows = [
             line.split("\t", maxsplit=3)
             for line in manifest.read_text(encoding="utf-8").splitlines()

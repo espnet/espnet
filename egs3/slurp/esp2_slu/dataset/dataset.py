@@ -9,11 +9,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
-from egs3.slurp.esp2_slu.dataset.builder import (
-    ensure_built,
-    get_manifest_path,
-    read_manifest,
-)
+from egs3.slurp.esp2_slu.dataset.builder import read_manifest, require_manifest
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
 from espnet3.utils.config_utils import load_config_with_defaults
@@ -56,8 +52,6 @@ class SlurpDataset(BaseDataset):
         split: One of ``train``, ``train_synthetic``, ``devel`` or ``test``.
         recipe_dir: Recipe directory. Defaults to the directory holding this
             module, which is correct whenever the recipe is used in place.
-        source_dir: Optional corpus root override, only consulted when the
-            manifests still have to be built.
         with_transcript: Whether to also return the transcript. Set it from
             ``data_src_args`` in the SLU config; leave it off for ASR, whose
             collate function cannot take the extra field.
@@ -107,7 +101,6 @@ class SlurpDataset(BaseDataset):
         self,
         split: str,
         recipe_dir: str | Path | None = None,
-        source_dir: str | Path | None = None,
         with_transcript: bool = False,
         transcript_source: str | Path | None = None,
         with_references: bool = False,
@@ -122,11 +115,9 @@ class SlurpDataset(BaseDataset):
             if recipe_dir is not None
             else Path(__file__).resolve().parents[1]
         )
-        ensure_built(recipe_root, source_dir=source_dir)
-
         self.with_transcript = bool(with_transcript)
         self.with_references = bool(with_references)
-        self._rows = read_manifest(get_manifest_path(recipe_root, self.split))
+        self._rows = read_manifest(require_manifest(recipe_root, self.split))
         self._transcripts = (
             read_hypothesis_transcripts(
                 Path(transcript_source) / self.split / "hyp_transcript.scp",

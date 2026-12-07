@@ -6,7 +6,7 @@
 # in its `--gt false` form: the second input is the first-pass ASR hypothesis,
 # not the corpus transcript, so the model learns to read recognition errors.
 # egs2 reports 86.8% intent accuracy on test for this setting (89.0% with the
-# ground-truth transcript, which `train_slu_bert_conformer_deliberation.yaml`
+# ground-truth transcript, which `training_bert_conformer_deliberation.yaml`
 # trains).
 #
 # Prerequisite: `conf/inference_transcripts.yaml` must have been run, so that

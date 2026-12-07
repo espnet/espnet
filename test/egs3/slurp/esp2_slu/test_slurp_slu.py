@@ -129,18 +129,16 @@ def test_builder_rejects_missing_corpus(tmp_path: Path):
         builder.prepare_source(recipe_dir=recipe)
 
 
-def test_dataset_returns_the_declared_fields(recipe_dir: Path, slurp_root: Path):
+def test_dataset_returns_the_declared_fields(recipe_dir: Path):
     """A recipe sample must never carry utt_id: it breaks downstream collation."""
-    dataset = SlurpDataset(split="devel", recipe_dir=recipe_dir, source_dir=slurp_root)
+    dataset = SlurpDataset(split="devel", recipe_dir=recipe_dir)
     sample = dataset[0]
     assert sorted(sample) == ["speech", "text"]
     assert sample["text"] == "calendar_query what's on my agenda at noon"
     assert sample["speech"].dtype == np.float32
 
 
-def test_training_samples_carry_no_plain_string_fields(
-    recipe_dir: Path, slurp_root: Path
-):
+def test_training_samples_carry_no_plain_string_fields(recipe_dir: Path):
     """Training must not see the scoring references.
 
     `intent` and `reference_transcript` are plain strings that no preprocessor
@@ -152,7 +150,6 @@ def test_training_samples_carry_no_plain_string_fields(
     train = SlurpDataset(
         split="devel",
         recipe_dir=recipe_dir,
-        source_dir=slurp_root,
         with_transcript=True,
     )[0]
     assert "intent" not in train and "reference_transcript" not in train
@@ -162,14 +159,13 @@ def test_training_samples_carry_no_plain_string_fields(
     scored = SlurpDataset(
         split="devel",
         recipe_dir=recipe_dir,
-        source_dir=slurp_root,
         with_references=True,
     )[0]
     assert sorted(scored) == ["intent", "reference_transcript", "speech", "text"]
 
 
 def test_scoring_references_are_separate_from_the_transcript_input(
-    recipe_dir: Path, slurp_root: Path, tmp_path: Path
+    recipe_dir: Path, tmp_path: Path
 ):
     """`metrics.yaml` scores against the corpus, never against the model's input.
 
@@ -182,7 +178,6 @@ def test_scoring_references_are_separate_from_the_transcript_input(
     dataset = SlurpDataset(
         split="devel",
         recipe_dir=recipe_dir,
-        source_dir=slurp_root,
         with_transcript=True,
         with_references=True,
         transcript_source=source_dir,
@@ -206,16 +201,25 @@ def test_dataset_declares_its_contract():
     assert dict((f.name, f.optional) for f in SlurpDataset.fields)["transcript"]
 
 
-def test_dataset_rejects_unknown_split(recipe_dir: Path, slurp_root: Path):
+def test_dataset_rejects_unknown_split(recipe_dir: Path):
     with pytest.raises(ValueError, match="Unknown split"):
-        SlurpDataset(split="eval", recipe_dir=recipe_dir, source_dir=slurp_root)
+        SlurpDataset(split="eval", recipe_dir=recipe_dir)
 
 
-def test_gather_training_text_returns_transcripts_only(
-    recipe_dir: Path, slurp_root: Path
-):
-    texts = gather_training_text(recipe_dir=recipe_dir, source_dir=slurp_root)
+def test_gather_training_text_returns_transcripts_only(recipe_dir: Path):
+    texts = gather_training_text(recipe_dir=recipe_dir)
     assert texts == ["Turn off the speakers", "mute the speakers"]
+
+
+def test_dataset_requires_create_dataset(tmp_path: Path):
+    """Preparation belongs to `create_dataset`, not to the first item read."""
+    with pytest.raises(FileNotFoundError, match="Run the `create_dataset` stage"):
+        SlurpDataset(split="devel", recipe_dir=tmp_path)
+
+
+def test_gather_training_text_requires_create_dataset(tmp_path: Path):
+    with pytest.raises(FileNotFoundError, match="Run the `create_dataset` stage"):
+        gather_training_text(recipe_dir=tmp_path)
 
 
 def test_read_intent_labels_requires_create_dataset(tmp_path: Path):

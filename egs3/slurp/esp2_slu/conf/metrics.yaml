@@ -6,6 +6,6 @@
 # reports. The file exists because `--metrics_config` takes a path.
 #
 #   python run.py --stages measure \
-#       --training_config conf/tuning/train_slu_bert_conformer_deliberation.yaml \
+#       --training_config conf/tuning/training_bert_conformer_deliberation.yaml \
 #       --inference_config conf/inference_slu.yaml \
 #       --metrics_config conf/metrics.yaml

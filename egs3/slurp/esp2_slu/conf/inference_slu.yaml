@@ -11,7 +11,7 @@
 # condition it was never trained for.
 #
 #   python run.py --stages infer,measure \
-#       --training_config conf/tuning/train_slu_bert_conformer_deliberation.yaml \
+#       --training_config conf/tuning/training_bert_conformer_deliberation.yaml \
 #       --inference_config conf/inference_slu.yaml \
 #       --metrics_config conf/metrics.yaml
 #

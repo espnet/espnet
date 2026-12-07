@@ -11,7 +11,7 @@
 # `hyp_transcript.scp` exists for `test` and `devel`.
 #
 #   python run.py --stages infer,measure \
-#       --training_config conf/tuning/train_slu_bert_conformer_deliberation_asr.yaml \
+#       --training_config conf/tuning/training_bert_conformer_deliberation_asr.yaml \
 #       --inference_config conf/inference_slu_asr.yaml \
 #       --metrics_config conf/metrics.yaml
 #

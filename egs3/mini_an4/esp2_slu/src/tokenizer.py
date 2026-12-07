@@ -5,20 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, List
 
-from egs3.mini_an4.esp2_slu.dataset.builder import MiniAn4SluBuilder, resolve_data_root
+from egs3.mini_an4.esp2_slu.dataset.builder import require_manifest
 from egs3.mini_an4.esp2_slu.dataset.dataset import _SPLIT_MANIFEST_PATHS
 
 
 def _rows(recipe_dir: str | Path | None, splits: Iterable[str]):
-    """Yield the manifest rows of ``splits``, building them if needed."""
+    """Yield the manifest rows of ``splits``, as ``create_dataset`` built them."""
     recipe_root = (
         Path(recipe_dir).resolve() if recipe_dir is not None else Path.cwd().resolve()
     )
-    builder = MiniAn4SluBuilder()
-    if not builder.is_built(recipe_dir=recipe_root):
-        builder.build(recipe_dir=recipe_root)
     for split in splits:
-        manifest = resolve_data_root(recipe_root) / _SPLIT_MANIFEST_PATHS[str(split)]
+        manifest = require_manifest(recipe_root, _SPLIT_MANIFEST_PATHS[str(split)])
         for line in manifest.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 yield line.split("\t", maxsplit=3)

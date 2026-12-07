@@ -13,7 +13,7 @@
 #       --inference_config conf/inference_transcripts.yaml
 #
 # Output: ${exp_dir}/inference_transcripts/<split>/hyp_transcript.scp, which
-# `train_slu_bert_conformer_deliberation_asr.yaml` points `transcript_source` at.
+# `training_bert_conformer_deliberation_asr.yaml` points `transcript_source` at.
 #
 # The training splits dominate the cost: 141,648 utterances in total against
 # 21,768 for the evaluation splits alone. Beam and CTC weight match

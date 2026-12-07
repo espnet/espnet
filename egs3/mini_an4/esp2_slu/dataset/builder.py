@@ -46,6 +46,27 @@ def resolve_data_root(recipe_root: Path) -> Path:
     return recipe_root / _CFG["data_path"]
 
 
+def require_manifest(recipe_root: Path, relpath: str) -> Path:
+    """Return a built manifest's path, or name the stage that builds it.
+
+    The dataset and the tokenizer hooks only read what ``create_dataset``
+    prepared, so a skipped preparation stage fails here rather than being
+    silently repaired on the first item.
+
+    Raises:
+        FileNotFoundError: If ``create_dataset`` has not built this manifest.
+    """
+    manifest = resolve_data_root(recipe_root) / relpath
+    if not manifest.is_file():
+        raise FileNotFoundError(
+            f"Manifest not found: {manifest}. Run the `create_dataset` stage "
+            "first:\n"
+            "    python run.py --stages create_dataset "
+            "--training_config conf/training.yaml"
+        )
+    return manifest
+
+
 class MiniAn4SluBuilder(DatasetBuilder):
     """Prepare Mini AN4 as a speaker-SLU corpus.
 

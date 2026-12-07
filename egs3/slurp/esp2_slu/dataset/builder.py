@@ -204,26 +204,26 @@ def read_manifest(path: str | Path) -> list[dict[str, str]]:
     return rows
 
 
-def ensure_built(
-    recipe_dir: str | Path,
-    source_dir: str | Path | None = None,
-) -> Path:
-    """Build the manifests if they are missing, and return the recipe root.
+def require_manifest(recipe_dir: str | Path, split: str) -> Path:
+    """Return a built manifest's path, or name the stage that builds it.
 
-    This lets :class:`~egs3.slurp.esp2_slu.dataset.dataset.SlurpDataset` and the
-    tokenizer text hook work even when ``create_dataset`` was never run
-    explicitly. Once the manifests exist the corpus is never looked up again:
-    manifests store absolute audio paths, so training does not depend on where
-    the corpus was found at preparation time.
+    The dataset and the tokenizer hooks only read what ``create_dataset``
+    prepared. Building from inside them would make every training run depend on
+    the corpus still being reachable, and would hide a skipped preparation
+    stage behind a long silent pause.
+
+    Raises:
+        FileNotFoundError: If ``create_dataset`` has not built this split.
     """
-    recipe_root = Path(recipe_dir).resolve()
-    builder = SlurpBuilder()
-    if builder.is_built(recipe_dir=recipe_root, source_dir=source_dir):
-        return recipe_root
-    if not builder.is_source_prepared(recipe_dir=recipe_root, source_dir=source_dir):
-        builder.prepare_source(recipe_dir=recipe_root, source_dir=source_dir)
-    builder.build(recipe_dir=recipe_root, source_dir=source_dir)
-    return recipe_root
+    manifest_path = get_manifest_path(recipe_dir, split)
+    if not manifest_path.is_file():
+        raise FileNotFoundError(
+            f"Manifest not found: {manifest_path}. Run the `create_dataset` "
+            "stage first:\n"
+            "    python run.py --stages create_dataset "
+            "--training_config <training config>"
+        )
+    return manifest_path
 
 
 def _find_missing_source_files(source_root: Path) -> list[str]:

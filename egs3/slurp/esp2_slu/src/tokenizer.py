@@ -6,17 +6,15 @@ from pathlib import Path
 from typing import Iterable, List
 
 from egs3.slurp.esp2_slu.dataset.builder import (
-    ensure_built,
     get_intents_path,
-    get_manifest_path,
     read_manifest,
+    require_manifest,
 )
 from egs3.slurp.esp2_slu.dataset.dataset import read_hypothesis_transcripts
 
 
 def gather_training_text(
     recipe_dir: str | Path | None = None,
-    source_dir: str | Path | None = None,
     splits: Iterable[str] = ("train", "train_synthetic"),
 ) -> List[str]:
     """Collect the transcripts SentencePiece is trained on.
@@ -31,8 +29,6 @@ def gather_training_text(
         recipe_dir: Recipe directory used to locate the manifests. Defaults to
             the current working directory, which is the recipe root when
             ``run.py`` is invoked as documented.
-        source_dir: Optional corpus root override, forwarded to the builder if
-            the manifests still have to be built.
         splits: Manifest splits to read.
 
     Returns:
@@ -60,11 +56,9 @@ def gather_training_text(
     recipe_root = (
         Path(recipe_dir).resolve() if recipe_dir is not None else Path.cwd().resolve()
     )
-    ensure_built(recipe_root, source_dir=source_dir)
-
     texts: list[str] = []
     for split in splits:
-        for row in read_manifest(get_manifest_path(recipe_root, str(split))):
+        for row in read_manifest(require_manifest(recipe_root, str(split))):
             if row["transcript"]:
                 texts.append(row["transcript"])
 
@@ -118,7 +112,6 @@ def read_intent_labels(recipe_dir: str | Path) -> List[str]:
 
 def gather_transcript_text(
     recipe_dir: str | Path | None = None,
-    source_dir: str | Path | None = None,
     splits: Iterable[str] = ("train", "train_synthetic"),
     transcript_source: str | Path | None = None,
 ) -> List[str]:
@@ -134,7 +127,6 @@ def gather_transcript_text(
     Args:
         recipe_dir: Recipe directory used to locate the manifests. Defaults to
             the current working directory.
-        source_dir: Optional corpus root override.
         splits: Manifest splits to read.
         transcript_source: Where the transcripts come from, matching the
             ``data_src_args`` of the config being trained. ``None`` uses the
@@ -155,7 +147,7 @@ def gather_transcript_text(
 
     Examples:
         With no source, the corpus transcripts -- what
-        ``train_slu_bert_conformer_deliberation.yaml`` trains on::
+        ``training_bert_conformer_deliberation.yaml`` trains on::
 
             tokenizer:
               transcript_token_list:
@@ -190,11 +182,9 @@ def gather_transcript_text(
     recipe_root = (
         Path(recipe_dir).resolve() if recipe_dir is not None else Path.cwd().resolve()
     )
-    ensure_built(recipe_root, source_dir=source_dir)
-
     texts: list[str] = []
     for split in splits:
-        rows = read_manifest(get_manifest_path(recipe_root, str(split)))
+        rows = read_manifest(require_manifest(recipe_root, str(split)))
         if transcript_source is None:
             texts.extend(row["transcript"] for row in rows)
         else:
