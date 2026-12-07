@@ -3,6 +3,7 @@
 import copy
 import inspect
 import os
+import threading
 import warnings
 from contextlib import contextmanager
 from typing import Callable, Generator, Optional
@@ -59,6 +60,7 @@ except ImportError:
     LocalCUDACluster = None
 
 parallel_config: Optional[DictConfig] = None
+_WORKER_ENV_LOCK_GUARD = threading.Lock()
 
 CLUSTER_MAP = {
     "htcondor": HTCondorCluster,
@@ -106,7 +108,9 @@ def build_local_gpu_cluster(n_workers: int, options: dict) -> Client:
             f"n_workers={n_workers} < num_gpus={num_gpus}, some GPUs may be idle."
         )
 
-    cluster = LocalCUDACluster(n_workers=n_workers, **options)
+    cluster_options = dict(options or {})
+    cluster_options.setdefault("threads_per_worker", 1)
+    cluster = LocalCUDACluster(n_workers=n_workers, **cluster_options)
     return Client(cluster)
 
 
@@ -142,7 +146,9 @@ def _build_client(config: DictConfig = None) -> Client:
     """Create a Dask client tied to the global singleton cluster."""
     _ensure_dask()
     if config.env == "local":
-        return Client(LocalCluster(n_workers=config.n_workers, **config.options))
+        options = dict(config.options or {})
+        options.setdefault("threads_per_worker", 1)
+        return Client(LocalCluster(n_workers=config.n_workers, **options))
 
     elif config.env == "local_gpu":
         return build_local_gpu_cluster(config.n_workers, config.options)
@@ -196,16 +202,30 @@ class DictReturnWorkerPlugin(WorkerPlugin):
     def __init__(self, setup_fn: Callable[[], dict]):
         """Initialize the DictReturnWorkerPlugin with a setup function."""
         self.setup_fn = setup_fn
+        self._env: Optional[dict] = None
 
     def setup(self, worker):
         """Set up the worker by calling the user-defined setup function."""
         env = self.setup_fn()
         if not isinstance(env, dict):
             raise ValueError("setup_fn must return a dict")
+        self._env = env
         worker.plugins["env"] = env
 
         # Set worker id so that users can use it for identifing workers
         os.environ["DASK_WORKER_ID"] = str(worker.id)
+
+
+def _get_worker_env_lock(worker) -> threading.RLock:
+    """Return a per-worker reentrant lock serializing shared env access."""
+    lock = getattr(worker, "_espnet_env_lock", None)
+    if lock is None:
+        with _WORKER_ENV_LOCK_GUARD:
+            lock = getattr(worker, "_espnet_env_lock", None)
+            if lock is None:
+                lock = threading.RLock()
+                worker._espnet_env_lock = lock
+    return lock
 
 
 def _register_worker_plugin(client: Client, plugin: WorkerPlugin, name: str) -> None:
@@ -289,27 +309,36 @@ def wrap_func_with_worker_env(func: Callable) -> Callable:
         from distributed.worker import get_worker
 
         worker = get_worker()
+        with _get_worker_env_lock(worker):
+            env = worker.plugins.get("env", {})
+            if isinstance(env, DictReturnWorkerPlugin):
+                if env._env is None:
+                    resolved = env.setup_fn()
+                    if not isinstance(resolved, dict):
+                        raise ValueError("setup_fn must return a dict")
+                    env._env = resolved
+                env = env._env
+                worker.plugins["env"] = env
 
-        env = get_worker().plugins.get("env", {})
-        if isinstance(env, DictReturnWorkerPlugin):
-            env = env.setup_fn()
-            worker.plugins["env"] = env
-
-        kwarg_keys = set(kwargs.keys())
-        considered = kwarg_keys if accepts_var_keyword else (param_names & kwarg_keys)
-        conflict = set(env.keys()) & considered
-        if conflict:
-            raise ValueError(
-                f"Argument conflict: {conflict} passed via both kwargs and env"
+            kwarg_keys = set(kwargs.keys())
+            considered = (
+                kwarg_keys if accepts_var_keyword else (param_names & kwarg_keys)
             )
+            conflict = set(env.keys()) & considered
+            if conflict:
+                raise ValueError(
+                    f"Argument conflict: {conflict} passed via both kwargs and env"
+                )
 
-        if accepts_var_keyword:
-            filtered_env = {k: v for k, v in env.items() if k not in kwargs}
-        else:
-            filtered_env = {
-                k: v for k, v in env.items() if (k in param_names) and (k not in kwargs)
-            }
-        return func(*args, **kwargs, **filtered_env)
+            if accepts_var_keyword:
+                filtered_env = {k: v for k, v in env.items() if k not in kwargs}
+            else:
+                filtered_env = {
+                    k: v
+                    for k, v in env.items()
+                    if (k in param_names) and (k not in kwargs)
+                }
+            return func(*args, **kwargs, **filtered_env)
 
     return wrapped
 
