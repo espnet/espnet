@@ -11,10 +11,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import soundfile as sf
-from egs3.voxlingua107.esp2_lid.src.voxpopuli_corpus import (
-    annotations,
-    download_recordings,
-)
 
 from egs3.voxlingua107.esp2_lid.src import (
     babel_corpus,
@@ -22,6 +18,10 @@ from egs3.voxlingua107.esp2_lid.src import (
     ml_superb2_corpus,
 )
 from egs3.voxlingua107.esp2_lid.src.prepared_dataset import Dataset
+from egs3.voxlingua107.esp2_lid.src.voxpopuli_corpus import (
+    annotations,
+    download_recordings,
+)
 from espnet3.components.data.data_organizer import DataOrganizer
 
 
