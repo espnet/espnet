@@ -37,3 +37,17 @@ def test_the_other_columns_are_left_alone():
     assert out["speech"] is sample["speech"]
     assert out["text_prev"] == "<na>"
     assert sample == {"speech": [0.0], "text": "<eng><asr> hi", "text_prev": "<na>"}
+
+
+def test_an_untagged_reference_takes_the_defaults():
+    prompt = PromptFromTags(language="eng", task="asr")
+    assert prompt({"text": "HELLO WORLD"}) == {
+        "text": "HELLO WORLD",
+        "language": "eng",
+        "task": "asr",
+    }
+
+
+def test_the_tags_win_over_the_defaults():
+    out = PromptFromTags(language="eng", task="asr")({"text": "<deu><st_eng> hallo"})
+    assert (out["language"], out["task"]) == ("deu", "st_eng")

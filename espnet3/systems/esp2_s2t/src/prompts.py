@@ -27,26 +27,45 @@ class PromptFromTags:
 
     ``text`` is left as it is: the metrics strip its tags before scoring.
 
+    Args:
+        language: Used for a reference without tags, such as a standard test
+            set's plain transcript. ISO 639-3, e.g. ``eng``.
+        task: Used with ``language`` for a reference without tags, e.g.
+            ``asr``.
+
     Examples:
         >>> PromptFromTags()({"text": "<eng><st_deu> hallo"})["task"]
         'st_deu'
+        >>> PromptFromTags(language="eng", task="asr")({"text": "HELLO"})["language"]
+        'eng'
     """
 
+    def __init__(self, language: str | None = None, task: str | None = None):
+        """Hold the prompt for references without tags."""
+        self.language = language
+        self.task = task
+
     def __call__(self, sample: dict[str, Any]) -> dict[str, Any]:
-        """Return ``sample`` with ``language`` and ``task`` added, if tagged.
+        """Return ``sample`` with ``language`` and ``task`` added.
 
         Args:
             sample: One dataset item. Only its ``text`` is read.
 
         Returns:
-            A new dict with ``language`` and ``task`` added when ``text``
-            starts with two tags, or ``sample`` itself when it does not.
+            A new dict with ``language`` and ``task`` taken from ``text``'s
+            two leading tags, or from the defaults when it has none and
+            defaults were given; otherwise ``sample`` itself.
         """
         match = _PREFIX.match(sample.get("text") or "")
-        if match is None:
+        if match is not None:
+            language, task = match.group("lang"), match.group("task")
+        elif self.language is not None or self.task is not None:
+            language, task = self.language, self.task
+        else:
             return sample
-        return {
-            **sample,
-            "language": match.group("lang"),
-            "task": match.group("task"),
-        }
+        prompted = dict(sample)
+        if language is not None:
+            prompted["language"] = language
+        if task is not None:
+            prompted["task"] = task
+        return prompted
