@@ -361,7 +361,7 @@ def handle_run(args) -> int:
 async def _run_controller_worker(
     runtime, job_id, controller_resources, handoff_after, started, poll_interval=None
 ):
-    """The body of a tick job: tick, log, sleep, repeat.
+    """Run the controller tick loop: tick, log, sleep, repeat.
 
     Returns when a ``STOP`` file exists, when the study has finished (budget
     spent, nothing pending, no trial job active), or after ``handoff_after``
@@ -404,7 +404,14 @@ async def _run_controller_worker(
             getattr(runtime.config.atlas, interval_key, 600 if active_trials else 60)
             or 1
         )
-        await asyncio.sleep(max(1, interval))
+        sleep_sec = float(max(1, interval))
+        if handoff_after:
+            remaining = handoff_after - (time.monotonic() - started)
+            if remaining <= 0:
+                _ensure_tick_job(runtime, controller_resources, exclude_job_id=job_id)
+                return
+            sleep_sec = min(sleep_sec, remaining)
+        await asyncio.sleep(sleep_sec)
 
 
 def handle_status(args) -> int:

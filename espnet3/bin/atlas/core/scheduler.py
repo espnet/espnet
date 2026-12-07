@@ -1266,7 +1266,9 @@ class AtlasGraphRuntime:
         # child without ending the job, which then carries on as the controller.
         (trial_dir / "EARLY_STOP_REQUESTED").write_text(reason, encoding="utf-8")
 
-    def _maybe_check_keypoints(self, trial_id: str) -> None:
+    def _maybe_check_keypoints(
+        self, trial_id: str, is_still_running=None
+    ) -> None:
         """Ask the agent at configured epoch, iteration, or elapsed-time keypoints."""
         # Respect config flag
         early_stop_cfg = getattr(self.config.atlas, "early_stopping", None)
@@ -1422,6 +1424,12 @@ class AtlasGraphRuntime:
             )
 
         if result and result.get("should_stop"):
+            if is_still_running is not None and not is_still_running():
+                self.logger.info(
+                    "Discarding early-stop decision for %s: training already finished.",
+                    trial_id,
+                )
+                return
             self._stop_trial_early(trial, trial_dir, result)
 
     def _maybe_schedule_parallel_proposals(self) -> None:
@@ -1559,8 +1567,7 @@ class AtlasGraphRuntime:
         active_trial_jobs = sum(
             1
             for job in self.state.list_active_jobs(self.study_id)
-            if job.node_run_id
-            and self.state.get_node_run(job.node_run_id)["node_name"] == "run_trial"
+            if job.job_type == "trial"
         )
         for node_run in self.state.get_pending_node_runs(self.study_id):
             node_cfg = self.graph.nodes[node_run["node_name"]]

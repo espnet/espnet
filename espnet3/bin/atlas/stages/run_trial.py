@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import shlex
 import shutil
@@ -63,15 +64,26 @@ class RunTrialStage(BaseStage):
                 now = time.monotonic()
                 if timeout is not None and now - started >= timeout:
                     proc.terminate()
-                    proc.wait(timeout=30)
+                    try:
+                        proc.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
                     return "timeout", None
                 if now >= next_check:
                     try:
-                        context.scheduler._maybe_check_keypoints(
-                            context.current_trial.trial_id
-                        )
+                        check_fn = context.scheduler._maybe_check_keypoints
+                        if "is_still_running" in inspect.signature(check_fn).parameters:
+                            check_fn(
+                                context.current_trial.trial_id,
+                                is_still_running=lambda: proc.poll() is None,
+                            )
+                        else:
+                            check_fn(context.current_trial.trial_id)
                     except Exception as exc:  # noqa: BLE001
                         context.logger.warning(f"In-job early-stop check failed: {exc}")
+                    if proc.poll() is not None:
+                        break
                     current = context.state.get_trial(context.current_trial.trial_id)
                     if current.status == "early_stopped":
                         proc.terminate()

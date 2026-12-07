@@ -688,23 +688,35 @@ class StateStore:
         ]
 
     def compute_trial_gpu_hours(self, study_id: str) -> float:
-        """Sum wall-clock GPU hours used across all of a study's trial node runs.
+        """Sum GPU-hours used across all of a study's trial node runs.
 
-        For each trial-scoped node run with a recorded start time, adds the
-        elapsed time from ``started_at`` to ``finished_at`` (or now, if still
-        running).
+        For each trial-scoped node run with a recorded start time, multiplies
+        its elapsed hours (``started_at`` to ``finished_at`` or now) by the
+        number of GPUs (``gpus * nodes``) recorded on its submitted job,
+        defaulting to 1 GPU when no job record exists.
 
         Args:
             study_id: Study to compute GPU hours for.
 
         Returns:
-            float: Total elapsed hours across all trial node runs.
+            float: Total GPU-hours across all trial node runs.
 
         Example:
             >>> store.compute_trial_gpu_hours("my_study")
             12.5
         """
         now = datetime.now(timezone.utc)
+        jobs_by_run: dict[str, dict] = {}
+        for job_row in self._read_table_rows("jobs"):
+            if job_row.get("study_id") != study_id or not job_row.get("node_run_id"):
+                continue
+            run_id = str(job_row["node_run_id"])
+            prev = jobs_by_run.get(run_id)
+            if prev is None or str(job_row.get("created_at") or "") >= str(
+                prev.get("created_at") or ""
+            ):
+                jobs_by_run[run_id] = job_row
+
         total = 0.0
         for row in self._read_table_rows("node_runs"):
             if (
@@ -723,7 +735,20 @@ class StateStore:
             )
             if end.tzinfo is None:
                 end = end.replace(tzinfo=timezone.utc)
-            total += max(0.0, (end - start).total_seconds() / 3600)
+            elapsed_hours = max(0.0, (end - start).total_seconds() / 3600)
+
+            gpu_count = 1
+            job_row = jobs_by_run.get(str(row["run_id"]))
+            if job_row is not None:
+                try:
+                    res = json.loads(job_row.get("resources_json") or "{}")
+                except json.JSONDecodeError:
+                    res = {}
+                if isinstance(res, dict):
+                    gpus = int(res.get("gpus") if res.get("gpus") is not None else 1)
+                    nodes = int(res.get("nodes") if res.get("nodes") is not None else 1)
+                    gpu_count = max(0, gpus) * max(1, nodes)
+            total += elapsed_hours * gpu_count
         return total
 
     def find_job_by_node_run(self, node_run_id: str) -> JobRecord | None:

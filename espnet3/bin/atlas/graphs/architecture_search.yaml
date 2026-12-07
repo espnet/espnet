@@ -50,9 +50,7 @@ nodes:
       cpus: 15
       mem: 32G
       time: "24:00:00"
-      # Set these to your cluster's Slurm partition/account.
-      partition: YOUR_GPU_PARTITION
-      account: YOUR_SLURM_ACCOUNT
+      # Set cluster-specific partition/account in atlas.submission.resources.
     "on":
       success: collect_result
       failure: debug_trial
