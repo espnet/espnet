@@ -21,6 +21,7 @@ from egs3.owsm_v4_clean.esp2_s2t.dataset.utils import (
     generate_long_utterances,
     sub_dataset_config,
 )
+from espnet3.utils.download_utils import download_url, extract_targz
 
 _CONFIG = sub_dataset_config(__name__)
 _BUILDER = _CONFIG["builder"]
@@ -111,16 +112,34 @@ class LibriSpeechBuilder(BaseOWSMBuilder):
         OWSM cuts its 30 s spans at. Neither alone is enough, and both unpack
         into a shared ``LibriSpeech/`` directory.
         """
-        from egs3.owsm_v4_clean.esp2_s2t.dataset import download
-
         dest = self.source_destination(corpora)
         for names in SPLIT_SOURCES.values():
             for name in names:
-                download.fetch_and_extract(f"{DOWNLOAD_URL}/{name}.tar.gz", dest)
-        download.fetch_and_extract(
+                self._fetch_and_extract(f"{DOWNLOAD_URL}/{name}.tar.gz", dest)
+        self._fetch_and_extract(
             f"{DOWNLOAD_URL}/{MP3_ARCHIVE}", self.resolve_mp3_destination(corpora)
         )
-        download.require(dest, f"LibriSpeech download left nothing in {dest}")
+        if not dest.is_dir() or not any(dest.iterdir()):
+            raise FileNotFoundError(f"LibriSpeech download left nothing in {dest}")
+
+    @staticmethod
+    def _fetch_and_extract(url: str, dest: Path) -> None:
+        """Download one archive into ``dest``, unpack it there and delete it.
+
+        A marker beside the tree, not the tree itself, records that the
+        unpack finished: a job killed at its walltime leaves a partial tree.
+        It is checked before the download because the archive is gone once
+        unpacked, and refetching tens of GiB to find nothing to do is costly.
+        """
+        name = url.rsplit("/", 1)[-1]
+        marker = dest / f".{name}.extracted"
+        if marker.is_file():
+            return
+        archive = dest / name
+        download_url(url, archive, resume=True)
+        extract_targz(archive, dest)
+        marker.touch()
+        archive.unlink()
 
     def is_source_prepared(self, corpora=None, **_kwargs) -> bool:
         """Require the flac split directories *and* the mp3 tree."""

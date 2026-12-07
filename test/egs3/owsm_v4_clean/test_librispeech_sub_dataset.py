@@ -113,3 +113,43 @@ def test_a_chapter_missing_a_file_is_logged_and_skipped(corpus):
 def test_limit_stops_after_that_many_rows(corpus):
     rows = list(LibriSpeechBuilder().iter_rows(corpus, "dev", limit=1))
     assert len(rows) == 1
+
+
+def test_an_archive_is_fetched_unpacked_and_removed_once(monkeypatch, tmp_path):
+    from egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech import (
+        builder as module,
+    )
+
+    calls = []
+
+    def fake_download(url, archive, resume=False):
+        calls.append((url, resume))
+        archive.write_bytes(b"archive")
+
+    monkeypatch.setattr(module, "download_url", fake_download)
+    monkeypatch.setattr(module, "extract_targz", lambda archive, dest: None)
+    url = "https://example.com/12/dev-clean.tar.gz"
+
+    LibriSpeechBuilder._fetch_and_extract(url, tmp_path)
+    LibriSpeechBuilder._fetch_and_extract(url, tmp_path)
+
+    assert calls == [(url, True)]
+    assert (tmp_path / ".dev-clean.tar.gz.extracted").is_file()
+    assert not (tmp_path / "dev-clean.tar.gz").exists()
+
+
+def test_a_failed_download_leaves_no_marker(monkeypatch, tmp_path):
+    from egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech import (
+        builder as module,
+    )
+
+    def failing_download(url, archive, resume=False):
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(module, "download_url", failing_download)
+
+    with pytest.raises(OSError, match="connection reset"):
+        LibriSpeechBuilder._fetch_and_extract(
+            "https://example.com/12/dev-clean.tar.gz", tmp_path
+        )
+    assert not (tmp_path / ".dev-clean.tar.gz.extracted").exists()

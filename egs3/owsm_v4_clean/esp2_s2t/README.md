@@ -69,8 +69,10 @@ the rest:
   atomic writes and per-file failure logging.
 - `dataset/dataset.py`: `BaseOWSMDataset`, which loads a split, composes the
   prefix and reads the audio span.
-- `dataset/download.py`: resumable fetching for corpora whose licence allows
-  it.
+
+A corpus whose licence allows it can download its archives in
+`prepare_source` with `espnet3.utils.download_utils.download_url(...,
+resume=True)`, as the LibriSpeech builder does.
 
 A sub-dataset overrides `iter_rows()` and `is_valid_source_root()` and sets its
 `config.yaml`; its `dataset.py` only names the class.
