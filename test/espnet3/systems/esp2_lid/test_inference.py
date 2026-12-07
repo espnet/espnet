@@ -210,6 +210,7 @@ def test_lid_infer_and_measure_pipeline(tmp_path, monkeypatch, extract_embd):
     inference_config = OmegaConf.merge(
         _template(),
         {
+            "exp_dir": str(tmp_path),
             "inference_dir": str(inference_dir),
             "dataset": {
                 "_target_": f"{__name__}.DummyOrganizer",
