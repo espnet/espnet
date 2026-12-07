@@ -162,15 +162,13 @@ python run.py --stages pack_model \
 
 The bundle carries the averaged generator weights, the recipe's `dataset/`
 module and the resolved configs, and is loadable from outside the recipe tree.
-Its inference contract uses only built-in kinds (`reference_audio` is one), so
-the contract itself needs no user code. The example passes `trust_user_code=True`
-because the bundle also carries the recipe's `dataset/` module, which ESPnet3
-refuses to import from a bundle unless you trust it:
+Its inference contract uses only built-in kinds (`reference_audio` is one) and its
+config builds only `espnet3` classes, so it loads without `trust_user_code`:
 
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_packed("exp/<tag>/model_pack", trust_user_code=True)
+model = InferenceModel.from_packed("exp/<tag>/model_pack")
 result = model({"speech": source_wav, "reference_speech": [ref_wav, ...]})
 converted = result["wav"]
 ```
@@ -277,16 +275,13 @@ How these were obtained:
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained(
-    "espnet/librispeech_100_knnvc_hifigan", trust_user_code=True
-)
+model = InferenceModel.from_pretrained("espnet/librispeech_100_knnvc_hifigan")
 result = model({"speech": source_wav, "reference_speech": [ref_wav, ...]})
 converted = result["wav"]  # 16 kHz mono; `target_speaker` is an optional cache key
 ```
 
-`trust_user_code=True` is needed because the bundle ships the recipe's `dataset/`
-module (see "Publishing"). The WavLM-Large checkpoint is not in the repository; it is
-downloaded from the kNN-VC release on first use.
+No `trust_user_code` is needed. The WavLM-Large checkpoint is not in the repository; it
+is downloaded from the kNN-VC release on first use.
 
 #### Differences from the official recipe
 
