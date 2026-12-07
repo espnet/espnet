@@ -74,6 +74,8 @@ class MfaConformerEncoder(AbsEncoder):
         cnn_module_kernel (int): Kernerl size of convolution module.
         padding_idx (int): Padding idx for input_layer=embed.
         use_sdpa (bool): Whether to use PyTorch's scaled_dot_product_attention.
+        use_legacy_block_inputs (bool): Feed the same subsampled features to every
+            block, as expected by the released VoxCeleb MFA-Conformer checkpoint.
 
     """
 
@@ -105,9 +107,11 @@ class MfaConformerEncoder(AbsEncoder):
         max_pos_emb_len: int = 5000,
         padding_idx: Optional[int] = None,
         use_sdpa: bool = False,
+        use_legacy_block_inputs: bool = False,
     ):
         super().__init__()
         self._output_size = output_size * num_blocks
+        self.use_legacy_block_inputs = use_legacy_block_inputs
 
         if rel_pos_type == "legacy":
             if pos_enc_layer_type == "rel_pos":
@@ -321,10 +325,13 @@ class MfaConformerEncoder(AbsEncoder):
             )
 
         intermediate_outs = []
-        for layer_idx, encoder_layer in enumerate(self.encoders):
-            x, _ = encoder_layer(x, masks)
+        block_input = x
+        for encoder_layer in self.encoders:
+            x, _ = encoder_layer(block_input, masks)
             # rel_pos layers return (x, pos_emb); abs_pos returns x alone.
             intermediate_outs.append(x[0] if isinstance(x, tuple) else x)
+            if not self.use_legacy_block_inputs:
+                block_input = x
 
         x = torch.cat(intermediate_outs, dim=-1)
         x = self.ln(x).transpose(1, 2)  # (#batch, L, output_size)

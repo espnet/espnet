@@ -13,6 +13,15 @@ Overall results
 | [conf/train_SKA_wavlm_frozen.yaml](conf/train_SKA_wavlm_frozen.yaml) | 0.564 | 0.0548 | SKA-TDNN w/ Frozen WavLM | https://huggingface.co/espnet/voxcelebs12_ska_wavlm_frozen |
 | [conf/train_SKA_wavlm_joint.yaml](conf/train_SKA_wavlm_joint.yaml) | 0.516 | 0.0429 | SKA-TDNN w/ Jointly fine-tuned WavLM | https://huggingface.co/espnet/voxcelebs12_ska_wavlm_joint |
 
+## Using the released MFA-Conformer checkpoint
+
+For inference with [`espnet/voxcelebs12_mfaconformer_mel`](https://huggingface.co/espnet/voxcelebs12_mfaconformer_mel),
+add `use_legacy_block_inputs: true` to the existing `encoder_conf` mapping in a local copy of the checkpoint's `config.yaml`.
+Pass that config and the original checkpoint as `--train_config` and `--model_file`
+to `python -m espnet2.bin.spk_inference`. The option restores the block inputs
+used when the checkpoint was trained. By default, each block takes the output of
+the preceding block.
+
 ## Environments - conf/train_rawnet3.yaml
 date: 2023-11-21 14:02:42.314875
 
