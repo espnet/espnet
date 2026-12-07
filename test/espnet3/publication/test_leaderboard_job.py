@@ -1,0 +1,317 @@
+"""Tests for the leaderboard job with an in-memory store (no network access)."""
+
+import copy
+from pathlib import Path
+
+import pytest
+
+from espnet3.bin.leaderboard.command import add_arguments, load_subtask_map
+from espnet3.publication.leaderboard import (
+    LeaderboardError,
+    ModelFiles,
+    ModelUnavailable,
+    Table,
+    fit_row,
+    process_requests,
+)
+
+DATA = Path(__file__).parent / "leaderboard_data"
+RAWNET3 = "espnet/voxcelebs12_rawnet3_espnet3"
+BSRNN = "espnet/urgent25_snoar_supervised_commercial_bsrnn"
+SUBTASKS = [{"system": "esp2_spk", "test_set": "vox1_o", "subtask_id": "vox1_o"}]
+NOW = "2026-12-08T00:00:00Z"
+
+REQUEST_TYPES = {
+    "model_id": "string",
+    "reviewed": "bool",
+    "date_review": "string",
+    "commit_version": "string",
+    "valid_repo": "bool",
+    "need_review": "bool",
+}
+VOX1_O_TYPES = {
+    "model_id": "string",
+    "params": "string",
+    "url": "string",
+    "vox1_o:EER": "double",
+    "vox1_o:minDCF": "double",
+}
+
+
+def request(model_id, **fields):
+    row = {
+        "model_id": model_id,
+        "reviewed": False,
+        "date_review": "",
+        "commit_version": "",
+        "valid_repo": True,
+        "need_review": True,
+    }
+    row.update(fields)
+    return row
+
+
+class FakeStore:
+    """The leaderboard dataset as tables in memory; records every write."""
+
+    def __init__(self, tables):
+        self.tables = tables
+        self.writes = []
+
+    def read_table(self, config):
+        if config not in self.tables:
+            raise LookupError(f"no config {config!r}")
+        return copy.deepcopy(self.tables[config])
+
+    def write_table(self, config, table, message):
+        self.writes.append(config)
+        self.tables[config] = copy.deepcopy(table)
+
+
+class FakeHub:
+    """Model repositories by id; a value that is an exception is raised."""
+
+    def __init__(self, models):
+        self.models = models
+
+    def __call__(self, model_id):
+        model = self.models.get(model_id)
+        if model is None:
+            raise ModelUnavailable(f"model repository {model_id} does not exist")
+        if isinstance(model, Exception):
+            raise model
+        return model
+
+
+def rawnet3(sha="902621e3f6df946c02fc4dcc7d0add9417c6e170", text=None):
+    return ModelFiles(
+        sha=sha,
+        meta={"system": "esp2_spk"},
+        metrics_text=text
+        or (DATA / "voxcelebs12_rawnet3_espnet3.metrics.json").read_text(),
+        readme="- Total parameters: `28,532,866`\n",
+    )
+
+
+def make_store(*requests):
+    return FakeStore(
+        {
+            "request_db": Table(list(requests), dict(REQUEST_TYPES)),
+            "vox1_o_db": Table([], dict(VOX1_O_TYPES)),
+        }
+    )
+
+
+def run(store, hub, dry_run=False):
+    return process_requests(
+        "me/leaderboard_test",
+        dry_run=dry_run,
+        subtask_map=SUBTASKS,
+        store=store,
+        fetch=hub,
+        now=NOW,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# The brief's requirements
+# --------------------------------------------------------------------------- #
+def test_rawnet3_is_listed_and_its_request_reviewed():
+    store = make_store(request(RAWNET3))
+    report = run(store, FakeHub({RAWNET3: rawnet3()}))
+    assert report.errors == []
+    assert store.tables["vox1_o_db"].rows == [
+        {
+            "model_id": RAWNET3,
+            "params": "29",
+            "url": "https://huggingface.co/" + RAWNET3,
+            "vox1_o:EER": 0.755,
+            "vox1_o:minDCF": 0.06078,
+        }
+    ]
+    assert store.tables["request_db"].rows == [
+        request(
+            RAWNET3,
+            reviewed=True,
+            date_review=NOW,
+            commit_version=rawnet3().sha,
+            valid_repo=True,
+            need_review=False,
+        )
+    ]
+    assert store.writes == ["vox1_o_db", "request_db"]
+
+
+def test_second_run_changes_nothing():
+    store = make_store(request(RAWNET3), request(RAWNET3))  # requested twice
+    hub = FakeHub({RAWNET3: rawnet3()})
+    run(store, hub)
+    tables = copy.deepcopy(store.tables)
+    store.writes.clear()
+    report = run(store, hub)
+    assert store.writes == []
+    assert report.changes == []
+    assert store.tables == tables
+    assert len(store.tables["vox1_o_db"].rows) == 1
+
+
+def test_failure_on_one_model_does_not_stop_the_others():
+    store = make_store(request("someone/flaky"), request(RAWNET3))
+    hub = FakeHub({"someone/flaky": ConnectionError("timed out"), RAWNET3: rawnet3()})
+    report = run(store, hub)
+    assert [r["model_id"] for r in store.tables["vox1_o_db"].rows] == [RAWNET3]
+    assert report.errors == ["someone/flaky: ConnectionError: timed out"]
+    flaky = store.tables["request_db"].rows[0]
+    assert flaky == request("someone/flaky")  # left for the next run
+
+
+def test_dry_run_writes_nothing(capsys):
+    store = make_store(request(RAWNET3))
+    before = copy.deepcopy(store.tables)
+    report = run(store, FakeHub({RAWNET3: rawnet3()}), dry_run=True)
+    assert store.writes == []
+    assert store.tables == before
+    out = capsys.readouterr().out
+    assert "[dry run]" in out and "add row in vox1_o_db" in out
+    assert report.written == []
+
+
+def test_new_commit_replaces_the_row():
+    store = make_store(request(RAWNET3))
+    run(store, FakeHub({RAWNET3: rawnet3()}))
+    text = (DATA / "voxcelebs12_rawnet3_espnet3.metrics.json").read_text()
+    newer = rawnet3(sha="a" * 40, text=text.replace("0.755", "0.700"))
+    report = run(store, FakeHub({RAWNET3: newer}))
+    rows = store.tables["vox1_o_db"].rows
+    assert len(rows) == 1 and rows[0]["vox1_o:EER"] == 0.7
+    assert store.tables["request_db"].rows[0]["commit_version"] == "a" * 40
+    assert any("replace row" in line for line in report.changes)
+
+
+# --------------------------------------------------------------------------- #
+# Models that cannot be listed
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "files, reason",
+    [
+        (ModelFiles("b" * 40, {"system": "esp2_spk"}, None), "no metrics.json"),
+        (ModelFiles("b" * 40, {"system": "esp2_spk"}, ""), "empty"),
+        (ModelFiles("b" * 40, {"system": None}, rawnet3().metrics_text), "no system"),
+        (
+            ModelFiles("b" * 40, {"system": "esp2_asr"}, rawnet3().metrics_text),
+            "no leaderboard subtask",
+        ),
+    ],
+)
+def test_unlistable_model_is_marked_for_review(files, reason):
+    store = make_store(request("someone/model"))
+    report = run(store, FakeHub({"someone/model": files}))
+    assert store.tables["vox1_o_db"].rows == []
+    assert store.tables["request_db"].rows == [
+        request(
+            "someone/model",
+            reviewed=True,
+            date_review=NOW,
+            commit_version="b" * 40,
+            valid_repo=False,
+            need_review=True,
+        )
+    ]
+    assert reason in report.changes[0]
+    store.writes.clear()
+    run(store, FakeHub({"someone/model": files}))
+    assert store.writes == []  # not rejected again at the same commit
+
+
+def test_missing_repository_is_rejected_once():
+    store = make_store(request("someone/gone"))
+    report = run(store, FakeHub({}))
+    row = store.tables["request_db"].rows[0]
+    assert (row["reviewed"], row["valid_repo"], row["need_review"]) == (
+        True,
+        False,
+        True,
+    )
+    assert "does not exist" in report.changes[0]
+    store.writes.clear()
+    run(store, FakeHub({}))
+    assert store.writes == []
+
+
+def test_bsrnn_without_system_is_not_listed():
+    files = ModelFiles(
+        "c82bcae32f9586b914982fbe9f2a665b6c87d660",
+        {"system": None},
+        (DATA / "urgent25_snoar_supervised_commercial_bsrnn.metrics.json").read_text(),
+    )
+    store = make_store(request(BSRNN))
+    report = run(store, FakeHub({BSRNN: files}))
+    assert store.tables["vox1_o_db"].rows == []
+    assert "names no system" in report.changes[0]
+
+
+def test_missing_subtask_table_is_left_for_the_next_run():
+    store = make_store(request(RAWNET3))
+    del store.tables["vox1_o_db"]
+    report = run(store, FakeHub({RAWNET3: rawnet3()}))
+    assert "LookupError" in report.errors[0]
+    assert store.writes == []
+
+
+# --------------------------------------------------------------------------- #
+# Requests the Space adds while the job runs
+# --------------------------------------------------------------------------- #
+class RacingStore(FakeStore):
+    """The Space appends a request between the job's two reads of request_db."""
+
+    def read_table(self, config):
+        if config == "request_db":
+            self.request_reads = getattr(self, "request_reads", 0) + 1
+            if self.request_reads == 2:
+                self.tables["request_db"].rows.append(request("someone/new"))
+        return super().read_table(config)
+
+
+def test_request_added_during_the_run_is_kept():
+    store = RacingStore(make_store(request(RAWNET3)).tables)
+    run(store, FakeHub({RAWNET3: rawnet3()}))
+    rows = store.tables["request_db"].rows
+    assert [r["model_id"] for r in rows] == [RAWNET3, "someone/new"]
+    assert rows[0]["reviewed"] and rows[1] == request("someone/new")
+
+
+# --------------------------------------------------------------------------- #
+# Fitting a row to a table, and the command
+# --------------------------------------------------------------------------- #
+def test_fit_row_drops_unknown_scores_and_casts():
+    table = Table([], {"model_id": "string", "params": "int64", "vox1_o:EER": "double"})
+    row = {"model_id": "a/b", "params": "", "url": "u", "vox1_o:EER": 1, "vox1_o:x": 2}
+    fitted, left_out = fit_row(row, table)
+    assert fitted == {"model_id": "a/b", "params": None, "vox1_o:EER": 1.0}
+    assert left_out == ["vox1_o:x"]
+
+
+def test_fit_row_without_a_shared_score_column():
+    table = Table([], {"model_id": "string", "vox1_e:EER": "double"})
+    with pytest.raises(LeaderboardError, match="none of the columns"):
+        fit_row({"model_id": "a/b", "vox1_o:EER": 1.0}, table)
+
+
+def test_shipped_subtask_map_has_vox1_o():
+    assert SUBTASKS[0] in load_subtask_map()
+
+
+def test_subtask_map_entry_without_a_key(tmp_path):
+    path = tmp_path / "map.yaml"
+    path.write_text("- system: esp2_spk\n  test_set: vox1_o\n")
+    with pytest.raises(ValueError, match="subtask_id"):
+        load_subtask_map(str(path))
+
+
+def test_command_has_no_token_option():
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="espnet3")
+    add_arguments(parser.add_subparsers(dest="command"))
+    with pytest.raises(SystemExit):
+        parser.parse_args(["leaderboard", "update", "--dataset", "a/b", "--token", "x"])

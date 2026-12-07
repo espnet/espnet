@@ -1,0 +1,12 @@
+##########################################################
+#   ESPnet leaderboard: which table a model goes into    #
+##########################################################
+# `espnet3 leaderboard update` lists a model in the subtask table
+# `<subtask_id>_db` of the leaderboard dataset when the `system` in its
+# meta.yaml and a test set in its metrics.json match an entry here. A model
+# with no match is not listed, and its request is marked for review.
+# The subtask (a row of `sub_task_db`) and its table must already exist.
+
+- system: esp2_spk
+  test_set: vox1_o
+  subtask_id: vox1_o

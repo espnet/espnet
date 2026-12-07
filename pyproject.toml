@@ -125,6 +125,7 @@ include = ["espnet*", "egs3*", "splet*"]
 [tool.setuptools.package-data]
 egs3 = ["egs3/TEMPLATE/**/*.yaml"]
 # Defaults of the `espnet3 snoar` command, read with importlib.resources.
+"espnet3.bin.leaderboard" = ["*.yaml"]
 "espnet3.bin.snoar" = ["*.yaml"]
 # splet/egs/ is deliberately not shipped: it holds one example config to copy
 # out of the repository, nothing loads it through importlib.resources, and it

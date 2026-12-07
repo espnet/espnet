@@ -8,16 +8,25 @@ the ``measure`` stage writes and ``pack_model`` copies into the bundle::
 
     {"<metric class path>": {"<test set>": {"<metric>": <number>, ...}}}
 
-Nothing here evaluates a model. The functions only read files a model
-repository already has, so they need no network access themselves.
+Nothing here evaluates a model. The conversion functions only read files a
+model repository already has and need no network access. The job,
+:func:`process_requests`, reads the leaderboard's request table, fetches each
+requested model's files and writes the rows; :class:`HubStore` and
+:class:`HubModelFetcher` are its only parts that talk to the Hub.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
+import logging
 import math
 import re
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 HF_URL = "https://huggingface.co/"
 
@@ -217,3 +226,524 @@ def metrics_to_row(
     }
     row.update(sorted(scores.items()))
     return row
+
+
+# --------------------------------------------------------------------------- #
+# Model to subtask
+# --------------------------------------------------------------------------- #
+def find_subtasks(
+    system: Optional[str],
+    test_sets: Iterable[str],
+    subtask_map: Iterable[Mapping[str, str]],
+) -> Dict[str, List[str]]:
+    """Group a model's test sets by the leaderboard subtask they belong to.
+
+    Args:
+        system: ``system`` from the model's ``meta.yaml``.
+        test_sets: Test-set names from its ``metrics.json``.
+        subtask_map: Entries ``{"system", "test_set", "subtask_id"}``.
+
+    Returns:
+        ``{subtask_id: [test set, ...]}``.
+
+    Raises:
+        LeaderboardError: ``system`` is empty, or no test set has a subtask.
+
+    Examples:
+        >>> table = [{"system": "esp2_spk", "test_set": "vox1_o",
+        ...           "subtask_id": "vox1_o"}]
+        >>> find_subtasks("esp2_spk", ["vox1_o", "vox1_e"], table)
+        {'vox1_o': ['vox1_o']}
+    """
+    if not system:
+        raise LeaderboardError(
+            "meta.yaml names no system, so the model cannot be matched to a "
+            "leaderboard subtask"
+        )
+    lookup = {(e["system"], e["test_set"]): e["subtask_id"] for e in subtask_map}
+    found: Dict[str, List[str]] = {}
+    test_sets = list(test_sets)
+    for test_set in test_sets:
+        subtask_id = lookup.get((system, test_set))
+        if subtask_id is not None:
+            found.setdefault(subtask_id, []).append(test_set)
+    if not found:
+        raise LeaderboardError(
+            f"no leaderboard subtask for system {system!r} and test sets "
+            f"{test_sets}"
+        )
+    return found
+
+
+# --------------------------------------------------------------------------- #
+# The job: plan
+# --------------------------------------------------------------------------- #
+@dataclass
+class ModelFiles:
+    """The files of one model repository at one commit.
+
+    Attributes:
+        sha: Commit hash the files were read at.
+        meta: Parsed ``meta.yaml``, or ``None``.
+        metrics_text: Text of ``metrics.json``, or ``None`` when absent.
+        readme: Text of ``README.md``, or ``None``.
+    """
+
+    sha: str
+    meta: Optional[Dict[str, Any]] = None
+    metrics_text: Optional[str] = None
+    readme: Optional[str] = None
+
+
+class ModelUnavailable(LeaderboardError):
+    """The requested repository does not exist or cannot be read."""
+
+
+@dataclass
+class Table:
+    """The rows of one dataset config and the type of each column.
+
+    Attributes:
+        rows: One dict per row, in table order.
+        types: ``{column: "string" | "int64" | "float64" | "bool" | ...}``,
+            in column order.
+    """
+
+    rows: List[Dict[str, Any]]
+    types: Dict[str, str]
+
+
+@dataclass
+class JobReport:
+    """What a run of :func:`process_requests` did, or would do.
+
+    Attributes:
+        changes: One line per planned change.
+        errors: One line per model left for the next run.
+        written: Configs written to the dataset (empty in a dry run).
+    """
+
+    changes: List[str] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+    written: List[str] = field(default_factory=list)
+
+
+def _cast(value: Any, dtype: str) -> Any:
+    if value is None:
+        return None
+    if dtype in ("string", "large_string"):
+        return str(value)
+    if dtype.startswith("int"):
+        return None if value == "" else int(value)
+    if dtype.startswith("float") or dtype == "double":
+        return None if value == "" else float(value)
+    if dtype == "bool":
+        return bool(value)
+    return value
+
+
+def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[str]]:
+    """Fit a leaderboard row to the columns of an existing table.
+
+    The table's columns decide: a score the table has no column for is
+    left out (and returned), a column the row has no value for is empty.
+
+    Args:
+        row: A row from :func:`metrics_to_row`.
+        table: The subtask table the row goes into.
+
+    Returns:
+        The fitted row and the names of the scores left out.
+
+    Raises:
+        LeaderboardError: The row has none of the table's score columns.
+
+    Examples:
+        >>> table = Table([], {"model_id": "string", "params": "string",
+        ...                    "url": "string", "vox1_o:EER": "float64"})
+        >>> row, left_out = fit_row({"model_id": "a/b", "params": "29",
+        ...     "url": "u", "vox1_o:EER": 0.755, "vox1_o:actDCF": 0.1}, table)
+        >>> row["vox1_o:EER"], left_out
+        (0.755, ['vox1_o:actDCF'])
+    """
+    scores = [c for c in row if ":" in c]
+    if not any(c in table.types for c in scores):
+        raise LeaderboardError(
+            f"the subtask table has none of the columns {scores}; its score "
+            f"columns are {[c for c in table.types if ':' in c]}"
+        )
+    fitted = {c: _cast(row.get(c), t) for c, t in table.types.items()}
+    return fitted, [c for c in scores if c not in table.types]
+
+
+def _needs_review(requests: List[Mapping[str, Any]], sha: str) -> bool:
+    return any(
+        not r.get("reviewed") or r.get("commit_version") != sha for r in requests
+    )
+
+
+def _mark(status: Dict[str, Dict[str, Any]], model_id, sha, now, ok: bool) -> None:
+    status[model_id] = {
+        "reviewed": True,
+        "date_review": now,
+        "commit_version": sha,
+        "valid_repo": ok,
+        "need_review": not ok,
+    }
+
+
+def plan_updates(
+    requests: Table,
+    fetch: Callable[[str], ModelFiles],
+    load_table: Callable[[str], Table],
+    subtask_map: Iterable[Mapping[str, str]],
+    now: str,
+    report: JobReport,
+) -> Tuple[Dict[str, Table], Dict[str, Dict[str, Any]]]:
+    """Decide the rows to write and the requests to mark, without writing.
+
+    A model is (re)processed when one of its requests is not reviewed or was
+    reviewed at another commit than the repository's current one. A model
+    that can be listed gets its row replaced or added in every subtask its
+    test sets map to, and its requests are marked ``valid_repo=True``,
+    ``need_review=False``. A model that cannot be listed (no repository, no
+    usable ``metrics.json``, no subtask) has its requests marked
+    ``valid_repo=False``, ``need_review=True``; its rows already in a table
+    are kept. Any other failure (network, a missing subtask table) leaves
+    the model's requests as they are, to be retried by the next run.
+
+    Args:
+        requests: The ``request_db`` table.
+        fetch: Returns the :class:`ModelFiles` of a model id at its current
+            commit; raises :class:`ModelUnavailable` for a missing repository.
+        load_table: Returns the :class:`Table` of a dataset config.
+        subtask_map: See :func:`find_subtasks`.
+        now: Review time, written to ``date_review``.
+        report: Receives one line per change and per error.
+
+    Returns:
+        The changed subtask tables, by config name, and the new request
+        fields, by model id.
+    """
+    subtask_map = list(subtask_map)
+    tables: Dict[str, Table] = {}
+    changed: Dict[str, Table] = {}
+    status: Dict[str, Dict[str, Any]] = {}
+
+    by_model: Dict[str, List[Mapping[str, Any]]] = {}
+    for r in requests.rows:
+        by_model.setdefault(r["model_id"], []).append(r)
+
+    for model_id, rows in by_model.items():
+        try:
+            files = fetch(model_id)
+        except ModelUnavailable as e:
+            if all(r.get("reviewed") and not r.get("valid_repo") for r in rows):
+                continue  # already rejected for this
+            _mark(status, model_id, "", now, ok=False)
+            report.changes.append(f"{model_id}: reject: {e}")
+            continue
+        except Exception as e:  # noqa: BLE001 - one model must not stop the run
+            report.errors.append(f"{model_id}: {type(e).__name__}: {e}")
+            continue
+        if not _needs_review(rows, files.sha):
+            continue
+        at = f"{model_id} @ {files.sha[:9]}"
+        try:
+            metrics = read_metrics(files.metrics_text)
+            system = (files.meta or {}).get("system")
+            targets = find_subtasks(system, list_test_sets(metrics), subtask_map)
+            new_rows = {
+                f"{sid}_db": metrics_to_row(
+                    model_id, metrics, files.meta, files.readme, test_sets
+                )
+                for sid, test_sets in targets.items()
+            }
+            for config in new_rows:
+                if config not in tables:
+                    tables[config] = load_table(config)
+            fitted = {c: fit_row(r, tables[c]) for c, r in new_rows.items()}
+        except LeaderboardError as e:
+            _mark(status, model_id, files.sha, now, ok=False)
+            report.changes.append(f"{at}: reject: {e}")
+            continue
+        except Exception as e:  # noqa: BLE001
+            report.errors.append(f"{at}: {type(e).__name__}: {e}")
+            continue
+
+        for config, (row, left_out) in fitted.items():
+            table = changed.get(config) or tables[config]
+            kept = [r for r in table.rows if r.get("model_id") != model_id]
+            verb = "replace" if len(kept) < len(table.rows) else "add"
+            if verb == "replace" and [row] == [
+                r for r in table.rows if r.get("model_id") == model_id
+            ]:
+                verb = "keep"
+            else:
+                changed[config] = Table(kept + [row], table.types)
+            scores = ", ".join(f"{k}={v}" for k, v in row.items() if ":" in k)
+            line = f"{at}: {verb} row in {config} ({scores})"
+            if left_out:
+                line += f"; no column for {left_out}"
+            report.changes.append(line)
+        _mark(status, model_id, files.sha, now, ok=True)
+        report.changes.append(f"{at}: mark request reviewed")
+    return changed, status
+
+
+def apply_request_status(
+    requests: Table, status: Mapping[str, Mapping[str, Any]]
+) -> Optional[Table]:
+    """Return ``requests`` with the new fields of ``status`` applied.
+
+    Args:
+        requests: The ``request_db`` table, as read just before writing.
+        status: New field values by model id, from :func:`plan_updates`.
+
+    Returns:
+        The updated table, or ``None`` when nothing changes.
+    """
+    rows, touched = [], False
+    for r in requests.rows:
+        new = dict(r)
+        for k, v in status.get(r["model_id"], {}).items():
+            if k in requests.types:
+                new[k] = _cast(v, requests.types[k])
+        touched |= new != r
+        rows.append(new)
+    return Table(rows, requests.types) if touched else None
+
+
+# --------------------------------------------------------------------------- #
+# The job: Hugging Face Hub
+# --------------------------------------------------------------------------- #
+class HubStore:
+    """Read and write the tables of the leaderboard dataset.
+
+    Tables are read from their parquet files rather than with
+    ``datasets.load_dataset``, which refuses a table with no rows. They are
+    written with ``Dataset.push_to_hub(config_name=...)``, as the Space does
+    for ``request_db``, which replaces the config's files and its
+    ``dataset_info`` in the dataset card.
+    """
+
+    def __init__(self, repo_id: str, token: Optional[str] = None):
+        """Open the dataset ``repo_id``.
+
+        Args:
+            repo_id: The dataset repository.
+            token: Hugging Face token; ``None`` uses the logged-in one.
+        """
+        from huggingface_hub import HfApi
+
+        self.repo_id = repo_id
+        self._token = token
+        self._api = HfApi(token=token)
+
+    def _config_files(self, config: str, revision: str) -> List[str]:
+        info = self._api.dataset_info(self.repo_id, revision=revision)
+        files = [s.rfilename for s in info.siblings or []]
+        patterns = [f"{config}/*.parquet"]
+        card = info.card_data.to_dict() if info.card_data else {}
+        for entry in card.get("configs") or []:
+            if entry.get("config_name") != config:
+                continue
+            data_files = entry.get("data_files") or []
+            if isinstance(data_files, (str, dict)):
+                data_files = [data_files]
+            for d in data_files:
+                if isinstance(d, str):
+                    patterns.append(d)
+                elif d.get("split", "train") == "train":
+                    paths = d.get("path")
+                    patterns.extend([paths] if isinstance(paths, str) else paths)
+        return sorted(
+            f
+            for f in files
+            if f.endswith(".parquet") and any(fnmatch.fnmatch(f, p) for p in patterns)
+        )
+
+    def read_table(self, config: str) -> Table:
+        """Read the ``train`` split of ``config`` at the latest commit.
+
+        Args:
+            config: Config name, such as ``request_db`` or ``vox1_o_db``.
+
+        Returns:
+            The :class:`Table`.
+
+        Raises:
+            LookupError: The dataset has no such config.
+        """
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from huggingface_hub import hf_hub_download
+
+        revision = self._api.dataset_info(self.repo_id).sha
+        files = self._config_files(config, revision)
+        if not files:
+            raise LookupError(f"{self.repo_id} has no config {config!r}")
+        parts = [
+            pq.read_table(
+                hf_hub_download(
+                    self.repo_id,
+                    f,
+                    repo_type="dataset",
+                    revision=revision,
+                    token=self._token,
+                )
+            )
+            for f in files
+        ]
+        arrow = pa.concat_tables(parts) if len(parts) > 1 else parts[0]
+        types = {f.name: str(f.type) for f in arrow.schema}
+        return Table(arrow.to_pylist(), types)
+
+    def write_table(self, config: str, table: Table, message: str) -> None:
+        """Replace the rows of ``config`` with ``table.rows``.
+
+        Args:
+            config: Config name.
+            table: The complete new table; its column types are kept.
+            message: Commit message.
+        """
+        from datasets import Dataset, Features, Value
+
+        features = Features({c: Value(t) for c, t in table.types.items()})
+        columns = {c: [r.get(c) for r in table.rows] for c in table.types}
+        Dataset.from_dict(columns, features=features).push_to_hub(
+            self.repo_id,
+            config_name=config,
+            split="train",
+            token=self._token,
+            commit_message=message,
+        )
+
+
+class HubModelFetcher:
+    """Fetch a model's ``meta.yaml``, ``metrics.json`` and ``README.md``.
+
+    All three are read at the repository's current commit, which is what
+    ``commit_version`` records.
+    """
+
+    def __init__(self, token: Optional[str] = None):
+        """Set the token.
+
+        Args:
+            token: Hugging Face token; ``None`` uses the logged-in one.
+        """
+        from huggingface_hub import HfApi
+
+        self._token = token
+        self._api = HfApi(token=token)
+
+    def __call__(self, model_id: str) -> ModelFiles:
+        """Return the :class:`ModelFiles` of ``model_id``.
+
+        Raises:
+            ModelUnavailable: The repository does not exist or is private.
+        """
+        import yaml
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import (
+            EntryNotFoundError,
+            GatedRepoError,
+            RepositoryNotFoundError,
+        )
+
+        try:
+            sha = self._api.model_info(model_id).sha
+        except (RepositoryNotFoundError, GatedRepoError) as e:
+            raise ModelUnavailable(
+                f"model repository {model_id} does not exist or is not public"
+            ) from e
+
+        def read(name: str) -> Optional[str]:
+            try:
+                path = hf_hub_download(model_id, name, revision=sha, token=self._token)
+            except EntryNotFoundError:
+                return None
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+
+        meta_text = read("meta.yaml")
+        try:
+            meta = yaml.safe_load(meta_text) if meta_text else None
+        except yaml.YAMLError:
+            meta = None
+        return ModelFiles(
+            sha=sha,
+            meta=meta if isinstance(meta, dict) else None,
+            metrics_text=read("metrics.json"),
+            readme=read("README.md"),
+        )
+
+
+def process_requests(
+    dataset_repo: str,
+    token: Optional[str] = None,
+    dry_run: bool = False,
+    subtask_map: Iterable[Mapping[str, str]] = (),
+    *,
+    store: Any = None,
+    fetch: Optional[Callable[[str], ModelFiles]] = None,
+    now: Optional[str] = None,
+) -> JobReport:
+    """Run the leaderboard job once: review requests and write rows.
+
+    Subtask tables are written before ``request_db``, so a run interrupted
+    between the two leaves requests unreviewed and the next run redoes them
+    (a row is replaced, never duplicated). ``request_db`` is read again just
+    before it is written, so requests the Space added in the meantime are
+    kept.
+
+    Args:
+        dataset_repo: The leaderboard dataset repository.
+        token: Hugging Face token with write access to ``dataset_repo``;
+            ``None`` uses the logged-in one. Never logged.
+        dry_run: Print the planned changes and write nothing.
+        subtask_map: See :func:`find_subtasks`.
+        store: Object with ``read_table`` and ``write_table`` (default
+            :class:`HubStore`); for tests.
+        fetch: Model fetcher (default :class:`HubModelFetcher`); for tests.
+        now: Review time; defaults to the current UTC time.
+
+    Returns:
+        The :class:`JobReport`.
+
+    Examples:
+        >>> process_requests("me/leaderboard_test", dry_run=True,
+        ...                  subtask_map=[{"system": "esp2_spk",
+        ...                                "test_set": "vox1_o",
+        ...                                "subtask_id": "vox1_o"}])  # doctest: +SKIP
+    """
+    store = store if store is not None else HubStore(dataset_repo, token)
+    fetch = fetch if fetch is not None else HubModelFetcher(token)
+    now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    report = JobReport()
+
+    requests = store.read_table("request_db")
+    changed, status = plan_updates(
+        requests, fetch, store.read_table, subtask_map, now, report
+    )
+    if dry_run:
+        for line in report.changes or ["nothing to do"]:
+            print(f"[dry run] {line}")
+        for line in report.errors:
+            print(f"[dry run] error, left for the next run: {line}")
+        return report
+
+    for config, table in changed.items():
+        store.write_table(config, table, f"leaderboard job: update {config}")
+        report.written.append(config)
+    if status:
+        fresh = apply_request_status(store.read_table("request_db"), status)
+        if fresh is not None:
+            store.write_table("request_db", fresh, "leaderboard job: review requests")
+            report.written.append("request_db")
+    for line in report.changes:
+        logger.info(line)
+    for line in report.errors:
+        logger.warning("left for the next run: %s", line)
+    return report
