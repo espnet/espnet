@@ -28,7 +28,9 @@ def test_forward():
         (2048, 1200, 480),
     ],
 )
-def test_centered_mixed_lengths_match_singletons(channels, n_fft, win_length, hop_length):
+def test_centered_mixed_lengths_match_singletons(
+    channels, n_fft, win_length, hop_length
+):
     layer = Stft(n_fft=n_fft, win_length=win_length, hop_length=hop_length)
     pad = n_fft // 2
     width = 6 * pad + 6
