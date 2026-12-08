@@ -15,9 +15,7 @@
 #
 # A recipe adds its test sets under `dataset.test`.
 #
-# This System declares no metric of its own: scoring is entirely
-# espnet3.components.metrics.versa.VersaMetric, so there is no
-# espnet3/systems/esp2_codec/metrics/ package to go with it.
+# Codec recipes use the shared VersaMetric for scoring.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #

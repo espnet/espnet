@@ -115,10 +115,9 @@ class TrialBase(BaseMetric):
           label: dataset:spk_labels   # 1 for a target trial, 0 for nontarget
           score: score                # the inference output
 
-    Both are declared ``number``, so :meth:`~BaseMetric.__call__` parses
-    the SCP strings ``measure`` reads into floats before :meth:`update`
-    sees them. ``update`` checks that each label is 0 or 1 before storing it as
-    an integer.
+    Both fields are declared as ``number``. :meth:`~BaseMetric.__call__`
+    converts their SCP values to floats. :meth:`update` accepts only 0 and 1
+    as labels and stores them as integers.
 
     Examples:
         Accumulating trials in a training callback, then scoring them:

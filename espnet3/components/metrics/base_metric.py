@@ -174,10 +174,8 @@ class BaseMetric(ABC):
     #: True; a plain ``update``/``compute`` (a training callback) leaves it False
     #: and keeps no text. Not a state: it never appears in :meth:`state`.
     collect_artifacts: bool = False
-    #: The ``data`` argument of the ``__call__`` currently running, or ``None``
-    #: outside of one. Lets :meth:`write_artifacts` recover each row's
-    #: utterance id via :meth:`iter_inputs` without :meth:`__call__` itself
-    #: needing an override just to keep ``data`` around.
+    #: Input names and SCP paths for the active call, or ``None`` between calls.
+    #: :meth:`write_artifacts` can use these paths to recover utterance IDs.
     _scored_data: Optional[Dict[str, Path]] = None
 
     def __init__(self) -> None:
@@ -434,10 +432,8 @@ class BaseMetric(ABC):
                             try:
                                 value = float(value)
                             except (TypeError, ValueError):
-                                # Left as the raw string: check_metric_batch
-                                # (run by update()'s own wrapper) rejects it
-                                # with the same message a bad non-SCP batch
-                                # would get, instead of a bare ValueError here.
+                                # Keep the string so the batch validator can
+                                # report the field name and position in the batch.
                                 pass
                         chunk[name].append(value)
                     if len(chunk[names[0]]) == self.chunk_size:

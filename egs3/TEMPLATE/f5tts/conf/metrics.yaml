@@ -63,10 +63,7 @@
 #                   comparable to arXiv 2410.06885 Table 9. Paper-comparable
 #                   SIM still requires running the official scorer externally.
 #
-#
-# This System declares no metric of its own: scoring is entirely
-# espnet3.components.metrics.versa.VersaMetric, so there is no
-# espnet3/systems/f5tts/metrics/ package to go with it.
+# F5-TTS recipes use the shared VersaMetric for scoring.
 #
 # `infer` writes only what the model produced (`wav.scp`). The two scoring
 # references are columns of the test set, read as `dataset:<column>`:

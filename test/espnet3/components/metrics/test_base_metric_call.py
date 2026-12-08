@@ -84,7 +84,7 @@ def test_compute_result_passes_check_metric_output():
 
 
 class Scores(BaseMetric):
-    """A metric with a declared ``number`` input, read from an SCP file."""
+    """Sum the values of a ``number`` input."""
 
     inputs = (Field("score", "number"),)
     outputs = (Field("total", "number"),)
@@ -94,8 +94,6 @@ class Scores(BaseMetric):
         self.add_state("values", [], "cat")
 
     def update(self, *, score):
-        # A caller that passes Python numbers directly (not through __call__,
-        # e.g. a training callback) must keep working unchanged.
         self.values.extend(score)
 
     def compute(self):
@@ -103,12 +101,7 @@ class Scores(BaseMetric):
 
 
 def test_call_coerces_a_number_input_from_its_scp_string(tmp_path):
-    """SCP values are always strings; a declared ``number`` input is parsed.
-
-    ``measure`` hands every metric the same string-valued SCP rows
-    regardless of the metric's own declared kinds, so ``__call__`` must
-    convert a ``number`` field's raw text before ``update`` sees it.
-    """
+    """Pass floats to ``update()`` for SCP inputs declared as ``number``."""
     path = tmp_path / "score.scp"
     path.write_text("utt0 1\nutt1 2.5\n", encoding="utf-8")
 
@@ -128,11 +121,7 @@ def test_call_rejects_a_non_numeric_scp_value_for_a_number_input(tmp_path):
 
 
 class WriteArtifactsNeedsUttId(BaseMetric):
-    """A metric whose write_artifacts needs utterance ids.
-
-    It does this without overriding ``__call__`` itself to keep ``data``
-    around.
-    """
+    """Write utterance IDs from the input SCP file."""
 
     inputs = (Field("hyp", "text"),)
     outputs = (Field("count", "number"),)

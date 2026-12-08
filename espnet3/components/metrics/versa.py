@@ -330,9 +330,9 @@ class VersaMetric(BaseMetric):
     ) -> Dict[str, float]:
         """Score one test set with versa and return averaged metrics.
 
-        Set :attr:`_eval_dir` before calling :meth:`compute`, which launches
-        VERSA and collects the results it writes there. The base metric's
-        :meth:`write_artifacts` hook runs after scoring.
+        Set the evaluation directory before calling :meth:`compute` so VERSA
+        can write its files while scoring. If ``output_dir`` is omitted,
+        ``compute`` uses a temporary directory.
 
         Read the original utterance IDs from the SCP files so the keys in
         ``result.json`` match the test set.
