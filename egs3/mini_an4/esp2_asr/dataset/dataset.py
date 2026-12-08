@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -82,16 +83,8 @@ def _read_manifest(manifest_path: Path) -> list[ManifestEntry]:
 class MiniAn4Dataset(BaseDataset):
     """Mini AN4 dataset that returns ``{"speech", "text"}`` samples.
 
-    A subclass in a sibling recipe (``esp2_codec``, ``f5tts``, ``lace``) has
-    its own ``MiniAn4Builder`` and ``config.yaml``, not this ASR recipe's -
-    each builds and reads its own copy of the archive under its own
-    ``data_path``. Overriding :meth:`_builder_cls`/:meth:`_data_path` (not
-    reusing this class's module-level config) is what keeps a subclass
-    reading manifests its own builder actually wrote, including after one
-    recipe's ``data_path`` changes in its own ``config.yaml``. These read
-    their module's config live (not a value snapshotted at class
-    definition), so a config change is seen the same way by both the
-    builder and the dataset that checks its output.
+    Each sibling recipe supplies its builder, data directory, and split
+    manifest paths from its own config.
 
     Examples:
         >>> dataset = MiniAn4Dataset(split="train")
@@ -112,6 +105,11 @@ class MiniAn4Dataset(BaseDataset):
         """Return this recipe's own ``data_path``; a sibling overrides this."""
         return _BUILDER_CFG["data_path"]
 
+    @classmethod
+    def _split_manifest_paths(cls) -> Mapping[str, str]:
+        """Return the manifest paths configured for this recipe."""
+        return _SPLIT_MANIFEST_PATHS
+
     def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
         """Load the split's examples from the recipe's data directory."""
         self.split = split
@@ -122,8 +120,9 @@ class MiniAn4Dataset(BaseDataset):
         )
         self.dataset_dir = recipe_root / type(self)._data_path()
 
-        if split not in _SPLIT_MANIFEST_PATHS:
-            known = ", ".join(sorted(_SPLIT_MANIFEST_PATHS))
+        manifest_paths = self._split_manifest_paths()
+        if split not in manifest_paths:
+            known = ", ".join(sorted(manifest_paths))
             raise ValueError(f"Unknown split '{split}'. Expected one of: {known}")
 
         # The create_dataset stage (BaseSystem.create_dataset) prepares the
@@ -136,7 +135,7 @@ class MiniAn4Dataset(BaseDataset):
                 "first."
             )
 
-        manifest_path = self.dataset_dir / _SPLIT_MANIFEST_PATHS[split]
+        manifest_path = self.dataset_dir / manifest_paths[split]
         if not manifest_path.is_file():
             raise FileNotFoundError(f"Manifest not found: {manifest_path}")
 

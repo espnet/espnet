@@ -1,14 +1,4 @@
-"""Each mini_an4 sibling recipe's Dataset must read its own builder's output.
-
-esp2_codec, f5tts and lace each have their own MiniAn4Builder and
-config.yaml, not the ASR recipe's - but their Dataset classes subclass
-esp2_asr's MiniAn4Dataset. Before this test, MiniAn4Dataset.__init__ always
-resolved its data_path and is_built() check through the ASR recipe's own
-module-level config, regardless of which subclass called it: a sibling
-recipe's own config.yaml (its own data_path) was never consulted, so
-changing it there left the builder and the dataset disagreeing about where
-the manifests live. See sw005320's review on PR #7147.
-"""
+"""Each Mini AN4 sibling recipe reads the manifests its builder writes."""
 
 import numpy as np
 import pytest
@@ -45,11 +35,16 @@ def _write_manifest(recipe_dir, data_path, manifest_paths):
     _CASES,
     ids=["esp2_codec", "f5tts", "lace"],
 )
-def test_dataset_reads_its_own_builders_custom_data_path(
+def test_dataset_reads_its_own_builders_custom_manifest_paths(
     tmp_path, monkeypatch, builder_module, dataset_cls
 ):
     custom_data_path = "custom_data"
     monkeypatch.setitem(builder_module._CFG, "data_path", custom_data_path)
+    custom_manifest = "manifest/custom_train.tsv"
+    monkeypatch.setitem(builder_module._CFG["manifest_paths"], "train", custom_manifest)
+    monkeypatch.setitem(
+        builder_module._DATASET_CFG["split_manifest_paths"], "train", custom_manifest
+    )
     _write_manifest(tmp_path, custom_data_path, builder_module._CFG["manifest_paths"])
 
     builder = builder_module.MiniAn4Builder()
@@ -57,3 +52,6 @@ def test_dataset_reads_its_own_builders_custom_data_path(
 
     dataset = dataset_cls(split="train", recipe_dir=tmp_path)
     assert len(dataset) == 1
+
+    with pytest.raises(ValueError, match="Unknown split 'unknown'"):
+        dataset_cls(split="unknown", recipe_dir=tmp_path)

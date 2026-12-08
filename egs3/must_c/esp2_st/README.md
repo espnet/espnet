@@ -2,8 +2,10 @@
 
 ## Data Preparation
 
-This egs3 data module reads the **raw MuST-C v1** corpus release directly —
-no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
+Run `create_dataset` to build the Hugging Face (HF) cache from the raw
+**MuST-C v1** release before using the Dataset. The builder reads the corpus
+directly, so you can skip the Kaldi data preparation script
+(`egs2/must_c/st1/local/data.sh`).
 
 - Language pair: **en-de** (English speech, German translation), matching
   `src_lang`/`tgt_lang` in `egs2/must_c/st1/run.sh`. It is the builder's

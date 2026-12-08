@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ import torch
 import torchaudio
 
 from egs3.mini_an4.esp2_asr.dataset.dataset import ManifestEntry, MiniAn4Dataset
-from egs3.mini_an4.f5tts.dataset.builder import _CFG, MiniAn4Builder
+from egs3.mini_an4.f5tts.dataset.builder import _CFG, _DATASET_CFG, MiniAn4Builder
 from espnet3.contract import Field
 
 
@@ -47,6 +48,10 @@ class MiniAn4F5TTSDataset(MiniAn4Dataset):
     @classmethod
     def _data_path(cls) -> str:
         return _CFG["data_path"]
+
+    @classmethod
+    def _split_manifest_paths(cls) -> Mapping[str, str]:
+        return _DATASET_CFG["split_manifest_paths"]
 
     def __init__(
         self,
