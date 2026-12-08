@@ -141,7 +141,7 @@ def test_one_variable_sets_the_separator_everywhere(monkeypatch):
             _RECIPE / "conf" / name,
             config_name=name,
             default_package="egs3.TEMPLATE.esp2_s2t",
-            resolve=True,
+            resolve=False,
         )
 
     dataset = load_config_with_defaults(str(_RECIPE / "dataset" / "config.yaml"))

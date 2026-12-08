@@ -4,14 +4,14 @@ import ami_sot_paths
 
 
 def _config():
-    """Load the config the way run.py does."""
+    """Load the publication overlay before the training context is applied."""
     from espnet3.utils.config_utils import load_and_merge_config
 
     return load_and_merge_config(
         ami_sot_paths.RECIPE / "conf" / "publication.yaml",
         config_name="publication.yaml",
         default_package=ami_sot_paths.TEMPLATE_PACKAGE,
-        resolve=True,
+        resolve=False,
     )
 
 

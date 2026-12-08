@@ -28,7 +28,7 @@ def test_default_training_config_has_no_task_or_init():
     config = load_default_config("training.yaml", PACKAGE)
     assert "task" not in config
     assert "init" not in config
-    assert config.exp_dir == "./exp/training"  # ${recipe_dir}/exp/${self_name:}
+    assert config.exp_dir == "./data/exp/training"
     assert config.trainer.devices == 1
 
 
@@ -121,6 +121,7 @@ def test_demo_defaults_build_the_widgets_from_the_contract():
 def test_publication_defaults_pack_a_lean_bundle():
     """Checkpoints other than the registered file and all logs are excluded."""
     config = load_default_config("publication.yaml", PACKAGE)
+    config.exp_dir = load_default_config("training.yaml", PACKAGE).exp_dir
     assert config.pack_model.out_dir == f"{config.exp_dir}/model_pack"
     for pattern in ("last.ckpt", "**/step*.ckpt", "**/epoch*.ckpt", "**/*.log"):
         assert pattern in list(config.pack_model.exclude)
@@ -184,8 +185,12 @@ def test_libritts_codec_configs_carry_only_their_overrides(codec):
 def test_libritts_inference_config_keeps_the_template_runner_and_contract():
     """The recipe names its test set and run; backend, contract and runner inherit."""
     config = load_and_merge_config(
-        RECIPE_CONF / "inference.yaml", "inference.yaml", default_package=PACKAGE
+        RECIPE_CONF / "inference.yaml",
+        "inference.yaml",
+        default_package=PACKAGE,
+        resolve=False,
     )
+    config.exp_dir = "./data/exp/dac"
     assert (
         config.model._target_
         == "espnet3.systems.lace.src.inference.inference.LACEAudioCoding"
@@ -202,7 +207,10 @@ def test_libritts_inference_config_keeps_the_template_runner_and_contract():
 def test_libritts_metrics_config_reads_the_reference_from_the_data():
     """The metrics config binds ``wav`` to the model output and ``ref`` to the data."""
     config = load_and_merge_config(
-        RECIPE_CONF / "metrics.yaml", "metrics.yaml", default_package=PACKAGE
+        RECIPE_CONF / "metrics.yaml",
+        "metrics.yaml",
+        default_package=PACKAGE,
+        resolve=False,
     )
     (metric,) = config.metrics
     assert metric.metric._target_ == "espnet3.components.metrics.versa.VersaMetric"
@@ -221,7 +229,10 @@ def test_libritts_metrics_config_binds_the_declared_metric_inputs():
     from espnet3.contract.metrics import check_metric_inputs
 
     config = load_and_merge_config(
-        RECIPE_CONF / "metrics.yaml", "metrics.yaml", default_package=PACKAGE
+        RECIPE_CONF / "metrics.yaml",
+        "metrics.yaml",
+        default_package=PACKAGE,
+        resolve=False,
     )
     (entry,) = config.metrics
     metric = instantiate(entry.metric)
@@ -241,7 +252,9 @@ def test_libritts_publication_config_ships_no_recipe_code():
         RECIPE_CONF / "publication.yaml",
         "publication.yaml",
         default_package=PACKAGE,
+        resolve=False,
     )
+    config.exp_dir = "./data/exp/dac"
     assert config.pack_model.files.model_file.endswith("/last.ckpt")
     assert list(config.pack_model.include) == []
 

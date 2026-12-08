@@ -30,4 +30,3 @@ upload_model:
   update: false
   delete_patterns:
     - '*'
-stats_dir: ${recipe_dir}/exp/stats

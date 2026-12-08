@@ -17,13 +17,17 @@ def _load(name, role):
     return OmegaConf.to_container(config)
 
 
-def test_the_released_training_config_changes_only_the_exp_tag():
-    """training_whisper_sot.yaml is training.yaml with its own exp_tag."""
+def test_the_released_training_config_changes_only_the_experiment_paths():
+    """The released checkpoint retains its documented extraction directory."""
     released = _load("training_whisper_sot.yaml", "training")
     default = _load("training.yaml", "training")
 
     assert released.pop("exp_tag") == "whisper_small_sot"
     default.pop("exp_tag")
+    assert released.pop("exp_dir") == "${recipe_dir}/exp/${exp_tag}"
+    assert default.pop("exp_dir") == "${data_dir}/exp/${exp_tag}"
+    assert released.pop("stats_dir") == "${recipe_dir}/exp/stats/${exp_tag}"
+    assert default.pop("stats_dir") == "${exp_dir}/stats"
     assert released == default
 
 
@@ -45,19 +49,19 @@ def test_the_released_inference_config_decodes_config_yaml_and_model_pth():
     assert released == default
 
 
-def test_the_released_publication_config_adds_only_a_description():
-    """publication_whisper_sot.yaml is publication.yaml with a model description.
-
-    The exp_tag of a publication config comes from the name of the file, and
-    run.py replaces it with the exp_tag of the training config.
-    """
+def test_the_released_publication_config_has_its_own_metadata_and_description():
+    """The model card and metadata directory identify this publication."""
     released = _load("publication_whisper_sot.yaml", "publication")
     default = _load("publication.yaml", "publication")
 
     context = released["pack_model"].pop("readme_context")
     assert "was not used to train this checkpoint" in context["description"]
-    released.pop("exp_tag")
-    default.pop("exp_tag")
+    assert released["pack_model"].pop("meta_dir") == (
+        "${exp_dir}/.publication/publication_whisper_sot"
+    )
+    assert (
+        default["pack_model"].pop("meta_dir") == "${exp_dir}/.publication/publication"
+    )
     assert released == default
 
 
