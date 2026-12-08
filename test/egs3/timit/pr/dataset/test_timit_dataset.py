@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from egs3.timit.pr.dataset import builder as builder_module
 from egs3.timit.pr.dataset.builder import TimitBuilder, convert_phones_to_ipa
 from egs3.timit.pr.dataset.dataset import TimitDataset
 from espnet3.contract import Field
@@ -60,6 +61,8 @@ def test_builder_is_source_prepared_false_without_timit(tmp_path, monkeypatch):
 def test_builder_build_writes_sorted_manifest(tmp_path, timit_source, monkeypatch):
     monkeypatch.setenv("TIMIT", str(timit_source))
     monkeypatch.setenv("TIMIT_OUTPUT", str(tmp_path / "data"))
+    # The real corpus has exactly 6300 utterances; this fixture writes 2.
+    monkeypatch.setattr(builder_module, "_EXPECTED_UTTERANCE_COUNT", 2)
     builder = TimitBuilder()
 
     assert builder.is_source_prepared(recipe_dir=tmp_path)
@@ -76,6 +79,39 @@ def test_builder_build_writes_sorted_manifest(tmp_path, timit_source, monkeypatc
     assert lines[0].endswith("\tʃi")
 
 
+def test_builder_build_rejects_a_partial_source(tmp_path, timit_source, monkeypatch):
+    """build() refuses a source tree with fewer utterances than documented.
+
+    Otherwise a missing speaker or split silently writes a short manifest
+    instead of surfacing the incomplete corpus.
+    """
+    monkeypatch.setenv("TIMIT", str(timit_source))
+    monkeypatch.setenv("TIMIT_OUTPUT", str(tmp_path / "data"))
+    monkeypatch.setattr(builder_module, "_EXPECTED_UTTERANCE_COUNT", 3)
+
+    with pytest.raises(RuntimeError, match="2 utterance"):
+        TimitBuilder().build(recipe_dir=tmp_path)
+    assert not (tmp_path / "data" / "manifest" / "test.tsv").exists()
+
+
+def test_builder_is_built_rejects_a_stale_partial_manifest(
+    tmp_path, timit_source, monkeypatch
+):
+    """is_built() refuses an existing manifest with the wrong utterance count.
+
+    A manifest left behind by an interrupted or since-shrunk build would
+    otherwise be accepted as already built.
+    """
+    monkeypatch.setenv("TIMIT", str(timit_source))
+    monkeypatch.setenv("TIMIT_OUTPUT", str(tmp_path / "data"))
+    monkeypatch.setattr(builder_module, "_EXPECTED_UTTERANCE_COUNT", 2)
+    TimitBuilder().build(recipe_dir=tmp_path)
+    assert TimitBuilder().is_built(recipe_dir=tmp_path)
+
+    monkeypatch.setattr(builder_module, "_EXPECTED_UTTERANCE_COUNT", 3)
+    assert not TimitBuilder().is_built(recipe_dir=tmp_path)
+
+
 def test_dataset_declares_contract_fields():
     assert TimitDataset.fields == (Field("speech", "audio"), Field("text", "text"))
 
@@ -89,6 +125,7 @@ def test_dataset_raises_when_manifest_not_built(tmp_path, monkeypatch):
 def test_dataset_getitem_returns_declared_fields(tmp_path, timit_source, monkeypatch):
     monkeypatch.setenv("TIMIT", str(timit_source))
     monkeypatch.setenv("TIMIT_OUTPUT", str(tmp_path / "data"))
+    monkeypatch.setattr(builder_module, "_EXPECTED_UTTERANCE_COUNT", 2)
     TimitBuilder().build(recipe_dir=tmp_path)
 
     dataset = TimitDataset(recipe_dir=tmp_path)

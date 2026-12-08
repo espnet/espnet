@@ -13,3 +13,6 @@ dataset:
 # recipe-specific.
 model:
   model_id: changelinglab/PhoneticXeus
+  # Pinned so a later update to the Hub repo cannot silently change the
+  # vocabulary or weights the published PER/PFER were measured against.
+  revision: ed64f14aeb0e903a80a825cf67a079aa8f93d3ac

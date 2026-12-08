@@ -8,16 +8,16 @@ from typing import Dict, List
 
 import numpy as np
 import torch
-from huggingface_hub import hf_hub_download
-
 from espnet2.asr.ctc import CTC
 from espnet2.asr.encoder.e_branchformer_encoder import EBranchformerEncoder
 from espnet2.asr.frontend.cnn import CNNFrontend
 from espnet2.asr.preencoder.linear import LinearProjection
 from espnet2.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
+from espnet2.torch_utils.safe_torch_load import safe_torch_load
+from huggingface_hub import hf_hub_download
 
 
-def _load_vocab(model_id: str) -> List[str]:
+def _load_vocab(model_id: str, revision: str | None = None) -> List[str]:
     """Fetch the IPA token list that belongs to a checkpoint.
 
     Taken from the same repository as the weights, so the vocabulary can never
@@ -25,11 +25,14 @@ def _load_vocab(model_id: str) -> List[str]:
 
     Args:
         model_id: Hugging Face repository holding ``ipa_vocab.json``.
+        revision: Git revision to pin the download to, so a later update to
+            ``model_id`` cannot change the vocabulary a published score was
+            measured against.
 
     Returns:
         Tokens ordered by id, so index ``i`` is the label of CTC output ``i``.
     """
-    path = hf_hub_download(model_id, "ipa_vocab.json")
+    path = hf_hub_download(model_id, "ipa_vocab.json", revision=revision)
     token_to_id = json.loads(Path(path).read_text(encoding="utf-8"))
     tokens = [""] * len(token_to_id)
     for token, index in token_to_id.items():
@@ -53,6 +56,9 @@ class PhoneticXeus(torch.nn.Module):
         interctc_use_conditioning: Whether intermediate CTC conditions the encoder.
         ctc_conf: CTC configuration.
         device: Torch device string, injected by the inference provider.
+        revision: Git revision to pin both downloads to, so a later update to
+            ``model_id`` cannot change the vocabulary or weights a published
+            score was measured against.
 
     Raises:
         RuntimeError: If the checkpoint does not fit the rebuilt architecture,
@@ -71,6 +77,7 @@ class PhoneticXeus(torch.nn.Module):
         interctc_use_conditioning: bool,
         ctc_conf: dict,
         device: str,
+        revision: str | None = None,
     ) -> None:
         """Load the published vocabulary and weights and build the model.
 
@@ -84,9 +91,10 @@ class PhoneticXeus(torch.nn.Module):
             interctc_use_conditioning: Whether intermediate CTC conditions the encoder.
             ctc_conf: CTC configuration.
             device: Torch device string, injected by the inference provider.
+            revision: Git revision to pin both downloads to.
         """
         super().__init__()
-        self.token_list = _load_vocab(model_id)
+        self.token_list = _load_vocab(model_id, revision=revision)
         self.blank_id = self.token_list.index("<blank>")
 
         self.frontend = CNNFrontend(**frontend_conf)
@@ -111,24 +119,27 @@ class PhoneticXeus(torch.nn.Module):
             len(self.token_list), encoder_conf["output_size"]
         )
 
-        self._load_weights(model_id)
+        self._load_weights(model_id, revision=revision)
 
         self.device = torch.device(device)
         self.to(self.device).eval()
 
-    def _load_weights(self, model_id: str) -> None:
+    def _load_weights(self, model_id: str, revision: str | None = None) -> None:
         """Load the published weights and refuse a partial match.
 
         Args:
             model_id: Hugging Face repository id.
+            revision: Git revision to pin the download to.
 
         Raises:
             RuntimeError: If any parameter is missing or unexpected. The
                 upstream loader tolerates both, which is how a silently
                 half-loaded model goes unnoticed.
         """
-        checkpoint = hf_hub_download(model_id, "phoneticxeus_state_dict.pt")
-        state_dict = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        checkpoint = hf_hub_download(
+            model_id, "phoneticxeus_state_dict.pt", revision=revision
+        )
+        state_dict = safe_torch_load(checkpoint, map_location="cpu")
         if "state_dict" in state_dict:
             state_dict = {
                 key.replace("net.", ""): value

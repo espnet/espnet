@@ -23,6 +23,29 @@ def _load_builder_config() -> dict:
 _CFG = _load_builder_config()
 _DROP_PHONES = {str(phone) for phone in _CFG["drop_phones"]}
 _PHONE_TO_IPA = {str(k): str(v) for k, v in _CFG["phone_to_ipa"].items()}
+# TIMIT's TRAIN and TEST trees hold exactly this many utterances; see the
+# phone_to_ipa comment in dataset/config.yaml for where this was verified.
+_EXPECTED_UTTERANCE_COUNT = 6300
+
+
+def _validate_utt_ids(utt_ids: list[str], where: Path) -> None:
+    """Raise unless ``utt_ids`` is exactly the documented, duplicate-free set.
+
+    A source tree missing files, or a stale manifest from a partial build,
+    would otherwise pass as "built" with the wrong utterance count.
+
+    Raises:
+        RuntimeError: If the count or the uniqueness check fails.
+    """
+    if len(set(utt_ids)) != len(utt_ids):
+        seen: set[str] = set()
+        duplicates = sorted({u for u in utt_ids if u in seen or seen.add(u)})
+        raise RuntimeError(f"{where} has duplicate utt_id(s): {duplicates[:5]}.")
+    if len(utt_ids) != _EXPECTED_UTTERANCE_COUNT:
+        raise RuntimeError(
+            f"{where} has {len(utt_ids)} utterance(s), expected exactly "
+            f"{_EXPECTED_UTTERANCE_COUNT}."
+        )
 
 
 def _iter_source_candidates(
@@ -200,9 +223,26 @@ class TimitBuilder(DatasetBuilder):
         recipe_dir: str | Path,
         **kwargs,
     ) -> bool:
-        """Check whether the manifest already exists."""
-        data_root = resolve_data_root(Path(recipe_dir).resolve())
-        return (data_root / _CFG["manifest_path"]).is_file()
+        """Check whether the manifest exists and holds every TIMIT utterance.
+
+        A manifest left behind by an interrupted or stale build would
+        otherwise be accepted and silently train or score on a subset.
+        """
+        manifest = resolve_data_root(Path(recipe_dir).resolve()) / _CFG[
+            "manifest_path"
+        ]
+        if not manifest.is_file():
+            return False
+        utt_ids = [
+            line.split("\t", 1)[0]
+            for line in manifest.read_text(encoding="utf-8").splitlines()
+            if line
+        ]
+        try:
+            _validate_utt_ids(utt_ids, manifest)
+        except RuntimeError:
+            return False
+        return True
 
     def build(
         self,
@@ -222,8 +262,9 @@ class TimitBuilder(DatasetBuilder):
 
         Raises:
             FileNotFoundError: If the TIMIT source tree cannot be resolved.
-            RuntimeError: If a ``.PHN`` file has no matching ``.WAV``, or if no
-                utterance is found at all.
+            RuntimeError: If a ``.PHN`` file has no matching ``.WAV``, if no
+                utterance is found at all, or if the count found is not
+                exactly 6,300 unique utterances.
             KeyError: If a phone is outside the documented TIMIT set.
 
         Notes:
@@ -256,6 +297,7 @@ class TimitBuilder(DatasetBuilder):
             raise RuntimeError(f"No .PHN file found under {source_root}.")
 
         manifest = data_root / _CFG["manifest_path"]
+        _validate_utt_ids([utt_id for utt_id, _, _ in entries], source_root)
         manifest.parent.mkdir(parents=True, exist_ok=True)
         # Write to a part file and rename, so an interrupted build cannot leave
         # a truncated manifest that `is_built` would accept.
