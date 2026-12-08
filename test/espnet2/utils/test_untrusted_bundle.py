@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from espnet2.utils.untrusted_bundle import (
+    REFUSED_COMPONENTS,
     UntrustedBundleError,
     check_bundle_config,
     check_bundle_file,
@@ -66,3 +67,85 @@ def test_check_bundle_file_returns_the_blob_a_snapshot_file_links_to(tmp_path):
 def test_refused_components_terminates_on_a_self_referencing_config():
     config = yaml.safe_load("a: &a\n  frontend: s3prl\n  self: *a\nb: &b [*b]\n")
     assert refused_components(config) == ["s3prl"]
+
+
+# Tasks whose registries the allowed ESPnet2 inference backends build from
+# (espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS), plus SSLTask,
+# which the espnet_ssl frontend builds from.
+TASKS_OF_ALLOWED_BACKENDS = (
+    "espnet2.tasks.asr.ASRTask",
+    "espnet2.tasks.asr_transducer.ASRTransducerTask",
+    "espnet2.tasks.s2t.S2TTask",
+    "espnet2.tasks.s2t_ctc.S2TTask",
+    "espnet2.tasks.cls.CLSTask",
+    "espnet2.tasks.gan_codec.GANCodecTask",
+    "espnet2.tasks.lm.LMTask",
+    "espnet2.tasks.enh_s2t.EnhS2TTask",
+    "espnet2.tasks.ssl.SSLTask",
+)
+
+
+def _s3prl_names_not_refused(tasks):
+    """Return registry names that build S3prlFrontend but are not refused."""
+    from espnet2.asr.frontend.s3prl import S3prlFrontend
+
+    missed = []
+    for task in tasks:
+        for choices in task.class_choices_list:
+            for name, cls in choices.classes.items():
+                if (
+                    isinstance(cls, type)
+                    and issubclass(cls, S3prlFrontend)
+                    and name.lower() not in REFUSED_COMPONENTS
+                ):
+                    missed.append(f"{task.__module__}.{choices.name}: {name}")
+    return missed
+
+
+def _tasks():
+    from hydra.utils import get_class
+
+    return [get_class(path) for path in TASKS_OF_ALLOWED_BACKENDS]
+
+
+def test_every_registry_name_for_s3prl_is_refused():
+    """A new registry name for S3prlFrontend must be added to the refusal."""
+    from espnet2.asr.frontend.s3prl import S3prlFrontend
+
+    tasks = _tasks()
+    # The check is not vacuous: the ASR registry does build S3PRL.
+    assert any(
+        cls is S3prlFrontend
+        for task in tasks
+        for choices in task.class_choices_list
+        for cls in choices.classes.values()
+    )
+    assert _s3prl_names_not_refused(tasks) == []
+
+
+def test_an_s3prl_alias_in_a_registry_is_reported(monkeypatch):
+    from espnet2.asr.frontend.s3prl import S3prlFrontend
+    from espnet2.tasks.asr import ASRTask, frontend_choices
+
+    monkeypatch.setitem(frontend_choices.classes, "wavlm", S3prlFrontend)
+    assert _s3prl_names_not_refused([ASRTask]) == ["espnet2.tasks.asr.frontend: wavlm"]
+
+
+def test_fused_frontend_builds_s3prl_only_under_the_refused_name():
+    """FusedFrontends picks a frontend by comparing frontend_type to literals."""
+    import ast
+    import inspect
+
+    from espnet2.asr.frontend import fused
+
+    literals = {
+        node.comparators[0].value
+        for node in ast.walk(ast.parse(inspect.getsource(fused)))
+        if isinstance(node, ast.Compare)
+        and isinstance(node.left, ast.Name)
+        and node.left.id == "frontend_type"
+        and isinstance(node.comparators[0], ast.Constant)
+    }
+    # Any other name added here must be checked and, if it builds S3PRL,
+    # added to REFUSED_COMPONENTS.
+    assert literals == {"default", "s3prl"}
