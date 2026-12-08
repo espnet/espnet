@@ -11,18 +11,22 @@ import torch
 import torchaudio
 
 from egs3.mini_an4.esp2_asr.dataset.dataset import ManifestEntry, MiniAn4Dataset
+from egs3.mini_an4.f5tts.dataset.builder import _CFG, MiniAn4Builder
 from espnet3.contract import Field
 
 
 class MiniAn4F5TTSDataset(MiniAn4Dataset):
     """Mini AN4 items for F5-TTS training and prompted inference.
 
-    The manifests are the ASR recipe's, built by ``MiniAn4Builder`` under this
-    recipe's directory. A training item is the waveform, resampled to ``fs``,
-    and its transcript. In ``inference`` mode an item is a text to synthesize
-    and the voice prompt F5-TTS continues from: the next utterance of the same
-    split (the last one wraps around to the first), so no item is its own
-    prompt. ``ref_wav_path`` is the prompt's file, which the ``measure`` stage
+    The manifests are this recipe's own, built by this package's
+    ``MiniAn4Builder`` under this recipe's own ``data_path`` (see
+    ``_builder_cls``/``_data_path`` on the parent class) - not the ASR
+    recipe's, even though both happen to default to ``data_path: data``. A
+    training item is the waveform, resampled to ``fs``, and its transcript.
+    In ``inference`` mode an item is a text to synthesize and the voice
+    prompt F5-TTS continues from: the next utterance of the same split (the
+    last one wraps around to the first), so no item is its own prompt.
+    ``ref_wav_path`` is the prompt's file, which the ``measure`` stage
     reads as ``dataset:ref_wav_path``.
 
     Example:
@@ -35,6 +39,14 @@ class MiniAn4F5TTSDataset(MiniAn4Dataset):
             >>> sorted(test[0])
             ['ref_wav_path', 'reference_speech', 'reference_text', 'text', 'utt_id']
     """
+
+    @classmethod
+    def _builder_cls(cls) -> type:
+        return MiniAn4Builder
+
+    @classmethod
+    def _data_path(cls) -> str:
+        return _CFG["data_path"]
 
     def __init__(
         self,

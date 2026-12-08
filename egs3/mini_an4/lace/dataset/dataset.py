@@ -9,19 +9,23 @@ import numpy as np
 import soundfile as sf
 
 from egs3.mini_an4.esp2_asr.dataset.dataset import MiniAn4Dataset
+from egs3.mini_an4.lace.dataset.builder import _CFG, MiniAn4Builder
 from espnet3.contract import Field
 
 
 class MiniAn4LACEDataset(MiniAn4Dataset):
     """Mini AN4 items with the waveform under ``audio`` and no transcript.
 
-    The manifests are the ASR recipe's, built by ``MiniAn4Builder`` under this
-    recipe's directory. In ``inference`` mode each item also carries
-    ``utt_id``, which heads every inference output, and ``wav_path``, the file
-    the ``measure`` stage scores against (bound as ``dataset:wav_path`` in
-    ``conf/metrics.yaml``). An inference item holds ``audio`` as
-    ``(sample_rate, waveform)``, with the rate of its file, so the audio
-    contract resamples a file whose rate differs from the model's.
+    The manifests are this recipe's own, built by this package's
+    ``MiniAn4Builder`` under this recipe's own ``data_path`` (see
+    ``_builder_cls``/``_data_path`` on the parent class) - not the ASR
+    recipe's, even though both happen to default to ``data_path: data``. In
+    ``inference`` mode each item also carries ``utt_id``, which heads every
+    inference output, and ``wav_path``, the file the ``measure`` stage scores
+    against (bound as ``dataset:wav_path`` in ``conf/metrics.yaml``). An
+    inference item holds ``audio`` as ``(sample_rate, waveform)``, with the
+    rate of its file, so the audio contract resamples a file whose rate
+    differs from the model's.
 
     Example:
         .. code-block:: python
@@ -39,6 +43,14 @@ class MiniAn4LACEDataset(MiniAn4Dataset):
         Field("utt_id", "text", optional=True),
         Field("wav_path", "text", optional=True),
     )
+
+    @classmethod
+    def _builder_cls(cls) -> type:
+        return MiniAn4Builder
+
+    @classmethod
+    def _data_path(cls) -> str:
+        return _CFG["data_path"]
 
     def __init__(
         self,

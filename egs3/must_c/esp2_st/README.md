@@ -88,8 +88,9 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 ```python
 from egs3.must_c.esp2_st.dataset import Dataset, DatasetBuilder
 
-# The Dataset reads the HF cache and nothing else; it builds the cache on
-# first use if it is missing. `--stages create_dataset` does the same thing.
+# The Dataset only reads the HF cache; it raises if the cache is missing,
+# directing you to build it first, as below (`--stages create_dataset` does
+# the same build).
 cache = {"enabled": True, "backend": "hf", "cache_dir": "data/hf/en_de"}
 
 builder = DatasetBuilder()
