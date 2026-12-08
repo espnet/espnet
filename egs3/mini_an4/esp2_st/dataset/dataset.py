@@ -72,12 +72,12 @@ class MiniAn4STDataset(BaseDataset):
     Args:
         split: One of ``train``, ``valid``, ``test``.
         recipe_dir: Recipe root; inferred from this file when omitted.
-        return_utt_id: Add ``utt_id`` to each sample. Inference needs it;
+        inference: Add ``utt_id`` to each sample. Inference needs it;
             training cannot take it, because ``CommonCollateFn`` stacks every
             value and a str has no dtype.
 
     Examples:
-        >>> sample = MiniAn4STDataset(split="test", return_utt_id=True)[0]
+        >>> sample = MiniAn4STDataset(split="test", inference=True)[0]
         >>> sorted(sample)
         ['speech', 'src_text', 'text', 'utt_id']
     """
@@ -86,14 +86,14 @@ class MiniAn4STDataset(BaseDataset):
         self,
         split: str,
         recipe_dir: str | Path | None = None,
-        return_utt_id: bool = False,
+        inference: bool = False,
     ) -> None:
         """Load the split's examples from the recipe's data directory."""
         self.split = split
-        self.return_utt_id = bool(return_utt_id)
-        # Declared per instance, not on the class: `return_utt_id` changes
+        self.inference = bool(inference)
+        # Declared per instance, not on the class: `inference` changes
         # the item's keys.
-        self.fields = _FIELDS + ((Field("utt_id", "text"),) if return_utt_id else ())
+        self.fields = _FIELDS + ((Field("utt_id", "text"),) if inference else ())
         recipe_root = (
             Path(recipe_dir).resolve()
             if recipe_dir is not None
@@ -101,15 +101,18 @@ class MiniAn4STDataset(BaseDataset):
         )
         self.dataset_dir = recipe_root / _BUILDER_CFG["data_path"]
 
-        builder = MiniAn4STBuilder()
-        if not builder.is_source_prepared(recipe_dir=recipe_root):
-            builder.prepare_source(recipe_dir=recipe_root)
-        if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
-
         if split not in _SPLIT_MANIFEST_PATHS:
             known = ", ".join(sorted(_SPLIT_MANIFEST_PATHS))
             raise ValueError(f"Unknown split '{split}'. Expected one of: {known}")
+
+        # The create_dataset stage (BaseSystem.create_dataset) prepares the
+        # source and builds the manifests; building it here instead would let
+        # concurrent DataLoader workers race to build it at once.
+        if not MiniAn4STBuilder().is_built(recipe_dir=recipe_root):
+            raise RuntimeError(
+                "mini_an4 dataset is not built yet. Run --stages create_dataset "
+                "first."
+            )
 
         manifest_path = self.dataset_dir / _SPLIT_MANIFEST_PATHS[split]
         if not manifest_path.is_file():
@@ -129,7 +132,7 @@ class MiniAn4STDataset(BaseDataset):
             "text": translate(entry.text),
             "src_text": entry.text,
         }
-        if self.return_utt_id:
+        if self.inference:
             sample["utt_id"] = entry.utt_id
         return sample
 
