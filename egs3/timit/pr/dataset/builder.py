@@ -228,9 +228,7 @@ class TimitBuilder(DatasetBuilder):
         A manifest left behind by an interrupted or stale build would
         otherwise be accepted and silently train or score on a subset.
         """
-        manifest = resolve_data_root(Path(recipe_dir).resolve()) / _CFG[
-            "manifest_path"
-        ]
+        manifest = resolve_data_root(Path(recipe_dir).resolve()) / _CFG["manifest_path"]
         if not manifest.is_file():
             return False
         utt_ids = [
