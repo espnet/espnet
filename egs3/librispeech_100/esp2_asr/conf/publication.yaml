@@ -6,3 +6,4 @@ pack_model:
     - ${data_dir}/**/bpe.model
     - ${data_dir}/**/bpe.vocab
     - ${data_dir}/**/tokens.txt
+    - ${stats_dir}/train/feats_stats.npz

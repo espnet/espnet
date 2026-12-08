@@ -5,6 +5,8 @@ import pytest
 from omegaconf import OmegaConf
 
 from espnet3.contract.stages import StageSpec
+from espnet3.systems.esp2_asr.system import ASRSystem
+from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.run_utils import ConfigError
 from espnet3.utils.stage_configs import resolve_stage_configs, snapshot_config
 
@@ -429,6 +431,63 @@ def test_reused_stats_dir_does_not_leak_previous_training_variant(tmp_path):
     assert resolved["train"].exp_dir == str(tmp_path / "exp" / "training_b")
     assert resolved["train"].training_b_only == "fresh"
     assert "training_a_only" not in resolved["train"]
+
+
+def test_asr_training_variants_share_stats_and_publish_the_selected_file(tmp_path):
+    recipe = Path(__file__).resolve().parents[3] / "egs3/librispeech_100/esp2_asr"
+    package = "egs3.TEMPLATE.esp2_asr"
+    training = load_and_merge_config(
+        recipe / "conf/tuning/training_e_branchformer.yaml",
+        "training.yaml",
+        package,
+        resolve=False,
+    )
+    publication = load_and_merge_config(
+        recipe / "conf/publication.yaml", "publication.yaml", package, resolve=False
+    )
+    training.exp_tag = "training_a"
+    data_dir = tmp_path / "data_v1"
+    stats_dir = data_dir / "exp" / "stats"
+    directories = {"data_dir": str(data_dir)}
+    first, keys, _ = resolve_stage_configs(
+        ASRSystem, ["collect_stats", "train"], {"training": training}, directories
+    )
+    assert Path(first["collect_stats"].stats_dir) == stats_dir
+    snapshot_config(
+        stats_dir,
+        "collect_stats",
+        first["collect_stats"],
+        own_keys=keys["collect_stats"],
+    )
+    (stats_dir / "collect_stats.done").touch()
+
+    training.exp_tag = "training_b"
+    training.model.encoder_conf.num_blocks = 6
+    second, _, _ = resolve_stage_configs(
+        ASRSystem,
+        ["train", "pack_model"],
+        {"training": training, "publication": publication},
+        directories,
+    )
+    train = second["train"]
+    stats_file = stats_dir / "train/feats_stats.npz"
+    assert Path(train.exp_dir).name == "training_b"
+    assert Path(first["train"].exp_dir).name == "training_a"
+    assert train.model.encoder_conf.num_blocks == 6
+    assert Path(train.model.normalize_conf.stats_file) == stats_file
+    assert str(stats_file) in second["pack_model"].pack_model.include
+
+    alternate = stats_dir.with_name("stats_other_frontend")
+    isolated, _, _ = resolve_stage_configs(
+        ASRSystem,
+        ["collect_stats", "train"],
+        {"training": training},
+        {**directories, "stats_dir": str(alternate)},
+    )
+    assert Path(isolated["collect_stats"].stats_dir) == alternate
+    assert Path(isolated["train"].model.normalize_conf.stats_file) == (
+        alternate / "train/feats_stats.npz"
+    )
 
 
 def test_child_null_does_not_erase_inherited_parent_value(tmp_path):

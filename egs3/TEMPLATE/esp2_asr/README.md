@@ -49,6 +49,8 @@ stage instance stores its resolved config in its own output directory:
 data/data_v1/
   create_dataset.yaml
   exp/
+    stats/
+      collect_stats.yaml
     training_a/
       train.yaml
       inference_beam10/
@@ -71,13 +73,21 @@ A data variation is selected by its `data_dir`. Training variants become
 children of that data node because the TEMPLATE defines
 `exp_dir: ${data_dir}/exp/${exp_tag}`.
 
+The default `stats_dir` is `${data_dir}/exp/stats`, shared by training runs
+with the same frontend and preprocessing. Run `collect_stats` once
+for those runs. Use a separate `stats_dir` in the training config
+when the frontend or other settings that affect statistics or shapes
+change, such as the tokenizer or the data subset. To choose a named stats
+directory from the CLI, pass the same `--stats-dir data/data_v1/exp/stats_b`
+to both `collect_stats` and `train`.
+
 ```bash
 # Materialize/select data variation 1.
 python run.py --stages create_dataset \
   --data-dir data/data_v1 \
   --training_config conf/training_a.yaml
 
-# Two independent training children of the same data node.
+# Collect statistics once for both training runs.
 python run.py --stages collect_stats \
   --data-dir data/data_v1 \
   --training_config conf/training_a.yaml
@@ -85,10 +95,6 @@ python run.py --stages collect_stats \
 python run.py --stages train \
   --data-dir data/data_v1 \
   --training_config conf/training_a.yaml
-
-python run.py --stages collect_stats \
-  --data-dir data/data_v1 \
-  --training_config conf/training_b.yaml
 
 python run.py --stages train \
   --data-dir data/data_v1 \

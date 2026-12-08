@@ -105,14 +105,10 @@ python run.py --stages infer measure --training_config $train_config \
     --inference_config $inference_config --metrics_config conf/metrics.yaml
 ```
 
-Run `collect_stats` and `train` as separate commands: `collect_stats` removes
-`model.normalize` from the training config it was given, so a `train` stage
-in the same command builds the model without global mean/variance
-normalization.
-
-Both models use the same data, BPE-5000 tokenizer and frontend, so `data/`
-and `exp/stats` are shared: once one model has run `collect_stats`, the other
-can start from `train`.
+Both models use the same data, BPE-5000 tokenizer and frontend, so they share
+`data/exp/stats/`. Run `collect_stats` once, then run `train` for each model.
+For a different feature or preprocessing setup, set a separate `stats_dir`
+in the training config.
 
 To read the data from the omniio dump, use the omniio configs listed under
 Results and, optionally, set where the dump lives first:
@@ -196,7 +192,7 @@ These are deliberate; each is marked `[DEVIATION]` in the training config.
 
 - **Frontend window shared with the E-Branchformer config.** `frontend_conf`
   uses `n_fft` 512 / `win_length` 400 / `hop_length` 160 instead of the
-  espnet2 default (`win_length` 512, `hop_length` 128), so `exp/stats` is
+  espnet2 default (`win_length` 512, `hop_length` 128), so `data/exp/stats` is
   shared with `training_e_branchformer.yaml`.
 - **`batch_bins` is not egs2's `2000000`.** egs2 bins on raw samples with
   `accum_grad: 16`; ESPnet3 bins on `feats_shape` (frames x 80), so this

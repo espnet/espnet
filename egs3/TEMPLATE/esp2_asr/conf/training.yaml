@@ -32,7 +32,8 @@ recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
 exp_dir: ${data_dir}/exp/${exp_tag}
-stats_dir: ${exp_dir}/stats
+# Reuse these statistics across training tags with the same feature setup.
+stats_dir: ${data_dir}/exp/stats
 
 # Directory where this recipe stores prepared manifests and any recipe-local
 # dataset artifacts.
