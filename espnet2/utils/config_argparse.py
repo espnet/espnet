@@ -29,8 +29,12 @@ class ArgumentParser(argparse.ArgumentParser):
         probe_namespace = None
         if namespace is not None:
             probe_namespace = argparse.Namespace()
-            if hasattr(namespace, "config"):
-                probe_namespace.config = namespace.config
+            for action in self._actions:
+                if action.dest != argparse.SUPPRESS and hasattr(namespace, action.dest):
+                    value = getattr(namespace, action.dest)
+                    if isinstance(value, (list, dict, set)):
+                        value = value.copy()
+                    setattr(probe_namespace, action.dest, value)
         _args, _unknown = super().parse_known_args(args, probe_namespace)
         if _args.config is None:
             if namespace is None:
@@ -61,6 +65,7 @@ class ArgumentParser(argparse.ArgumentParser):
             self.set_defaults(**d)
             return super().parse_known_args(args, namespace)
         finally:
-            self._defaults = orig_defaults
+            self._defaults.clear()
+            self._defaults.update(orig_defaults)
             for action, default in orig_action_defaults:
                 action.default = default

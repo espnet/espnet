@@ -156,3 +156,40 @@ def test_config_argparse_defaults_to_sys_argv(tmpdir, parser, monkeypatch):
     args = parser.parse_args()
     assert args.foo == "2"
     assert args.bar == "4"
+
+
+def test_config_argparse_preserves_argument_group_defaults(tmpdir):
+    p = config_argparse.ArgumentParser("test")
+    group = p.add_argument_group("grp")
+
+    config = tmpdir / "empty.yaml"
+    with config.open("w") as f:
+        yaml.safe_dump({}, f)
+
+    p.parse_args(["--config", str(config)])
+    group.set_defaults(marker="ok")
+    assert p.parse_args([]).marker == "ok"
+
+
+def test_config_argparse_probe_preserves_existing_namespace_attrs(tmpdir):
+    p = config_argparse.ArgumentParser("test")
+    p.add_argument("--num", type=int, default="bad")
+    p.add_argument("--item", action="append")
+
+    ns = argparse.Namespace(num=42, item=["init"])
+    args, _ = p.parse_known_args(["--item", "cli"], namespace=ns)
+    assert args is ns
+    assert args.num == 42
+    assert args.item == ["init", "cli"]
+
+    config = tmpdir / "a.yaml"
+    with config.open("w") as f:
+        yaml.safe_dump({}, f)
+
+    ns_cfg = argparse.Namespace(num=42, item=["init"])
+    args_cfg, _ = p.parse_known_args(
+        ["--config", str(config), "--item", "cli"], namespace=ns_cfg
+    )
+    assert args_cfg is ns_cfg
+    assert args_cfg.num == 42
+    assert args_cfg.item == ["init", "cli"]
