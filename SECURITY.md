@@ -28,6 +28,7 @@ issue even if it is in the same function; please say so in the report.
 | [GHSA-jcfw-5whq-98j4](https://github.com/espnet/espnet/security/advisories/GHSA-jcfw-5whq-98j4) | Tar-slip path traversal in `espnet2.main_funcs.pack_funcs.unpack` (arbitrary file write when unpacking a model archive) | 202609.post1 |
 | [GHSA-64f6-3gqc-r926](https://github.com/espnet/espnet/security/advisories/GHSA-64f6-3gqc-r926) | Code execution via `torch.load(weights_only=False)` when loading pretrained models | 202609 |
 | [GHSA-rvjf-ppg9-9rwg](https://github.com/espnet/espnet/security/advisories/GHSA-rvjf-ppg9-9rwg) | Code execution via unsafe `yaml.Loader` in the ParallelWaveGAN vocoder config loader | 202609.post2 |
+| [GHSA-rhch-h54f-88x9](https://github.com/espnet/espnet/security/advisories/GHSA-rhch-h54f-88x9) | Code execution via Hydra `_target_` instantiation when loading an ESPnet3 model bundle without `trust_user_code=True` | 202612.post1 |
 
 ## Loading untrusted models
 

@@ -1328,6 +1328,27 @@ def test_from_packed_accepts_hugging_face_snapshot_links(
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
+def test_from_packed_accepts_links_into_the_shared_blob_store(
+    tmp_path, espnet2_build_reached
+):
+    """huggingface_hub 2 keeps a large blob in ``hub/blobs/<xx>/<sha>``."""
+    hub = tmp_path / "hub"
+    repo = hub / "models--org--name"
+    _write_train_config(hub / "blobs" / "73" / "7358a2")
+    (repo / "blobs").mkdir(parents=True)
+    (repo / "blobs" / "abc").symlink_to(Path("..", "..", "blobs", "73", "7358a2"))
+    bundle_root = _espnet2_bundle(
+        repo / "snapshots" / "rev", asr_train_config="exp/config.yaml"
+    )
+    (bundle_root / "exp").mkdir()
+    (bundle_root / "exp" / "config.yaml").symlink_to(
+        Path("..", "..", "..", "blobs", "abc")
+    )
+
+    with pytest.raises(InstantiationException, match="frontend=default"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
 def test_from_packed_refuses_file_links_outside_a_blob_store(
     tmp_path, espnet2_build_reached
 ):
