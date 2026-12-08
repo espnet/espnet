@@ -49,7 +49,9 @@ ESPnet3 model bundles (`InferenceModel.from_pretrained` and `from_packed`)
 are loaded with `trust_user_code=False` by default. Such a bundle may build
 only the classes in `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`:
 the ESPnet2 inference backends, which load a model the same way as an ESPnet2
-model-zoo model, and the shared provider and runners. A listed class that
+model-zoo model, and the shared provider and runners. The training configs
+and model files those backends read must lie in the bundle and may not select
+S3PRL (`espnet2.utils.untrusted_bundle`). A listed class that
 unpickles a file, or imports a name, taken from a bundle argument is a
 vulnerability. Behaviour that requires `trust_user_code=True`, including
 loading any ESPnet3 system backend, is not.

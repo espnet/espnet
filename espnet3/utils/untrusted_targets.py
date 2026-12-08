@@ -16,9 +16,10 @@ Without trust, a bundle may therefore build only the classes listed here:
 - the runners that format those backends' outputs. Runners are looked up as
   classes and never constructed with bundle arguments.
 
-The configs in the bundle, including the training configs those backends
-rebuild their models from, may not select a component in
-:data:`UNTRUSTED_REFUSED_COMPONENTS` (see :func:`check_bundle_configs`).
+The config may not pass positional arguments (``_args_``). While the model
+is built, :mod:`espnet2.utils.untrusted_bundle` checks the training configs
+and model files the backends actually read: they must lie in the bundle, and
+the training configs may not select S3PRL.
 
 ESPnet3 system backends (F5-TTS, LACE, SNOAR, the ESPnet3 speaker, language
 ID, ST and enhancement backends) rebuild their models from bundled configs
@@ -35,13 +36,12 @@ never instantiates a Hydra config it reads from the bundle.
 from __future__ import annotations
 
 import inspect
-import os
-from pathlib import Path
 from typing import Any, Mapping
 
-import yaml
 from hydra.utils import get_object
 from omegaconf import OmegaConf
+
+from espnet2.utils.untrusted_bundle import UntrustedBundleError
 
 UNTRUSTED_ALLOWED_TARGETS = frozenset(
     {
@@ -62,18 +62,12 @@ UNTRUSTED_ALLOWED_TARGETS = frozenset(
     }
 )
 
-#: Components an untrusted training config may not select. S3PRL upstreams
-#: such as WavLM ``eval`` strings from the checkpoint they load, and
-#: ``frontend_conf.path_or_url`` can point that load at a file in the bundle.
-#: ``weights_only=True`` does not stop this, because the strings are data.
-UNTRUSTED_REFUSED_COMPONENTS = frozenset({"s3prl"})
-
 #: Config keys that :class:`espnet3.publication.InferenceModel` never builds.
 #: They are removed from an untrusted config before it is checked and used.
 UNUSED_BY_INFERENCE_MODEL = ("dataset",)
 
 
-class UntrustedTargetError(ValueError):
+class UntrustedTargetError(UntrustedBundleError):
     """Raised when an untrusted bundle names a target outside the allowlist."""
 
 
@@ -97,6 +91,22 @@ def iter_target_strings(config: Any) -> list[str]:
         elif isinstance(value, (list, tuple)):
             stack.extend(value)
     return targets
+
+
+def _has_positional_args(config: Any) -> bool:
+    """Return whether any mapping in ``config`` has an ``_args_`` key."""
+    if OmegaConf.is_config(config):
+        config = OmegaConf.to_container(config, resolve=False)
+    stack = [config]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, Mapping):
+            if "_args_" in value:
+                return True
+            stack.extend(value.values())
+        elif isinstance(value, (list, tuple)):
+            stack.extend(value)
+    return False
 
 
 def disallowed_targets(config: Any) -> list[str]:
@@ -126,8 +136,8 @@ def check_targets(config: Any, source: str) -> None:
     """Refuse targets outside the allowlist; ``source`` names the config.
 
     Raises:
-        UntrustedTargetError: If ``config`` names a target outside
-            :data:`UNTRUSTED_ALLOWED_TARGETS`.
+        UntrustedTargetError: If ``config`` passes positional arguments or
+            names a target outside :data:`UNTRUSTED_ALLOWED_TARGETS`.
     """
     disallowed = disallowed_targets(config)
     if disallowed:
@@ -140,104 +150,9 @@ def check_targets(config: Any, source: str) -> None:
             "trust_user_code=True only if you trust the publisher of this "
             "bundle."
         )
-
-
-def _is_bundle_file_key(key: Any) -> bool:
-    """Return whether ``key`` names a training config or model file argument."""
-    return isinstance(key, str) and (
-        key in ("train_config", "model_file", "lm_file")
-        or key.endswith(("_train_config", "_model_file"))
-    )
-
-
-def _inside(path: Path, root: Path) -> bool:
-    """Return whether ``path`` lies under ``root`` after removing ``..`` parts.
-
-    Symlinks are not resolved: a bundle downloaded from the Hugging Face Hub
-    is a snapshot directory whose files are symlinks into the cache's blob
-    store, outside the snapshot.
-    """
-    path = Path(os.path.normpath(path))
-    root = Path(os.path.normpath(root))
-    return path == root or root in path.parents
-
-
-def refused_components(config: Any) -> list[str]:
-    """Return the values in ``config`` that name a refused component."""
-    found = set()
-    stack = [config]
-    while stack:
-        value = stack.pop()
-        if isinstance(value, Mapping):
-            stack.extend(value.values())
-        elif isinstance(value, (list, tuple)):
-            stack.extend(value)
-        elif isinstance(value, str) and value.lower() in UNTRUSTED_REFUSED_COMPONENTS:
-            found.add(value)
-    return sorted(found)
-
-
-def _refused_in_file(path: Path) -> list[str]:
-    with path.open(encoding="utf-8") as f:
-        try:
-            return refused_components(yaml.safe_load(f))
-        except yaml.YAMLError:
-            return []
-
-
-def check_bundle_configs(model_config: Any, bundle_root: str | Path) -> None:
-    """Refuse a bundle whose configs select a refused component.
-
-    An allowed ESPnet2 backend rebuilds its model from a training config: the
-    one named by ``train_config`` / ``<prefix>_train_config``, or, when that
-    is omitted, ``config.yaml`` next to the model file. Rather than repeat
-    that lookup, this reads the named training configs and every ``*.yaml`` /
-    ``*.yml`` file in the bundle, and refuses the bundle if any of them
-    selects a component in :data:`UNTRUSTED_REFUSED_COMPONENTS`. Training
-    configs and model files must lie inside the bundle.
-
-    Args:
-        model_config: The ``model`` block of the inference config.
-        bundle_root: The bundle directory; relative paths resolve against it.
-
-    Raises:
-        UntrustedTargetError: If a training config or model file lies outside
-            the bundle, a named training config is missing, or a config
-            selects a refused component.
-    """
-    root = Path(bundle_root).absolute()
-    if OmegaConf.is_config(model_config):
-        model_config = OmegaConf.to_container(model_config, resolve=True)
-    to_read = set()
-    if isinstance(model_config, Mapping):
-        for key, value in model_config.items():
-            if not _is_bundle_file_key(key) or not value:
-                continue
-            path = Path(value)
-            path = path if path.is_absolute() else root / path
-            if not _inside(path, root):
-                raise UntrustedTargetError(
-                    f"`{key}` of an untrusted bundle names {value}, which is "
-                    "outside the bundle."
-                )
-            if key.endswith("train_config"):
-                if not path.is_file():
-                    raise UntrustedTargetError(
-                        f"`{key}` of an untrusted bundle names {value}, which "
-                        "is not a file in the bundle, so it cannot be checked."
-                    )
-                to_read.add(path)
-    to_read.update(root.rglob("*.yaml"))
-    to_read.update(root.rglob("*.yml"))
-    for path in sorted(to_read):
-        if not path.is_file():
-            continue
-        found = _refused_in_file(path)
-        if found:
-            raise UntrustedTargetError(
-                f"{path.relative_to(root) if _inside(path, root) else path} "
-                f"selects {', '.join(found)}, which an untrusted bundle may "
-                "not use: S3PRL upstreams evaluate strings from the checkpoint "
-                "they load. Set trust_user_code=True only if you trust the "
-                "publisher of this bundle."
-            )
+    if _has_positional_args(config):
+        raise UntrustedTargetError(
+            f"{source} passes positional arguments (`_args_`), which a bundle "
+            "loaded with trust_user_code=False may not use. Pass the "
+            "arguments by name."
+        )

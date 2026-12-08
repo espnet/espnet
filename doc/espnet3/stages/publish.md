@@ -144,6 +144,12 @@ from further bundled configs, so their bundles load only with
 `trust_user_code=True`. `pack_model` writes that flag into the README usage
 example of such a bundle. The `dataset` block of `inference.yaml` is removed
 before an untrusted bundle is built, since `InferenceModel` never uses it.
+Hydra positional arguments (`_args_`) are refused. While the model is built,
+every training config and model file the ESPnet2 backend reads, including the
+`config.yaml` it picks next to the model file, must lie in the bundle after
+following symlinks (a Hugging Face snapshot may link into its own blob store),
+and the training configs may not select S3PRL, whose upstreams evaluate
+strings from the checkpoint they load.
 
 ## 5. `upload_model`
 

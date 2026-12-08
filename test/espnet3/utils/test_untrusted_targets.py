@@ -12,7 +12,6 @@ from espnet3.utils.untrusted_targets import (
     UntrustedTargetError,
     check_targets,
     disallowed_targets,
-    refused_components,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -63,7 +62,7 @@ def test_check_targets_names_the_refused_target():
         check_targets({"_target_": "os.makedirs"}, "test config")
 
 
-def test_refused_components_finds_nested_values_case_insensitively():
-    config = {"frontend": "fused", "frontend_conf": {"frontends": [{"t": "S3PRL"}]}}
-    assert refused_components(config) == ["S3PRL"]
-    assert refused_components({"frontend": "default"}) == []
+def test_check_targets_refuses_positional_arguments():
+    config = {"_target_": "espnet2.bin.asr_inference.Speech2Text", "_args_": ["x"]}
+    with pytest.raises(UntrustedTargetError, match="_args_"):
+        check_targets({"model": config}, "test config")

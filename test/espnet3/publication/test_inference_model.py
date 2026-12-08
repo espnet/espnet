@@ -9,7 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import yaml
+from hydra.errors import InstantiationException
 
+from espnet2.utils.untrusted_bundle import UntrustedBundleError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.publication import InferenceModel
 from espnet3.systems.base.inference_provider import InferenceProvider
@@ -1160,6 +1162,45 @@ def test_constructor_overrides_cannot_bypass_trust_validation(
         InferenceModel.from_packed(bundle, _target_="os.system")
 
 
+class _ReachedBuild(Exception):
+    """Raised in place of building the ESPnet2 model, after every check."""
+
+
+@pytest.fixture
+def espnet2_build_reached(monkeypatch):
+    """Stop ``ASRTask.build_model_from_file`` once its file checks passed.
+
+    The inference config then goes through the real provider, Hydra and
+    ``Speech2Text``, up to the point where the model would be built.
+    """
+    from espnet2.tasks.asr import ASRTask
+
+    def _reached(cls, args):
+        raise _ReachedBuild(f"reached build_model with frontend={args.frontend}")
+
+    monkeypatch.setattr(ASRTask, "build_model", classmethod(_reached))
+
+
+def _espnet2_bundle(bundle_root: Path, **model: object) -> Path:
+    """Write a Speech2Text inference config into an existing bundle dir."""
+    (bundle_root / "conf").mkdir(parents=True, exist_ok=True)
+    config = {
+        "recipe_dir": ".",
+        "input_key": "speech",
+        "model": {"_target_": "espnet2.bin.asr_inference.Speech2Text", **model},
+    }
+    (bundle_root / "conf" / "inference.yaml").write_text(yaml.safe_dump(config))
+    (bundle_root / "meta.yaml").write_text(
+        yaml.safe_dump({"yaml_files": {"inference_config": "conf/inference.yaml"}})
+    )
+    return bundle_root
+
+
+def _write_train_config(path: Path, frontend: object = "default") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump({"frontend": frontend}))
+
+
 @pytest.mark.parametrize(
     "train_config",
     [
@@ -1172,63 +1213,39 @@ def test_constructor_overrides_cannot_bypass_trust_validation(
     ],
 )
 def test_from_packed_refuses_s3prl_training_config_without_trust(
-    tmp_path, mock_build_model, train_config
+    tmp_path, espnet2_build_reached, train_config
 ):
     """S3PRL upstreams eval strings from a checkpoint the bundle can supply."""
-    bundle_root = _make_pack_dir(tmp_path)
+    bundle_root = _espnet2_bundle(
+        tmp_path / "bundle", asr_train_config="exp/config.yaml"
+    )
     (bundle_root / "exp").mkdir()
     (bundle_root / "exp" / "config.yaml").write_text(yaml.safe_dump(train_config))
-    config_path = bundle_root / "conf" / "inference.yaml"
-    config = yaml.safe_load(config_path.read_text())
-    config["model"]["asr_train_config"] = "exp/config.yaml"
-    config_path.write_text(yaml.safe_dump(config))
 
-    with pytest.raises(ValueError, match="s3prl"):
+    with pytest.raises(UntrustedBundleError, match="s3prl"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
-    assert InferenceModel.from_packed(bundle_root, trust_user_code=True) is not None
+    with pytest.raises(InstantiationException, match="reached build_model"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=True)
 
 
-def test_from_packed_checks_training_config_before_building(tmp_path, monkeypatch):
-    """A training config without S3PRL passes; a missing one is refused."""
-    built = []
-    monkeypatch.setattr(
-        InferenceProvider,
-        "build_model",
-        staticmethod(lambda config: built.append(config) or (lambda speech: speech)),
-    )
-    bundle_root = _make_pack_dir(tmp_path)
-    (bundle_root / "config.yaml").write_text(yaml.safe_dump({"frontend": "default"}))
-    config_path = bundle_root / "conf" / "inference.yaml"
-    config = yaml.safe_load(config_path.read_text())
-    config["model"]["asr_train_config"] = "config.yaml"
-    config["model"]["lm_train_config"] = "missing.yaml"
-    config_path.write_text(yaml.safe_dump(config))
+def test_from_packed_builds_a_clean_bundle_without_trust(
+    tmp_path, espnet2_build_reached
+):
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_train_config="config.yaml")
+    _write_train_config(bundle_root / "config.yaml")
 
-    with pytest.raises(ValueError, match="missing.yaml"):
+    with pytest.raises(InstantiationException, match="frontend=default"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
-    assert built == []
-
-    config["model"]["lm_train_config"] = None
-    config_path.write_text(yaml.safe_dump(config))
-    InferenceModel.from_packed(bundle_root, trust_user_code=False)
-    assert len(built) == 1
 
 
 def test_from_packed_refuses_s3prl_in_implicit_training_config(
-    tmp_path, mock_build_model
+    tmp_path, espnet2_build_reached
 ):
     """ESPnet2 reads config.yaml next to the model file when none is named."""
-    bundle_root = _make_pack_dir(tmp_path)
-    (bundle_root / "exp").mkdir()
-    (bundle_root / "exp" / "config.yaml").write_text(
-        yaml.safe_dump({"frontend": "s3prl"})
-    )
-    config_path = bundle_root / "conf" / "inference.yaml"
-    config = yaml.safe_load(config_path.read_text())
-    config["model"]["asr_model_file"] = "exp/model.pth"
-    config_path.write_text(yaml.safe_dump(config))
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_model_file="exp/model.pth")
+    _write_train_config(bundle_root / "exp" / "config.yaml", "s3prl")
 
-    with pytest.raises(ValueError, match="s3prl"):
+    with pytest.raises(UntrustedBundleError, match="s3prl"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
@@ -1237,31 +1254,61 @@ def test_from_packed_refuses_s3prl_in_implicit_training_config(
     [("asr_train_config", "../outside.yaml"), ("asr_model_file", "/tmp/model.pth")],
 )
 def test_from_packed_refuses_files_outside_the_bundle(
-    tmp_path, mock_build_model, key, value
+    tmp_path, espnet2_build_reached, key, value
 ):
-    bundle_root = _make_pack_dir(tmp_path)
-    (tmp_path / "outside.yaml").write_text(yaml.safe_dump({"frontend": "default"}))
-    config_path = bundle_root / "conf" / "inference.yaml"
-    config = yaml.safe_load(config_path.read_text())
-    config["model"][key] = value
-    config_path.write_text(yaml.safe_dump(config))
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", **{key: value})
+    _write_train_config(tmp_path / "outside.yaml")
+    _write_train_config(bundle_root / "config.yaml")
 
-    with pytest.raises(ValueError, match="outside the bundle"):
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
-def test_from_packed_accepts_snapshot_files_symlinked_into_a_cache(
-    tmp_path, mock_build_model
+def test_from_packed_refuses_a_directory_symlink_out_of_the_bundle(
+    tmp_path, espnet2_build_reached
 ):
-    """Hugging Face snapshots link each file to a blob outside the snapshot."""
-    bundle_root = _make_pack_dir(tmp_path)
-    blobs = tmp_path / "blobs"
-    blobs.mkdir()
-    (blobs / "abc").write_text(yaml.safe_dump({"frontend": "default"}))
-    (bundle_root / "config.yaml").symlink_to(blobs / "abc")
-    config_path = bundle_root / "conf" / "inference.yaml"
-    config = yaml.safe_load(config_path.read_text())
-    config["model"]["asr_train_config"] = "config.yaml"
-    config_path.write_text(yaml.safe_dump(config))
+    """The file read through a linked directory lies outside the bundle."""
+    _write_train_config(tmp_path / "elsewhere" / "config.yaml", "s3prl")
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_model_file="exp/model.pth")
+    (bundle_root / "exp").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
 
-    assert InferenceModel.from_packed(bundle_root, trust_user_code=False) is not None
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_refuses_positional_arguments(tmp_path, espnet2_build_reached):
+    """``_args_`` could pass the training config by position."""
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", _args_=["../outside.yaml"])
+
+    with pytest.raises(ValueError, match="_args_"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_accepts_hugging_face_snapshot_links(
+    tmp_path, espnet2_build_reached
+):
+    """Hugging Face snapshot files link into the repository's blob store."""
+    repo = tmp_path / "hub" / "models--org--name"
+    _write_train_config(repo / "blobs" / "abc")
+    bundle_root = _espnet2_bundle(
+        repo / "snapshots" / "rev", asr_train_config="exp/config.yaml"
+    )
+    (bundle_root / "exp").mkdir()
+    (bundle_root / "exp" / "config.yaml").symlink_to(
+        Path("..", "..", "..", "blobs", "abc")
+    )
+
+    with pytest.raises(InstantiationException, match="frontend=default"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_refuses_file_links_outside_a_blob_store(
+    tmp_path, espnet2_build_reached
+):
+    """Only a Hugging Face snapshot may link files out of the bundle."""
+    _write_train_config(tmp_path / "blobs" / "abc")
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_train_config="config.yaml")
+    (bundle_root / "config.yaml").symlink_to(tmp_path / "blobs" / "abc")
+
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)

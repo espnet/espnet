@@ -96,6 +96,7 @@ from espnet2.utils.types import (
     str_or_int,
     str_or_none,
 )
+from espnet2.utils.untrusted_bundle import check_bundle_config, check_bundle_file
 from espnet2.utils.yaml_no_alias_safe_dump import yaml_no_alias_safe_dump
 
 try:
@@ -2863,8 +2864,12 @@ class AbsTask(ABC):
             config_file = Path(config_file)
 
         logging.info("config file: {}".format(config_file))
+        check_bundle_file(config_file)
+        if model_file is not None:
+            check_bundle_file(model_file)
         with config_file.open("r", encoding="utf-8") as f:
             args = yaml.safe_load(f)
+        check_bundle_config(args, config_file)
         args = argparse.Namespace(**args)
         if model_file is not None:
             # only when a checkpoint is about to overwrite the parameters;

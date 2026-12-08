@@ -24,19 +24,17 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 from espnet_model_zoo.downloader import ModelDownloader
+from hydra.errors import InstantiationException
 from hydra.utils import get_class
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
+from espnet2.utils.untrusted_bundle import UntrustedBundleError, untrusted_bundle
 from espnet3.contract.inference import load_inference_contract
 from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.inference_runner import InferenceRunner, _load_output_fn
 from espnet3.utils.config_utils import load_config_with_defaults
 from espnet3.utils.logging_utils import configure_logging
-from espnet3.utils.untrusted_targets import (
-    UNUSED_BY_INFERENCE_MODEL,
-    check_bundle_configs,
-    check_targets,
-)
+from espnet3.utils.untrusted_targets import UNUSED_BY_INFERENCE_MODEL, check_targets
 
 logger = configure_logging()
 
@@ -157,8 +155,6 @@ def _validate_untrusted_config(config: DictConfig, bundled_modules: set[str]) ->
             "Set trust_user_code=True to allow imports from the published bundle."
         )
     check_targets(config, "This inference config")
-    if config.get("model") is not None:
-        check_bundle_configs(config.model, config.get("recipe_dir") or ".")
     output_fn = getattr(config, "output_fn", None)
     if output_fn:
         raise ValueError(
@@ -287,7 +283,10 @@ class InferenceModel:
         :data:`espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`: the
         ESPnet2 inference backends and the shared provider and runners. Bundles
         of ESPnet3 system backends need ``trust_user_code=True``. The
-        ``dataset`` block is removed, since this class never builds it.
+        ``dataset`` block is removed, since this class never builds it. While
+        the model is built, the training configs and model files the backend
+        reads must lie in the bundle and may not select S3PRL (see
+        :mod:`espnet2.utils.untrusted_bundle`).
 
         Args:
             pack_dir: Path to the output directory created by
@@ -311,9 +310,11 @@ class InferenceModel:
         Raises:
             FileNotFoundError: If the bundle directory, ``meta.yaml``, or the
                 referenced inference config is missing.
-            ValueError: If the config requires bundled user code, or names a
-                target outside the allowlist, but ``trust_user_code`` is
-                ``False``.
+            ValueError: If the config requires bundled user code, names a
+                target outside the allowlist, passes positional arguments,
+                or makes the backend read a file outside the bundle or a
+                training config that selects S3PRL, but ``trust_user_code``
+                is ``False``.
 
         Notes:
             ``meta.yaml`` is treated as the source of truth for locating the
@@ -414,7 +415,18 @@ class InferenceModel:
             else:
                 OmegaConf.update(inference_config, "device", device, force_add=True)
 
-        return cls(inference_config)
+        if trust_user_code:
+            return cls(inference_config)
+        try:
+            with untrusted_bundle(bundle_root):
+                return cls(inference_config)
+        except InstantiationException as e:
+            cause = e.__cause__
+            while cause is not None and not isinstance(cause, UntrustedBundleError):
+                cause = cause.__cause__
+            if cause is None:
+                raise
+            raise cause from e
 
     @classmethod
     def from_pretrained(
