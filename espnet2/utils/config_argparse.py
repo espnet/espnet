@@ -22,26 +22,45 @@ class ArgumentParser(argparse.ArgumentParser):
         self.add_argument("--config", help="Give config file in yaml format")
 
     def parse_known_args(self, args=None, namespace=None):
+        if args is not None:
+            args = list(args)
+
         # Once parsing for setting from "--config"
-        _args, _ = super().parse_known_args(args, namespace)
-        if _args.config is not None:
-            if not Path(_args.config).exists():
-                self.error(f"No such file: {_args.config}")
+        probe_namespace = None
+        if namespace is not None:
+            probe_namespace = argparse.Namespace()
+            if hasattr(namespace, "config"):
+                probe_namespace.config = namespace.config
+        _args, _unknown = super().parse_known_args(args, probe_namespace)
+        if _args.config is None:
+            if namespace is None:
+                return _args, _unknown
+            return super().parse_known_args(args, namespace)
 
-            with open(_args.config, "r", encoding="utf-8") as f:
-                d = yaml.safe_load(f)
-            if not isinstance(d, dict):
-                self.error("Config file has non dict value: {_args.config}")
+        if not Path(_args.config).exists():
+            self.error(f"No such file: {_args.config}")
 
-            for key in d:
-                for action in self._actions:
-                    if key == action.dest:
-                        break
-                else:
-                    self.error(f"unrecognized arguments: {key} (from {_args.config})")
+        with open(_args.config, "r", encoding="utf-8") as f:
+            d = yaml.safe_load(f)
+        if not isinstance(d, dict):
+            self.error(f"Config file has non dict value: {_args.config}")
 
-            # NOTE(kamo): Ignore "--config" from a config file
-            # NOTE(kamo): Unlike "configargparse", this module doesn't check type.
-            #   i.e. We can set any type value regardless of argument type.
+        for key in d:
+            for action in self._actions:
+                if key == action.dest:
+                    break
+            else:
+                self.error(f"unrecognized arguments: {key} (from {_args.config})")
+
+        # NOTE(kamo): Ignore "--config" from a config file
+        # NOTE(kamo): Unlike "configargparse", this module doesn't check type.
+        #   i.e. We can set any type value regardless of argument type.
+        orig_defaults = self._defaults.copy()
+        orig_action_defaults = [(action, action.default) for action in self._actions]
+        try:
             self.set_defaults(**d)
-        return super().parse_known_args(args, namespace)
+            return super().parse_known_args(args, namespace)
+        finally:
+            self._defaults = orig_defaults
+            for action, default in orig_action_defaults:
+                action.default = default
