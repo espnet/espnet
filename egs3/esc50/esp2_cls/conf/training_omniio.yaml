@@ -30,7 +30,6 @@ create_dataset:
 
 dataset:
   _target_: espnet3.components.data.data_organizer.DataOrganizer
-  _recursive_: false
   recipe_dir: ${recipe_dir}
   train:
     - data_src: egs3.esc50.esp2_cls.dataset.omniio

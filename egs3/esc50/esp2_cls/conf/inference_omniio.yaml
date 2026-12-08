@@ -14,7 +14,6 @@ omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
 
 dataset:
   _target_: espnet3.components.data.data_organizer.DataOrganizer
-  _recursive_: false
   recipe_dir: ${recipe_dir}
   test:
     - name: test

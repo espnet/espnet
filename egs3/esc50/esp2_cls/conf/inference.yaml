@@ -11,7 +11,6 @@ inference_dir: ${exp_dir}/${self_name:}
 # would run the same 400 clips twice.
 dataset:
   _target_: espnet3.components.data.data_organizer.DataOrganizer
-  _recursive_: false
   recipe_dir: ${recipe_dir}
   preprocessor: null
   test:
