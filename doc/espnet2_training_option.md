@@ -237,7 +237,7 @@ The behavior for batch-size during multi-GPU training is **different from that o
 We adopt variable mini-batch size with considering the dimension of the input features
 to make the best use of the GPU memory.
 
-There are 6 types:
+There are 8 types:
 
 |batch_type|Option to change batch-size|Variable batch-size|Requirement|
 |---|---|---|---|
@@ -247,6 +247,8 @@ There are 6 types:
 |length|--batch_bins|Yes|Length information of features|
 |numel|--batch_bins|Yes|Shape information of features|
 |catbel|--batch_size|No|-|
+|`catpow`|`--batch_bins`|Yes|`--iterator_type category`, one shape file and `category2utt` per split|
+|`catpow_balance_dataset`|`--batch_bins`|Yes|`--iterator_type category`, one shape file and `category2utt`, `dataset2utt`, and `utt2dataset` per split|
 
 Note that **--batch_size is ignored if --batch_type=length or --batch_type=numel**.
 
