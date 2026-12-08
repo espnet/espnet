@@ -64,6 +64,28 @@ def test_check_bundle_file_returns_the_blob_a_snapshot_file_links_to(tmp_path):
             check_bundle_file(root / ".." / ".." / "blobs" / "abc")
 
 
+def test_check_bundle_file_returns_the_blob_in_the_shared_store(tmp_path):
+    """huggingface_hub 2 links a large blob on to ``hub/blobs/<xx>/<sha>``."""
+    hub = tmp_path / "hub"
+    repo = hub / "models--org--name"
+    (hub / "blobs" / "73").mkdir(parents=True)
+    (hub / "blobs" / "73" / "7358a2").write_bytes(b"w")
+    (repo / "blobs").mkdir(parents=True)
+    (repo / "blobs" / "34822f").symlink_to(hub / "blobs" / "73" / "7358a2")
+    root = repo / "snapshots" / "rev"
+    root.mkdir(parents=True)
+    (root / "model.pth").symlink_to(repo / "blobs" / "34822f")
+    (tmp_path / "blobs").mkdir()
+    (tmp_path / "blobs" / "model.pth").write_bytes(b"w")
+    (root / "other.pth").symlink_to(tmp_path / "blobs" / "model.pth")
+    with untrusted_bundle(root):
+        checked = check_bundle_file(root / "model.pth")
+        assert checked == hub / "blobs" / "73" / "7358a2"
+        # A blobs/ directory that is not the cache's is still outside.
+        with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+            check_bundle_file(root / "other.pth")
+
+
 def test_refused_components_terminates_on_a_self_referencing_config():
     config = yaml.safe_load("a: &a\n  frontend: s3prl\n  self: *a\nb: &b [*b]\n")
     assert refused_components(config) == ["s3prl"]

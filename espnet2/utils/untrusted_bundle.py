@@ -48,18 +48,20 @@ def untrusted_bundle(root: Union[str, Path]) -> Iterator[None]:
         _BUNDLE_ROOT.reset(token)
 
 
-def _hf_blob_store(root: Path) -> Optional[Path]:
-    """Return the Hugging Face blob store of the snapshot that holds ``root``.
+def _hf_blob_stores(root: Path) -> tuple[Path, ...]:
+    """Return the Hugging Face blob stores a snapshot file in ``root`` may use.
 
     ``snapshot_download`` writes ``models--<org>--<name>/snapshots/<rev>/``
-    whose files are symlinks into ``models--<org>--<name>/blobs/``.
+    whose files are symlinks into ``models--<org>--<name>/blobs/``. From
+    huggingface_hub 2.0, a large (LFS or Xet) blob there is itself a link to
+    ``hub/blobs/<xx>/<sha256>``, a store shared by every repository in the
+    cache. An empty tuple means ``root`` is not in a snapshot.
     """
     for parent in (root, *root.parents):
-        if parent.parent.name == "snapshots" and parent.parent.parent.name.startswith(
-            "models--"
-        ):
-            return parent.parent.parent / "blobs"
-    return None
+        repo = parent.parent.parent
+        if parent.parent.name == "snapshots" and repo.name.startswith("models--"):
+            return repo / "blobs", repo.parent / "blobs"
+    return ()
 
 
 def _is_under(path: Path, root: Path) -> bool:
@@ -73,7 +75,8 @@ def check_bundle_file(path: Union[str, Path]) -> Union[str, Path]:
     then ``..``), and the caller must read the returned path, so the file
     checked is the file read. It must lie in the bundle. The one exception is
     a bundle in the Hugging Face cache: a file in the bundle that is itself a
-    symlink may resolve into the blob store of the same cached repository.
+    symlink may resolve into the blob store of the same cached repository, or
+    into the store huggingface_hub 2 shares across the cache.
 
     Outside :func:`untrusted_bundle`, ``path`` is returned unchanged.
 
@@ -87,12 +90,10 @@ def check_bundle_file(path: Union[str, Path]) -> Union[str, Path]:
     real = Path(os.path.realpath(path))
     if _is_under(real, root):
         return real
-    blobs = _hf_blob_store(root)
     if (
-        blobs is not None
-        and path.is_symlink()
+        path.is_symlink()
         and _is_under(Path(os.path.realpath(path.parent)), root)
-        and _is_under(real, blobs)
+        and any(_is_under(real, blobs) for blobs in _hf_blob_stores(root))
     ):
         return real
     raise UntrustedBundleError(
