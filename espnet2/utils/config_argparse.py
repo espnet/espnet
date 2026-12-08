@@ -31,12 +31,11 @@ class ArgumentParser(argparse.ArgumentParser):
         if namespace is not None:
             # Custom actions may read attributes that are not argument destinations.
             probe_namespace = copy.copy(namespace)
-            for action in self._actions:
-                if action.dest != argparse.SUPPRESS and hasattr(namespace, action.dest):
-                    value = getattr(namespace, action.dest)
-                    if isinstance(value, (list, dict, set)):
-                        value = value.copy()
-                    setattr(probe_namespace, action.dest, value)
+            # Isolate mutable instance attributes without invoking property setters.
+            probe_attrs = vars(probe_namespace)
+            for name, value in probe_attrs.items():
+                if isinstance(value, (list, dict, set)):
+                    probe_attrs[name] = value.copy()
         _args, _unknown = super().parse_known_args(args, probe_namespace)
         if _args.config is None:
             if namespace is None:

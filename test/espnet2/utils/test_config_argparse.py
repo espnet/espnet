@@ -214,3 +214,31 @@ def test_config_argparse_probe_preserves_custom_action_context(tmp_path, with_co
 
     assert args is namespace
     assert args.name == "id:alice"
+
+
+@pytest.mark.parametrize("with_config", [False, True])
+def test_config_argparse_probe_preserves_read_only_property(tmp_path, with_config):
+    class NamespaceWithHistory(argparse.Namespace):
+        @property
+        def history(self):
+            return self._history
+
+    class Record(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            namespace.history.append(values)
+            setattr(namespace, self.dest, values)
+
+    p = config_argparse.ArgumentParser("test")
+    p.add_argument("--history")
+    p.add_argument("--record", action=Record)
+    namespace = NamespaceWithHistory(_history=[])
+    cli_args = ["--record", "cli"]
+    if with_config:
+        config = tmp_path / "a.yaml"
+        config.write_text("{}", encoding="utf-8")
+        cli_args.extend(["--config", str(config)])
+
+    args = p.parse_args(cli_args, namespace=namespace)
+
+    assert args is namespace
+    assert args.history == ["cli"]
