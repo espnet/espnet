@@ -158,6 +158,11 @@ recipe's `data_src` config. Check the current dataset module-loading code and a
 working recipe before adding framework support; a recipe-local adapter is
 often sufficient.
 
+### Dataset and Builder tests
+
+Follow the [ESPnet3 recipe data test policy](../../CONTRIBUTING.md#espnet3-recipe-data-tests)
+when writing or reviewing Dataset and Builder tests.
+
 ### Configs, helpers, and stage dispatch
 
 Start from the corresponding configs in the working reference or
