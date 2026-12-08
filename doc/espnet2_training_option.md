@@ -470,11 +470,14 @@ data file: a category followed by its utterance IDs, for example
 and one `--valid_shape_file`. The language-ID recipe configuration
 `egs2/geolid/lid1/conf/train.yaml` uses the category iterator, `catpow` for
 training and validation, `--max_batch_size 16`, `--upsampling_factor 0.5`, and
-`--dataset_scaling_factor 1.2`:
+`--dataset_scaling_factor 1.2`. Use the training `lang2utt` for label mapping in
+both splits. The GeoLID configuration also expects the recipe-generated
+`data/voxlingua107_lang2vec.txt` in the working directory:
 
 ```bash
 python -m espnet2.bin.lid_train --config egs2/geolid/lid1/conf/train.yaml \
   --output_dir exp/lid_train \
+  --lang2utt data/train/lang2utt --lang_num "$(wc -l < data/train/lang2utt)" \
   --train_data_path_and_name_and_type data/train/wav.scp,speech,sound \
   --train_data_path_and_name_and_type data/train/utt2lang,lid_labels,text \
   --valid_data_path_and_name_and_type data/valid/wav.scp,speech,sound \
@@ -510,6 +513,8 @@ scaling and maximum-batch options work as for `catpow`. To balance languages:
 ```bash
 python -m espnet2.bin.lid_train \
   --output_dir exp/lid_train \
+  --lang2utt data/train/lang2utt --lang_num "$(wc -l < data/train/lang2utt)" \
+  --frontend default \
   --iterator_type category --batch_type catpow_balance_dataset \
   --category_upsampling_factor 0.5 \
   --dataset_upsampling_factor 0.5 --dataset_scaling_factor 1.2 \
@@ -536,10 +541,11 @@ the number of chunks in each category. Set `--iterator_type chunk` and
 `--chunk_random_access true`; using `--chunk_upsampling_factor` with another
 iterator or without random access is rejected for training. The option applies
 only to training and is ignored for validation. Its default is `None`, which
-keeps every chunk once. A value in `[0, 1]` enables category balancing: `1` keeps
-every chunk once, while `0` gives every category an equal share. These statements
-describe one full sampler pass; with `--num_iters_per_epoch`, an epoch can be
-part of a pass or span several passes.
+keeps every chunk once. A value in `[0, 1]` enables category balancing. At `1`,
+every chunk is kept once. At `0`, the sampler targets an equal share for each
+category and rounds the allocations to whole chunks while preserving the total
+number of draws. These statements describe one full sampler pass. With
+`--num_iters_per_epoch`, an epoch can be part of a pass or span several passes.
 
 The sampler reads `utt2category` beside the first data file, with one utterance ID
 and category per line. A language category balances languages. The diarization
@@ -553,7 +559,10 @@ python -m espnet2.bin.diar_train \
   --batch_size 16 \
   --train_data_path_and_name_and_type data/train/wav.scp,speech,sound \
   --train_data_path_and_name_and_type data/train/espnet_rttm,spk_labels,rttm \
-  --train_shape_file data/train/speech_shape
+  --train_shape_file data/train/speech_shape \
+  --valid_data_path_and_name_and_type data/valid/wav.scp,speech,sound \
+  --valid_data_path_and_name_and_type data/valid/espnet_rttm,spk_labels,rttm \
+  --valid_shape_file data/valid/speech_shape
 ```
 
 Sequence-iterator folded batching also reads `utt2category` and keeps each batch
@@ -569,8 +578,8 @@ constraint. For chunk tasks such as diarization, map each recording to its langu
 in `utt2category` and set `--chunk_upsampling_factor`. A flat composite category
 such as `language/corpus` also works with a one-level sampler, but it treats every
 composite value as a complete category; at `beta = 0`, even a tiny corpus then
-gets the same share as any other composite group. Use the two-level sampler when
-the language and dataset balances need separate controls.
+has the same target share as any other composite group. Use the two-level
+sampler when the language and dataset balances need separate controls.
 
 ## Gradient accumulating
 There are several ways to deal with larger model architectures than the capacity of your GPU device memory during training.
