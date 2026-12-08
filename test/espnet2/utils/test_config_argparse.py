@@ -193,3 +193,24 @@ def test_config_argparse_probe_preserves_existing_namespace_attrs(tmpdir):
     assert args_cfg is ns_cfg
     assert args_cfg.num == 42
     assert args_cfg.item == ["init", "cli"]
+
+
+@pytest.mark.parametrize("with_config", [False, True])
+def test_config_argparse_probe_preserves_custom_action_context(tmp_path, with_config):
+    class WithPrefix(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            setattr(namespace, self.dest, namespace.prefix + values)
+
+    p = config_argparse.ArgumentParser("test")
+    p.add_argument("--name", action=WithPrefix)
+    namespace = argparse.Namespace(prefix="id:")
+    cli_args = ["--name", "alice"]
+    if with_config:
+        config = tmp_path / "a.yaml"
+        config.write_text("{}", encoding="utf-8")
+        cli_args.extend(["--config", str(config)])
+
+    args = p.parse_args(cli_args, namespace=namespace)
+
+    assert args is namespace
+    assert args.name == "id:alice"

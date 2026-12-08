@@ -1,4 +1,5 @@
 import argparse
+import copy
 from pathlib import Path
 
 import yaml
@@ -28,7 +29,8 @@ class ArgumentParser(argparse.ArgumentParser):
         # Once parsing for setting from "--config"
         probe_namespace = None
         if namespace is not None:
-            probe_namespace = argparse.Namespace()
+            # Custom actions may read attributes that are not argument destinations.
+            probe_namespace = copy.copy(namespace)
             for action in self._actions:
                 if action.dest != argparse.SUPPRESS and hasattr(namespace, action.dest):
                     value = getattr(namespace, action.dest)
