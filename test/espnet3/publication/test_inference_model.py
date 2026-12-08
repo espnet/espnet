@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -8,7 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import yaml
+from hydra.errors import InstantiationException
 
+from espnet2.utils.untrusted_bundle import UntrustedBundleError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.publication import InferenceModel
 from espnet3.systems.base.inference_provider import InferenceProvider
@@ -45,7 +48,7 @@ def _make_pack_dir(
     *,
     # A real bundle points to an ESPnet class. The trust gate resolves this
     # target even when model construction is mocked.
-    model_target: str = "espnet2.spk.encoder.identity_encoder.IdentityEncoder",
+    model_target: str = "espnet2.bin.asr_inference.Speech2Text",
     input_key: str | list = "speech",
     output_fn: str | None = None,
     with_src_module: bool = False,
@@ -929,7 +932,7 @@ def test_forward_batch_propagates_runtime_error(
 )
 def test_from_packed_refuses_installed_callable_targets(tmp_path, model_target):
     bundle_root = _make_pack_dir(tmp_path, model_target=model_target)
-    with pytest.raises(ValueError, match="outside the "):
+    with pytest.raises(ValueError, match="may not build"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
@@ -962,12 +965,111 @@ def test_from_packed_refuses_nested_target(tmp_path):
     assert not probe.exists()
 
 
-def test_from_packed_allows_espnet_targets(tmp_path, mock_build_model):
+def test_from_packed_allows_listed_targets(tmp_path, mock_build_model):
     bundle_root = _make_pack_dir(
-        tmp_path,
-        model_target="espnet2.spk.encoder.identity_encoder.IdentityEncoder",
+        tmp_path, model_target="espnet2.bin.asr_inference.Speech2Text"
     )
     assert InferenceModel.from_packed(bundle_root, trust_user_code=False) is not None
+
+
+@pytest.mark.parametrize(
+    "model_target",
+    [
+        "espnet2.spk.encoder.identity_encoder.IdentityEncoder",
+        "espnet2.speechlm.model.speechlm.multimodal_io.audio.KmeansModel",
+        "espnet2.legacy.transform.transformation.Transformation",
+    ],
+)
+def test_from_packed_refuses_unlisted_espnet_class(
+    tmp_path, mock_build_model, model_target
+):
+    """An ESPnet namespace alone does not make a class safe to build."""
+    bundle_root = _make_pack_dir(tmp_path, model_target=model_target)
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_does_not_unpickle_bundle_file_in_constructor_kwarg(
+    tmp_path, monkeypatch
+):
+    """GHSA-rhch-h54f-88x9: an ESPnet class must not unpickle a bundle file.
+
+    ``KmeansModel(km_path=...)`` calls ``joblib.load`` on its argument, and
+    the model is built with the bundle root as working directory, so a bundle
+    could ship a pickle and name it there. KmeansModel imports only with the
+    ``speechlm`` extra, so a stand-in class with the same constructor is
+    registered under ``espnet2.`` here.
+    """
+    import pickle
+    import types
+
+    class _UnpicklesItsArgument:
+        def __init__(self, km_path, device="cpu"):
+            with open(km_path, "rb") as f:
+                pickle.load(f)
+
+    module_name = "espnet2._untrusted_bundle_test_gadget"
+    module = types.ModuleType(module_name)
+    _UnpicklesItsArgument.__module__ = module_name
+    _UnpicklesItsArgument.__qualname__ = "Gadget"
+    module.Gadget = _UnpicklesItsArgument
+    monkeypatch.setitem(sys.modules, module_name, module)
+
+    probe = tmp_path / "pickle_ran"
+
+    class _Payload:
+        def __reduce__(self):
+            return os.makedirs, (str(probe),)
+
+    bundle_root = _make_pack_dir(tmp_path, model_target=f"{module_name}.Gadget")
+    (bundle_root / "payload.pkl").write_bytes(pickle.dumps(_Payload()))
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["model"].pop("prefix")
+    config["model"]["km_path"] = "payload.pkl"
+    config_path.write_text(yaml.safe_dump(config))
+
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert not probe.exists()
+
+
+@pytest.mark.parametrize(
+    "model_target",
+    [
+        # Each one rebuilds its model from further configs in the bundle.
+        "espnet3.systems.f5tts.src.inference.F5TTSInference",
+        "espnet3.systems.lace.src.inference.inference.LACEAudioCoding",
+        "espnet3.systems.snoar.inference.SNOAREnhancer",
+    ],
+)
+def test_from_packed_refuses_espnet3_system_backend(
+    tmp_path, mock_build_model, model_target
+):
+    """ESPnet3 system backends load only with trust_user_code=True."""
+    bundle_root = _make_pack_dir(tmp_path, model_target=model_target)
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert InferenceModel.from_packed(bundle_root, trust_user_code=True) is not None
+
+
+def test_from_packed_drops_dataset_block_without_trust(tmp_path, monkeypatch):
+    """The dataset block is never built, so its targets are removed, not run."""
+    seen = []
+    monkeypatch.setattr(
+        InferenceProvider,
+        "build_model",
+        staticmethod(lambda config: seen.append(config) or (lambda speech: speech)),
+    )
+    bundle_root = _make_pack_dir(tmp_path)
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["dataset"] = {"_target_": "os.makedirs", "name": str(tmp_path / "ran")}
+    config_path.write_text(yaml.safe_dump(config))
+
+    InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert "dataset" not in seen[0]
+    assert not (tmp_path / "ran").exists()
 
 
 def test_from_packed_allows_disallowed_target_with_trust(tmp_path, mock_build_model):
@@ -980,13 +1082,13 @@ def test_from_packed_refuses_alias_through_allowed_module(tmp_path):
         tmp_path,
         model_target="espnet3.systems.base.inference_provider.os.system",
     )
-    with pytest.raises(ValueError, match="resolves to"):
+    with pytest.raises(ValueError, match="may not build"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
 def test_from_packed_refuses_function_in_allowed_namespace(tmp_path):
     bundle_root = _make_pack_dir(tmp_path, model_target="espnet2.bin.launch.main")
-    with pytest.raises(ValueError, match="not a class"):
+    with pytest.raises(ValueError, match="may not build"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
@@ -1058,3 +1160,181 @@ def test_constructor_overrides_cannot_bypass_trust_validation(
         InferenceModel.from_packed(bundle, argument={"_target_": "pathlib.Path"})
     with pytest.raises(ValueError, match="control keys"):
         InferenceModel.from_packed(bundle, _target_="os.system")
+
+
+class _ReachedBuild(Exception):
+    """Raised in place of building the ESPnet2 model, after every check."""
+
+
+@pytest.fixture
+def espnet2_build_reached(monkeypatch):
+    """Stop ``ASRTask.build_model_from_file`` once its file checks passed.
+
+    The inference config then goes through the real provider, Hydra and
+    ``Speech2Text``, up to the point where the model would be built.
+    """
+    from espnet2.tasks.asr import ASRTask
+
+    def _reached(cls, args):
+        raise _ReachedBuild(f"reached build_model with frontend={args.frontend}")
+
+    monkeypatch.setattr(ASRTask, "build_model", classmethod(_reached))
+
+
+def _espnet2_bundle(bundle_root: Path, **model: object) -> Path:
+    """Write a Speech2Text inference config into an existing bundle dir."""
+    (bundle_root / "conf").mkdir(parents=True, exist_ok=True)
+    config = {
+        "recipe_dir": ".",
+        "input_key": "speech",
+        "model": {"_target_": "espnet2.bin.asr_inference.Speech2Text", **model},
+    }
+    (bundle_root / "conf" / "inference.yaml").write_text(yaml.safe_dump(config))
+    (bundle_root / "meta.yaml").write_text(
+        yaml.safe_dump({"yaml_files": {"inference_config": "conf/inference.yaml"}})
+    )
+    return bundle_root
+
+
+def _write_train_config(path: Path, frontend: object = "default") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump({"frontend": frontend}))
+
+
+@pytest.mark.parametrize(
+    "train_config",
+    [
+        {"frontend": "s3prl", "frontend_conf": {"path_or_url": "wavlm.pt"}},
+        # The fused frontend nests S3PRL inside a list of frontends.
+        {
+            "frontend": "fused",
+            "frontend_conf": {"frontends": [{"frontend_type": "s3prl"}]},
+        },
+    ],
+)
+def test_from_packed_refuses_s3prl_training_config_without_trust(
+    tmp_path, espnet2_build_reached, train_config
+):
+    """S3PRL upstreams eval strings from a checkpoint the bundle can supply."""
+    bundle_root = _espnet2_bundle(
+        tmp_path / "bundle", asr_train_config="exp/config.yaml"
+    )
+    (bundle_root / "exp").mkdir()
+    (bundle_root / "exp" / "config.yaml").write_text(yaml.safe_dump(train_config))
+
+    with pytest.raises(UntrustedBundleError, match="s3prl"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    with pytest.raises(InstantiationException, match="reached build_model"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=True)
+
+
+def test_from_packed_builds_a_clean_bundle_without_trust(
+    tmp_path, espnet2_build_reached
+):
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_train_config="config.yaml")
+    _write_train_config(bundle_root / "config.yaml")
+
+    with pytest.raises(InstantiationException, match="frontend=default"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_refuses_s3prl_in_implicit_training_config(
+    tmp_path, espnet2_build_reached
+):
+    """ESPnet2 reads config.yaml next to the model file when none is named."""
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_model_file="exp/model.pth")
+    _write_train_config(bundle_root / "exp" / "config.yaml", "s3prl")
+
+    with pytest.raises(UntrustedBundleError, match="s3prl"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("asr_train_config", "../outside.yaml"), ("asr_model_file", "/tmp/model.pth")],
+)
+def test_from_packed_refuses_files_outside_the_bundle(
+    tmp_path, espnet2_build_reached, key, value
+):
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", **{key: value})
+    _write_train_config(tmp_path / "outside.yaml")
+    _write_train_config(bundle_root / "config.yaml")
+
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_refuses_a_directory_symlink_out_of_the_bundle(
+    tmp_path, espnet2_build_reached
+):
+    """The file read through a linked directory lies outside the bundle."""
+    _write_train_config(tmp_path / "elsewhere" / "config.yaml", "s3prl")
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_model_file="exp/model.pth")
+    (bundle_root / "exp").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+@pytest.mark.parametrize(
+    "hydra_keys",
+    [
+        # _args_ could pass the training config by position.
+        {"_args_": ["../outside.yaml"]},
+        # _partial_ would build Speech2Text after the bundle checks ended.
+        {"_partial_": True},
+    ],
+)
+def test_from_packed_refuses_args_and_partial(
+    tmp_path, espnet2_build_reached, hydra_keys
+):
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", **hydra_keys)
+
+    with pytest.raises(ValueError, match=next(iter(hydra_keys))):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_checks_the_file_a_symlink_then_parent_path_opens(
+    tmp_path, espnet2_build_reached
+):
+    """``link/../config.yaml`` opens the config next to the link target."""
+    (tmp_path / "elsewhere" / "sub").mkdir(parents=True)
+    _write_train_config(tmp_path / "elsewhere" / "config.yaml", "s3prl")
+    bundle_root = _espnet2_bundle(
+        tmp_path / "bundle", asr_train_config="link/../config.yaml"
+    )
+    _write_train_config(bundle_root / "config.yaml")
+    (bundle_root / "link").symlink_to(tmp_path / "elsewhere" / "sub")
+
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_accepts_hugging_face_snapshot_links(
+    tmp_path, espnet2_build_reached
+):
+    """Hugging Face snapshot files link into the repository's blob store."""
+    repo = tmp_path / "hub" / "models--org--name"
+    _write_train_config(repo / "blobs" / "abc")
+    bundle_root = _espnet2_bundle(
+        repo / "snapshots" / "rev", asr_train_config="exp/config.yaml"
+    )
+    (bundle_root / "exp").mkdir()
+    (bundle_root / "exp" / "config.yaml").symlink_to(
+        Path("..", "..", "..", "blobs", "abc")
+    )
+
+    with pytest.raises(InstantiationException, match="frontend=default"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_refuses_file_links_outside_a_blob_store(
+    tmp_path, espnet2_build_reached
+):
+    """Only a Hugging Face snapshot may link files out of the bundle."""
+    _write_train_config(tmp_path / "blobs" / "abc")
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", asr_train_config="config.yaml")
+    (bundle_root / "config.yaml").symlink_to(tmp_path / "blobs" / "abc")
+
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)

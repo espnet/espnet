@@ -1,6 +1,6 @@
 """LibriTTS dataset module."""
 
-from .builder import LibriTTSBuilder as DatasetBuilder
-from .dataset import LibriTTSDataset as Dataset
+from egs3.libritts.f5tts.dataset.builder import LibriTTSBuilder as DatasetBuilder
+from egs3.libritts.f5tts.dataset.dataset import LibriTTSDataset as Dataset
 
 __all__ = ["Dataset", "DatasetBuilder"]

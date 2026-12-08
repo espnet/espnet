@@ -54,7 +54,7 @@ model:
   # ESPnet3 model tag, an `export` directory, or an ESPnet2 enhancement tag.
   init:
   init_config:
-  trust_user_code: false   # let a bundle seed import the recipe code it ships
+  trust_user_code: false   # needed for an ESPnet3 bundle seed; trust its publisher first
   readout:          # dnf | mixit | raw; default: the mode's, or the seed's for snoar/remixit
   mix_consistency:  # none | uniform | global | energy; default: the seed's
   tau_rel: 1.0e-3
