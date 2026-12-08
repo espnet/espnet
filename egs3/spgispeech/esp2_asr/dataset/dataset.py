@@ -35,10 +35,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
-from egs3.spgispeech.esp2_asr.dataset.builder import (
-    SPGISpeechBuilder,
-    resolve_source_root,
-)
+from egs3.spgispeech.esp2_asr.dataset.builder import resolve_source_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
 from espnet3.utils.config_utils import load_config_with_defaults
@@ -185,13 +182,9 @@ class SPGISpeechDataset(BaseDataset):
             else Path(__file__).resolve().parents[1]
         )
 
-        builder = SPGISpeechBuilder()
-        if not builder.is_source_prepared(
-            recipe_dir=recipe_root,
-            source_dir=source_dir,
-        ):
-            builder.prepare_source(recipe_dir=recipe_root, source_dir=source_dir)
-
+        # The create_dataset stage (BaseSystem.create_dataset) validates the
+        # source via SPGISpeechBuilder; resolve_source_root below raises the
+        # same error if it was skipped, so there is nothing to ensure here.
         self.source_root = resolve_source_root(recipe_root, source_dir=source_dir)
         self._normalize = not self.split.endswith("_unnorm")
         self._examples = _resolve_split(self.split, self.source_root)

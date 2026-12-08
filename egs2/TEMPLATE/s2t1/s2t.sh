@@ -1607,6 +1607,11 @@ if [ ${stage} -le 13 ] && [ ${stop_stage} -ge 13 ] && ! [[ " ${skip_stages} " =~
         _data="${data_feats}/${dset}"
         _dir="${s2t_exp}/${inference_tag}/${dset}"
 
+        if [ -f "${_data}/utt2session" ] || [ -f "data/${dset}/utt2session" ]; then
+            log "Skip per-utterance sclite scoring for session-scored dataset ${dset}; see local/score.sh"
+            continue
+        fi
+
         for _tok_type in "char" "word" "bpe"; do
             [ "${_tok_type}" = bpe ] && [ ! -f "${bpemodel}" ] && continue
 
@@ -1666,7 +1671,7 @@ if [ ${stage} -le 13 ] && [ ${stop_stage} -ge 13 ] && ! [[ " ${skip_stages} " =~
         done
     done
 
-    [ -f local/score.sh ] && local/score.sh ${local_score_opts} "${s2t_exp}"
+    [ -f local/score.sh ] && data_feats="${data_feats}" local/score.sh ${local_score_opts} "${s2t_exp}"
 
     # Show results in Markdown syntax
     scripts/utils/show_asr_result.sh "${s2t_exp}" > "${s2t_exp}"/RESULTS.md

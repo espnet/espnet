@@ -63,9 +63,11 @@ def template_path(*parts) -> Path:
 def test_publication_scaffold_packs_what_an_f5tts_bundle_needs() -> None:
     """The template owns the bundle layout; a recipe only adds its token list."""
     config = load_default_config("publication.yaml", PACKAGE)
+    config.exp_dir = "./data/exp/training"
+    config.exp_tag = "training"
     OmegaConf.resolve(config)
 
-    assert config.pack_model.out_dir == "./exp/publication/model_pack"
+    assert config.pack_model.out_dir == "./data/exp/training/model_pack"
     # The checkpoint and the config it was trained with both come with
     # `${exp_dir}`; no recipe code is needed to run the model, and the demo
     # launcher is read from the recipe by `pack_demo`, not from the bundle.
@@ -81,13 +83,15 @@ def test_publication_scaffold_packs_what_an_f5tts_bundle_needs() -> None:
 def test_demo_scaffold_leaves_the_widgets_to_the_inference_contract() -> None:
     """The demo declares no widgets of its own; the session reads the contract."""
     config = load_default_config("demo.yaml", PACKAGE)
+    config.exp_dir = "./custom_data/exp/training"
 
     assert config.ui.get("inputs") is None
     assert config.ui.get("outputs") is None
     assert config.ui.app_script == "src/app.py"
-    # The packed inference config names only the system's F5TTSInference and
-    # declares its contract inline, so the bundle's own code is never imported.
-    assert config.model.trust_user_code is False
+    assert config.model.dir_or_tag == "./custom_data/exp/training/model_pack"
+    # F5TTSInference rebuilds the model from the bundled training config, so
+    # the bundle loads only with trust_user_code.
+    assert config.model.trust_user_code is True
     assert "call_args" not in config.model
     # The demo needs the training stack to rebuild the model and the vocoder.
     assert any("espnet[train,tts]" in r for r in config.pack.requirements)
@@ -126,9 +130,10 @@ def test_pack_model_writes_a_self_contained_bundle(recipe_dir, stub_vocoder):
     # Nothing the bundle loads points back into the recipe directory.
     for name in ("inference.yaml", "training.yaml"):
         assert str(recipe_dir) not in (bundle / "conf" / name).read_text()
-    assert 'InferenceModel.from_pretrained("espnet/minicorpus_f5tts_training")' in (
-        bundle / "README.md"
-    ).read_text(encoding="utf-8")
+    assert (
+        'InferenceModel.from_pretrained("espnet/minicorpus_f5tts_training", '
+        "trust_user_code=True)"
+    ) in (bundle / "README.md").read_text(encoding="utf-8")
 
 
 def test_packed_model_loads_and_synthesizes_after_moving(
@@ -142,7 +147,7 @@ def test_packed_model_loads_and_synthesizes_after_moving(
     monkeypatch.chdir(tmp_path)
     shutil.rmtree(recipe_dir)
 
-    model = InferenceModel.from_packed(moved)
+    model = InferenceModel.from_packed(moved, trust_user_code=True)
 
     assert type(model.model).__name__ == "F5TTSInference"
     assert model.model.sample_rate == 24000
@@ -156,8 +161,9 @@ def test_packed_model_loads_and_synthesizes_after_moving(
 def test_packed_model_needs_no_bundled_code(recipe_dir, stub_vocoder):
     """The packed config names only the system's F5TTSInference and its contract.
 
-    Nothing in the bundle itself is imported, so it loads untrusted; the
-    contract travels in the config, not in code.
+    No code shipped in the bundle is imported; the contract travels in the
+    config. F5TTSInference rebuilds the model from the bundled training
+    config, so the bundle loads only with trust_user_code.
     """
     _pack_model()
     bundle = recipe_dir / "exp" / "training" / "model_pack"
@@ -173,10 +179,12 @@ def test_packed_model_needs_no_bundled_code(recipe_dir, stub_vocoder):
     assert packed["contract"]["outputs"]["wav"]["sample_rate"] == 24000
     assert "imports" not in packed["contract"]
 
-    # Loads with the default trust_user_code=False, and runs: the three
-    # inputs in by name, the utt_id-stamped record out, the waveform as an
-    # Audio at the contract's rate.
-    model = InferenceModel.from_packed(bundle)
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(bundle)
+    # Loads with trust_user_code=True, and runs: the three inputs in by name,
+    # the utt_id-stamped record out, the waveform as an Audio at the
+    # contract's rate.
+    model = InferenceModel.from_packed(bundle, trust_user_code=True)
     assert model.contract is not None
     output = model(_item(), idx="u0")
     assert output["utt_id"] == "u0"

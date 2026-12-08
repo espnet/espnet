@@ -1,3 +1,5 @@
+"""Entry point for the VCTK-Noisy ESP2Enh recipe."""
+
 from espnet3.systems.esp2_enh.system import ESP2EnhSystem
 from espnet3.systems.launch import launch
 

@@ -41,3 +41,11 @@ python run.py --stages train infer measure \
 the model is trained for only one step, the test only checks that the stages
 and the metrics run. The scores are not meaningful, and no pretrained model is
 provided.
+
+## Results
+
+### Whisper tiny SOT (one step)
+
+- Training configuration: [`conf/training.yaml`](conf/training.yaml), Whisper `tiny` trained for one step.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.

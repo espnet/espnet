@@ -24,10 +24,13 @@ recipe_dir: .
 # - remote model tag understood by `espnet_model_zoo`
 #
 # The bundle runs through the installed `espnet3.systems.lace` runner and
-# carries no recipe code, so `trust_user_code` stays false.
+# carries no recipe code.
+# The demo loads this recipe's own bundle. Its backend is an ESPnet3 system
+# backend, which rebuilds the model from configs in the bundle, so it loads
+# only with `trust_user_code` (see espnet3.utils.untrusted_targets).
 model:
   dir_or_tag: ${upload_demo.hf_repo}
-  trust_user_code: false
+  trust_user_code: true
 
 ##########################################################
 #                     UI DEFINITION                      #

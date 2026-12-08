@@ -27,6 +27,7 @@ default to `download/` and `data/` under the recipe.
 Run the following commands from `egs3/meld/esp2_cls/`.
 
 ```bash
+. ./path.sh
 # 1) Fetch MELD, convert the audio, and write the manifests
 python run.py --stages create_dataset remove_long_short prepare_labels \
     --training_config conf/training.yaml
