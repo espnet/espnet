@@ -15,7 +15,7 @@
 # the base, so only the fields this recipe changes appear below.
 #
 # MuST-C en-de speech translation, ported from
-#   egs2/must_c/st1/run.sh + conf/tuning/train_st_conformer.yaml
+#   egs2/must_c/st1/run.sh + conf/tuning/training_st_conformer.yaml
 # egs2 run.sh pins ONE language pair (src_lang=en, tgt_lang=de) and two separate
 # BPE vocabularies:
 #     src_nbpe=4000  src_case=lc.rm    (lowercased, punctuation stripped)
