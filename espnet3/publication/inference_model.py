@@ -28,7 +28,11 @@ from hydra.errors import InstantiationException
 from hydra.utils import get_class
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
-from espnet2.utils.untrusted_bundle import UntrustedBundleError, untrusted_bundle
+from espnet2.utils.untrusted_bundle import (
+    UntrustedBundleError,
+    refused_components,
+    untrusted_bundle,
+)
 from espnet3.contract.inference import load_inference_contract
 from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.inference_runner import InferenceRunner, _load_output_fn
@@ -170,6 +174,52 @@ def _apply_model_overrides(config, overrides):
         if config.get("model") is None:
             raise ValueError("inference config has no model to override")
         config.model = OmegaConf.merge(config.model, overrides)
+
+
+def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -> bool:
+    """Return whether loading the bundle needs ``trust_user_code=True``.
+
+    True when the inference config fails the checks that
+    :meth:`InferenceModel.from_packed` applies before building anything, or
+    when a YAML file in the bundle selects a component that an untrusted
+    bundle may not load (S3PRL). Only configs and Python files are read, so a
+    bundle downloaded without its weights is enough.
+
+    ``pack_model`` uses it to write the README example, and
+    ``ci/check_hf_trust_flags.py`` to check the examples published on the Hub.
+
+    Args:
+        bundle_root: Directory of the bundle.
+        inference_config: Path of the inference config relative to
+            ``bundle_root``. When omitted it is read from ``meta.yaml``;
+            ``pack_model`` passes it because it writes ``meta.yaml`` last.
+    """
+    bundle_root = Path(bundle_root)
+    inference_rel = inference_config
+    if inference_rel is None:
+        with (bundle_root / "meta.yaml").open("r", encoding="utf-8") as f:
+            meta = yaml.safe_load(f) or {}
+        inference_rel = (meta.get("yaml_files") or {}).get("inference_config")
+    if not inference_rel:
+        raise FileNotFoundError(
+            f"{bundle_root / 'meta.yaml'} has no yaml_files.inference_config"
+        )
+    config = _load_inference_config(bundle_root / inference_rel, bundle_root)
+    try:
+        _validate_untrusted_config(config, _get_bundled_module_names(bundle_root))
+    except ValueError:
+        return True
+    for path in sorted(bundle_root.rglob("*.y*ml")):
+        if path.suffix not in (".yaml", ".yml") or not path.is_file():
+            continue
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+        except (yaml.YAMLError, UnicodeDecodeError):
+            continue
+        if refused_components(data):
+            return True
+    return False
 
 
 class InferenceModel:

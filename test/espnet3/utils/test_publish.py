@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import yaml
 from huggingface_hub.errors import HfHubHTTPError
 from omegaconf import OmegaConf
 
@@ -1096,6 +1097,54 @@ def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_tr
         {"recipe_dir": str(recipe_dir), "exp_dir": str(exp_dir)}
     )
     inference_config = OmegaConf.create({"recipe_dir": str(recipe_dir), **extra_config})
+    out_dir = publish.pack_model(
+        training_config=training_config,
+        publication_config=publication_config,
+        inference_config=inference_config,
+    )
+    readme = (out_dir / "README.md").read_text(encoding="utf-8")
+    args = '"example/model"' + (", trust_user_code=True" if needs_trust else "")
+    assert f"InferenceModel.from_pretrained({args})" in readme
+
+
+@pytest.mark.parametrize(
+    ("frontend", "needs_trust"),
+    [
+        ("default", False),
+        ("s3prl", True),
+        ({"type": "fused", "frontends": [{"frontend_type": "s3prl"}]}, True),
+    ],
+)
+def test_pack_model_readme_asks_for_trust_when_a_config_selects_s3prl(
+    tmp_path, frontend, needs_trust
+):
+    """An allowed backend still needs the flag when its config selects S3PRL.
+
+    InferenceModel refuses such a bundle without trust_user_code=True while
+    the training config is read, after the target checks have passed.
+    """
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    (recipe_dir / "src").mkdir()
+    (recipe_dir / "src" / "__init__.py").write_text("")
+    (recipe_dir / "src" / "config.yaml").write_text(
+        yaml.safe_dump({"frontend": frontend})
+    )
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(tmp_path / "pack"),
+                "include": [str(recipe_dir / "src")],
+                "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
+                "readme_context": {"hf_repo": "example/model"},
+            }
+        }
+    )
+    training_config = OmegaConf.create(
+        {"recipe_dir": str(recipe_dir), "exp_dir": str(exp_dir)}
+    )
+    inference_config = OmegaConf.create({"recipe_dir": str(recipe_dir)})
     out_dir = publish.pack_model(
         training_config=training_config,
         publication_config=publication_config,

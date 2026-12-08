@@ -1,0 +1,71 @@
+# Fails when an ESPnet3 model on the Hub shows a README example that the
+# released espnet refuses to load.
+#
+# Since 202612.post1 (GHSA-rhch-h54f-88x9) a bundle that runs an ESPnet3 system
+# backend, or whose training config selects S3PRL, loads only with
+# trust_user_code=True. pack_model writes the flag into the README it
+# generates, but a README written earlier or edited by hand does not get it:
+# on 2026-12-08, 20 published models showed examples that fail. The scan
+# decides with the same function pack_model uses
+# (espnet3.publication.inference_model.bundle_needs_trust), and downloads only
+# configs, Python files and READMEs.
+#
+# Runs on a schedule because it depends on the Hub; a pull request must not go
+# red because huggingface.co was slow. A failure here is reported by
+# report_broken_workflows.yml.
+
+name: check hf trust flags
+
+on:
+  schedule:
+    # 07:30 UTC on Mondays, after the broken-workflow report and demo links.
+    - cron: "30 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # installing espnet takes a few minutes and the scan about one; the
+    # default of six hours would hold a runner if the Hub hung
+    timeout-minutes: 30
+    if: github.repository == 'espnet/espnet'
+    steps:
+      # See ci_on_ubuntu.yml: the default persists GITHUB_TOKEN in .git/config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install espnet
+        run: |
+          python -m pip install -U pip
+          # a matched pair: torchaudio stops at 2.11 (pyproject.toml), and the
+          # CPU index would otherwise pick the newest torch
+          python -m pip install torch==2.11.0 torchaudio==2.11.0 \
+            --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e .
+
+      - name: Test the scanner offline
+        env:
+          HF_TOKEN: ${{ secrets.HF_CI_TOKEN }}
+        run: |
+          python -m pip install pytest
+          python -m pytest -q -p no:cacheprovider test/ci/test_check_hf_trust_flags.py
+
+      # Exit 1: some README lacks the flag; exit 2: the scan itself failed.
+      # Both fail the job, so report_broken_workflows.yml reports it.
+      - name: Check the README examples on the Hub
+        env:
+          # read-only; lifts the Hub's anonymous rate limit
+          HF_TOKEN: ${{ secrets.HF_CI_TOKEN }}
+        run: python ci/check_hf_trust_flags.py
