@@ -135,19 +135,22 @@ def _write_pack(pack, spec_path, model_file):
     )
 
 
-def test_packed_bundle_loads_untrusted_and_matches_the_backend(finetuned, tmp_path):
+def test_packed_bundle_loads_with_trust_and_matches_the_backend(finetuned, tmp_path):
     """`InferenceModel.from_packed` runs the template's contract around the codec.
 
-    The bundle names only installed classes, so it loads with the default
-    `trust_user_code=False`; the output is an `Audio` at the codec's own rate
-    (nothing in the contract says 24000) and equals the backend's roundtrip.
+    LACE rebuilds the codec from configs in the bundle, so the bundle loads
+    only with `trust_user_code=True`; the output is an `Audio` at the codec's
+    own rate (nothing in the contract says 24000) and equals the backend's
+    roundtrip.
     """
     spec_path, model_file = finetuned
     pack = tmp_path / "model_pack"
     _write_pack(pack, spec_path, model_file)
     audio = np.random.RandomState(0).randn(240).astype(np.float32)
 
-    model = InferenceModel.from_packed(pack)
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(pack)
+    model = InferenceModel.from_packed(pack, trust_user_code=True)
     output = model(audio)
 
     assert isinstance(model.model, LACEAudioCoding)
@@ -194,7 +197,7 @@ def test_packed_bundle_loads_after_its_base_codec_directory_is_gone(tmp_path, la
     coding = LACEAudioCoding(
         train_config=str(spec_path), model_file=str(model_file), rate=0.5
     )
-    packed = InferenceModel.from_packed(pack)
+    packed = InferenceModel.from_packed(pack, trust_user_code=True)
 
     assert torch.equal(coding(torch.as_tensor(audio))["resyn_audio"], expected)
     assert np.array_equal(packed(audio)["resyn_audio"].array, expected.numpy())
@@ -206,5 +209,6 @@ def test_packed_bundle_takes_backend_overrides(finetuned, tmp_path):
     pack = tmp_path / "model_pack"
     _write_pack(pack, spec_path, model_file)
 
-    assert InferenceModel.from_packed(pack).model.rate == 0.5
-    assert InferenceModel.from_packed(pack, rate=0.25).model.rate == 0.25
+    assert InferenceModel.from_packed(pack, trust_user_code=True).model.rate == 0.5
+    loaded = InferenceModel.from_packed(pack, trust_user_code=True, rate=0.25)
+    assert loaded.model.rate == 0.25
