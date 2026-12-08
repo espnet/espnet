@@ -54,7 +54,7 @@ class ESP2S2TSystem(BaseSystem):
         """
         self._reject_stage_args("collect_stats", args, kwargs)
         start = time.perf_counter()
-        config = self.training_config
+        config = self.stage_configs["collect_stats"]
         _ensure_directories(config)
 
         if config.get("parallel"):

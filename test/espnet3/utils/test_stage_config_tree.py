@@ -73,6 +73,33 @@ def test_sibling_inference_runs_keep_independent_snapshots(tmp_path):
     assert not (train_dir / "config").exists()
 
 
+def test_inference_keeps_resolved_training_values_on_replay_and_same_run(tmp_path):
+    train_dir = tmp_path / "train"
+    training = _training(train_dir)
+    training.encoder_size = 256
+    training.checkpoint_encoder_size = "${encoder_size}"
+    inference = _inference("beam20")
+    inference.encoder_size = 512
+    together, keys, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["train", "infer"],
+        {"training": training, "inference": inference},
+        {},
+    )
+    snapshot_config(train_dir, "train", together["train"], own_keys=keys["train"])
+    replayed, _, _ = resolve_stage_configs(
+        _TreeSystem,
+        ["infer"],
+        {"inference": inference},
+        {"exp_dir": str(train_dir)},
+    )
+
+    assert together["train"].checkpoint_encoder_size == 256
+    for configs in (together, replayed):
+        assert configs["infer"].encoder_size == 512
+        assert configs["infer"].checkpoint_encoder_size == 256
+
+
 def test_metrics_run_is_child_of_selected_inference(tmp_path):
     train_dir = tmp_path / "train"
     train_cfgs, _, _ = resolve_stage_configs(

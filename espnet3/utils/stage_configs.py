@@ -377,6 +377,13 @@ def _build_resolved_stage_configs(
             if latest_for_roles.get(role_key) != previous_index:
                 continue
             if contribution is not None:
+                if contribution is not loaded.get(previous_spec.name):
+                    # Keep resolved values from this role before the next
+                    # stage can override the keys they interpolated from.
+                    contribution = OmegaConf.masked_copy(
+                        stage_configs[previous_spec.name],
+                        list(own_keys[previous_spec.name] or ()),
+                    )
                 _merge_top_level(
                     running, OmegaConf.to_container(contribution, resolve=False)
                 )
