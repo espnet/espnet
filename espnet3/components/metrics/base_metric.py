@@ -394,16 +394,14 @@ class BaseMetric(ABC):
         and then, only when ``output_dir`` is given, calls
         :meth:`write_artifacts` with ``output_dir / test_name``.
 
-        Every SCP value is a string; a declared input of kind ``number``
-        is parsed with ``float`` before it reaches :meth:`update`, since
-        ``measure`` never knows a metric's own kinds. A value that does
-        not parse is left as the raw string, so ``update``'s own
-        contract check rejects it the same way a bad non-SCP batch
-        would. ``data`` itself is
-        kept as :attr:`_scored_data` for the duration of the call, so a
-        :meth:`write_artifacts` override that needs each row's utterance
-        id (:meth:`iter_inputs` again, over the same ``data``) does not
-        need its own ``__call__`` override just to keep it.
+        SCP values are read as strings. This method converts values declared
+        as ``number`` to floats before calling :meth:`update`. Values that fail
+        conversion are checked by the same input validator as direct calls
+        to ``update``.
+
+        During this call, :attr:`_scored_data` holds the mapping of input
+        names to SCP paths. A :meth:`write_artifacts` implementation can
+        pass it to :meth:`iter_inputs` to recover utterance IDs.
 
         Args:
             data (Dict[str, Path]): Mapping of declared input names to SCP

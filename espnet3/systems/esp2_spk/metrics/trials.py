@@ -117,7 +117,8 @@ class TrialBase(BaseMetric):
 
     Both are declared ``number``, so :meth:`~BaseMetric.__call__` parses
     the SCP strings ``measure`` reads into floats before :meth:`update`
-    sees them; ``update`` itself narrows ``label`` to ``int``.
+    sees them. ``update`` checks that each label is 0 or 1 before storing it as
+    an integer.
 
     Examples:
         Accumulating trials in a training callback, then scoring them:
@@ -143,12 +144,18 @@ class TrialBase(BaseMetric):
         self.add_state("labels", [], "cat")
         self.add_state("scores", [], "cat")
 
-    def update(self, *, label: Sequence[int], score: Sequence[float]) -> None:
+    def update(self, *, label: Sequence[float], score: Sequence[float]) -> None:
         """Keep a chunk of trials.
 
         Args:
             label: ``1`` for target trials and ``0`` for nontarget trials.
             score: Similarity score of each trial, aligned with ``label``.
+
+        Raises:
+            ValueError: If a label is neither 0 nor 1.
         """
+        for index, value in enumerate(label):
+            if value not in (0, 1):
+                raise ValueError(f"label[{index}] must be 0 or 1, got {value!r}")
         self.labels.extend(int(x) for x in label)
         self.scores.extend(float(x) for x in score)

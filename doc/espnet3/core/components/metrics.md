@@ -78,20 +78,20 @@ into `metrics_config`); passing only `--training_config` +
 
 ## BaseMetric
 
-Implement `update`/`compute`, not `__call__`. `__call__` keeps `data` as
-`self._scored_data` for the duration of the call, so a `write_artifacts`
-override that needs a row's utterance id can call `self.iter_inputs` again
-over `self._scored_data` instead of its own `__call__` override keeping
-`data` around. It also parses a declared `number`-kind SCP value with
-`float` before `update` sees it, since `measure` always hands a metric raw
-SCP strings regardless of the metric's own declared kinds.
+Implement `update()` to accumulate a batch and `compute()` to return scores
+from the accumulated state. Use the inherited `BaseMetric.__call__()` for
+SCP-based scoring. It reads the SCP files and converts values declared as
+`number` to floats before passing them to `update()`.
 
-The one case that does need its own `__call__` is a metric whose scoring
-itself writes files under `output_dir` while `compute` runs — an
-external-process scorer, such as VERSA's, rather than a metric that only
-writes its own `write_artifacts` after `compute` returns. `write_artifacts`
-assumes `compute` is otherwise pure and only runs after it, which such a
-metric cannot satisfy; document the reason in the subclass's own docstring.
+Use `write_artifacts()` for reports written after `compute()` returns. For
+reports keyed by utterance ID, call
+`self.iter_inputs(self._scored_data, "hyp")` inside `write_artifacts()`,
+using the metric's input alias in place of `"hyp"`.
+
+Override `__call__()` only if scoring itself needs the output directory.
+For example, `VersaMetric` sets the directory before `compute()` launches
+the external scorer, which writes its results there. Explain the reason
+for the override in the subclass docstring.
 
 ```python
 from espnet3.contract import Field
