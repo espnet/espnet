@@ -57,6 +57,18 @@ def _write_valid_source(root: Path, filenames: list[str]) -> None:
     )
 
 
+def _touch_destinations(conversions: list[tuple[Path, Path]], data_root: Path) -> None:
+    """Stand in for ``_convert_clips``: create each destination, converting nothing.
+
+    ``is_built()`` now checks that every manifest-referenced WAV exists, so a
+    stub that skips conversion entirely (as a bare no-op would) leaves
+    ``is_built()`` false after ``build()``, which these tests do not exercise.
+    """
+    for _source, destination in conversions:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.touch()
+
+
 def test_iter_source_candidates_tries_the_explicit_dir_first(tmp_path, monkeypatch):
     monkeypatch.delenv(str(builder._CFG["source_env_var"]), raising=False)
     explicit = tmp_path / "explicit"
@@ -185,7 +197,7 @@ def test_build_writes_one_manifest_per_split_with_tab_separated_fields(
 ):
     monkeypatch.delenv(str(builder._CFG["source_env_var"]), raising=False)
     monkeypatch.setenv(str(builder._CFG["fold_env_var"]), "1")
-    monkeypatch.setattr(builder, "_convert_clips", lambda *a, **k: None)
+    monkeypatch.setattr(builder, "_convert_clips", _touch_destinations)
 
     filenames = [f"{i}-100-A-{i}.wav" for i in range(5)]  # folds 1..5, one clip each
     _write_valid_source(tmp_path / "downloads", filenames)
@@ -211,12 +223,40 @@ def test_build_writes_one_manifest_per_split_with_tab_separated_fields(
     assert len(train_manifest.strip().splitlines()) == 4  # the other four folds
 
 
+def test_is_built_is_false_when_a_manifest_wav_is_missing(tmp_path, monkeypatch):
+    """is_built() checks the shared converted WAVs, not just the manifests.
+
+    All five folds write into one WAV directory; a concurrent fold's
+    incomplete run (or a clip removed after the fact) must not let a later
+    fold accept a manifest whose audio no longer exists.
+    """
+    monkeypatch.delenv(str(builder._CFG["source_env_var"]), raising=False)
+    monkeypatch.setenv(str(builder._CFG["fold_env_var"]), "1")
+    monkeypatch.setattr(builder, "_convert_clips", _touch_destinations)
+
+    filenames = [f"{i}-100-A-{i}.wav" for i in range(5)]
+    _write_valid_source(tmp_path / "downloads", filenames)
+
+    recipe_builder = builder.ESC50Builder()
+    recipe_builder.build(recipe_dir=tmp_path)
+    assert recipe_builder.is_built(recipe_dir=tmp_path)
+
+    data_root = builder.resolve_data_root(tmp_path)
+    test_manifest = (data_root / builder._CFG["manifest_paths"]["test"]).read_text(
+        encoding="utf-8"
+    )
+    _, wav_path, _ = test_manifest.strip().splitlines()[0].split("\t")
+    Path(wav_path).unlink()
+
+    assert not recipe_builder.is_built(recipe_dir=tmp_path)
+
+
 def test_build_raises_when_a_metadata_clip_is_missing_from_the_audio_dir(
     tmp_path, monkeypatch
 ):
     monkeypatch.delenv(str(builder._CFG["source_env_var"]), raising=False)
     monkeypatch.setenv(str(builder._CFG["fold_env_var"]), "1")
-    monkeypatch.setattr(builder, "_convert_clips", lambda *a, **k: None)
+    monkeypatch.setattr(builder, "_convert_clips", _touch_destinations)
 
     source = tmp_path / "downloads"
     _write_valid_source(source, ["1-100-A-0.wav"])

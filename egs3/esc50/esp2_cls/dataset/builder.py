@@ -253,12 +253,26 @@ class ESC50Builder(DatasetBuilder):
         recipe_dir: str | Path,
         **kwargs,
     ) -> bool:
-        """Check whether every split manifest already exists."""
+        """Check that every split manifest exists and its WAV files are present.
+
+        The manifest alone is not enough: the five folds share one converted
+        WAV directory (see ``build``'s notes), so a manifest can outlive a
+        clip removed or never finished by another fold's run. Accepting it
+        anyway would skip the repair in ``build`` and fail later, at sample
+        load time, instead of here.
+        """
         data_root = resolve_data_root(Path(recipe_dir).resolve())
-        return all(
-            (data_root / relpath).is_file()
-            for relpath in _CFG["manifest_paths"].values()
-        )
+        for relpath in _CFG["manifest_paths"].values():
+            manifest = data_root / relpath
+            if not manifest.is_file():
+                return False
+            for line in manifest.read_text(encoding="utf-8").splitlines():
+                if not line:
+                    continue
+                _, wav, _ = line.split("\t", 2)
+                if not Path(wav).is_file():
+                    return False
+        return True
 
     def build(
         self,
