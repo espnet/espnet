@@ -65,6 +65,14 @@ def field2slice(field: Optional[str]) -> slice:
     return slic
 
 
+def _open_output(output: str):
+    if output == "-":
+        return sys.stdout
+    p = Path(output)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p.open("w", encoding="utf-8")
+
+
 @typechecked
 def tokenize(
     input: str,
@@ -94,12 +102,8 @@ def tokenize(
         fin = sys.stdin
     else:
         fin = Path(input).open("r", encoding="utf-8")
-    if output == "-":
-        fout = sys.stdout
-    else:
-        p = Path(output)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        fout = p.open("w", encoding="utf-8")
+    if not write_vocabulary:
+        fout = _open_output(output)
 
     cleaner: TextCleaner = TextCleaner(cleaner)
     tokenizer = build_tokenizer(
@@ -205,6 +209,8 @@ def tokenize(
         for i in range(num_tokens)
     ]
 
+    # Open the output only after validation, so an error keeps an existing file
+    fout = _open_output(output)
     # Write words
     for w, c in words_and_counts:
         fout.write(w + "\n")

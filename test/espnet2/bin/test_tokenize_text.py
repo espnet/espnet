@@ -353,6 +353,29 @@ def test_write_vocabulary_index_out_of_range(tmp_path, symbol):
         )
 
 
+def test_write_vocabulary_error_keeps_existing_output(tmp_path):
+    input_path = tmp_path / "text"
+    output_path = tmp_path / "tokens"
+    input_path.write_text("ab\n", encoding="utf-8")
+    output_path.write_text("old\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="out of range"):
+        main(
+            [
+                "--input",
+                str(input_path),
+                "--output",
+                str(output_path),
+                "--write_vocabulary",
+                "true",
+                "--token_type",
+                "char",
+                "--add_symbol",
+                "<x>:3",
+            ]
+        )
+    assert output_path.read_text(encoding="utf-8") == "old\n"
+
+
 @pytest.mark.parametrize("symbol", [":1", " :1"])
 def test_write_vocabulary_empty_symbol_name(tmp_path, symbol):
     with pytest.raises(RuntimeError, match="Empty symbol name"):
