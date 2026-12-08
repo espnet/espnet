@@ -16,7 +16,7 @@ Without trust, a bundle may therefore build only the classes listed here:
 - the runners that format those backends' outputs. Runners are looked up as
   classes and never constructed with bundle arguments.
 
-The config may not pass positional arguments (``_args_``). While the model
+The config may not use ``_args_`` or ``_partial_``. While the model
 is built, :mod:`espnet2.utils.untrusted_bundle` checks the training configs
 and model files the backends actually read: they must lie in the bundle, and
 the training configs may not select S3PRL.
@@ -41,7 +41,7 @@ from typing import Any, Mapping
 from hydra.utils import get_object
 from omegaconf import OmegaConf
 
-from espnet2.utils.untrusted_bundle import UntrustedBundleError
+from espnet2.utils.untrusted_bundle import UntrustedBundleError, iter_nodes
 
 UNTRUSTED_ALLOWED_TARGETS = frozenset(
     {
@@ -62,6 +62,11 @@ UNTRUSTED_ALLOWED_TARGETS = frozenset(
     }
 )
 
+#: Hydra keys an untrusted config may not use. ``_args_`` passes arguments by
+#: position; ``_partial_`` returns the class unbuilt, so it would be built
+#: later, outside :func:`espnet2.utils.untrusted_bundle.untrusted_bundle`.
+UNTRUSTED_REFUSED_HYDRA_KEYS = frozenset({"_args_", "_partial_"})
+
 #: Config keys that :class:`espnet3.publication.InferenceModel` never builds.
 #: They are removed from an untrusted config before it is checked and used.
 UNUSED_BY_INFERENCE_MODEL = ("dataset",)
@@ -79,34 +84,25 @@ def iter_target_strings(config: Any) -> list[str]:
     """
     if OmegaConf.is_config(config):
         config = OmegaConf.to_container(config, resolve=False)
-    targets = []
-    stack = [config]
-    while stack:
-        value = stack.pop()
-        if isinstance(value, Mapping):
-            target = value.get("_target_")
-            if isinstance(target, str):
-                targets.append(target)
-            stack.extend(value.values())
-        elif isinstance(value, (list, tuple)):
-            stack.extend(value)
-    return targets
+    return [
+        node["_target_"]
+        for node in iter_nodes(config)
+        if isinstance(node, Mapping) and isinstance(node.get("_target_"), str)
+    ]
 
 
-def _has_positional_args(config: Any) -> bool:
-    """Return whether any mapping in ``config`` has an ``_args_`` key."""
+def _refused_hydra_keys(config: Any) -> list[str]:
+    """Return the keys of :data:`UNTRUSTED_REFUSED_HYDRA_KEYS` in ``config``."""
     if OmegaConf.is_config(config):
         config = OmegaConf.to_container(config, resolve=False)
-    stack = [config]
-    while stack:
-        value = stack.pop()
-        if isinstance(value, Mapping):
-            if "_args_" in value:
-                return True
-            stack.extend(value.values())
-        elif isinstance(value, (list, tuple)):
-            stack.extend(value)
-    return False
+    return sorted(
+        {
+            key
+            for node in iter_nodes(config)
+            if isinstance(node, Mapping)
+            for key in UNTRUSTED_REFUSED_HYDRA_KEYS.intersection(node)
+        }
+    )
 
 
 def disallowed_targets(config: Any) -> list[str]:
@@ -136,8 +132,9 @@ def check_targets(config: Any, source: str) -> None:
     """Refuse targets outside the allowlist; ``source`` names the config.
 
     Raises:
-        UntrustedTargetError: If ``config`` passes positional arguments or
-            names a target outside :data:`UNTRUSTED_ALLOWED_TARGETS`.
+        UntrustedTargetError: If ``config`` names a target outside
+            :data:`UNTRUSTED_ALLOWED_TARGETS` or uses a key in
+            :data:`UNTRUSTED_REFUSED_HYDRA_KEYS`.
     """
     disallowed = disallowed_targets(config)
     if disallowed:
@@ -150,9 +147,11 @@ def check_targets(config: Any, source: str) -> None:
             "trust_user_code=True only if you trust the publisher of this "
             "bundle."
         )
-    if _has_positional_args(config):
+    refused_keys = _refused_hydra_keys(config)
+    if refused_keys:
         raise UntrustedTargetError(
-            f"{source} passes positional arguments (`_args_`), which a bundle "
-            "loaded with trust_user_code=False may not use. Pass the "
-            "arguments by name."
+            f"{source} uses {', '.join(refused_keys)}, which a bundle loaded "
+            "with trust_user_code=False may not use: `_args_` passes arguments "
+            "by position, and `_partial_` defers construction past the checks "
+            "applied while the model is built."
         )

@@ -41,7 +41,7 @@ def untrusted_bundle(root: Union[str, Path]) -> Iterator[None]:
         root: The bundle directory. Every training config and model file
             read inside the block must lie in it.
     """
-    token = _BUNDLE_ROOT.set(Path(os.path.abspath(root)))
+    token = _BUNDLE_ROOT.set(Path(os.path.realpath(root)))
     try:
         yield
     finally:
@@ -66,48 +66,69 @@ def _is_under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def check_bundle_file(path: Union[str, Path]) -> None:
-    """Refuse ``path`` unless the file it reads lies in the untrusted bundle.
+def check_bundle_file(path: Union[str, Path]) -> Union[str, Path]:
+    """Return the file ``path`` reads, refusing it if it is outside the bundle.
 
-    ``path`` must lie in the bundle as written, and the file it resolves to,
-    after following every symlink, must lie in the bundle too. The one
-    exception is a bundle in the Hugging Face cache: a file may resolve into
-    the blob store of the same cached repository.
+    ``path`` is resolved as the operating system opens it (symlinks first,
+    then ``..``), and the caller must read the returned path, so the file
+    checked is the file read. It must lie in the bundle. The one exception is
+    a bundle in the Hugging Face cache: a file in the bundle that is itself a
+    symlink may resolve into the blob store of the same cached repository.
+
+    Outside :func:`untrusted_bundle`, ``path`` is returned unchanged.
 
     Raises:
         UntrustedBundleError: If the file lies outside the bundle.
     """
     root = _BUNDLE_ROOT.get()
     if root is None:
-        return
-    path = Path(os.path.abspath(path))
-    real_root = Path(os.path.realpath(root))
-    real_path = Path(os.path.realpath(path))
-    allowed = [real_root]
-    blobs = _hf_blob_store(real_root)
-    if blobs is not None:
-        allowed.append(blobs)
-    if not _is_under(path, root) or not any(_is_under(real_path, a) for a in allowed):
-        raise UntrustedBundleError(
-            f"A bundle loaded with trust_user_code=False reads {path}"
-            + (f" (resolving to {real_path})" if real_path != path else "")
-            + f", which is outside the bundle {root}."
-        )
+        return path
+    path = Path(path)
+    real = Path(os.path.realpath(path))
+    if _is_under(real, root):
+        return real
+    blobs = _hf_blob_store(root)
+    if (
+        blobs is not None
+        and path.is_symlink()
+        and _is_under(Path(os.path.realpath(path.parent)), root)
+        and _is_under(real, blobs)
+    ):
+        return real
+    raise UntrustedBundleError(
+        f"A bundle loaded with trust_user_code=False reads {path}"
+        + (f" (resolving to {real})" if str(real) != str(path) else "")
+        + f", which is outside the bundle {root}."
+    )
+
+
+def iter_nodes(config: Any) -> Iterator[Any]:
+    """Yield every mapping, sequence and scalar in ``config`` once.
+
+    Containers are tracked by identity, so a config with YAML aliases,
+    including one that refers to itself, is walked in finite time.
+    """
+    seen = set()
+    stack = [config]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, (Mapping, list, tuple)):
+            if id(value) in seen:
+                continue
+            seen.add(id(value))
+            stack.extend(value.values() if isinstance(value, Mapping) else value)
+        yield value
 
 
 def refused_components(config: Any) -> list[str]:
     """Return the values in ``config`` that name a refused component."""
-    found = set()
-    stack = [config]
-    while stack:
-        value = stack.pop()
-        if isinstance(value, Mapping):
-            stack.extend(value.values())
-        elif isinstance(value, (list, tuple)):
-            stack.extend(value)
-        elif isinstance(value, str) and value.lower() in REFUSED_COMPONENTS:
-            found.add(value)
-    return sorted(found)
+    return sorted(
+        {
+            value
+            for value in iter_nodes(config)
+            if isinstance(value, str) and value.lower() in REFUSED_COMPONENTS
+        }
+    )
 
 
 def check_bundle_config(config: Any, path: Union[str, Path]) -> None:

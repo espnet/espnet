@@ -1276,11 +1276,37 @@ def test_from_packed_refuses_a_directory_symlink_out_of_the_bundle(
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
-def test_from_packed_refuses_positional_arguments(tmp_path, espnet2_build_reached):
-    """``_args_`` could pass the training config by position."""
-    bundle_root = _espnet2_bundle(tmp_path / "bundle", _args_=["../outside.yaml"])
+@pytest.mark.parametrize(
+    "hydra_keys",
+    [
+        # _args_ could pass the training config by position.
+        {"_args_": ["../outside.yaml"]},
+        # _partial_ would build Speech2Text after the bundle checks ended.
+        {"_partial_": True},
+    ],
+)
+def test_from_packed_refuses_args_and_partial(
+    tmp_path, espnet2_build_reached, hydra_keys
+):
+    bundle_root = _espnet2_bundle(tmp_path / "bundle", **hydra_keys)
 
-    with pytest.raises(ValueError, match="_args_"):
+    with pytest.raises(ValueError, match=next(iter(hydra_keys))):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_checks_the_file_a_symlink_then_parent_path_opens(
+    tmp_path, espnet2_build_reached
+):
+    """``link/../config.yaml`` opens the config next to the link target."""
+    (tmp_path / "elsewhere" / "sub").mkdir(parents=True)
+    _write_train_config(tmp_path / "elsewhere" / "config.yaml", "s3prl")
+    bundle_root = _espnet2_bundle(
+        tmp_path / "bundle", asr_train_config="link/../config.yaml"
+    )
+    _write_train_config(bundle_root / "config.yaml")
+    (bundle_root / "link").symlink_to(tmp_path / "elsewhere" / "sub")
+
+    with pytest.raises(UntrustedBundleError, match="outside the bundle"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
 
 
