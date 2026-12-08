@@ -7,7 +7,7 @@ espnet/notebook, with the same model choices, and runs on espnet2.sds:
 - the microphone streams to a voice activity detector (FrontiaVADModel or
   WebrtcVADModel, both espnet2.sds.vad.turn_detector.TurnDetector), which
   runs on the CPU for each session and returns the user's turn once it ends;
-- the turn goes through ASR (OWSM-CTC, OWSM or Whisper), the LLM
+- the turn goes through ASR (OWSM-CTC or OWSM), the LLM
   (HuggingFaceLLM, streamed) and TTS (ESPnetTTSModel) in one @spaces.GPU
   call, and the reply plays back;
 - each turn shows how long every stage took.
@@ -16,6 +16,8 @@ The VAD runs outside the GPU calls because ZeroGPU attaches a GPU only while a
 decorated function runs, and the microphone's chunks arrive between them; the
 VAD models are a few hundred kilobytes and keep up on a CPU.
 """
+
+import logging
 
 # The ZeroGPU package patches torch as it is imported, so it has to come
 # first - before torch, and before anything that imports torch.
@@ -111,7 +113,6 @@ ASR_CHOICES = {
     "OWSM-CTC v4 1B": ("owsm_ctc", ASR_MODEL_TAG),
     "OWSM-CTC v3.1 1B": ("owsm_ctc", "pyf98/owsm_ctc_v3.1_1B"),
     "OWSM v4 base 102M": ("owsm", "espnet/owsm_v4_base_102M"),
-    "Whisper small": ("whisper", "small"),
 }
 LLM_CHOICES = {
     "SmolLM2 1.7B": LLM_MODEL_TAG,
@@ -197,21 +198,13 @@ def _build(kind, choice):
                 device=DEVICE,
                 dtype="bfloat16" if DEVICE == "cuda" else "float32",
             )
-        elif family == "owsm":
+        else:  # OWSM encoder-decoder
             from espnet2.sds.asr.owsm_asr import OWSMModel
 
             model = OWSMModel(
                 tag=tag,
                 device=DEVICE,
                 dtype="bfloat16" if DEVICE == "cuda" else "float32",
-            )
-        else:
-            from espnet2.sds.asr.whisper_asr import WhisperASRModel
-
-            model = WhisperASRModel(
-                tag=tag,
-                device=DEVICE,
-                dtype="float16" if DEVICE == "cuda" else "float32",
             )
     elif kind == "llm":
         from espnet2.sds.llm.hugging_face_llm import HuggingFaceLLM
@@ -292,8 +285,9 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
     """Stream ASR, LLM and TTS of one turn (float32 at TARGET_SR).
 
     Yields (stage, heard, reply, audio, seconds) as each stage produces
-    output: "asr" once transcribed, "llm" as reply text arrives, and "done"
-    with the synthesized audio (rate, int16 samples).
+    output: "asr" once transcribed, "llm" as reply text arrives, "text"
+    once the reply is complete, and "done" with the synthesized audio
+    (rate, int16 samples).
     """
     seconds = {}
     t0 = time.perf_counter()
@@ -321,6 +315,7 @@ def respond(turn, history, asr_choice, llm_choice, tts_choice):
     if not reply:
         yield "done", heard, "", None, dict(seconds)
         return
+    yield "text", heard, reply, None, dict(seconds)
     t0 = time.perf_counter()
     rate, wav = model("tts", tts_choice).forward(reply)
     seconds["TTS"] = time.perf_counter() - t0
@@ -456,6 +451,7 @@ def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
     if payload is None or session is None:
         return
     turn_gen, turn, peak, endpoint_delay_s = payload
+    final_text_rows = None
     try:
         if gen is not None and gen[0] != turn_gen:
             return
@@ -476,7 +472,16 @@ def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
                     {"role": "assistant", "content": reply},
                 ]
                 yield session, chat_now, gr.skip(), gr.skip(), gr.skip()
+            elif stage == "text":
+                # Keep the completed reply even if synthesis fails.
+                session.history = base_history + [
+                    {"role": "user", "content": heard},
+                    {"role": "assistant", "content": reply},
+                ]
+                final_text_rows = _timings(seconds, endpoint_delay_s, turn, heard)
+                yield session, session.history, gr.skip(), final_text_rows, gr.skip()
             else:
+                final_text_rows = None
                 session.turns_done += 1
                 rows = _timings(seconds, endpoint_delay_s, turn, heard)
                 # one line per turn in the Space's log
@@ -496,10 +501,6 @@ def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
                         _status(session, STATUS_LISTENING),
                     )
                     return
-                session.history = base_history + [
-                    {"role": "user", "content": heard},
-                    {"role": "assistant", "content": reply},
-                ]
                 # ignore the microphone while the reply plays, and start the
                 # next turn afresh after it
                 session.mute_until = time.time() + len(audio[1]) / audio[0] + ECHO_SECS
@@ -511,6 +512,22 @@ def answer(payload, session, asr_choice, llm_choice, tts_choice, gen=None):
                     rows,
                     _status(session, STATUS_PLAYING),
                 )
+    except Exception:
+        if final_text_rows is None:
+            raise
+        logging.getLogger(__name__).exception("Spoken dialogue reply audio failed")
+        if gen is not None and gen[0] != turn_gen:
+            return
+        session.turns_done += 1
+        session.vad.reset()
+        gr.Warning("Could not generate audio. The reply is available as text.")
+        yield (
+            session,
+            session.history,
+            None,
+            final_text_rows,
+            _status(session, STATUS_LISTENING),
+        )
     finally:
         session.busy = False
 
@@ -541,11 +558,10 @@ def _prefetch(kind, choice):
 
         ModelDownloader().download_and_unpack(TTS_CHOICES[choice])
     elif kind == "asr":
-        family, tag = ASR_CHOICES[choice]
-        if family in ("owsm_ctc", "owsm"):
-            from espnet_model_zoo.downloader import ModelDownloader
+        from espnet_model_zoo.downloader import ModelDownloader
 
-            ModelDownloader().download_and_unpack(tag)
+        _, tag = ASR_CHOICES[choice]
+        ModelDownloader().download_and_unpack(tag)
 
 
 def preload(kind):

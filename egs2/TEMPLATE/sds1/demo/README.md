@@ -38,12 +38,12 @@ The source of a Hugging Face Space for a cascaded spoken dialogue system,
 kept in this repository like the other demos. It is the live counterpart of
 the notebook
 [`Demos/sds_latency_demo.ipynb`](https://github.com/espnet/notebook/blob/master/Demos/sds_latency_demo.ipynb)
-and offers its model choices:
+and offers these model choices:
 
 | stage | choices (default first) | class |
 |---|---|---|
 | VAD | frontia v2.3 online, frontia v2.3 offline (+0.99 s), WebRTC | `FrontiaVADModel`, `WebrtcVADModel` |
-| ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M, Whisper small | `OWSMCTCModel`, `OWSMModel`, `WhisperASRModel` |
+| ASR | OWSM-CTC v4 1B, OWSM-CTC v3.1 1B, OWSM v4 base 102M | `OWSMCTCModel`, `OWSMModel` |
 | LLM | SmolLM2 1.7B, SmolLM3 3B, Granite 3.3 2B, Phi-4 mini 3.8B, OLMo 2 1B | `HuggingFaceLLM` |
 | TTS | Conformer-FS2+HiFiGAN (LJSpeech), Full-band VITS (VCTK 44.1 kHz), VITS (LJSpeech), Tacotron 2 (LJSpeech) | `ESPnetTTSModel` |
 
@@ -53,7 +53,8 @@ The microphone streams to the VAD in chunks of 0.2 s. The VAD is a
 `TurnDetector` per session and runs on the CPU: ZeroGPU attaches a GPU only
 while a `@spaces.GPU` function runs, and the chunks arrive between those
 calls. When the VAD finds the end of a turn, one GPU call (`respond`) runs ASR,
-the LLM (streamed, at most 64 tokens) and TTS, and the reply plays back. The
+the LLM (streamed, at most 64 tokens) and TTS, and the reply plays back. If
+synthesis fails, the text reply remains in the conversation history. The
 microphone is ignored while it plays and for a second after (`ECHO_SECS`: the
 reply starts playing in the browser a while after it is returned), so that the
 system does not answer itself, and the VAD starts afresh after it. A turn whose
