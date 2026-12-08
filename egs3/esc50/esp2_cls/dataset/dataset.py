@@ -112,9 +112,11 @@ class ESC50Dataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of clips in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Load the speech and label for one clip."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         return {

@@ -1,3 +1,5 @@
+"""Launch the ESC-50 classification recipe."""
+
 from egs3.esc50.esp2_cls.src.system import ESC50System
 from espnet3.systems.launch import launch
 
