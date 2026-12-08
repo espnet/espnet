@@ -1,3 +1,5 @@
+"""Entry point for the TIMIT phone recognition recipe."""
+
 from espnet3.systems.launch import launch
 from espnet3.systems.pr.system import PRSystem
 

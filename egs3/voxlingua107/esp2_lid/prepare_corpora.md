@@ -10,22 +10,22 @@ VoxPopuli requires `fsspec` and `aiohttp`.
 export HF_XET_HIGH_PERFORMANCE=1
 
 # FLEURS
-python -m egs3.voxlingua107.esp2_lid.src.fleurs_prepare \
+python -m egs3.voxlingua107.esp2_lid.src.fleurs_corpus \
   --source-dir /corpora/fleurs --output-dir egs3/voxlingua107/esp2_lid/data/fleurs \
   --languages ja_jp en_us --splits test
 
 # ML-SUPERB 2.0
-python -m egs3.voxlingua107.esp2_lid.src.ml_superb2_prepare \
+python -m egs3.voxlingua107.esp2_lid.src.ml_superb2_corpus \
   --source-dir /corpora/ml_superb2 --output-dir egs3/voxlingua107/esp2_lid/data/ml_superb2 \
   --splits dev dev_dialect
 
 # VoxPopuli
-python -m egs3.voxlingua107.esp2_lid.src.voxpopuli_prepare \
+python -m egs3.voxlingua107.esp2_lid.src.voxpopuli_corpus \
   --source-dir /corpora/voxpopuli --output-dir egs3/voxlingua107/esp2_lid/data/voxpopuli \
   --languages en --splits test
 
 # Babel: supply locally obtained LDC data
-python -m egs3.voxlingua107.esp2_lid.src.babel_prepare \
+python -m egs3.voxlingua107.esp2_lid.src.babel_corpus \
   --source-dir /corpora/babel/conversational/dev \
   --language asm --split dev --output-dir egs3/voxlingua107/esp2_lid/data/babel_asm
 ```

@@ -23,3 +23,11 @@ python run.py --stages create_dataset collect_stats train infer measure \
 ```
 
 No pretrained model is provided.
+
+## Results
+
+### Tiny LACE (one batch)
+
+- Training configuration: [`conf/training.yaml`](conf/training.yaml), a small untrained EnCodec with the LACE quantizer wrapper, trained for one batch.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.

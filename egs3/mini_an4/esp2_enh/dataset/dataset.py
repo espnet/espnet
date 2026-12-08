@@ -76,6 +76,7 @@ class MiniAn4EnhDataset(BaseDataset):
         inference: bool = False,
         **_kwargs,
     ) -> None:
+        """Load the split's noisy/clean pairs from the recipe's data directory."""
         self.split = split
         self.inference = inference
         recipe_root = (
@@ -102,9 +103,11 @@ class MiniAn4EnhDataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         speech = np.asarray(array, dtype=np.float32)

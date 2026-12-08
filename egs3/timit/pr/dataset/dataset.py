@@ -82,6 +82,7 @@ class TimitDataset(BaseDataset):
     fields = (Field("speech", "audio"), Field("text", "text"))
 
     def __init__(self, recipe_dir: str | Path | None = None) -> None:
+        """Initialize the TIMIT dataset from a built manifest."""
         recipe_root = (
             Path(recipe_dir).resolve()
             if recipe_dir is not None
@@ -104,9 +105,11 @@ class TimitDataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of utterances in the dataset."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> Dict[str, Any]:
+        """Load and return a single utterance waveform and IPA transcript."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         return {

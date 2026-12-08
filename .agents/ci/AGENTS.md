@@ -8,7 +8,7 @@ and remove generated `exp/` and `data/` directories in their fixture recipes.
 
 | Script | Coverage |
 |---|---|
-| `test_python_espnet3.sh` | Repository ruff lint, timed pytest over test/espnet3, test/ci, and test/splet, coverage |
+| `test_python_espnet3.sh` | Repository ruff lint, timed pytest over test/espnet3, test/egs3, test/ci, and test/splet, coverage |
 | `test_integration_espnet3.sh` | Main ESPnet3 integration flow for Systems and recipes, including serial/parallel checks |
 | `check_espnet3_parallel_workers.py` | Compares serial and parallel inference/statistics artifacts |
 | `test_integration_espnet3_publication.sh` | Training through model packing, optional upload, external bundle loading, demo packing/UI checks |
@@ -19,8 +19,9 @@ and remove generated `exp/` and `data/` directories in their fixture recipes.
 | `test_ruff.sh` | Repository ruff lint at the version in `.pre-commit-config.yaml` |
 
 CI helper tests live in `test/ci/`; framework tests mirror `espnet3/` in
-`test/espnet3/`. See the workflows under `.github/workflows/` for dependency
-installation and job selection.
+`test/espnet3/`; recipe tests live in `test/egs3/`, mirroring `egs3/`. See the
+workflows under `.github/workflows/` for dependency installation and job
+selection.
 
 ## Local checks
 
@@ -28,7 +29,7 @@ For a scoped implementation, run the tests covering its changed behavior first.
 The unit CI command is:
 
 ```bash
-pytest -q --execution-timeout 30.0 --timeouts-order moi test/espnet3/ test/ci/ test/splet/
+pytest -q --execution-timeout 30.0 --timeouts-order moi test/espnet3/ test/egs3/ test/ci/ test/splet/
 ```
 
 Use a 30-second per-test timeout for CI and test commands. The parallel
@@ -40,8 +41,8 @@ That full suite is the CI reference; use the relevant subset during development.
 Verify formatting with black/isort check mode and lint with `bash ci/test_ruff.sh`,
 which runs ruff over the repository at the version `.pre-commit-config.yaml` pins
 (rules in `[tool.ruff]` in `pyproject.toml`, including the docstring rules for
-`espnet3/` and `splet/`). The unit script runs the same lint; it also runs
-`test/splet/` in the pytest command above. Do not
+`espnet3/`, `egs3/` and `splet/`). The unit script runs the same lint; it also
+runs `test/egs3/` and `test/splet/` in the pytest command above. Do not
 describe a narrowed local invocation as the full CI check.
 
 ## Integration behavior
