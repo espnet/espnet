@@ -28,7 +28,7 @@ ESPnet is an end-to-end speech processing toolkit built on [PyTorch](https://pyt
 ## What's new
 
 - **[ESPnet 202612.post1](https://github.com/espnet/espnet/releases/tag/v.202612.post1)** —
-  a security fix: an ESPnet3 bundle loaded without `trust_user_code=True` may build only the ESPnet2 inference backends, and the files they read must lie in the bundle ([GHSA-rhch-h54f-88x9](https://github.com/espnet/espnet/security/advisories/GHSA-rhch-h54f-88x9)); `espnet_model_zoo>=0.1.12`, which keeps model-zoo downloads inside their snapshot; ESPnet3 speaker verification, SNOAR, LACE and AMI SOT recipes and Omni-IO data loading; ruff replaces flake8, pycodestyle and isort in CI.
+  a security fix: an ESPnet3 bundle loaded without `trust_user_code=True` may build only the ESPnet2 inference backends, and the files they read must lie in the bundle ([GHSA-rhch-h54f-88x9](https://github.com/espnet/espnet/security/advisories/GHSA-rhch-h54f-88x9)); `espnet_model_zoo>=0.1.13`, which keeps model-zoo downloads inside their snapshot; ESPnet3 speaker verification, SNOAR, LACE and AMI SOT recipes and Omni-IO data loading; ruff replaces flake8, pycodestyle and isort in CI.
 
 <details>
 <summary>Earlier releases</summary>
