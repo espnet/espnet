@@ -70,6 +70,23 @@ def test_build_stage_configs_resolves_same_run_interpolation_in_memory(tmp_path)
     assert not (tmp_path / "config").exists()
 
 
+def test_later_stage_preserves_resolved_predecessor_values(tmp_path):
+    configs = {
+        "training": OmegaConf.create(
+            {"encoder_size": 256, "checkpoint_encoder_size": "${encoder_size}"}
+        ),
+        "inference": OmegaConf.create({"encoder_size": 512}),
+    }
+
+    stage_configs, _ = build_stage_configs(
+        _System, configs, exp_dir=tmp_path, upto=["train", "infer"]
+    )
+
+    assert stage_configs["train"].checkpoint_encoder_size == 256
+    assert stage_configs["infer"].encoder_size == 512
+    assert stage_configs["infer"].checkpoint_encoder_size == 256
+
+
 def test_build_stage_configs_raises_when_a_stage_points_at_its_own_inherited_key(
     tmp_path,
 ):
