@@ -14,13 +14,15 @@ from espnet3.utils.config_utils import load_config_with_defaults
 TRANSCRIPT_RE = re.compile(r"^(?P<words>.+?)\s+\((?P<src>[^)]+)\)\s*$")
 
 
-def _load_builder_config() -> dict:
+def _load_config() -> dict:
     config_resource = resources.files(__package__).joinpath("config.yaml")
     with resources.as_file(config_resource) as config_path:
-        return load_config_with_defaults(str(config_path), resolve=False)["builder"]
+        return load_config_with_defaults(str(config_path), resolve=False)
 
 
-_CFG = _load_builder_config()
+_CONFIG = _load_config()
+_CFG = _CONFIG["builder"]
+_DATASET_CFG = _CONFIG["dataset"]
 
 
 def _normalize_downloads_layout(dataset_root: Path) -> None:
