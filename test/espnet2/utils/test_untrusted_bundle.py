@@ -1,5 +1,7 @@
 """Tests for the checks applied while an untrusted bundle is built."""
 
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -84,6 +86,29 @@ def test_check_bundle_file_returns_the_blob_in_the_shared_store(tmp_path):
         # A blobs/ directory that is not the cache's is still outside.
         with pytest.raises(UntrustedBundleError, match="outside the bundle"):
             check_bundle_file(root / "other.pth")
+
+
+def test_check_bundle_file_accepts_a_real_hub_snapshot(tmp_path):
+    """Check files laid out by the installed huggingface_hub, not by hand.
+
+    The layouts above follow one huggingface_hub version each; this snapshot
+    is whatever the installed version writes (with 2.x, weights in a store
+    shared across the cache).
+    """
+    from huggingface_hub import snapshot_download
+
+    root = Path(
+        snapshot_download(
+            "espnet/kamo-naoyuki-mini_an4_asr_train_raw_bpe_valid.acc.best",
+            cache_dir=tmp_path,
+        )
+    )
+    with untrusted_bundle(root):
+        for name in (
+            "exp/asr_train_raw_bpe/config.yaml",
+            "exp/asr_train_raw_bpe/1epoch.pth",
+        ):
+            assert Path(check_bundle_file(root / name)).is_file(), name
 
 
 def test_refused_components_terminates_on_a_self_referencing_config():
