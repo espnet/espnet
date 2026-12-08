@@ -12,6 +12,7 @@ from espnet3.utils.untrusted_targets import (
     UntrustedTargetError,
     check_targets,
     disallowed_targets,
+    refused_components,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -60,3 +61,9 @@ def test_disallowed_targets_reports_nested_and_aliased_targets():
 def test_check_targets_names_the_refused_target():
     with pytest.raises(UntrustedTargetError, match="os.makedirs"):
         check_targets({"_target_": "os.makedirs"}, "test config")
+
+
+def test_refused_components_finds_nested_values_case_insensitively():
+    config = {"frontend": "fused", "frontend_conf": {"frontends": [{"t": "S3PRL"}]}}
+    assert refused_components(config) == ["S3PRL"]
+    assert refused_components({"frontend": "default"}) == []

@@ -92,11 +92,13 @@ Outside the recipe, a packed or published model loads through `espnet3.publicati
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_packed("exp/dac/model_pack", rate=0.25)
+# trust_user_code=True: LACE rebuilds the codec from configs in the bundle.
+# Load only bundles whose publisher you trust.
+model = InferenceModel.from_packed("exp/dac/model_pack", trust_user_code=True, rate=0.25)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
-A published bundle loads the same way by its Hugging Face id, with `InferenceModel.from_pretrained(tag, rate=...)`.
+A published bundle loads the same way by its Hugging Face id, with `InferenceModel.from_pretrained(tag, trust_user_code=True, rate=...)`.
 
 ## Results
 
@@ -122,7 +124,9 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("espnet/libritts_lace_dac", rate=0.5)
+model = InferenceModel.from_pretrained(
+    "espnet/libritts_lace_dac", trust_user_code=True, rate=0.5
+)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
@@ -148,7 +152,9 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("espnet/libritts_lace_encodec", rate=0.5)
+model = InferenceModel.from_pretrained(
+    "espnet/libritts_lace_encodec", trust_user_code=True, rate=0.5
+)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
@@ -174,7 +180,9 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("espnet/libritts_lace_soundstream", rate=0.5)
+model = InferenceModel.from_pretrained(
+    "espnet/libritts_lace_soundstream", trust_user_code=True, rate=0.5
+)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 

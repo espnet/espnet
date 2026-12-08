@@ -1158,3 +1158,57 @@ def test_constructor_overrides_cannot_bypass_trust_validation(
         InferenceModel.from_packed(bundle, argument={"_target_": "pathlib.Path"})
     with pytest.raises(ValueError, match="control keys"):
         InferenceModel.from_packed(bundle, _target_="os.system")
+
+
+@pytest.mark.parametrize(
+    "train_config",
+    [
+        {"frontend": "s3prl", "frontend_conf": {"path_or_url": "wavlm.pt"}},
+        # The fused frontend nests S3PRL inside a list of frontends.
+        {
+            "frontend": "fused",
+            "frontend_conf": {"frontends": [{"frontend_type": "s3prl"}]},
+        },
+    ],
+)
+def test_from_packed_refuses_s3prl_training_config_without_trust(
+    tmp_path, mock_build_model, train_config
+):
+    """S3PRL upstreams eval strings from a checkpoint the bundle can supply."""
+    bundle_root = _make_pack_dir(tmp_path)
+    (bundle_root / "exp").mkdir()
+    (bundle_root / "exp" / "config.yaml").write_text(yaml.safe_dump(train_config))
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["model"]["asr_train_config"] = "exp/config.yaml"
+    config_path.write_text(yaml.safe_dump(config))
+
+    with pytest.raises(ValueError, match="s3prl"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert InferenceModel.from_packed(bundle_root, trust_user_code=True) is not None
+
+
+def test_from_packed_checks_training_config_before_building(tmp_path, monkeypatch):
+    """A training config without S3PRL passes; a missing one is refused."""
+    built = []
+    monkeypatch.setattr(
+        InferenceProvider,
+        "build_model",
+        staticmethod(lambda config: built.append(config) or (lambda speech: speech)),
+    )
+    bundle_root = _make_pack_dir(tmp_path)
+    (bundle_root / "config.yaml").write_text(yaml.safe_dump({"frontend": "default"}))
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["model"]["asr_train_config"] = "config.yaml"
+    config["model"]["lm_train_config"] = "missing.yaml"
+    config_path.write_text(yaml.safe_dump(config))
+
+    with pytest.raises(ValueError, match="missing.yaml"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert built == []
+
+    config["model"]["lm_train_config"] = None
+    config_path.write_text(yaml.safe_dump(config))
+    InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert len(built) == 1
