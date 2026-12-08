@@ -16,9 +16,9 @@ Without trust, a bundle may therefore build only the classes listed here:
 - the runners that format those backends' outputs. Runners are looked up as
   classes and never constructed with bundle arguments.
 
-The training configs those backends rebuild their models from may not select
-a component in :data:`UNTRUSTED_REFUSED_COMPONENTS` (see
-:func:`check_train_configs`).
+The configs in the bundle, including the training configs those backends
+rebuild their models from, may not select a component in
+:data:`UNTRUSTED_REFUSED_COMPONENTS` (see :func:`check_bundle_configs`).
 
 ESPnet3 system backends (F5-TTS, LACE, SNOAR, the ESPnet3 speaker, language
 ID, ST and enhancement backends) rebuild their models from bundled configs
@@ -35,6 +35,7 @@ never instantiates a Hydra config it reads from the bundle.
 from __future__ import annotations
 
 import inspect
+import os
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -141,10 +142,24 @@ def check_targets(config: Any, source: str) -> None:
         )
 
 
-def _is_train_config_key(key: Any) -> bool:
+def _is_bundle_file_key(key: Any) -> bool:
+    """Return whether ``key`` names a training config or model file argument."""
     return isinstance(key, str) and (
-        key == "train_config" or key.endswith("_train_config")
+        key in ("train_config", "model_file", "lm_file")
+        or key.endswith(("_train_config", "_model_file"))
     )
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Return whether ``path`` lies under ``root`` after removing ``..`` parts.
+
+    Symlinks are not resolved: a bundle downloaded from the Hugging Face Hub
+    is a snapshot directory whose files are symlinks into the cache's blob
+    store, outside the snapshot.
+    """
+    path = Path(os.path.normpath(path))
+    root = Path(os.path.normpath(root))
+    return path == root or root in path.parents
 
 
 def refused_components(config: Any) -> list[str]:
@@ -162,42 +177,67 @@ def refused_components(config: Any) -> list[str]:
     return sorted(found)
 
 
-def check_train_configs(model_config: Any, base_dir: str | Path) -> None:
-    """Refuse training configs that select a refused component.
+def _refused_in_file(path: Path) -> list[str]:
+    with path.open(encoding="utf-8") as f:
+        try:
+            return refused_components(yaml.safe_load(f))
+        except yaml.YAMLError:
+            return []
 
-    The allowed ESPnet2 backends take their training config as
-    ``train_config`` or ``<prefix>_train_config`` (``asr_train_config``,
-    ``lm_train_config``, ...). Each one is read here, before the model is
-    built, and refused if it selects a component in
-    :data:`UNTRUSTED_REFUSED_COMPONENTS`. A relative path is resolved against
-    ``base_dir``, the bundle root the backend is built in.
+
+def check_bundle_configs(model_config: Any, bundle_root: str | Path) -> None:
+    """Refuse a bundle whose configs select a refused component.
+
+    An allowed ESPnet2 backend rebuilds its model from a training config: the
+    one named by ``train_config`` / ``<prefix>_train_config``, or, when that
+    is omitted, ``config.yaml`` next to the model file. Rather than repeat
+    that lookup, this reads the named training configs and every ``*.yaml`` /
+    ``*.yml`` file in the bundle, and refuses the bundle if any of them
+    selects a component in :data:`UNTRUSTED_REFUSED_COMPONENTS`. Training
+    configs and model files must lie inside the bundle.
+
+    Args:
+        model_config: The ``model`` block of the inference config.
+        bundle_root: The bundle directory; relative paths resolve against it.
 
     Raises:
-        UntrustedTargetError: If a training config is missing or selects a
-            refused component.
+        UntrustedTargetError: If a training config or model file lies outside
+            the bundle, a named training config is missing, or a config
+            selects a refused component.
     """
+    root = Path(bundle_root).absolute()
     if OmegaConf.is_config(model_config):
         model_config = OmegaConf.to_container(model_config, resolve=True)
-    if not isinstance(model_config, Mapping):
-        return
-    for key, value in model_config.items():
-        if not _is_train_config_key(key) or not value:
-            continue
-        path = Path(value)
-        if not path.is_absolute():
-            path = Path(base_dir) / path
+    to_read = set()
+    if isinstance(model_config, Mapping):
+        for key, value in model_config.items():
+            if not _is_bundle_file_key(key) or not value:
+                continue
+            path = Path(value)
+            path = path if path.is_absolute() else root / path
+            if not _inside(path, root):
+                raise UntrustedTargetError(
+                    f"`{key}` of an untrusted bundle names {value}, which is "
+                    "outside the bundle."
+                )
+            if key.endswith("train_config"):
+                if not path.is_file():
+                    raise UntrustedTargetError(
+                        f"`{key}` of an untrusted bundle names {value}, which "
+                        "is not a file in the bundle, so it cannot be checked."
+                    )
+                to_read.add(path)
+    to_read.update(root.rglob("*.yaml"))
+    to_read.update(root.rglob("*.yml"))
+    for path in sorted(to_read):
         if not path.is_file():
-            raise UntrustedTargetError(
-                f"`{key}` of an untrusted bundle names {value}, which is not a "
-                "file in the bundle, so it cannot be checked."
-            )
-        with path.open(encoding="utf-8") as f:
-            found = refused_components(yaml.safe_load(f))
+            continue
+        found = _refused_in_file(path)
         if found:
             raise UntrustedTargetError(
-                f"`{key}` ({value}) selects {', '.join(found)}, which an "
-                "untrusted bundle may not use: S3PRL upstreams evaluate "
-                "strings from the checkpoint they load. Set "
-                "trust_user_code=True only if you trust the publisher of this "
-                "bundle."
+                f"{path.relative_to(root) if _inside(path, root) else path} "
+                f"selects {', '.join(found)}, which an untrusted bundle may "
+                "not use: S3PRL upstreams evaluate strings from the checkpoint "
+                "they load. Set trust_user_code=True only if you trust the "
+                "publisher of this bundle."
             )

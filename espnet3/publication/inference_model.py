@@ -34,8 +34,8 @@ from espnet3.utils.config_utils import load_config_with_defaults
 from espnet3.utils.logging_utils import configure_logging
 from espnet3.utils.untrusted_targets import (
     UNUSED_BY_INFERENCE_MODEL,
+    check_bundle_configs,
     check_targets,
-    check_train_configs,
 )
 
 logger = configure_logging()
@@ -158,7 +158,7 @@ def _validate_untrusted_config(config: DictConfig, bundled_modules: set[str]) ->
         )
     check_targets(config, "This inference config")
     if config.get("model") is not None:
-        check_train_configs(config.model, config.get("recipe_dir") or ".")
+        check_bundle_configs(config.model, config.get("recipe_dir") or ".")
     output_fn = getattr(config, "output_fn", None)
     if output_fn:
         raise ValueError(

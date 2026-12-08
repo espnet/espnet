@@ -1212,3 +1212,56 @@ def test_from_packed_checks_training_config_before_building(tmp_path, monkeypatc
     config_path.write_text(yaml.safe_dump(config))
     InferenceModel.from_packed(bundle_root, trust_user_code=False)
     assert len(built) == 1
+
+
+def test_from_packed_refuses_s3prl_in_implicit_training_config(
+    tmp_path, mock_build_model
+):
+    """ESPnet2 reads config.yaml next to the model file when none is named."""
+    bundle_root = _make_pack_dir(tmp_path)
+    (bundle_root / "exp").mkdir()
+    (bundle_root / "exp" / "config.yaml").write_text(
+        yaml.safe_dump({"frontend": "s3prl"})
+    )
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["model"]["asr_model_file"] = "exp/model.pth"
+    config_path.write_text(yaml.safe_dump(config))
+
+    with pytest.raises(ValueError, match="s3prl"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("asr_train_config", "../outside.yaml"), ("asr_model_file", "/tmp/model.pth")],
+)
+def test_from_packed_refuses_files_outside_the_bundle(
+    tmp_path, mock_build_model, key, value
+):
+    bundle_root = _make_pack_dir(tmp_path)
+    (tmp_path / "outside.yaml").write_text(yaml.safe_dump({"frontend": "default"}))
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["model"][key] = value
+    config_path.write_text(yaml.safe_dump(config))
+
+    with pytest.raises(ValueError, match="outside the bundle"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_from_packed_accepts_snapshot_files_symlinked_into_a_cache(
+    tmp_path, mock_build_model
+):
+    """Hugging Face snapshots link each file to a blob outside the snapshot."""
+    bundle_root = _make_pack_dir(tmp_path)
+    blobs = tmp_path / "blobs"
+    blobs.mkdir()
+    (blobs / "abc").write_text(yaml.safe_dump({"frontend": "default"}))
+    (bundle_root / "config.yaml").symlink_to(blobs / "abc")
+    config_path = bundle_root / "conf" / "inference.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["model"]["asr_train_config"] = "config.yaml"
+    config_path.write_text(yaml.safe_dump(config))
+
+    assert InferenceModel.from_packed(bundle_root, trust_user_code=False) is not None
