@@ -19,9 +19,12 @@ recipe_dir: .
 #
 # `model.call_args` is passed at inference call time as:
 #   model(sample, **call_args)
+# The demo loads this recipe's own bundle. Its backend is an ESPnet3 system
+# backend, which rebuilds the model from configs in the bundle, so it loads
+# only with `trust_user_code` (see espnet3.utils.untrusted_targets).
 model:
   dir_or_tag: exp/${exp_tag}/model_pack
-  trust_user_code: false
+  trust_user_code: true
   call_args: {}
 
 ##########################################################

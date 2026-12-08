@@ -83,7 +83,7 @@ During training a rate is sampled per forward pass in `[min_rate, max_rate]`; va
 
 The bundle `pack_model` writes carries `lace_model.yaml` and the fine-tuned checkpoint; the pretrained codec it names by Hugging Face id is downloaded again when the bundle is loaded.
 For a model fine-tuned from `model.pretrained_model_dir`, `lace_model.yaml` holds the architecture of that codec (`codec`, `codec_conf` and `task`) instead of the directory, so its bundle loads without the directory and downloads nothing.
-Nothing in the bundle imports recipe code: the packed `conf/inference.yaml` names only installed classes and declares its contract inline, so the bundle loads with `trust_user_code=False`.
+Nothing in the bundle imports recipe code: the packed `conf/inference.yaml` names only installed classes and declares its contract inline. `LACEAudioCoding` rebuilds the codec from configs in the bundle, so the bundle loads only with `trust_user_code=True`, like every ESPnet3 system backend (see `espnet3.utils.untrusted_targets`).
 The demo stages require `--training_config` because the demo config resolves `${exp_tag}` from it.
 `conf/demo.yaml` points the demo at `${upload_demo.hf_repo}`, so `upload_model` has to publish to that repo before the Space can load a model.
 
@@ -92,11 +92,13 @@ Outside the recipe, a packed or published model loads through `espnet3.publicati
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_packed("exp/dac/model_pack", rate=0.25)
+# trust_user_code=True: LACE rebuilds the codec from configs in the bundle.
+# Load only bundles whose publisher you trust.
+model = InferenceModel.from_packed("exp/dac/model_pack", trust_user_code=True, rate=0.25)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
-A published bundle loads the same way by its Hugging Face id, with `InferenceModel.from_pretrained(tag, rate=...)`.
+A published bundle loads the same way by its Hugging Face id, with `InferenceModel.from_pretrained(tag, trust_user_code=True, rate=...)`.
 
 ## Results
 
@@ -122,7 +124,9 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("espnet/libritts_lace_dac", rate=0.5)
+model = InferenceModel.from_pretrained(
+    "espnet/libritts_lace_dac", trust_user_code=True, rate=0.5
+)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
@@ -148,7 +152,9 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("espnet/libritts_lace_encodec", rate=0.5)
+model = InferenceModel.from_pretrained(
+    "espnet/libritts_lace_encodec", trust_user_code=True, rate=0.5
+)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
@@ -174,7 +180,9 @@ It is scored on test-clean (4,837 utterances) at rate 0.5 by the `measure` stage
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("espnet/libritts_lace_soundstream", rate=0.5)
+model = InferenceModel.from_pretrained(
+    "espnet/libritts_lace_soundstream", trust_user_code=True, rate=0.5
+)
 resynthesized = model("utt.wav")["resyn_audio"]  # an Audio at 24 kHz
 ```
 
