@@ -41,6 +41,12 @@ class S2TLongFormBackend:
         model_tag: A published espnet2 model to download and build. A packed
             config cannot name ``from_pretrained`` itself, because
             ``InferenceModel`` only builds classes from an untrusted bundle.
+        predict_time: Whether a recording one window holds is decoded with
+            timestamps. Without them it is one segment spanning the recording,
+            and decoding is far faster: with them, the beams that lose keep
+            transcribing the padding after the speech and only stop at the
+            maximum length. A longer recording always uses timestamps, which
+            is how its windows are cut.
         **unused: Ignored, so a config may carry keys this does not read.
 
     Examples:
@@ -57,6 +63,7 @@ class S2TLongFormBackend:
         model: Any = None,
         device: Optional[str] = None,
         model_tag: Optional[str] = None,
+        predict_time: bool = True,
         **unused: Any,
     ) -> None:
         """Hold a checkpoint, building it first when given its config.
@@ -66,6 +73,8 @@ class S2TLongFormBackend:
                 ``model_tag``, the arguments of ``Speech2Text.from_pretrained``.
             device: Where to put the checkpoint, when one is built here.
             model_tag: A published espnet2 model to download and build.
+            predict_time: Whether a recording one window holds is decoded with
+                timestamps.
             **unused: Ignored, so a config may carry keys this does not read.
         """
         if model_tag is not None:
@@ -80,6 +89,7 @@ class S2TLongFormBackend:
 
             model = instantiate(model, device=device)
         self.model = model
+        self.predict_time = predict_time
 
     @property
     def sample_rate(self) -> int:
@@ -215,6 +225,17 @@ class S2TLongFormBackend:
         if previous_text is not None:
             kwargs.update(init_text=previous_text, condition_on_prev_text=True)
 
+        batchable = self.batchable_samples()
+        if (
+            not self.predict_time
+            and previous_text is None
+            and batchable is not None
+            and len(speech) <= batchable
+            and hasattr(self.model, "batch_decode")
+            and not self.phones_by_window(task_sym)
+        ):
+            return self._decode_untimed([speech], lang_sym, task_sym)[0]
+
         if self.phones_by_window(task_sym):
             source: Any = self._phones_window_by_window(speech, lang_sym, previous_text)
         else:
@@ -263,6 +284,12 @@ class S2TLongFormBackend:
             groups.setdefault(key, []).append(i)
 
         for (lang_sym, task_sym), index in groups.items():
+            if not self.predict_time:
+                speeches = [items[i]["speech"] for i in index]
+                untimed = self._decode_untimed(speeches, lang_sym, task_sym)
+                for i, utterances in zip(index, untimed):
+                    outputs[i] = utterances
+                continue
             if len(index) == 1:
                 outputs[index[0]] = self.decode(**items[index[0]])
                 continue
@@ -288,6 +315,41 @@ class S2TLongFormBackend:
             for i, nbest in zip(index, results):
                 outputs[i] = list(self.model.window_utterances(nbest[0][2]))
         return outputs
+
+    def _decode_untimed(
+        self, speeches: Sequence[np.ndarray], lang_sym: str, task_sym: Optional[str]
+    ) -> list:
+        """Decode single-window recordings without timestamps, in one search.
+
+        Each recording becomes one ``(0, duration, text)`` segment, or none
+        when nothing was heard. A clip too short to subsample fails the whole
+        search, so then each is decoded on its own and only that clip is empty.
+        """
+        try:
+            results = self.model.batch_decode(
+                list(speeches),
+                lang_sym=lang_sym,
+                task_sym=task_sym,
+                predict_time=False,
+            )
+        except TooShortUttError as e:
+            if len(speeches) == 1:
+                logger.warning("%s: emitting an empty hypothesis", e)
+                return [[]]
+            return [
+                self._decode_untimed([speech], lang_sym, task_sym)[0]
+                for speech in speeches
+            ]
+        if len(results) != len(speeches):
+            raise RuntimeError(
+                f"batch_decode returned {len(results)} results for "
+                f"{len(speeches)} utterances"
+            )
+        out = []
+        for speech, nbest in zip(speeches, results):
+            text = nbest[0][3].strip() if nbest else ""
+            out.append([(0.0, len(speech) / self.sample_rate, text)] if text else [])
+        return out
 
     def __call__(self, speech, **kwargs):
         """Decode one recording, or a list of them.

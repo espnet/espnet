@@ -5,10 +5,16 @@
 # with conf/training_medium.yaml, which only supplies the experiment
 # directory. The test sets are read straight from $LIBRISPEECH by the
 # librispeech_100 recipe's reader, so create_dataset is not needed.
+# inference_pretrained_{base,small,medium}.yaml differ only in model_tag.
+
+# Otherwise the directory is named after this file, size and all.
+inference_dir: ${exp_dir}/inference_pretrained
 
 model:
   _target_: espnet3.systems.esp2_s2t.src.longform.backend.S2TLongFormBackend
   _recursive_: false
+  # Timestamps make decoding about 10x slower; see S2TLongFormBackend.
+  predict_time: false
   model_tag: espnet/owsm_v4_medium_1B
   # Arguments of Speech2Text.from_pretrained.
   model:

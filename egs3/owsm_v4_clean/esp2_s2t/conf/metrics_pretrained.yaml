@@ -1,15 +1,17 @@
 ##########################################################
 #                 METRIC SCORING SETTING                 #
 ##########################################################
-# Scores conf/inference_pretrained.yaml:
+# Scores conf/inference_pretrained_{base,small,medium}.yaml:
 #   python run.py --stages measure \
-#       --inference_config conf/inference_pretrained.yaml \
+#       --training_config conf/training_medium.yaml \
+#       --inference_config conf/inference_pretrained_medium.yaml \
 #       --metrics_config conf/metrics_pretrained.yaml
 #
 # Same as conf/metrics.yaml, except that
 # - both sides go through Whisper's English normalizer, because the published
 #   model writes cased, punctuated text and the references are lowercase;
-# - TER counts pieces of the checkpoint's own SentencePiece model.
+# - TER counts pieces of the checkpoints' own SentencePiece model, which is
+#   the same file in all three sizes.
 
 ##########################################################
 #                    METRIC DEFINITION                   #

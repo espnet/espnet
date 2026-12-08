@@ -173,3 +173,39 @@ def test_a_model_that_does_not_say_its_window_is_not_batched():
     model = _Model()
     model.preprocessor_conf = {}
     assert S2TLongFormBackend(model=model).batchable_samples() is None
+
+
+class _BatchModel(_Model):
+    """A ``_Model`` that also decodes a batch, returning each clip's length."""
+
+    def __init__(self, **kwargs):
+        super().__init__(tokens=["<eng>", "<asr>"], **kwargs)
+        self.batches = []
+
+    def batch_decode(self, speech, lang_sym, task_sym, predict_time):
+        self.batches.append((len(speech), predict_time))
+        return [[("", [], [], f"{len(s) // RATE} s", None)] for s in speech]
+
+
+def test_without_timestamps_each_recording_is_one_segment():
+    model = _BatchModel()
+    backend = S2TLongFormBackend(model=model, predict_time=False)
+    clips = [np.zeros(RATE * 2, dtype=np.float32), np.zeros(RATE * 3, np.float32)]
+    out = backend(clips, language="eng", task="asr")
+    assert out == [[(0.0, 2.0, "2 s")], [(0.0, 3.0, "3 s")]]
+    assert model.batches == [(2, False)]
+    assert model.calls == []
+
+
+def test_without_timestamps_one_recording_skips_the_long_form_search():
+    model = _BatchModel()
+    backend = S2TLongFormBackend(model=model, predict_time=False)
+    assert backend(np.zeros(RATE, dtype=np.float32)) == [(0.0, 1.0, "1 s")]
+    assert model.batches == [(1, False)] and model.calls == []
+
+
+def test_without_timestamps_a_longer_recording_is_still_cut_by_them():
+    model = _BatchModel(utterances=[(0.0, 31.0, "long")])
+    backend = S2TLongFormBackend(model=model, predict_time=False)
+    assert backend(np.zeros(RATE * 31, dtype=np.float32)) == [(0.0, 31.0, "long")]
+    assert model.batches == [] and len(model.calls) == 1

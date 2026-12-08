@@ -178,6 +178,12 @@ inventory against `espnet/owsm_v4_medium_1B`'s `bpe.model`.
 come from each reference's own tags through
 `espnet3.systems.esp2_s2t.src.prompts.PromptFromTags`.
 
+`predict_time: false` decodes a recording that fits in one 30 s window without
+timestamps, as one segment. With timestamps, the beams that lose go on
+transcribing the padding after the speech until the maximum length, which
+made 16 LibriSpeech test-clean utterances decode about 10x slower, to the
+same text. A longer recording is still cut into windows by its timestamps.
+
 `conf/metrics.yaml` reports **CER, WER and TER**, which is what
 `egs2/TEMPLATE/s2t1/s2t.sh` reports, using
 `espnet3/systems/esp2_s2t/metrics/error_rate.py`. `TER` is an error rate over
@@ -188,41 +194,47 @@ differences from published numbers.
 
 ### Published checkpoint
 
-`conf/inference_pretrained.yaml` and `conf/metrics_pretrained.yaml` score the
-published
-[`espnet/owsm_v4_medium_1B`](https://huggingface.co/espnet/owsm_v4_medium_1B)
-on the standard LibriSpeech test-clean and test-other, loading it through
-`Speech2Text.from_pretrained`. The test sets are read straight from
-`$LIBRISPEECH` with the `librispeech_100` recipe's reader, so `create_dataset`
-is not needed. `conf/training_medium.yaml` is the matching size and only
-supplies the experiment directory; it did not train this checkpoint.
+`conf/inference_pretrained_<size>.yaml` and `conf/metrics_pretrained.yaml`
+score the published OWSM v4 checkpoints on the standard LibriSpeech test-clean
+and test-other, loading them through `Speech2Text.from_pretrained`:
+
+| size | checkpoint |
+| --- | --- |
+| `base` | [`espnet/owsm_v4_base_102M`](https://huggingface.co/espnet/owsm_v4_base_102M) |
+| `small` | [`espnet/owsm_v4_small_370M`](https://huggingface.co/espnet/owsm_v4_small_370M) |
+| `medium` | [`espnet/owsm_v4_medium_1B`](https://huggingface.co/espnet/owsm_v4_medium_1B) |
+
+The test sets are read straight from `$LIBRISPEECH` with the
+`librispeech_100` recipe's reader, so `create_dataset` is not needed.
+`conf/training_<size>.yaml` only supplies the experiment directory; it did not
+train the checkpoint. For example, for `medium`:
 
 ```bash
 python run.py --stages infer measure \
     --training_config conf/training_medium.yaml \
-    --inference_config conf/inference_pretrained.yaml \
+    --inference_config conf/inference_pretrained_medium.yaml \
     --metrics_config conf/metrics_pretrained.yaml
 ```
 
-The model writes cased, punctuated text, so both sides go through Whisper's
-English normalizer before scoring, and TER counts the checkpoint's own
-SentencePiece pieces. Output goes to
-`exp/owsm_v4_clean_medium/inference_pretrained/`.
+The models write cased, punctuated text, so both sides go through Whisper's
+English normalizer before scoring. TER counts the checkpoints' own
+SentencePiece pieces; the three sizes share one `bpe.model`. Output goes to
+`exp/owsm_v4_clean_<size>/inference_pretrained/`.
 
-`conf/publication_pretrained.yaml` packs the same checkpoint as an ESPnet3
-model without its weights: the packed inference config downloads them from
-`espnet/owsm_v4_medium_1B` when the model is built, so the bundle holds only
-configs.
+`conf/publication_pretrained_<size>.yaml` packs the same checkpoint as an
+ESPnet3 model without its weights: the packed inference config downloads them
+from the checkpoint's repository when the model is built, so the bundle holds
+only configs.
 
 ```bash
 python run.py --stages pack_model \
     --training_config conf/training_medium.yaml \
-    --inference_config conf/inference_pretrained.yaml \
+    --inference_config conf/inference_pretrained_medium.yaml \
     --metrics_config conf/metrics_pretrained.yaml \
-    --publication_config conf/publication_pretrained.yaml
+    --publication_config conf/publication_pretrained_medium.yaml
 ```
 
-The bundle is written to `exp/owsm_v4_clean_medium/model_pack_pretrained/`,
+The bundle is written to `exp/owsm_v4_clean_<size>/model_pack_pretrained/`,
 with the results of `measure` if it has run.
 
 ### Parallelism
@@ -281,15 +293,73 @@ No results or pretrained model yet.
 
 No results or pretrained model yet.
 
+### Published OWSM v4 base
+
+- Training config: `conf/training_base.yaml` (experiment directory only)
+- Inference config: `conf/inference_pretrained_base.yaml`
+- Metrics config: `conf/metrics_pretrained.yaml`
+- Publication config: `conf/publication_pretrained_base.yaml`
+
+This is the published OWSM v4 checkpoint, trained with `egs2/owsm_v4` on the
+full OWSM v4 data, not a model trained by this recipe. Its ESPnet3 package
+will be replaced by a model trained with this recipe once one is available.
+
+Decoded with beam size 5, no CTC and no timestamps; written to
+`exp/owsm_v4_clean_base/inference_pretrained/<test set>/`. See
+[Published checkpoint](#published-checkpoint) for the commands.
+
+| dataset | WER | CER | TER |
+| --- | --- | --- | --- |
+| test-clean | 3.80 | 1.45 | 4.75 |
+| test-other | 8.96 | 3.96 | 11.03 |
+
+#### Pretrained model
+
+- [`espnet/owsm_v4_base_102M`](https://huggingface.co/espnet/owsm_v4_base_102M)
+
+### Published OWSM v4 small
+
+- Training config: `conf/training_small.yaml` (experiment directory only)
+- Inference config: `conf/inference_pretrained_small.yaml`
+- Metrics config: `conf/metrics_pretrained.yaml`
+- Publication config: `conf/publication_pretrained_small.yaml`
+
+This is the published OWSM v4 checkpoint, trained with `egs2/owsm_v4` on the
+full OWSM v4 data, not a model trained by this recipe. Its ESPnet3 package
+will be replaced by a model trained with this recipe once one is available.
+
+Decoded with beam size 5, no CTC and no timestamps; written to
+`exp/owsm_v4_clean_small/inference_pretrained/<test set>/`. See
+[Published checkpoint](#published-checkpoint) for the commands.
+
+| dataset | WER | CER | TER |
+| --- | --- | --- | --- |
+| test-clean | 2.50 | 0.93 | 3.22 |
+| test-other | 5.73 | 2.40 | 7.20 |
+
+#### Pretrained model
+
+- [`espnet/owsm_v4_small_370M`](https://huggingface.co/espnet/owsm_v4_small_370M)
+
 ### Published OWSM v4 medium
 
 - Training config: `conf/training_medium.yaml` (experiment directory only)
-- Inference config: `conf/inference_pretrained.yaml`
+- Inference config: `conf/inference_pretrained_medium.yaml`
 - Metrics config: `conf/metrics_pretrained.yaml`
-- Publication config: `conf/publication_pretrained.yaml`
+- Publication config: `conf/publication_pretrained_medium.yaml`
 
-The checkpoint has not been scored with these configs yet. See
+This is the published OWSM v4 checkpoint, trained with `egs2/owsm_v4` on the
+full OWSM v4 data, not a model trained by this recipe. Its ESPnet3 package
+will be replaced by a model trained with this recipe once one is available.
+
+Decoded with beam size 5, no CTC and no timestamps; written to
+`exp/owsm_v4_clean_medium/inference_pretrained/<test set>/`. See
 [Published checkpoint](#published-checkpoint) for the commands.
+
+| dataset | WER | CER | TER |
+| --- | --- | --- | --- |
+| test-clean | 2.16 | 0.81 | 2.72 |
+| test-other | 4.38 | 1.82 | 5.57 |
 
 #### Pretrained model
 
