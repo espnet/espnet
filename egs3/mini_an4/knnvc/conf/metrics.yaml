@@ -13,7 +13,7 @@
 # `etc/an4_train.transcription`) and `measure` reads as `dataset:text`. Note
 # three things before running it here:
 #
-# - it downloads whisper tiny, which is why `measure` is not part of the stage
+# - it downloads whisper base, which is why `measure` is not part of the stage
 #   list ci/test_integration_espnet3.sh runs for this recipe;
 # - this recipe's vocoder is a few seconds of training on a stub encoder, so
 #   the score says nothing about knnvc. It checks that the stage runs;

@@ -136,20 +136,22 @@ python run.py --stages measure \
 `measure` runs VERSA through the `VersaMetric` of the TEMPLATE's
 `metrics.yaml`:
 
-- `fwhisper_wer` / `fwhisper_cer`: it transcribes the converted audio `infer`
-  writes to `wav.scp` with faster-whisper `tiny` and scores it against the
-  source transcript, the test set's own `text` column (bound as
-  `text: dataset:text`, written to `test-clean/dataset/text.scp` on first use,
-  keyed by the same `pair_id`). The authors' numbers (6.29% WER and 2.34% CER for
-  the prematched vocoder) come from their own ASR, so whisper `tiny` is only a
-  rough reference for them; scores are only comparable across systems scored by
-  the same ASR. Set `model_tag` to a larger model for numbers to report.
+- `whisper_wer` / `whisper_cer`: it transcribes the converted audio `infer`
+  writes to `wav.scp` with OpenAI Whisper `base`, the authors' ASR (needs
+  `openai-whisper`), and scores it against the source transcript, the test set's
+  own `text` column (bound as `text: dataset:text`, written to
+  `test-clean/dataset/text.scp` on first use, keyed by the same `pair_id`). The
+  authors' README numbers (6.29% WER and 2.34% CER on dev-clean for the prematched
+  vocoder) come from their own evaluation lists and decoding settings; scores are
+  only comparable across systems scored by the same ASR.
 - `utmos`: the UTMOS predicted MOS of the converted audio.
 - `spk_similarity`: the cosine similarity between the speaker embeddings
   (ESPnet-SPK RawNet3, `espnet/voxcelebs12_rawnet3`) of the converted audio and
-  of the first reference utterance of the target speaker (`target_reference`,
-  bound as `ref: dataset:target_reference` and written as a WAV through
-  `dataset_artifacts`). It needs `asteroid-filterbanks` (`pip install
+  of an enrollment utterance of the target speaker (`target_reference`, bound as
+  `ref: dataset:target_reference` and written as a WAV through
+  `dataset_artifacts`). The two last utterances of every target speaker are held
+  out of the reference set (`reference_speech`), so the enrollment is not speech
+  the conversion was built from. It needs `asteroid-filterbanks` (`pip install
   asteroid-filterbanks`, part of `espnet[spk]`) next to VERSA.
 
 WER and UTMOS are best for an unconverted output, so they only mean something
@@ -157,11 +159,19 @@ next to `spk_similarity`, and `spk_similarity` next to the unconverted source,
 which `conf/metrics_source_baseline.yaml` scores with the same metrics (see its
 header for the command; its test pairs are `conf/inference_source.yaml`).
 
-This is not the paper's speaker-verification EER, which needs a trained
-verification model's decision threshold over many trials; `spk_similarity` is
-one cosine score per pair. VERSA is not on PyPI: install it with
-`tools/installers/install_versa.sh` and faster-whisper with VERSA's
-`tools/install_fwhisper.sh`.
+- `EER` (a second metric, `SpeakerEER`): the paper's speaker-similarity EER
+  (section 4.3). Every converted utterance is scored against the enrollment
+  utterance of its target speaker (label 0), and the speaker's other held-out
+  utterance, `target_probe`, against the same enrollment (label 1). The EER over
+  these scores is higher the harder it is to tell converted from genuine speech,
+  up to 50%. VERSA has no such metric, since it needs the score distribution of
+  many trials. The paper uses 7800 conversions (200 utterances to 39 speakers) and
+  its own verification model; here the 200 pairs of `conf/inference.yaml` give 400
+  trials, scored with the same RawNet3, so the value is noisy and does not compare
+  with the paper's.
+
+VERSA is not on PyPI: install it with `tools/installers/install_versa.sh` and
+`openai-whisper` with pip.
 
 ### Publishing
 
@@ -237,28 +247,36 @@ single-process training is supported.
 `conf/inference.yaml` converts 200 test-clean utterances with the average of the 3 best
 checkpoints by validation UTMOS (`valid.utmos.ave_3best.pth`), `k=4`.
 
-Voice conversion, scored by `measure` (VERSA: faster-whisper `tiny` WER/CER, UTMOS and
-speaker similarity) on the 200 test-clean pairs of `conf/inference.yaml` (seed 1234,
-`k=4`). `test-clean` took no part in training or checkpoint selection, which used
-`dev-clean`:
+Voice conversion is scored by `measure` on the 200 test-clean pairs of
+`conf/inference.yaml` (seed 1234, `k=4`) with WER/CER (Whisper `base`), UTMOS,
+speaker similarity and EER (see Scoring). `test-clean` took no part in training or
+checkpoint selection, which used `dev-clean`.
 
-| system | WER | CER | UTMOS | speaker similarity |
-| --- | --- | --- | --- | --- |
-| unconverted source (`conf/metrics_source_baseline.yaml`) | 6.24 | 2.21 | 4.111 | 0.102 |
-| official `prematch_g_02500000` (`conf/inference_pretrained.yaml`) | 8.16 | 3.19 | 3.981 | 0.673 |
-| ours, average of epochs 1400/1500/1700 (the published model) | 8.37 | 3.26 | 4.010 | 0.672 |
+**The numbers are being re-measured with the checked-in configs** (Whisper `base`,
+held-out enrollment, EER); the earlier table used Whisper `tiny` and a reference
+utterance from the matching set, which no config in this directory reproduces. To
+fill the table, for each of the three systems:
 
-The first row scores the source utterances against the same target-speaker references:
-it sets the WER and UTMOS a perfect conversion cannot beat, and the 0.102 similarity that
-a conversion has to rise above (both vocoders reach 0.67). All rows are scored by the
-same ASR and speaker model on the same pairs, so they compare with each other; the
-official and our vocoder differ by 0.21 WER, 0.07 CER, 0.029 UTMOS and 0.001 similarity
-on one run of 200 pairs, which does not say that either is better. They do not compare
-with the authors' 6.29% WER and 2.34% CER, which come from their own ASR and evaluation
-lists. Whisper `tiny` is a weak ASR chosen so that `measure` runs anywhere: set
-`model_tag` in the TEMPLATE's `metrics.yaml` to a larger model for numbers to report.
-The reference utterance is one of the utterances the conversion drew its matching set
-from, so the similarity is to speech the output was built from.
+```bash
+python run.py --stages infer --training_config conf/training.yaml \
+    --inference_config conf/inference_pretrained.yaml      # the authors' vocoder
+python run.py --stages measure --training_config conf/training.yaml \
+    --inference_config conf/inference_pretrained.yaml --metrics_config conf/metrics.yaml
+# the same with `conf/inference.yaml` for a vocoder you trained, and, for the
+# unconverted-source baseline, `conf/inference_source.yaml` with
+# `conf/metrics_source_baseline.yaml` (see its header)
+```
+
+| system | WER | CER | UTMOS | speaker similarity | EER |
+| --- | --- | --- | --- | --- | --- |
+| unconverted source | | | | | |
+| official `prematch_g_02500000` | | | | | |
+| ours, average of epochs 1400/1500/1700 (the published model) | | | | | |
+
+The authors report 6.29% WER, 2.34% CER and 35.73% EER for the prematched vocoder on
+dev-clean (their README). All rows of the table are scored by the same ASR and speaker
+model on the same pairs, so they compare with each other; they do not compare with the
+authors' numbers.
 
 UTMOS (VERSA, UTMOS22 strong; higher is better) of the vocoder resynthesizing the
 prematched WavLM-Large layer-6 features of each LibriSpeech split. These are
@@ -361,10 +379,9 @@ Differences introduced by the ESPnet3 port:
 - Metrics config: `conf/metrics.yaml`
 
 Converts with the authors' `prematch_g_02500000.pt` through the same stages; its scores
-are the second row of the table above (WER 8.16, CER 3.19, UTMOS 3.981, speaker
-similarity 0.673 with whisper `tiny`). The authors report 6.29% WER and 2.34% CER for
-this vocoder (their protocol, with their ASR and evaluation lists); those numbers have
-not been reproduced here.
+are the second row of the table above once it is filled in. The authors report
+6.29% WER, 2.34% CER and 35.73% EER for this vocoder on dev-clean (their protocol,
+with their evaluation lists); those numbers have not been reproduced here.
 
 #### Pretrained model
 

@@ -92,15 +92,22 @@ def test_load_default_config_infer_declares_the_contract() -> None:
 
 def test_load_default_config_metrics_scores_wer_utmos_and_speaker_with_versa() -> None:
     cfg = load_default_config("metrics.yaml", "egs3.TEMPLATE.knnvc")
-    (entry,) = cfg.metrics
+    entry, eer = cfg.metrics
+    assert eer.metric._target_.endswith("speaker_eer.SpeakerEER")
+    assert dict(eer.inputs) == {
+        "wav": "wav",
+        "enroll": "dataset:target_reference",
+        "probe": "dataset:target_probe",
+    }
+    assert cfg.dataset_artifacts.target_probe.type == "wav"
     assert entry.metric._target_ == "espnet3.components.metrics.versa.VersaMetric"
     names = [score.name for score in entry.metric.score_config]
-    assert names == ["fwhisper_wer", "speaker", "pseudo_mos"]
-    assert entry.metric.score_config[0].model_tag == "tiny"
+    assert names == ["whisper_wer", "speaker", "pseudo_mos"]
+    assert entry.metric.score_config[0].model_tag == "base"
     assert entry.metric.score_config[2].predictor_types == ["utmos"]
     assert list(entry.metric.outputs) == [
-        "fwhisper_wer",
-        "fwhisper_cer",
+        "whisper_wer",
+        "whisper_cer",
         "utmos",
         "spk_similarity",
     ]
@@ -120,8 +127,8 @@ def test_metrics_config_builds_a_metric_with_the_declared_contract() -> None:
     assert [f.name for f in metric.inputs] == ["wav", "ref", "text"]
     assert [f.kind for f in metric.inputs] == ["audio", "audio", "text"]
     assert [f.name for f in metric.outputs] == [
-        "fwhisper_wer",
-        "fwhisper_cer",
+        "whisper_wer",
+        "whisper_cer",
         "utmos",
         "spk_similarity",
     ]

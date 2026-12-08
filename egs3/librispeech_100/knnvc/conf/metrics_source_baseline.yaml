@@ -22,15 +22,17 @@ dataset_artifacts:
   target_reference:
     type: wav
     sample_rate: 16000
+  target_probe:
+    type: wav
+    sample_rate: 16000
 
 metrics:
   - metric:
       _target_: espnet3.components.metrics.versa.VersaMetric
       score_config:
-        - name: fwhisper_wer
-          model_tag: tiny
+        - name: whisper_wer
+          model_tag: base
           beam_size: 5
-          compute_type: float32
           text_cleaner: whisper_en
         - name: speaker
         - name: pseudo_mos
@@ -38,7 +40,7 @@ metrics:
           predictor_args:
             utmos:
               fs: 16000
-      outputs: [fwhisper_wer, fwhisper_cer, utmos, spk_similarity]
+      outputs: [whisper_wer, whisper_cer, utmos, spk_similarity]
       wav_key: wav
       ref_key: ref
       text_key: text
@@ -47,3 +49,13 @@ metrics:
       wav: dataset:speech
       ref: dataset:target_reference
       text: dataset:text
+
+  # The paper's speaker-similarity EER: no VERSA metric computes one, since it
+  # needs the score distribution of many trials rather than one score per pair.
+  # See `SpeakerEER` for the trials.
+  - metric:
+      _target_: espnet3.systems.knnvc.metrics.speaker_eer.SpeakerEER
+    inputs:
+      wav: dataset:speech
+      enroll: dataset:target_reference
+      probe: dataset:target_probe

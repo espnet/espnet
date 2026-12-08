@@ -105,10 +105,10 @@ def test_recipe_metrics_config_scores_wer_and_utmos() -> None:
     assert cfg.metrics, "the recipe ships no metric, so measure cannot run"
     entry = cfg.metrics[0]
     assert entry.metric._target_.endswith("versa.VersaMetric")
-    assert "fwhisper_wer" in [score.name for score in entry.metric.score_config]
+    assert "whisper_wer" in [score.name for score in entry.metric.score_config]
     assert list(entry.metric.outputs) == [
-        "fwhisper_wer",
-        "fwhisper_cer",
+        "whisper_wer",
+        "whisper_cer",
         "utmos",
         "spk_similarity",
     ]
@@ -137,21 +137,27 @@ def test_recipe_source_baseline_scores_the_unconverted_source() -> None:
         "metrics.yaml",
         default_package="egs3.TEMPLATE.knnvc",
     )
-    (entry,) = cfg.metrics
+    entry, eer = cfg.metrics
+    assert dict(eer.inputs) == {
+        "wav": "dataset:speech",
+        "enroll": "dataset:target_reference",
+        "probe": "dataset:target_probe",
+    }
     assert dict(entry.inputs) == {
         "wav": "dataset:speech",
         "ref": "dataset:target_reference",
         "text": "dataset:text",
     }
     assert list(entry.metric.outputs) == [
-        "fwhisper_wer",
-        "fwhisper_cer",
+        "whisper_wer",
+        "whisper_cer",
         "utmos",
         "spk_similarity",
     ]
     assert {k: v.type for k, v in cfg.dataset_artifacts.items()} == {
         "speech": "wav",
         "target_reference": "wav",
+        "target_probe": "wav",
     }
 
 

@@ -16,13 +16,12 @@
 # One `VersaMetric` scores the converted audio with VERSA, which is not on
 # PyPI (`tools/installers/install_versa.sh`):
 #
-# - `fwhisper_wer` / `fwhisper_cer`: intelligibility, the protocol behind the
-#   kNN-VC authors' WER/CER. The converted audio is transcribed with faster-
-#   whisper (`tiny` here, so it runs anywhere; install faster-whisper with
-#   VERSA's `tools/install_fwhisper.sh`) and compared with the source
-#   transcript. Scores are only comparable across systems scored by the same
-#   ASR: use a larger `model_tag` (say `large-v3`) for numbers to report, and
-#   `compute_type: float16` with `use_gpu: true` to run it on a GPU.
+# - `whisper_wer` / `whisper_cer`: intelligibility, the protocol behind the
+#   kNN-VC authors' WER/CER. The converted audio is transcribed with OpenAI
+#   Whisper `base` (the authors' ASR; needs `openai-whisper`) and compared with
+#   the source transcript. Scores are only comparable across systems scored by
+#   the same ASR. `beam_size: 5` is VERSA's default decoding; `use_gpu: true`
+#   runs it on a GPU.
 # - `utmos`: the UTMOS predicted MOS. It is reference-free and says nothing
 #   about whether the voice moved to the target speaker, so read it next to
 #   the WER.
@@ -34,6 +33,8 @@
 #   the first utterance of the matching set, so the score is a similarity to
 #   speech the conversion drew on; read it against the unconverted source
 #   (see the recipe's `metrics_source_baseline.yaml`).
+# - `EER` (second metric): the kNN-VC paper's speaker-similarity EER, see
+#   `espnet3/systems/knnvc/metrics/speaker_eer.py`. Higher is better, up to 50.
 #
 # A recipe whose conversion items carry no `text` or `target_reference` must
 # set its own `metrics:` list (OmegaConf replaces the list wholesale).
@@ -50,15 +51,17 @@ dataset_artifacts:
   target_reference:
     type: wav
     sample_rate: 16000
+  target_probe:
+    type: wav
+    sample_rate: 16000
 
 metrics:
   - metric:
       _target_: espnet3.components.metrics.versa.VersaMetric
       score_config:
-        - name: fwhisper_wer
-          model_tag: tiny
+        - name: whisper_wer
+          model_tag: base
           beam_size: 5
-          compute_type: float32
           text_cleaner: whisper_en
         - name: speaker
         - name: pseudo_mos
@@ -67,7 +70,7 @@ metrics:
             utmos:
               fs: 16000
       # The scores promised above; `measure` fails if VERSA drops one.
-      outputs: [fwhisper_wer, fwhisper_cer, utmos, spk_similarity]
+      outputs: [whisper_wer, whisper_cer, utmos, spk_similarity]
       wav_key: wav
       ref_key: ref
       text_key: text
@@ -76,3 +79,13 @@ metrics:
       wav: wav            # <test_name>/wav.scp, the converted audio
       ref: dataset:target_reference  # an utterance of the target speaker
       text: dataset:text  # the source utterance's transcript
+
+  # The paper's speaker-similarity EER: no VERSA metric computes one, since it
+  # needs the score distribution of many trials rather than one score per pair.
+  # See `SpeakerEER` for the trials.
+  - metric:
+      _target_: espnet3.systems.knnvc.metrics.speaker_eer.SpeakerEER
+    inputs:
+      wav: wav
+      enroll: dataset:target_reference
+      probe: dataset:target_probe

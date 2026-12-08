@@ -26,19 +26,19 @@ A recipe's dataset class (`dataset/dataset.py`, a `BaseDataset` subclass) offers
 
 ## Metrics
 
-`conf/metrics.yaml` scores the converted audio with one `VersaMetric`. `fwhisper_wer` and `fwhisper_cer` transcribe it with faster-whisper (`tiny` by default, so that it runs anywhere) and score the transcript against the source utterance's `text`, the protocol behind the kNN-VC authors' WER/CER; use a larger `model_tag` for numbers to report, since scores only compare across systems scored by the same ASR. `utmos` is the UTMOS predicted MOS: it is reference-free and says nothing about whether the voice moved to the target speaker. `spk_similarity` is the cosine similarity between the speaker embeddings (ESPnet-SPK RawNet3) of the converted audio and of the conversion item's `target_reference`, the first utterance of the target speaker's reference set. WER and UTMOS are best for an unconverted output, so read them next to `spk_similarity`, and `spk_similarity` against the unconverted source (the recipe's `metrics_source_baseline.yaml`). VERSA is not on PyPI; install it with `tools/installers/install_versa.sh` and faster-whisper with VERSA's `tools/install_fwhisper.sh`.
+`conf/metrics.yaml` scores the converted audio with one `VersaMetric`. `whisper_wer` and `whisper_cer` transcribe it with OpenAI Whisper `base` (the ASR of the kNN-VC authors; needs `openai-whisper`) and score the transcript against the source utterance's `text`; scores only compare across systems scored by the same ASR. `utmos` is the UTMOS predicted MOS: it is reference-free and says nothing about whether the voice moved to the target speaker. `spk_similarity` is the cosine similarity between the speaker embeddings (ESPnet-SPK RawNet3) of the converted audio and of the conversion item's `target_reference`, the first utterance of the target speaker's reference set. WER and UTMOS are best for an unconverted output, so read them next to `spk_similarity`, and `spk_similarity` against the unconverted source (the recipe's `metrics_source_baseline.yaml`). A second metric, `SpeakerEER` (`espnet3/systems/knnvc/metrics/speaker_eer.py`), reports the kNN-VC paper's speaker-similarity EER: each converted utterance is scored against an enrollment utterance of its target speaker (label 0), the speaker's other held-out utterance `target_probe` against the same enrollment (label 1), and the EER over both is higher the harder it is to tell converted from genuine speech (up to 50%). VERSA has no such metric. VERSA is not on PyPI; install it with `tools/installers/install_versa.sh` and `openai-whisper` with pip.
 
 ```yaml
 metrics:
   - metric:
       _target_: espnet3.components.metrics.versa.VersaMetric
       score_config:
-        - name: fwhisper_wer
-          model_tag: tiny
+        - name: whisper_wer
+          model_tag: base
         - name: speaker
         - name: pseudo_mos
           predictor_types: [utmos]
-      outputs: [fwhisper_wer, fwhisper_cer, utmos, spk_similarity]
+      outputs: [whisper_wer, whisper_cer, utmos, spk_similarity]
       wav_key: wav
       ref_key: ref
       text_key: text

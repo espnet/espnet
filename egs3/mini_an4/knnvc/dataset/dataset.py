@@ -34,6 +34,7 @@ _FIELDS = {
         Field("speech", "audio"),
         Field("reference_speech", "reference_audio"),
         Field("target_reference", "audio"),
+        Field("target_probe", "audio"),
         Field("target_speaker", "text"),
         Field("pair_id", "text"),
         Field("text", "text"),
@@ -164,6 +165,9 @@ class MiniAn4KNNVCDataset(BaseDataset):
             "speech": _read_audio(path),
             "reference_speech": reference_speech,
             "target_reference": reference_speech[0],
+            # A fixture: one speaker has a single utterance, so these two are
+            # not held out of `reference_speech` as in the LibriSpeech recipe.
+            "target_probe": reference_speech[-1],
             "target_speaker": target,
             "pair_id": f"{path.stem}_to_{target}",
             "text": self.transcripts[path.stem],

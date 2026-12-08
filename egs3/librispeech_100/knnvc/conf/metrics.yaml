@@ -7,10 +7,12 @@
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 #
-# The metric comes from egs3/TEMPLATE/knnvc/conf/metrics.yaml: VERSA's WER/CER
-# of the converted audio (`wav.scp`) against the source transcript (the
-# dev-clean `text` column, read as `dataset:text`) and its UTMOS. The authors'
-# dev-clean numbers (6.29% WER and 2.34% CER for the prematched vocoder) come
-# from their own ASR, so they are only a rough reference for the TEMPLATE's
-# whisper `tiny`. Set `metrics:` here to score with something else; the list
-# replaces the TEMPLATE's wholesale.
+# The metrics come from egs3/TEMPLATE/knnvc/conf/metrics.yaml: VERSA's WER/CER
+# (Whisper base, the kNN-VC authors' ASR), UTMOS and speaker similarity of the
+# converted audio (`wav.scp`), and the paper's speaker-similarity EER. The
+# transcript is the source utterance's `text` column (read as `dataset:text`),
+# the speaker scores use held-out utterances of the target speaker. The
+# authors' dev-clean numbers (6.29% WER, 2.34% CER, 35.73% EER for the
+# prematched vocoder) come from their own evaluation lists and speaker model, so
+# they are only a rough reference. Set `metrics:` here to score with something
+# else; the list replaces the TEMPLATE's wholesale.

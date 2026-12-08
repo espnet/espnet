@@ -20,9 +20,9 @@ LAYOUT = {
         "22": {"200": [(0, 0.6), (1, 0.5), (2, 0.45)]},
     },
     "dev-clean": {
-        "33": {"300": [(0, 0.5), (1, 0.6)]},
-        "44": {"400": [(0, 0.55)]},
-        "55": {"500": [(0, 0.5), (1, 0.5)]},
+        "33": {"300": [(0, 0.5), (1, 0.6), (2, 0.5), (3, 0.5)]},
+        "44": {"400": [(0, 0.55), (1, 0.5), (2, 0.5)]},
+        "55": {"500": [(0, 0.5), (1, 0.5), (2, 0.5), (3, 0.5)]},
     },
 }
 
@@ -207,11 +207,15 @@ def test_conversion_kind_pairs(tmp_path, librispeech):
         "speech",
         "reference_speech",
         "target_reference",
+        "target_probe",
         "target_speaker",
         "pair_id",
         "text",
     }
-    assert item["target_reference"] is item["reference_speech"][0]
+    # Enrollment and probe are the speaker's held-out utterances: not among
+    # the references the conversion is built from.
+    for held in (item["target_reference"], item["target_probe"]):
+        assert not any(np.array_equal(held, ref) for ref in item["reference_speech"])
     source_utt, target = item["pair_id"].split("_to_")
     assert source_utt.split("-")[0] != target == item["target_speaker"]
     assert item["text"].startswith("HELLO WORLD")
@@ -247,3 +251,39 @@ def test_missing_corpus_error_says_where_to_download(tmp_path):
     message = str(err.value)
     assert "https://www.openslr.org/resources/12" in message
     assert "train-clean-100.tar.gz" in message and "LIBRISPEECH" in message
+
+
+def test_conversion_holds_out_the_last_two_utterances_of_each_speaker(
+    tmp_path, librispeech
+):
+    dataset = LibriSpeech100Dataset(
+        "dev-clean",
+        kind="conversion",
+        recipe_dir=tmp_path,
+        source_dir=librispeech,
+        num_pairs=None,
+        seed=7,
+        max_reference_seconds=None,
+    )
+    for speaker in ("33", "44", "55"):
+        everything = [e.utt_id for e in dataset._examples if e.speaker == speaker]
+        held = [e.utt_id for e in dataset._get_heldout_examples(speaker)]
+        refs = [e.utt_id for e in dataset._get_reference_examples(speaker)]
+        assert held == everything[-2:]
+        assert refs == everything[:-2]  # even with no duration cap
+
+
+def test_conversion_needs_more_than_the_held_out_utterances(tmp_path, librispeech):
+    dataset = LibriSpeech100Dataset(
+        "dev-clean",
+        kind="conversion",
+        recipe_dir=tmp_path,
+        source_dir=librispeech,
+        num_pairs=None,
+        seed=7,
+    )
+    dataset._examples = [e for e in dataset._examples if e.speaker != "44"] + [
+        e for e in dataset._examples if e.speaker == "44"
+    ][:2]
+    with pytest.raises(RuntimeError, match="held out"):
+        dataset._get_reference_examples("44")

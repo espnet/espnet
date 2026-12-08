@@ -37,6 +37,9 @@ _DATASET_CFG = _CONFIG["dataset"]
 _KNOWN_SPLITS = {str(split) for split in _DATASET_CFG["supported_splits"]}
 _HOP_LENGTH = int(_DATASET_CFG["hop_length"])
 _SAMPLE_RATE = int(_DATASET_CFG["sample_rate"])
+# Utterances per speaker kept out of the reference set for evaluating speaker
+# similarity: an enrollment utterance and a probe, see ``_get_heldout_examples``.
+_HELD_OUT = 2
 _KINDS = ("audio", "vocoder", "conversion")
 _PREMATCH_POOLS = ("chapter", "speaker")
 _SUBSETS = (None, "train", "valid")
@@ -50,6 +53,7 @@ _FIELDS = {
         Field("speech", "audio"),
         Field("reference_speech", "reference_audio"),
         Field("target_reference", "audio"),
+        Field("target_probe", "audio"),
         Field("target_speaker", "text"),
         Field("pair_id", "text"),
         Field("text", "text"),
@@ -167,8 +171,8 @@ class LibriSpeech100Dataset(BaseDataset):
       (frames * hop_length,)}`` (``feats`` is the ``feature``
       kind);
     - ``kind="conversion"``: ``{"speech", "reference_speech": list[array],
-      "target_reference": array, "target_speaker": str, "pair_id": str,
-      "text": str}``
+      "target_reference": array, "target_probe": array, "target_speaker": str,
+      "pair_id": str, "text": str}``
       (``reference_speech`` is its ``reference_audio`` kind). ``pair_id`` is
       the sample identifier (``idx_key``) of the ``infer`` stage.
 
@@ -306,15 +310,35 @@ class LibriSpeech100Dataset(BaseDataset):
             pairs, key=lambda pair: (pair["target_speaker"], pair["source"].utt_id)
         )
 
+    def _speaker_examples(self, speaker: str) -> List[LibriSpeechExample]:
+        """Return all utterances of ``speaker`` in corpus order."""
+        examples = [e for e in self._examples if e.speaker == speaker]
+        if len(examples) <= _HELD_OUT:
+            raise RuntimeError(
+                f"Speaker {speaker} has {len(examples)} utterance(s) in split "
+                f"'{self.split}'; conversion needs more than {_HELD_OUT}, since "
+                f"the last {_HELD_OUT} are held out of the reference set."
+            )
+        return examples
+
+    def _get_heldout_examples(self, speaker: str) -> List[LibriSpeechExample]:
+        """Return the utterances of ``speaker`` kept out of the reference set.
+
+        The last ``_HELD_OUT`` utterances never enter the matching set, so a
+        speaker verifier that scores a conversion against one of them is not
+        comparing it with speech the conversion was built from. They are
+        ``target_reference`` (enrollment) and ``target_probe`` (a genuine
+        second utterance, for the EER).
+        """
+        return self._speaker_examples(speaker)[-_HELD_OUT:]
+
     def _get_reference_examples(self, speaker: str) -> List[LibriSpeechExample]:
         """Return the reference utterances of ``speaker`` (cached, duration-capped)."""
         if speaker in self._reference_cache:
             return self._reference_cache[speaker]
         selected = []
         total = 0.0
-        for example in self._examples:
-            if example.speaker != speaker:
-                continue
+        for example in self._speaker_examples(speaker)[:-_HELD_OUT]:
             if self.max_reference_seconds is not None:
                 duration = sf.info(str(example.audio_path)).duration
                 if selected and total + duration > self.max_reference_seconds:
@@ -360,6 +384,13 @@ class LibriSpeech100Dataset(BaseDataset):
                 speech = np.pad(speech, (0, seg * self.hop_length - speech.shape[0]))
         return {"feats": feats, "speech": speech}
 
+    def _read_heldout_audio(self, target_speaker: str) -> List[np.ndarray]:
+        """Return the held-out waveforms of ``target_speaker``."""
+        return [
+            _read_audio(e.audio_path)
+            for e in self._get_heldout_examples(target_speaker)
+        ]
+
     def _read_reference_audio(self, target_speaker: str) -> List[np.ndarray]:
         """Return the target speaker's reference waveforms, decoding once."""
         cached = self._reference_audio_cache.get(target_speaker)
@@ -376,10 +407,12 @@ class LibriSpeech100Dataset(BaseDataset):
         source: LibriSpeechExample = pair["source"]
         target_speaker: str = pair["target_speaker"]
         references = self._read_reference_audio(target_speaker)
+        enrollment, probe = self._read_heldout_audio(target_speaker)
         return {
             "speech": _read_audio(source.audio_path),
             "reference_speech": references,
-            "target_reference": references[0],
+            "target_reference": enrollment,
+            "target_probe": probe,
             "target_speaker": target_speaker,
             "pair_id": f"{source.utt_id}_to_{target_speaker}",
             "text": source.text,
@@ -408,13 +441,18 @@ class LibriSpeech100Dataset(BaseDataset):
                 {
                     "speech": float32 (45120,),
                     "reference_speech": [float32 (318240,), ...],  # 33 arrays
-                    "target_reference": float32 (318240,),  # the first of them
+                    "target_reference": float32 (...,),  # held out, see below
+                    "target_probe": float32 (...,),      # held out, see below
                     "target_speaker": "3536",
                     "pair_id": "5536-43363-0000_to_3536",
                     "text": "REINCARNATION AND THE CONVERSE OF SPIRITS",
                 }
 
-            The shapes are from dev-clean with the recipe defaults.
+            ``target_reference`` and ``target_probe`` are the last two
+            utterances of the target speaker, which are never part of
+            ``reference_speech``; they serve speaker-similarity scoring
+            (``measure``). The shapes are from dev-clean with the recipe
+            defaults.
         """
         if self.kind == "conversion":
             return self._getitem_conversion(self._pairs[int(idx)])
