@@ -1,4 +1,4 @@
-"""Tests for PITAttESPnetModel."""
+"""Tests for the attention loss of ESPnetASRModel with max_pit_tokens."""
 
 import itertools
 
@@ -9,7 +9,6 @@ from espnet2.asr.ctc import CTC
 from espnet2.asr.decoder.abs_decoder import AbsDecoder
 from espnet2.asr.decoder.linear_decoder import LinearDecoder
 from espnet2.asr.espnet_model import ESPnetASRModel
-from espnet2.asr.pit_att_espnet_model import PITAttESPnetModel
 from espnet2.legacy.nets.pytorch_backend.transformer.add_sos_eos import add_sos_eos
 from espnet2.legacy.nets.pytorch_backend.transformer.label_smoothing_loss import (
     LabelSmoothingLoss,
@@ -46,8 +45,8 @@ class TinyDecoder(AbsDecoder):
         return self.output(hidden), None
 
 
-def build_model(model_class=PITAttESPnetModel, **options):
-    """Build a tiny attention-only model with optional overrides."""
+def build_model(**options):
+    """Build a tiny attention-only model with max_pit_tokens=3 by default."""
     args = dict(
         vocab_size=5,
         token_list=["<blank>", "<eng>", "<ara>", "<jpn>", "<sos/eos>"],
@@ -64,9 +63,10 @@ def build_model(model_class=PITAttESPnetModel, **options):
         lsm_weight=0.1,
         report_cer=False,
         report_wer=False,
+        max_pit_tokens=3,
     )
     args.update(options)
-    return model_class(**args)
+    return ESPnetASRModel(**args)
 
 
 @pytest.mark.parametrize("normalize_length", [False, True])
@@ -107,9 +107,9 @@ def test_pit_loss_takes_per_utterance_minimum(normalize_length):
 
 
 def test_pit_loss_equals_ordered_loss_for_one_token_targets():
-    """With 1-token targets the loss equals that of ESPnetASRModel."""
+    """With 1-token targets the loss equals the default attention loss."""
     model = build_model()
-    base = build_model(ESPnetASRModel, decoder=model.decoder)
+    base = build_model(decoder=model.decoder, max_pit_tokens=None)
     args = (torch.randn(2, 3, 4), torch.tensor([3, 3]))
     targets = (torch.tensor([[1], [3]]), torch.tensor([1, 1]))
     loss, _, _, _ = model._calc_att_loss(*args, *targets)
@@ -188,3 +188,11 @@ def test_rejects_unsupported_options(options, message):
     """CTC, a transducer, LinearDecoder and lang_token_id are rejected."""
     with pytest.raises(ValueError, match=message):
         build_model(**options)
+
+
+def test_default_path_does_not_use_pit():
+    """Without max_pit_tokens there is one decoder pass and no length bound."""
+    model = build_model(max_pit_tokens=None, ctc_weight=0.5)
+    target = (torch.tensor([[1, 2, 3, 1]]), torch.tensor([4]))
+    model._calc_att_loss(torch.randn(1, 3, 4), torch.tensor([3]), *target)
+    assert model.decoder.calls == 1

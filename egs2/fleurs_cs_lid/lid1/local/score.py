@@ -10,11 +10,13 @@ are pairs such as ara-eng. References are read from the utt2langs next to
 --target_lids. Two-language references are also split into pairs seen / unseen
 in the CS-FLEURS training data (--seen_utt2langs).
 
-With --details, the per-utterance files of several test sets are merged
-instead (the "CS-FLEURS all" rows of the README).
+Once the four CS-FLEURS test sets of an inference directory are scored, their
+union is written to test_fleurscs_cs_all[_pair]/results next to them (the
+"CS-FLEURS all" rows of the README).
 """
 
 import argparse
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -23,6 +25,7 @@ import torch
 import yaml
 
 DETAILS = "lang_set_details"
+CS_SUBSETS = ("read", "xtts1", "xtts2", "mms")
 
 
 def read_kv(path):
@@ -125,7 +128,7 @@ def predict(pred_lids, target_lids, train_lang2utt):
 
 
 def write_details(path, rows):
-    """Write the per-utterance results read by --details."""
+    """Write the per-utterance results that the union is computed from."""
     with Path(path).open("w", encoding="utf-8") as f:
         f.write("utt\tref\tpred\texact\n")
         for utt, ref, pred in rows:
@@ -170,13 +173,24 @@ def write_results(path, groups):
             print(f"{Path(path).parent.name}\t{line}")
 
 
+def cs_union(test_dir):
+    """Return the details of the four CS sets and the union directory, if scored."""
+    match = re.fullmatch(r"(test_fleurscs_cs_)(\w+?)((?:_pair)?)", test_dir.name)
+    if match is None or match.group(2) not in CS_SUBSETS:
+        return None
+    head, _, tail = match.groups()
+    details = [test_dir.parent / f"{head}{s}{tail}" / DETAILS for s in CS_SUBSETS]
+    if not all(path.is_file() for path in details):
+        return None
+    return details, test_dir.parent / f"{head}all{tail}"
+
+
 def main(argv=None):
-    """Score one lid.sh test set, or merge the details of several sets."""
+    """Score one lid.sh test set and, once possible, the CS-FLEURS union."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pred_lids", type=Path)
-    parser.add_argument("--target_lids", type=Path)
-    parser.add_argument("--train_lang2utt", type=Path)
-    parser.add_argument("--details", type=Path, nargs="+")
+    parser.add_argument("--pred_lids", type=Path, required=True)
+    parser.add_argument("--target_lids", type=Path, required=True)
+    parser.add_argument("--train_lang2utt", type=Path, required=True)
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument(
         "--seen_utt2langs",
@@ -186,19 +200,18 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    if args.details:
-        rows = read_details(args.details)
-    elif args.pred_lids and args.target_lids and args.train_lang2utt:
-        rows = predict(args.pred_lids, args.target_lids, args.train_lang2utt)
-    else:
-        parser.error(
-            "give --pred_lids, --target_lids and --train_lang2utt or --details"
-        )
+    rows = predict(args.pred_lids, args.target_lids, args.train_lang2utt)
     seen_pairs = read_seen_pairs(args.seen_utt2langs)
     args.results.parent.mkdir(parents=True, exist_ok=True)
-    if not args.details:
-        write_details(args.results.parent / DETAILS, rows)
     write_results(args.results, summarize(rows, seen_pairs))
+    write_details(args.results.parent / DETAILS, rows)
+    union = cs_union(args.results.parent)
+    if union is not None:
+        details, union_dir = union
+        union_dir.mkdir(exist_ok=True)
+        write_results(
+            union_dir / "results", summarize(read_details(details), seen_pairs)
+        )
 
 
 if __name__ == "__main__":

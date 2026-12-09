@@ -69,7 +69,8 @@ the exact language-set accuracy from the stage-6 embeddings. The number of
 predicted languages is taken from the reference (`k = len(ref)`), so the system
 is not asked to predict how many languages there are; models with atomic pair
 classes (`softmax_hard`) take the top-1 class, expanded to its languages.
-`run.sh` then scores the union of the CS-FLEURS test sets.
+`local/score.py` also writes the union of the four CS-FLEURS test sets to
+`test_fleurscs_cs_all[_pair]/results` in the same inference directory.
 
 Each model was trained on one, two or four A6000 GPUs. `batch_size` is the
 global batch that is split over the GPUs, so the effective batch size is

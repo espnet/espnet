@@ -35,7 +35,7 @@ decoder_conf:
   positional_dropout_rate: 0.1
   self_attention_dropout_rate: 0.0
   src_attention_dropout_rate: 0.0
-model: pit_att_espnet
+model: espnet
 model_conf:
   extract_feats_in_collect_stats: false
   ctc_weight: 0.0

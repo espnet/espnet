@@ -5,10 +5,10 @@ an utterance as a token sequence (`<eng>`, or `<ara> <eng>` for code-switched
 speech). It uses [MMS-1B](https://huggingface.co/facebook/mms-1b)
 (`facebook/mms-1b`, S3PRL frontend with learned layer weights), a 24-layer
 Transformer encoder (d = 256) and a 4-layer Transformer decoder trained with the
-attention loss only (`ctc_weight: 0`). The permutation-invariant loss
-(`model: pit_att_espnet`) takes the lowest loss over the orders of the target
-tokens (at most `model_conf.max_pit_tokens` of them), so the model is trained
-on the language set rather than on an order. Data preparation is shared with
+attention loss only (`ctc_weight: 0`). With `model_conf.max_pit_tokens: 3` the
+attention loss is permutation-invariant: it takes the lowest loss over the
+orders of the target tokens (a target has at most 3 tokens), so the model is trained on
+the language set rather than on an order. Data preparation is shared with
 `../lid1` (`local/data.sh`); see its README for the corpora and the duration
 policy. Only the scripts are shared: to reuse the lid1 downloads, set `FLEURS`,
 `CS_FLEURS` and `CS_YODAS` in `db.sh` to absolute paths, or run
@@ -48,9 +48,10 @@ the values below as `--asr_config`.
 `valid_batch_size` equals `batch_size`; all other values are those of the
 config.
 
-Stage 12 decodes with `conf/decode.yaml` (beam 5) and stage 13 is the scoring
-of `asr.sh`; `run.sh` then computes the exact unordered language-set accuracy
-with `local/score_lidseq.py`.
+Stage 12 decodes with `conf/decode.yaml` (beam 5). Stage 13 is the scoring of
+`asr.sh`, which calls `local/score.sh` to compute the exact unordered
+language-set accuracy (`local/score_lidseq.py`) of each decoded test set and of
+the union of the four CS-FLEURS test sets.
 
 Each model was trained on one, two or four A6000 GPUs. `batch_size` is the
 global batch that is split over the GPUs, so the effective batch size is

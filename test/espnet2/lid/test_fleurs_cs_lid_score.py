@@ -170,7 +170,7 @@ def lid_exp(tmp_path):
             "--seen_utt2langs",
             str(write(tmp_path / "seen", "s1 eng ara\ns2 eng\n")),
             "--results",
-            str(tmp_path / "out/results"),
+            str(tmp_path / "out/test_fleurscs_cs_mms/results"),
         ],
     }
 
@@ -180,27 +180,27 @@ def save_embds(lid_exp, embds):
     np.savez(lid_exp["infer"] / "test_utt_embds.npz", **embds)
 
 
-def test_main_writes_results_and_details(lid_exp, tmp_path):
-    """Score one set, then merge its details into the same results."""
+def test_main_writes_results_details_and_union(lid_exp, tmp_path):
+    """Score one set; the union appears once the four CS sets have details."""
     save_embds(lid_exp, lid_exp["embds"])
-    score.main(lid_exp["argv"])
     out = tmp_path / "out"
-    results = (out / "results").read_text()
+    score.main(lid_exp["argv"])
+    results = (out / "test_fleurscs_cs_mms/results").read_text()
     # u2 (ara eng) is seen although the seen file lists it as "eng ara"
     assert results == (
         "# Exact language-set accuracy (%)\ngroup\tn\taccuracy\n"
         "all\t3\t66.67\n1-language\t1\t100.00\n2-language\t2\t50.00\n"
         "seen\t1\t100.00\nunseen\t1\t0.00\n"
     )
-    assert (out / score.DETAILS).read_text() == (
+    assert (out / "test_fleurscs_cs_mms" / score.DETAILS).read_text() == (
         "utt\tref\tpred\texact\n"
         "u1\teng\teng\t1\nu2\tara eng\tara eng\t1\nu3\tcmn eng\tara eng\t0\n"
     )
-    seen = lid_exp["argv"][lid_exp["argv"].index("--seen_utt2langs") + 1]
-    merged = tmp_path / "all/results"
-    argv = ["--details", str(out / score.DETAILS), "--seen_utt2langs", seen]
-    score.main(argv + ["--results", str(merged)])
-    assert merged.read_text() == results
+    assert not (out / "test_fleurscs_cs_all").exists()
+    for subset in ("read", "xtts1", "xtts2"):
+        write(out / f"test_fleurscs_cs_{subset}" / score.DETAILS, "utt\n")
+    score.main(lid_exp["argv"])
+    assert (out / "test_fleurscs_cs_all/results").read_text() == results
 
 
 @pytest.mark.parametrize(
@@ -220,14 +220,14 @@ def test_embeddings_must_match_references(lid_exp, change, message):
 
 
 def test_malformed_details_line(tmp_path):
-    """A malformed --details line is an error with file:line."""
+    """A malformed details line is an error with file:line."""
     details = write(tmp_path / score.DETAILS, "utt\tref\tpred\texact\nu1\teng\n")
     with pytest.raises(ValueError, match="lang_set_details:2: malformed"):
         score.read_details([details])
 
 
 def test_duplicate_details_ids(tmp_path):
-    """An utterance repeated within or across --details files is an error."""
+    """An utterance repeated within or across details files is an error."""
     header = "utt\tref\tpred\texact\n"
     row = "u1\teng\teng\t1\n"
     one = write(tmp_path / "a" / score.DETAILS, header + row + row)
