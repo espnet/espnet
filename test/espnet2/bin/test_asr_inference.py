@@ -160,6 +160,24 @@ def test_Speech2Text_time_sync(asr_config_file, lm_config_file):
         assert isinstance(hyp, Hypothesis)
 
 
+@pytest.mark.execution_timeout(30)
+def test_Speech2Text_s4_decoder(asr_config_file):
+    config = yaml.safe_load(asr_config_file.read_text())
+    config["encoder_conf"] = {"output_size": 16, "hidden_size": 16, "num_layers": 1}
+    config["decoder"] = "s4"
+    config["decoder_conf"] = {
+        "n_layers": 1,
+        "layer": [{"_name_": "s4", "keops": True}, {"_name_": "mha", "n_head": 4}],
+        "residual": "residual",
+        "norm": "layer",
+    }
+    asr_config_file.write_text(yaml.safe_dump(config))
+    speech2text = Speech2Text(asr_train_config=asr_config_file, beam_size=2)
+    results = speech2text(np.random.randn(1000))
+    assert results
+    assert isinstance(results[0][-1], Hypothesis)
+
+
 @pytest.fixture()
 def asr_config_file_transformer(tmp_path: Path, token_list):
     # A decoder whose scorers are batch scorers, as required by batch decoding
