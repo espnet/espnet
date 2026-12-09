@@ -432,7 +432,7 @@ def get_parser():
         "--use_kv_cache",
         type=str2bool,
         default=False,
-        help="Opt-in OPT KV cache (batch_size=1, no ngram); defaults to legacy decoding",
+        help="Opt-in OPT KV cache (batch_size=1, no ngram); disabled by default",
     )
     parser.add_argument("--output_dir", type=str, required=True)
     parser.add_argument(

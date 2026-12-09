@@ -3,11 +3,11 @@
 import pytest
 import torch
 
-transformers = pytest.importorskip("transformers")
-
 from espnet2.bin.lm_inference import CachedOPTBatchBeamSearch, get_parser
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.lm.huggingface_pretrained_opt_lm import HuggingfaceOPTModel
+
+transformers = pytest.importorskip("transformers")
 
 
 @pytest.fixture
