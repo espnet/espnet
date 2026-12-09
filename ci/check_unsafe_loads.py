@@ -272,10 +272,22 @@ def _classify(node, name, raw, bindings):
     has_kwargs = any(k.arg is None for k in node.keywords)
     last = name.rsplit(".", 1)[-1]
 
+    # positions from the first *args on are unknown
+    starred = next(
+        (i for i, a in enumerate(node.args) if isinstance(a, ast.Starred)), None
+    )
+    written = len(node.args) if starred is None else starred
+
     def argument(keyword, position):
         if keyword in keywords:
             return keywords[keyword]
-        return node.args[position] if len(node.args) > position else None
+        return node.args[position] if position < written else None
+
+    def unknown(keyword, position):
+        """Whether **kwargs or *args may set an argument not written out."""
+        if keyword in keywords or position < written:
+            return False
+        return has_kwargs or starred is not None
 
     if name in _TORCH_LOADS:
         # torch.load(f, map_location=None, pickle_module=None, *, weights_only)
@@ -287,7 +299,7 @@ def _classify(node, name, raw, bindings):
         pickle_module = argument("pickle_module", 2)
         if pickle_module is not None and not _is_none(pickle_module):
             return name
-        return name if has_kwargs else None
+        return name if has_kwargs or unknown("pickle_module", 2) else None
     if name == "torch.hub.load_state_dict_from_url":
         # weights_only defaults to False here
         return None if _is_true(argument("weights_only", 6)) else name
@@ -299,7 +311,7 @@ def _classify(node, name, raw, bindings):
         # numpy.load(file, mmap_mode=None, allow_pickle=False, ...)
         allow_pickle = argument("allow_pickle", 2)
         if allow_pickle is None:
-            return name if has_kwargs else None
+            return name if unknown("allow_pickle", 2) else None
         return None if _is_false(allow_pickle) else name
     if name in ("yaml.load", "yaml.load_all"):
         loader = argument("Loader", 1)

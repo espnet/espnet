@@ -222,6 +222,14 @@ def test_resolves_imports_in_the_scope_of_the_call(source, expected):
             [],
         ),
         ("import torch\ntorch.serialization.load(p)\n", []),
+        # *args can carry pickle_module or allow_pickle
+        ("import torch\ntorch.load(*args)\n", ["torch.load"]),
+        ("import torch\ntorch.load(p, *rest)\n", ["torch.load"]),
+        ("import torch\ntorch.load(*args, weights_only=True)\n", []),
+        ("import torch\ntorch.load(p, 'cpu', None, *rest)\n", []),
+        ("import numpy as np\nnp.load(*args)\n", ["numpy.load"]),
+        ("import numpy as np\nnp.load(*args, allow_pickle=False)\n", []),
+        ("import numpy as np\nnp.load(p, None, False, *rest)\n", []),
         # pickle_module=None is the default: weights_only stays True
         ("import torch\ntorch.load(p, pickle_module=None)\n", []),
         ("import torch\ntorch.load(p, 'cpu', None)\n", []),
