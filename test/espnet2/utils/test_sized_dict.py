@@ -69,3 +69,17 @@ def test_SizedDict_contains():
 def test_SizedDict_len():
     d = SizedDict(data={"a": 2, "b": 5, "c": 10})
     assert len(d) == 3
+
+
+def test_SizedDict_initial_data_size():
+    # The tracked size must include the initial contents, matching a
+    # dict built by inserting the same items one by one.
+    x = np.random.randn(10)
+    y = np.random.randn(10)
+    d = SizedDict(data={"a": x, "b": y})
+    expected = get_size(x) + get_size(y) + sys.getsizeof("a") + sys.getsizeof("b")
+    assert d.size == expected
+
+    # Deleting an initial item must not drive the size negative.
+    del d["a"]
+    assert d.size == get_size(y) + sys.getsizeof("b")

@@ -60,11 +60,17 @@ class SizedDict(collections.abc.MutableMapping):
             # NOTE(kamo): Don't set manager as a field because Manager, which includes
             # weakref object, causes following error with method="spawn",
             # "TypeError: can't pickle weakref objects"
-            self.cache = multiprocessing.Manager().dict(**data)
+            self.cache = multiprocessing.Manager().dict()
         else:
             self.manager = None
-            self.cache = dict(**data)
+            self.cache = {}
         self.size = 0
+        # Insert through __setitem__ so that the tracked size includes
+        # the initial contents, not just later insertions.  Without
+        # this, size stayed 0 for a dict built from data and deleting
+        # one of the initial items drove it negative.
+        for key, value in data.items():
+            self[key] = value
 
     def __setitem__(self, key, value):
         if key in self.cache:
