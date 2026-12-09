@@ -1,9 +1,12 @@
 """E-Branchformer encoder for speaker embedding extraction."""
 
+from typing import Optional, Tuple, Union
+
 import torch
 from typeguard import typechecked
 
 from espnet2.asr.encoder.e_branchformer_encoder import EBranchformerEncoder
+from espnet2.legacy.nets.pytorch_backend.nets_utils import make_pad_mask
 from espnet2.legacy.nets.pytorch_backend.transformer.layer_norm import LayerNorm
 from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import (
     Conv1dSubsampling1,
@@ -45,17 +48,27 @@ class EBranchformerSpkEncoder(EBranchformerEncoder):
             self._output_size = self._output_size * len(self.encoders)
             self.after_norm = LayerNorm(self._output_size)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, x_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
         """Calculate forward propagation.
 
         Args:
             x (torch.Tensor): Input features (#batch, time, input_size).
+            x_lengths (torch.Tensor): Optional valid lengths (#batch,).
 
         Returns:
             torch.Tensor: Frame-level features (#batch, output_size, time').
+            torch.Tensor: Output lengths (#batch,), only when ``x_lengths``
+                is given.
         """
-        # speaker training crops fixed-length segments, so nothing is padded
+        # attention is unmasked: speaker training crops fixed-length segments
         masks = None
+        # only used to get the subsampled lengths; attention stays unmasked
+        length_masks = None
+        if x_lengths is not None:
+            length_masks = ~make_pad_mask(x_lengths, maxlen=x.size(1))[:, None, :]
+            length_masks = length_masks.to(x.device)
         if isinstance(
             self.embed,
             (
@@ -77,7 +90,7 @@ class EBranchformerSpkEncoder(EBranchformerEncoder):
                     x.size(1),
                     limit_size,
                 )
-            x, _ = self.embed(x, masks)
+            x, length_masks = self.embed(x, length_masks)
         else:
             x = self.embed(x)
 
@@ -96,4 +109,7 @@ class EBranchformerSpkEncoder(EBranchformerEncoder):
             x = torch.cat(layer_outs, dim=-1)
         else:
             x = layer_outs[-1]
-        return self.after_norm(x).transpose(1, 2)
+        x = self.after_norm(x).transpose(1, 2)
+        if length_masks is None:
+            return x
+        return x, length_masks.squeeze(1).sum(dim=-1)

@@ -1,0 +1,38 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Run `infer` first, so that `<test_name>/hyp.scp` exists. Pass all three
+# configs, because exp_tag below is empty. run.py copies exp_tag and
+# inference_dir from the other configs, and without them `measure` cannot find
+# the decoding output. When `dataset.test` is omitted, the test sets are found
+# from `${inference_dir}`.
+
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+recipe_dir: .
+# Leave this empty in a recipe and also pass `--inference_config`, so that
+# `measure` reads the directory that `infer` wrote.
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+
+##########################################################
+#                    METRIC DEFINITION                   #
+##########################################################
+# The default metric is the WER of the hypothesis. SOT recipes replace this
+# list with the utterance-group metrics in espnet3/systems/esp2_s2t/metrics/,
+# as egs3/ami/esp2_s2t/conf/metrics.yaml does. Those metrics need the
+# speaker-change symbol that the checkpoint was trained with.
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_asr.metrics.wer.WER
+      clean_types:        # optional TextCleaner pipeline, e.g. [whisper_en]
+    inputs:
+      ref: dataset:text   # the test set's transcript
+      hyp: hyp            # <test_name>/hyp.scp
