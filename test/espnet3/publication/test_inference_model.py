@@ -14,6 +14,7 @@ from hydra.errors import InstantiationException
 from espnet2.utils.untrusted_bundle import UntrustedBundleError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.publication import InferenceModel
+from espnet3.publication.inference_model import bundle_needs_trust
 from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.inference_runner import InferenceRunner
 
@@ -1359,3 +1360,39 @@ def test_from_packed_refuses_file_links_outside_a_blob_store(
 
     with pytest.raises(UntrustedBundleError, match="outside the bundle"):
         InferenceModel.from_packed(bundle_root, trust_user_code=False)
+
+
+def test_bundle_needs_trust_reads_the_inference_config_named_in_meta(tmp_path):
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "custom").mkdir()
+    assert bundle_needs_trust(_make_pack_dir(tmp_path / "plain")) is False
+    custom = _make_pack_dir(
+        tmp_path / "custom",
+        model_target="src.custom_code.CustomModel",
+        with_src_module=True,
+    )
+    assert bundle_needs_trust(custom) is True
+
+
+def test_bundle_needs_trust_raises_without_an_inference_config(tmp_path):
+    bundle_root = tmp_path / "bundle"
+    bundle_root.mkdir()
+    (bundle_root / "meta.yaml").write_text("yaml_files: {}\n", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="yaml_files.inference_config"):
+        bundle_needs_trust(bundle_root)
+
+
+def test_bundle_needs_trust_finds_s3prl_in_any_config_of_the_bundle(tmp_path):
+    bundle_root = _make_pack_dir(tmp_path)
+    exp_dir = bundle_root / "exp"
+    exp_dir.mkdir()
+    # files the scan passes over: unreadable YAML, a name the glob matches
+    # that is not YAML, and a directory named like a config
+    (exp_dir / "broken.yaml").write_text("a: [1\n", encoding="utf-8")
+    (exp_dir / "binary.yaml").write_bytes(b"\xff\xfe\x00")
+    (exp_dir / "notes.yxml").write_text("frontend: s3prl\n", encoding="utf-8")
+    (exp_dir / "dir.yaml").mkdir()
+    assert bundle_needs_trust(bundle_root) is False
+
+    (exp_dir / "config.yaml").write_text("frontend: s3prl\n", encoding="utf-8")
+    assert bundle_needs_trust(bundle_root) is True
