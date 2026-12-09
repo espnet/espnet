@@ -263,6 +263,10 @@ _ALWAYS_UNSAFE = {
 }
 
 
+def _is_none(node):
+    return isinstance(node, ast.Constant) and node.value is None
+
+
 def _classify(node, name, raw, bindings):
     keywords = {k.arg: k.value for k in node.keywords if k.arg}
     has_kwargs = any(k.arg is None for k in node.keywords)
@@ -281,7 +285,9 @@ def _classify(node, name, raw, bindings):
         if weights_only is not None:
             return None if _is_true(weights_only) else name
         pickle_module = argument("pickle_module", 2)
-        return name if has_kwargs or pickle_module is not None else None
+        if pickle_module is not None and not _is_none(pickle_module):
+            return name
+        return name if has_kwargs else None
     if name == "torch.hub.load_state_dict_from_url":
         # weights_only defaults to False here
         return None if _is_true(argument("weights_only", 6)) else name
@@ -356,8 +362,12 @@ def find_unsafe_calls(source, path):
     return found
 
 
-def check(repo, allowed=ALLOWED):
-    """Return the report lines; empty when every unsafe call is allowed."""
+def check(repo, allowed=None):
+    """Return the report lines; empty when every unsafe call is allowed.
+
+    ``allowed`` defaults to :data:`ALLOWED`.
+    """
+    allowed = ALLOWED if allowed is None else allowed
     found = []
     for package in PACKAGES:
         for path in sorted((repo / package).rglob("*.py")):

@@ -91,8 +91,20 @@ def test_reports_an_allowed_entry_that_no_longer_matches(tmp_path):
     ]
 
 
-def test_the_repository_has_no_unsafe_load_outside_allowed():
-    assert checker.check(Path(__file__).parents[2]) == []
+# The whole repository is checked by the CLI in ci/test_python_espnet2.sh;
+# these run main() on small trees.
+def test_main_exits_0_when_every_unsafe_call_is_allowed(tmp_path, monkeypatch, capsys):
+    repo = _repo(tmp_path, "def f(s):\n    eval(s)\n")
+    monkeypatch.setattr(checker, "ALLOWED", {("espnet2/m.py", "f", "eval"): (1, "r")})
+    assert checker.main(["--repo", str(repo)]) == 0
+    assert "no unsafe loads outside ALLOWED" in capsys.readouterr().out
+
+
+def test_main_exits_1_and_reports_an_unsafe_call(tmp_path, monkeypatch, capsys):
+    repo = _repo(tmp_path, "def f(s):\n    eval(s)\n")
+    monkeypatch.setattr(checker, "ALLOWED", {})
+    assert checker.main(["--repo", str(repo)]) == 1
+    assert "espnet2/m.py:2: eval in f can run code" in capsys.readouterr().out
 
 
 def _found(source):
@@ -210,6 +222,9 @@ def test_resolves_imports_in_the_scope_of_the_call(source, expected):
             [],
         ),
         ("import torch\ntorch.serialization.load(p)\n", []),
+        # pickle_module=None is the default: weights_only stays True
+        ("import torch\ntorch.load(p, pickle_module=None)\n", []),
+        ("import torch\ntorch.load(p, 'cpu', None)\n", []),
         (
             "import torch\ntorch.serialization.load(p, weights_only=False)\n",
             ["torch.serialization.load"],
