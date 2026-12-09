@@ -30,7 +30,7 @@ from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from espnet2.utils.untrusted_bundle import (
     UntrustedBundleError,
-    iter_nodes,
+    check_bundle_file,
     refused_components,
     untrusted_bundle,
 )
@@ -181,11 +181,12 @@ def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -
     """Return whether loading the bundle needs ``trust_user_code=True``.
 
     True when the inference config fails the checks that
-    :meth:`InferenceModel.from_packed` applies before building anything, or
-    when a config the backend reads selects a component that an untrusted
-    bundle may not load (S3PRL). Other YAML files in the bundle, such as
+    :meth:`InferenceModel.from_packed` applies before building anything, when
+    a training config the backend reads selects a component that an untrusted
+    bundle may not load (S3PRL), or when it reads a file the untrusted-bundle
+    check places outside the bundle. Other YAML files in the bundle, such as
     ``conf/metrics.yaml``, are not read when the model loads and do not count;
-    see :func:`_configs_read_by_backend`. Only configs and Python files are
+    see :func:`_files_read_by_backend`. Only configs and Python files are
     read, so a bundle downloaded without its weights is enough.
 
     ``pack_model`` uses it to write the README example, and
@@ -197,7 +198,9 @@ def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -
             ``bundle_root``. When omitted it is read from ``meta.yaml``;
             ``pack_model`` passes it because it writes ``meta.yaml`` last.
     """
-    bundle_root = Path(bundle_root)
+    # resolved, as InferenceModel.from_packed resolves it: the config's paths are
+    # resolved against recipe_dir, which is set to this root
+    bundle_root = Path(bundle_root).resolve()
     inference_rel = inference_config
     if inference_rel is None:
         with (bundle_root / "meta.yaml").open("r", encoding="utf-8") as f:
@@ -212,9 +215,21 @@ def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -
         _validate_untrusted_config(config, _get_bundled_module_names(bundle_root))
     except ValueError:
         return True
-    for path in [bundle_root / inference_rel] + _configs_read_by_backend(
-        config, bundle_root
-    ):
+    try:
+        with untrusted_bundle(bundle_root):
+            # the check build_model_from_file applies to every file it opens,
+            # so a file in the Hugging Face cache (a symlink into its blob
+            # store) is accepted exactly when the loader accepts it
+            configs = []
+            for path, is_config in _files_read_by_backend(config, bundle_root):
+                checked = Path(check_bundle_file(path))
+                if is_config:
+                    configs.append(checked)
+    except UntrustedBundleError:
+        return True  # refused without trust, read with it
+    for path in configs:
+        if not path.is_file():
+            continue  # the backend cannot read it either
         try:
             with path.open("r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
@@ -225,32 +240,65 @@ def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -
     return False
 
 
-def _configs_read_by_backend(config: DictConfig, bundle_root: Path) -> list[Path]:
-    """Return the bundle's training configs that building ``config`` reads.
+#: A language model's file argument is ``<prefix>file`` (``lm_file``,
+#: ``src_lm_file``) instead of ``<prefix>model_file``.
+_LM_FILE_SUFFIX = "lm_file"
 
-    ``AbsTask.build_model_from_file`` checks the training config it reads for
-    S3PRL. That config is either a YAML path in the inference config (such as
-    ``asr_train_config``) or ``config.yaml`` next to a model file it names
-    (such as ``asr_model_file``). Every path value inside the bundle is
-    considered, whichever key holds it; the model file itself need not exist,
-    so a bundle downloaded without its weights gives the same answer.
+
+def _files_read_by_backend(
+    config: DictConfig, bundle_root: Path
+) -> list[tuple[Path, bool]]:
+    """Return the files building ``config.model`` reads, and which are configs.
+
+    Only ``config.model`` is built (``InferenceProvider.build_model``). The
+    ESPnet2 backends allowed without trust pass ``<prefix>train_config`` and
+    ``<prefix>model_file`` to ``AbsTask.build_model_from_file``, which checks
+    both files are in the bundle, reads the training config (or, when it is
+    not given, ``config.yaml`` next to the model file) and checks that config
+    for S3PRL. A language model (``lm_train_config`` with ``lm_file``) is
+    built only when ``lm_train_config`` is given.
+
+    Each entry is ``(path, is_config)``. Paths are as written (symlinks are
+    not resolved; :func:`check_bundle_file` decides whether each is in the
+    bundle). The model file itself need not exist, so a bundle downloaded
+    without its weights gives the same answer.
     """
-    root = Path(bundle_root).resolve()
-    found = set()
-    for value in iter_nodes(OmegaConf.to_container(config, resolve=True)):
-        if not isinstance(value, str) or "/" not in value:
+    root = Path(bundle_root)
+    model = OmegaConf.to_container(config, resolve=True).get("model")
+    if not isinstance(model, dict):
+        return []
+
+    def as_path(value):
+        if not isinstance(value, str) or not value:
+            return None
+        return Path(value) if Path(value).is_absolute() else root / value
+
+    prefixes = set()
+    for key in model:
+        if not isinstance(key, str):
             continue
-        path = Path(value) if Path(value).is_absolute() else root / value
-        try:
-            path = path.resolve()
-            path.relative_to(root)
-        except (OSError, ValueError):
-            continue
-        if path.suffix in (".yaml", ".yml"):
-            found.add(path)
-        elif path.suffix:
-            found.add(path.parent / "config.yaml")
-    return sorted(path for path in found if path.is_file())
+        if key.endswith("train_config"):
+            prefixes.add(key[: -len("train_config")])
+        elif key.endswith("model_file"):
+            prefixes.add(key[: -len("model_file")])
+        elif key.endswith(_LM_FILE_SUFFIX):
+            prefixes.add(key[: -len("file")])
+    files = []
+    for prefix in sorted(prefixes):
+        is_lm = prefix.endswith("lm_")
+        train_config = as_path(model.get(f"{prefix}train_config"))
+        model_file = as_path(
+            model.get(f"{prefix}file" if is_lm else f"{prefix}model_file")
+        )
+        if is_lm and train_config is None:
+            continue  # the backend skips the language model
+        if train_config is not None:
+            files.append((train_config, True))
+        elif model_file is not None:
+            files.append((model_file.parent / "config.yaml", True))
+        if model_file is not None:
+            files.append((model_file, False))
+    return files
 
 
 class InferenceModel:

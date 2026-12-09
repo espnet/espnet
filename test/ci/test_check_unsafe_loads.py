@@ -148,3 +148,89 @@ def test_reports_flags_that_are_not_shown_to_be_off(source):
 )
 def test_resolved_safe_loads_stay_allowed(source):
     assert _found(source) == []
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        # an import in another function does not reach this one
+        (
+            "def a(f):\n    from json import load\n    return load(f)\n"
+            "def b(p):\n    from joblib import load\n    return p\n",
+            [],
+        ),
+        # a function's own import hides the module's
+        (
+            "from pickle import load\n"
+            "def a(f):\n    from json import load\n    return load(f)\n",
+            [],
+        ),
+        # the module's import is seen inside a function
+        ("from pickle import load\ndef a(f):\n    return load(f)\n", ["pickle.load"]),
+        # an enclosing function's import is seen by a nested one
+        (
+            "def a():\n    import joblib as jl\n"
+            "    def b(p):\n        return jl.load(p)\n    return b\n",
+            ["joblib.load"],
+        ),
+        # a class body's import is not seen by its methods
+        (
+            "class A:\n    from pickle import load\n"
+            "    def m(self, f):\n        return load(f)\n",
+            [],
+        ),
+        # a parameter or an assignment hides the module's import
+        ("from pickle import load\ndef a(load, f):\n    return load(f)\n", []),
+        (
+            "from pickle import load\n"
+            "def a(f):\n    load = json_load\n    return load(f)\n",
+            [],
+        ),
+        # both meanings of a conditional import are checked
+        (
+            "try:\n    import cPickle as pickle\nexcept ImportError:\n"
+            "    import json as pickle\npickle.load(f)\n",
+            ["cPickle.load"],
+        ),
+    ],
+)
+def test_resolves_imports_in_the_scope_of_the_call(source, expected):
+    assert _found(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        # pickle_module turns the weights_only default off
+        ("import torch, pickle\ntorch.load(p, pickle_module=pickle)\n", ["torch.load"]),
+        ("import torch, pickle\ntorch.load(p, 'cpu', pickle)\n", ["torch.load"]),
+        (
+            "import torch, pickle\n"
+            "torch.load(p, pickle_module=pickle, weights_only=True)\n",
+            [],
+        ),
+        ("import torch\ntorch.serialization.load(p)\n", []),
+        (
+            "import torch\ntorch.serialization.load(p, weights_only=False)\n",
+            ["torch.serialization.load"],
+        ),
+        # weights_only defaults to False in load_state_dict_from_url
+        (
+            "import torch\ntorch.hub.load_state_dict_from_url(u)\n",
+            ["torch.hub.load_state_dict_from_url"],
+        ),
+        (
+            "import torch\ntorch.hub.load_state_dict_from_url(u, weights_only=True)\n",
+            [],
+        ),
+        ("import torch\ntorch.hub.load('o/r', 'm')\n", ["torch.hub.load"]),
+        ("import yaml\nyaml.load_all(s, Loader=yaml.Loader)\n", ["yaml.load_all"]),
+        ("import yaml\nyaml.load_all(s, Loader=yaml.SafeLoader)\n", []),
+        ("import yaml\nyaml.unsafe_load_all(s)\n", ["yaml.unsafe_load_all"]),
+        ("import yaml\nyaml.full_load_all(s)\n", ["yaml.full_load_all"]),
+        ("import pickle\npickle.Unpickler(f).load()\n", ["pickle.Unpickler"]),
+        ("import pandas as pd\npd.read_pickle(p)\n", ["pandas.read_pickle"]),
+    ],
+)
+def test_finds_other_loaders_that_run_code(source, expected):
+    assert _found(source) == expected

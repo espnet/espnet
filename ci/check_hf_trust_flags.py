@@ -33,7 +33,11 @@ import tempfile
 import tokenize
 from pathlib import Path
 
-_CALL = re.compile(r"InferenceModel\.from_(?:pretrained|packed)\(")
+_LOADERS = r"\s*\.\s*from_(?:pretrained|packed)\s*\("
+# ``import InferenceModel as IM`` / ``from ... import InferenceModel as IM``
+_ALIAS = re.compile(r"\bInferenceModel\s+as\s+([A-Za-z_]\w*)")
+# a fenced code block: ``` or ~~~, closed by the same fence
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1", re.M | re.S)
 
 
 def _call_end(text: str, start: int) -> int:
@@ -65,18 +69,29 @@ def _call_end(text: str, start: int) -> int:
 def loader_calls(readme: str) -> list[str]:
     """Return each ``InferenceModel.from_pretrained/from_packed(...)`` call.
 
-    A call is read up to its matching closing parenthesis, so arguments split
-    over several lines are included, and a parenthesis inside a string or a
-    comment does not end it.
+    Calls are read from the README's fenced code blocks, the examples a
+    reader runs, so a mention in prose is not one; a README without fenced
+    blocks is read whole. ``InferenceModel`` imported under another name
+    counts under that name too. A call is read up to its matching closing
+    parenthesis, so arguments split over several lines are included, and a
+    parenthesis inside a string or a comment does not end it.
     """
+    names = {"InferenceModel", *_ALIAS.findall(readme)}
+    pattern = re.compile(
+        r"\b(?:" + "|".join(sorted(map(re.escape, names))) + ")" + _LOADERS
+    )
+    blocks = [m.group(2) for m in _FENCE.finditer(readme)] or [readme]
     return [
-        readme[match.start() : _call_end(readme, match.end())]
-        for match in _CALL.finditer(readme)
+        block[match.start() : _call_end(block, match.end())]
+        for block in blocks
+        for match in pattern.finditer(block)
     ]
 
 
 def passes_trust(call: str) -> bool:
-    """Return whether ``call`` passes the keyword ``trust_user_code=True``.
+    """Return whether ``call`` passes ``trust_user_code=True``.
+
+    The flag is the keyword or the second positional argument.
 
     The call is parsed as Python, so a commented-out flag or the text inside a
     string does not count. A call that does not parse (README placeholders
@@ -88,12 +103,13 @@ def passes_trust(call: str) -> bool:
     except SyntaxError:
         node = None
     if isinstance(node, ast.Call):
+
+        def is_true(value):
+            return isinstance(value, ast.Constant) and value.value is True
+
         return any(
-            k.arg == "trust_user_code"
-            and isinstance(k.value, ast.Constant)
-            and k.value.value is True
-            for k in node.keywords
-        )
+            k.arg == "trust_user_code" and is_true(k.value) for k in node.keywords
+        ) or (len(node.args) > 1 and is_true(node.args[1]))
     try:
         tokens = [
             t.string
@@ -192,6 +208,9 @@ def main(argv=None):
         f"{len(missing)} missing the flag ({len(skipped)} other repositories skipped)"
     )
     if failed:
+        return 2
+    if not args.repo and len(repos) == len(skipped):
+        print(f"found no ESPnet3 bundle in {args.org}: the scan checked nothing")
         return 2
     return 1 if missing else 0
 

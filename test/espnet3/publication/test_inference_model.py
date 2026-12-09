@@ -1382,15 +1382,17 @@ def test_bundle_needs_trust_raises_without_an_inference_config(tmp_path):
         bundle_needs_trust(bundle_root)
 
 
-def _make_esp2_bundle(tmp_path: Path, model_args: dict) -> Path:
+def _make_esp2_bundle(
+    bundle_root: Path, model_args: dict, extra: dict | None = None
+) -> Path:
     """Write a bundle whose inference config builds an ESPnet2 Speech2Text."""
-    bundle_root = tmp_path / "bundle"
     (bundle_root / "conf").mkdir(parents=True)
     (bundle_root / "exp").mkdir()
     model = {"_target_": "espnet2.bin.asr_inference.Speech2Text", **model_args}
+    config = {"recipe_dir": ".", "input_key": "speech", "model": model}
+    config.update(extra or {})
     (bundle_root / "conf" / "inference.yaml").write_text(
-        yaml.safe_dump({"recipe_dir": ".", "input_key": "speech", "model": model}),
-        encoding="utf-8",
+        yaml.safe_dump(config), encoding="utf-8"
     )
     (bundle_root / "meta.yaml").write_text(
         yaml.safe_dump({"yaml_files": {"inference_config": "conf/inference.yaml"}}),
@@ -1399,48 +1401,200 @@ def _make_esp2_bundle(tmp_path: Path, model_args: dict) -> Path:
     return bundle_root
 
 
+_TRAIN_CONFIG = {"asr_train_config": "${recipe_dir}/exp/config.yaml"}
+
+
 @pytest.mark.parametrize(
     "model_args",
     [
         # the training config named directly
-        {"asr_train_config": "${recipe_dir}/exp/config.yaml"},
-        # config.yaml next to the model file; the weights need not be present
+        _TRAIN_CONFIG,
+        # no training config: config.yaml next to the model file; the weights
+        # need not be present
         {"asr_model_file": "${recipe_dir}/exp/valid.acc.best.pth"},
+        # a language model, built when lm_train_config is given
+        {
+            **_TRAIN_CONFIG,
+            "lm_train_config": "${recipe_dir}/lm/config.yaml",
+            "lm_file": "${recipe_dir}/lm/valid.loss.best.pth",
+        },
     ],
 )
 def test_bundle_needs_trust_finds_s3prl_in_the_config_the_backend_reads(
     tmp_path, model_args
 ):
-    bundle_root = _make_esp2_bundle(tmp_path, model_args)
-    config = bundle_root / "exp" / "config.yaml"
-    config.write_text("frontend: default\n", encoding="utf-8")
+    bundle_root = _make_esp2_bundle(tmp_path / "bundle", model_args)
+    read = "lm" if "lm_train_config" in model_args else "exp"
+    (bundle_root / "lm").mkdir()
+    for directory in ("exp", "lm"):
+        (bundle_root / directory / "config.yaml").write_text(
+            "frontend: default\n", encoding="utf-8"
+        )
     assert bundle_needs_trust(bundle_root) is False
-    config.write_text("frontend: s3prl\n", encoding="utf-8")
+    (bundle_root / read / "config.yaml").write_text(
+        "frontend: s3prl\n", encoding="utf-8"
+    )
     assert bundle_needs_trust(bundle_root) is True
 
 
-def test_bundle_needs_trust_ignores_s3prl_in_configs_the_backend_does_not_read(
-    tmp_path,
-):
+def test_bundle_needs_trust_ignores_configs_the_backend_does_not_read(tmp_path):
     bundle_root = _make_esp2_bundle(
-        tmp_path, {"asr_train_config": "${recipe_dir}/exp/config.yaml"}
+        tmp_path / "bundle",
+        # with the training config named, config.yaml next to the model file
+        # is not read (AbsTask.build_model_from_file)
+        {**_TRAIN_CONFIG, "asr_model_file": "${recipe_dir}/model/best.pth"},
+        # never built by InferenceModel: only config.model is
+        extra={
+            "dataset": {"train_config": "${recipe_dir}/data/config.yaml"},
+            "runner": {"train_config": "${recipe_dir}/data/config.yaml"},
+        },
     )
     (bundle_root / "exp" / "config.yaml").write_text(
         "frontend: default\n", encoding="utf-8"
     )
+    for directory in ("model", "data", "exp/other"):
+        (bundle_root / directory).mkdir()
+        (bundle_root / directory / "config.yaml").write_text(
+            "frontend: s3prl\n", encoding="utf-8"
+        )
     (bundle_root / "conf" / "metrics.yaml").write_text(
         "frontend: s3prl\n", encoding="utf-8"
     )
-    (bundle_root / "exp" / "other").mkdir()
-    (bundle_root / "exp" / "other" / "config.yaml").write_text(
+    assert bundle_needs_trust(bundle_root) is False
+
+
+def test_bundle_needs_trust_skips_a_language_model_the_backend_skips(tmp_path):
+    """Without lm_train_config the backend builds no language model."""
+    bundle_root = _make_esp2_bundle(
+        tmp_path / "bundle",
+        {**_TRAIN_CONFIG, "lm_file": "${recipe_dir}/lm/valid.loss.best.pth"},
+    )
+    (bundle_root / "exp" / "config.yaml").write_text(
+        "frontend: default\n", encoding="utf-8"
+    )
+    (bundle_root / "lm").mkdir()
+    (bundle_root / "lm" / "config.yaml").write_text(
         "frontend: s3prl\n", encoding="utf-8"
     )
     assert bundle_needs_trust(bundle_root) is False
 
 
-def test_bundle_needs_trust_skips_a_named_config_it_cannot_parse(tmp_path):
-    bundle_root = _make_esp2_bundle(
-        tmp_path, {"asr_train_config": "${recipe_dir}/exp/config.yaml"}
+@pytest.mark.parametrize(
+    "outside_key,needs_trust",
+    [
+        ("asr_model_file", True),
+        ("lm_file", True),
+        # lm_file alone is never opened
+        ("lm_file_without_config", False),
+    ],
+)
+def test_bundle_needs_trust_when_a_model_file_is_outside_the_bundle(
+    tmp_path, outside_key, needs_trust
+):
+    """build_model_from_file checks the model file, not only the config."""
+    outside = str(tmp_path / "elsewhere" / "model.pth")
+    model_args = dict(_TRAIN_CONFIG)
+    if outside_key == "asr_model_file":
+        model_args["asr_model_file"] = outside
+    else:
+        model_args["lm_file"] = outside
+        if outside_key == "lm_file":
+            model_args["lm_train_config"] = "${recipe_dir}/exp/config.yaml"
+    bundle_root = _make_esp2_bundle(tmp_path / "bundle", model_args)
+    (bundle_root / "exp" / "config.yaml").write_text(
+        "frontend: default\n", encoding="utf-8"
     )
+    assert bundle_needs_trust(bundle_root) is needs_trust
+
+
+def test_bundle_needs_trust_gives_the_same_answer_for_a_relative_root(
+    tmp_path, monkeypatch
+):
+    bundle_root = _make_esp2_bundle(tmp_path / "bundle", _TRAIN_CONFIG)
+    (bundle_root / "exp" / "config.yaml").write_text(
+        "frontend: s3prl\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    assert bundle_needs_trust(Path("bundle")) is True
+
+
+def test_bundle_needs_trust_skips_a_named_config_it_cannot_parse(tmp_path):
+    bundle_root = _make_esp2_bundle(tmp_path / "bundle", _TRAIN_CONFIG)
     (bundle_root / "exp" / "config.yaml").write_text("a: [1\n", encoding="utf-8")
     assert bundle_needs_trust(bundle_root) is False
+
+
+@pytest.mark.parametrize("shared_store", [False, True])
+def test_bundle_needs_trust_reads_configs_linked_into_the_hub_cache(
+    tmp_path, shared_store
+):
+    """Snapshot files are symlinks into blobs/ (hub 1.x) or on to hub/blobs/."""
+    repo = tmp_path / "hub" / "models--espnet--x"
+    bundle_root = _make_esp2_bundle(repo / "snapshots" / "rev", _TRAIN_CONFIG)
+    blob = repo / "blobs" / "a1b2"
+    blob.parent.mkdir(parents=True)
+    if shared_store:
+        shared = tmp_path / "hub" / "blobs" / "a1" / "a1b2"
+        shared.parent.mkdir(parents=True)
+        shared.write_text("frontend: s3prl\n", encoding="utf-8")
+        blob.symlink_to(shared)
+    else:
+        blob.write_text("frontend: s3prl\n", encoding="utf-8")
+    os.symlink(
+        os.path.relpath(blob, bundle_root / "exp"), bundle_root / "exp" / "config.yaml"
+    )
+    assert bundle_needs_trust(bundle_root) is True
+
+
+def test_bundle_needs_trust_when_a_config_links_out_of_the_bundle(tmp_path):
+    """InferenceModel refuses the link without trust and follows it with it."""
+    bundle_root = _make_esp2_bundle(tmp_path / "bundle", _TRAIN_CONFIG)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text("frontend: default\n", encoding="utf-8")
+    (bundle_root / "exp" / "config.yaml").symlink_to(outside)
+    assert bundle_needs_trust(bundle_root) is True
+
+
+def test_bundle_needs_trust_reads_a_real_hub_snapshot(tmp_path, monkeypatch):
+    """Configs laid out by the installed huggingface_hub, not by hand.
+
+    espnet/meld_cls_wavlm_base_plus names its training config, which selects
+    S3PRL, and its model file. The model file is dropped here, so the config
+    is found only through the path the inference config names, which is a
+    symlink into the cache's blob store. The bundle also ships an output_fn,
+    so the target check is replaced to test the S3PRL decision alone.
+    """
+    from huggingface_hub import snapshot_download
+
+    import espnet3.publication.inference_model as inference_model
+
+    root = Path(
+        snapshot_download(
+            "espnet/meld_cls_wavlm_base_plus",
+            cache_dir=tmp_path,
+            allow_patterns=["*.yaml", "*.yml"],
+        )
+    )
+    train_config = root / "exp" / "train_cls_wavlm_transformer" / "config.yaml"
+    assert train_config.is_symlink()
+
+    load = inference_model._load_inference_config
+
+    def load_without_model_file(*args):
+        config = load(*args)
+        del config.model["classification_model_file"]
+        return config
+
+    monkeypatch.setattr(
+        inference_model, "_load_inference_config", load_without_model_file
+    )
+    monkeypatch.setattr(
+        inference_model, "_validate_untrusted_config", lambda *args: None
+    )
+    config = inference_model._load_inference_config(
+        root / "conf" / "inference.yaml", root
+    )
+    assert inference_model._files_read_by_backend(config, root) == [
+        (train_config, True)
+    ]
+    assert bundle_needs_trust(root) is True
