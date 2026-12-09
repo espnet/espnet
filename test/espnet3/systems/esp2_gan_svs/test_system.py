@@ -98,6 +98,24 @@ def test_collect_stats_drops_normalize_and_uses_the_gan_trainer(tmp_path, fake_g
     assert fake_gan["trainer"].calls == [("collect_stats",)]
 
 
+def test_collect_stats_applies_parallel_and_seed(tmp_path, fake_gan, monkeypatch):
+    seen = []
+
+    def record_seed(seed, workers):
+        seen.append(("seed", seed, workers))
+
+    monkeypatch.setattr(sysmod, "set_parallel", seen.append)
+    monkeypatch.setattr(sysmod.L, "seed_everything", record_seed)
+    parallel = {"env": "local", "n_workers": 2}
+    config = _make_training_config(tmp_path, parallel=parallel, seed=7)
+
+    ESP2GANSVSSystem(training_config=config).collect_stats()
+
+    assert OmegaConf.to_container(seen[0]) == parallel
+    assert seen[1] == ("seed", 7, True)
+    assert Path(config.exp_dir).is_dir()
+
+
 def test_train_saves_the_espnet_config_and_fits(tmp_path, fake_gan):
     config = _make_training_config(tmp_path, fit={"ckpt_path": "last"})
     ESP2GANSVSSystem(training_config=config).train()
