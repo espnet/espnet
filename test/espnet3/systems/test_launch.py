@@ -215,17 +215,10 @@ def test_launch_inference_only_stage_runs_without_training_config(
 
 
 class _HookedSystem(_RecordingSystem):
-    """A system that overrides both launcher hooks."""
+    """A system that overrides the launcher hook."""
 
     stages = _RecordingSystem.stages
     prepared: list = []
-
-    @classmethod
-    def _resolve_stages(cls, requested):
-        # `all` (and the CLI default, every declared stage) runs `infer` only.
-        if "all" in requested or set(requested) == {"train", "infer"}:
-            return ["infer"]
-        return super()._resolve_stages(requested)
 
     @classmethod
     def _prepare_configs(cls, configs, log):
@@ -233,21 +226,6 @@ class _HookedSystem(_RecordingSystem):
         training, inference = configs["training"], configs["inference"]
         if training is not None and inference is not None and "seed" in training:
             inference.seed = training.seed
-
-
-def test_base_system_resolve_stages_keeps_declared_order():
-    assert _RecordingSystem._resolve_stages(["infer", "train"]) == ["train", "infer"]
-    assert _RecordingSystem._resolve_stages(["all"]) == ["train", "infer"]
-
-
-def test_launch_uses_the_system_stage_resolution(stub_config_loading, tmp_path):
-    """Roles are checked for the resolved stages, not for the requested ones."""
-    _HookedSystem.instances.clear()
-    launch(
-        _HookedSystem,
-        argv=["--stages", "all", "--inference_config", str(tmp_path / "i.yaml")],
-    )
-    assert _HookedSystem.instances[-1].calls == ["infer"]
 
 
 def test_launch_prepares_configs_before_resolving_them(monkeypatch, tmp_path):

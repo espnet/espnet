@@ -249,23 +249,23 @@ rm -rf exp data downloads
 
 cd "${cwd}" || exit
 
-cd ./egs3/mini_an4/beats || exit
+cd ./egs3/mini_an4/esp2_beats || exit
 gen_dummy_coverage
 echo "==== [ESPnet3] BEATs ===="
 source path.sh
 # Iteration 0: random-projection targets -> encoder, then codebook usage and
 # the model bundle.
 ${python} run.py \
-    --stages pretrain measure pack_model \
+    --stages create_dataset infer collect_stats train measure pack_model \
     --training_config conf/training.yaml \
-    --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml \
     --publication_config conf/publication.yaml
 test -f exp/beats_iter0_tiny/model_pack/exp/beats_iter0_tiny/beats_encoder_iter0.pt
-# Iteration 1: tokenizer distilled from the iteration-0 encoder -> encoder
+# Iteration 1: tokenizer distilled from the iteration-0 encoder -> targets ->
+# encoder
 ${python} run.py \
-    --stages pretrain measure pack_model \
+    --stages train_tokenizer infer train measure pack_model \
     --training_config conf/training_iter1.yaml \
     --train_tokenizer_config conf/train_tokenizer.yaml \
     --inference_config conf/inference.yaml \

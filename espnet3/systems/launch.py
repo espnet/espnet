@@ -121,13 +121,8 @@ def launch(
     """
     parser = parser or build_parser(system_cls)
     args = parser.parse_args(argv)
-    # A system may override how --stages is expanded (BaseSystem._resolve_stages).
-    custom_resolve = getattr(system_cls, "_resolve_stages", None)
-    stages_to_run = (
-        custom_resolve(args.stages)
-        if custom_resolve is not None
-        else resolve_stages(args.stages, stage_names(system_cls))
-    )
+    names = stage_names(system_cls)
+    stages_to_run = resolve_stages(args.stages, names)
     system_roles = roles(system_cls)
     check_requested_stages(
         system_cls,
