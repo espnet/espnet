@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,11 @@ import soundfile as sf
 
 import espnet3.systems.esp2_gan_svs.src.contracts  # noqa: F401  (registers svs_* kinds)
 from egs3.mini_an4.esp2_asr.dataset.dataset import MiniAn4Dataset
+from egs3.mini_an4.esp2_gan_svs.dataset.builder import (
+    _CFG,
+    _DATASET_CFG,
+    MiniAn4Builder,
+)
 from espnet2.fileio.npy_scp import NpyScpReader
 from espnet3.contract import Field
 
@@ -68,8 +74,10 @@ def make_letter_score(text: str, duration: float) -> tuple[tuple, tuple]:
 class MiniAn4SVSDataset(MiniAn4Dataset):
     """Mini AN4 items for SVS training and inference.
 
-    The manifests are the ASR recipe's, built by ``MiniAn4Builder`` under this
-    recipe's directory. Each recording is taken as singing of its transcript's
+    The manifests are this recipe's own, built by this package's
+    ``MiniAn4Builder`` under this recipe's own ``data_path`` (see
+    ``_builder_cls``/``_data_path`` on the parent class), not the ASR
+    recipe's. Each recording is taken as singing of its transcript's
     letters (see :func:`make_letter_score`) by singer 0: ``text`` is the letters
     separated by spaces, ``label`` and ``score`` the phoneme label and music
     score, ``sids`` the singer id and ``singing`` the waveform. Once
@@ -94,6 +102,18 @@ class MiniAn4SVSDataset(MiniAn4Dataset):
         Field("utt_id", "text", optional=True),
     )
 
+    @classmethod
+    def _builder_cls(cls) -> type:
+        return MiniAn4Builder
+
+    @classmethod
+    def _data_path(cls) -> str:
+        return _CFG["data_path"]
+
+    @classmethod
+    def _split_manifest_paths(cls) -> Mapping[str, str]:
+        return _DATASET_CFG["split_manifest_paths"]
+
     def __init__(
         self,
         split: str,
@@ -101,7 +121,7 @@ class MiniAn4SVSDataset(MiniAn4Dataset):
         collect_feats_dir: str | Path | None = None,
         inference: bool = False,
     ) -> None:
-        """Build the AN4 manifests under this recipe and load one split.
+        """Load one split of the manifests built under this recipe.
 
         Args:
             split: ``train``, ``valid`` or ``test``.
@@ -112,7 +132,8 @@ class MiniAn4SVSDataset(MiniAn4Dataset):
 
         Raises:
             ValueError: If ``split`` is not one of the manifest splits.
-            FileNotFoundError: If the AN4 archive or a manifest is missing.
+            RuntimeError: If ``create_dataset`` has not built the manifests.
+            FileNotFoundError: If the manifest of ``split`` is missing.
         """
         if recipe_dir is None:
             recipe_dir = Path(__file__).resolve().parents[1]
