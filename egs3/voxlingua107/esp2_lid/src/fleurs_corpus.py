@@ -55,7 +55,7 @@ def main():
     """Download selected languages and preserve the published split names.
 
     Example:
-        python -m egs3.voxlingua107.esp2_lid.src.fleurs_prepare \
+        python -m egs3.voxlingua107.esp2_lid.src.fleurs_corpus \
             --source-dir download/fleurs --languages en_us --output-dir data/fleurs
     """
     argparser = parser(__doc__)

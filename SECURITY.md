@@ -28,6 +28,7 @@ issue even if it is in the same function; please say so in the report.
 | [GHSA-jcfw-5whq-98j4](https://github.com/espnet/espnet/security/advisories/GHSA-jcfw-5whq-98j4) | Tar-slip path traversal in `espnet2.main_funcs.pack_funcs.unpack` (arbitrary file write when unpacking a model archive) | 202609.post1 |
 | [GHSA-64f6-3gqc-r926](https://github.com/espnet/espnet/security/advisories/GHSA-64f6-3gqc-r926) | Code execution via `torch.load(weights_only=False)` when loading pretrained models | 202609 |
 | [GHSA-rvjf-ppg9-9rwg](https://github.com/espnet/espnet/security/advisories/GHSA-rvjf-ppg9-9rwg) | Code execution via unsafe `yaml.Loader` in the ParallelWaveGAN vocoder config loader | 202609.post2 |
+| [GHSA-rhch-h54f-88x9](https://github.com/espnet/espnet/security/advisories/GHSA-rhch-h54f-88x9) | Code execution via Hydra `_target_` instantiation when loading an ESPnet3 model bundle without `trust_user_code=True` | 202612.post1 |
 
 ## Loading untrusted models
 
@@ -44,6 +45,17 @@ example `espnet2/bin/enh_inference.py` and `espnet2/tasks/uasr.py`). With the
 supported PyTorch versions (>= 2.11) this uses PyTorch's default
 `weights_only=True`, so it does not unpickle arbitrary objects either, but it
 does not read `ESPNET_ALLOW_UNSAFE_TORCH_LOAD`.
+
+ESPnet3 model bundles (`InferenceModel.from_pretrained` and `from_packed`)
+are loaded with `trust_user_code=False` by default. Such a bundle may build
+only the classes in `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`:
+the ESPnet2 inference backends, which load a model the same way as an ESPnet2
+model-zoo model, and the shared provider and runners. The training configs
+and model files those backends read must lie in the bundle and may not select
+S3PRL (`espnet2.utils.untrusted_bundle`). A listed class that
+unpickles a file, or imports a name, taken from a bundle argument is a
+vulnerability. Behaviour that requires `trust_user_code=True`, including
+loading any ESPnet3 system backend, is not.
 
 Recipe scripts under `egs2/` and `egs3/` download and process public corpora
 and are meant to be run by the user on their own data; they are not hardened

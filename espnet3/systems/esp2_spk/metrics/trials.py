@@ -11,8 +11,7 @@ them before :meth:`~BaseMetric.compute`.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Sequence, Tuple
 
 import numpy as np
 
@@ -116,9 +115,9 @@ class TrialBase(BaseMetric):
           label: dataset:spk_labels   # 1 for a target trial, 0 for nontarget
           score: score                # the inference output
 
-    Both are numbers, but ``measure`` hands a metric its SCP values as
-    strings, so :meth:`__call__` parses them before :meth:`update`, which
-    checks them as the ``number`` kind like every other caller's.
+    Both fields are declared as ``number``. :meth:`~BaseMetric.__call__`
+    converts their SCP values to floats. :meth:`update` accepts only 0 and 1
+    as labels and stores them as integers.
 
     Examples:
         Accumulating trials in a training callback, then scoring them:
@@ -144,47 +143,18 @@ class TrialBase(BaseMetric):
         self.add_state("labels", [], "cat")
         self.add_state("scores", [], "cat")
 
-    def update(self, *, label: Sequence[int], score: Sequence[float]) -> None:
+    def update(self, *, label: Sequence[float], score: Sequence[float]) -> None:
         """Keep a chunk of trials.
 
         Args:
             label: ``1`` for target trials and ``0`` for nontarget trials.
             score: Similarity score of each trial, aligned with ``label``.
+
+        Raises:
+            ValueError: If a label is neither 0 nor 1.
         """
+        for index, value in enumerate(label):
+            if value not in (0, 1):
+                raise ValueError(f"label[{index}] must be 0 or 1, got {value!r}")
         self.labels.extend(int(x) for x in label)
         self.scores.extend(float(x) for x in score)
-
-    def __call__(
-        self, data: Dict[str, Path], test_name: str, output_dir: Optional[Path] = None
-    ) -> Dict[str, float]:
-        """Score one test set, parsing the SCP strings into numbers first.
-
-        Args:
-            data: ``{"label": <scp>, "score": <scp>}``, aligned by trial.
-            test_name: Test set name, the artifact subdirectory.
-            output_dir: Root directory for artifacts; ``None`` writes none.
-
-        Returns:
-            What :meth:`compute` returns.
-
-        Examples:
-            >>> EER()({"label": label_scp, "score": score_scp}, "vox1_o")
-            {'EER': 0.739}
-        """
-        self.reset()
-        self.collect_artifacts = output_dir is not None
-        try:
-            labels: List[int] = []
-            scores: List[float] = []
-            for _, row in self.iter_inputs(data, "label", "score"):
-                labels.append(int(row["label"]))
-                scores.append(float(row["score"]))
-            self.update(label=labels, score=scores)
-            result = self.compute()
-            if output_dir is not None:
-                test_dir = Path(output_dir) / test_name
-                test_dir.mkdir(parents=True, exist_ok=True)
-                self.write_artifacts(test_dir)
-            return result
-        finally:
-            self.collect_artifacts = False

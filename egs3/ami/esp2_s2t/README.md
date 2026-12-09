@@ -170,5 +170,7 @@ which one speaker mapping covers a whole meeting.
   `create_dataset` downloads.
 - [`espnet/ami_esp2_s2t_whisper_small_sot`](https://huggingface.co/espnet/ami_esp2_s2t_whisper_small_sot)
   is the ESPnet3 package of the same checkpoint, made with the commands above.
-  `InferenceModel.from_pretrained("espnet/ami_esp2_s2t_whisper_small_sot")`
-  loads it.
+  `InferenceModel.from_pretrained("espnet/ami_esp2_s2t_whisper_small_sot",
+  trust_user_code=True)` loads it. Its SOT backend is an ESPnet3 system
+  backend, so it needs `trust_user_code=True`; load only bundles whose
+  publisher you trust.
