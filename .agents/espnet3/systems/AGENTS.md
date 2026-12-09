@@ -48,14 +48,20 @@ Choose directory names in this order:
 6. Follow an established convention when it fits. Transformers' `models/`
    naming can inform the choice, alongside ESPnet3 clarity and maintenance.
 
-Every System package provides `system.py` with its required System/stage
-interface. Preserve the `metrics/` package structure for System metrics:
-`metrics/__init__.py` and metric modules that follow the shared
-[`BaseMetric` contract](../../../espnet3/components/metrics/base_metric.py),
-including declared inputs/outputs and the required update/compute behavior.
-Systems must also follow the shared inference contract; see the
-[inference guide](../inference/AGENTS.md). These interfaces are required even
-when a System's internal taxonomy or module layout differs from other Systems.
+Every System package provides `system.py` with the required System and stage
+interfaces. Follow the shared [inference contract](../inference/AGENTS.md)
+regardless of how the System organizes its modules.
+
+Place System-specific metrics in the System's `metrics/` package. Include
+`metrics/__init__.py` and follow the shared
+[`BaseMetric` contract](../../../espnet3/components/metrics/base_metric.py)
+for input and output declarations and the behavior of `update()` and
+`compute()`.
+
+For Systems that use shared metrics such as `VersaMetric`, note the shared
+implementation in the template's `conf/metrics.yaml`. Reserve the System's
+`metrics/` package for metrics defined by that System, such as those that
+reproduce a training criterion or have no shared equivalent.
 
 ## Adding or changing a stage
 

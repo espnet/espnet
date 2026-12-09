@@ -110,7 +110,8 @@ def test_metrics_scaffold_has_no_default_scorers():
 def test_demo_defaults_build_the_widgets_from_the_contract():
     """No ui.inputs/outputs are declared; the guide shown above them is packed."""
     config = load_default_config("demo.yaml", PACKAGE)
-    assert config.model.trust_user_code is False
+    # LACE is an ESPnet3 system backend, so its bundle needs trust_user_code.
+    assert config.model.trust_user_code is True
     assert "inputs" not in config.ui and "outputs" not in config.ui
     assert config.ui.app_script == "src/app.py"
     assert (REPO_ROOT / config.ui.description).is_file()

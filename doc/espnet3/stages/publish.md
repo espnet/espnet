@@ -134,6 +134,24 @@ output validation). It then calls the same optional recipe `output_fn` used duri
 `src.*` modules (e.g., custom kinds/normalizers via `contract.imports`); the
 bundle root is then added to `sys.path`.
 
+With the default `trust_user_code=False`, a bundle may build only the classes
+listed in `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`: the
+ESPnet2 inference backends in `espnet2.bin` (ASR, transducer ASR, S2T,
+classification, codec), `InferenceProvider`, and the runners that format their
+outputs. Hydra calls every `_target_` with arguments the bundle chooses, and
+ESPnet3 system backends such as F5-TTS, LACE and SNOAR rebuild their models
+from further bundled configs, so their bundles load only with
+`trust_user_code=True`. `pack_model` writes that flag into the README usage
+example of such a bundle. The `dataset` block of `inference.yaml` is removed
+before an untrusted bundle is built, since `InferenceModel` never uses it.
+Hydra `_args_` and `_partial_` are refused. While the model is built,
+every training config and model file the ESPnet2 backend reads, including the
+`config.yaml` it picks next to the model file, must lie in the bundle once
+resolved the way the operating system opens it, and that resolved path is the
+one read (a Hugging Face snapshot file may link into its own blob store),
+and the training configs may not select S3PRL, whose upstreams evaluate
+strings from the checkpoint they load.
+
 ## 5. `upload_model`
 
 `upload_model` uploads `pack_model.out_dir` to Hugging Face Hub.

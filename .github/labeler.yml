@@ -145,6 +145,19 @@ SID:
           - "espnet3/systems/esp2_spk/**"
           - "egs3/*/esp2_spk/**"
 
+LID:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "espnet2/lid/**"
+          - "espnet2/tasks/lid.py"
+          - "espnet2/bin/lid_*"
+          - "test/espnet2/lid/**"
+          - "egs2/*/lid1/**"
+          - "espnet3/systems/esp2_lid/**"
+          - "test/espnet3/systems/esp2_lid/**"
+          - "egs3/*/esp2_lid/**"
+          - "test/egs3/*/esp2_lid/**"
+
 Diarization:
   - changed-files:
       - any-glob-to-any-file:
@@ -254,6 +267,18 @@ Force alignment:
           - "espnet2/bin/ctc_segment.py"
           - "espnet2/bin/s2t_align.py"
 
+Data aug.:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "espnet2/asr/specaug/**"
+          - "espnet2/layers/augmentation.py"
+          - "espnet2/layers/batch_wav_augment.py"
+          - "espnet2/layers/mixup_augmentation.py"
+          - "test/espnet2/asr/specaug/**"
+          - "test/espnet2/layers/test_augmentation.py"
+          - "test/espnet2/layers/test_batch_wav_augment.py"
+          - "test/espnet2/layers/test_mixup_augmentation.py"
+
 # --- infrastructure ------------------------------------------------------
 CI:
   - changed-files:
@@ -282,6 +307,12 @@ Documentation:
       - any-glob-to-any-file:
           - "doc/**"
           - "CONTRIBUTING.md"
+
+Evaluation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "splet/**"
+          - "test/splet/**"
 
 # Only the top-level one. `files~=README.md` in mergify matched all 256 of
 # them, so every recipe change was labelled README.
