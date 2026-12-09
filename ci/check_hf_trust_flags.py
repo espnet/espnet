@@ -11,7 +11,9 @@ the README it generates, but a README written before then, or edited by hand,
 has no such guarantee: on 2026-12-08, 20 published models showed an example
 that the released espnet refuses.
 
-For each repository with an inference config, this downloads the configs,
+For each repository whose ``meta.yaml`` names an inference config (under any
+file name: ``pack_model`` accepts ``yaml_files.inference_config``), this
+downloads the configs,
 Python files and README (never the weights), decides with the function
 ``pack_model`` uses (``espnet3.publication.inference_model.bundle_needs_trust``),
 and reports every ``from_pretrained``/``from_packed`` call in the README that
@@ -23,9 +25,12 @@ be read as "nothing to report".
 """
 
 import argparse
+import ast
+import io
 import re
 import sys
 import tempfile
+import tokenize
 from pathlib import Path
 
 _CALL = re.compile(r"InferenceModel\.from_(?:pretrained|packed)\(")
@@ -47,31 +52,71 @@ def loader_calls(readme: str) -> list[str]:
     return calls
 
 
+def passes_trust(call: str) -> bool:
+    """Return whether ``call`` passes the keyword ``trust_user_code=True``.
+
+    The call is parsed as Python, so a commented-out flag or the text inside a
+    string does not count. A call that does not parse (README placeholders
+    such as ``<repo>``) is checked on its tokens with comments and strings
+    removed; a call that cannot even be tokenized counts as lacking the flag.
+    """
+    try:
+        node = ast.parse(call, mode="eval").body
+    except SyntaxError:
+        node = None
+    if isinstance(node, ast.Call):
+        return any(
+            k.arg == "trust_user_code"
+            and isinstance(k.value, ast.Constant)
+            and k.value.value is True
+            for k in node.keywords
+        )
+    try:
+        tokens = [
+            t.string
+            for t in tokenize.generate_tokens(io.StringIO(call).readline)
+            if t.type not in (tokenize.COMMENT, tokenize.STRING)
+        ]
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    return re.search(r"\btrust_user_code\s*=\s*True\b", " ".join(tokens)) is not None
+
+
 def calls_missing_trust(readme: str, needs_trust: bool) -> list[str]:
     """Return the loader calls that cannot load a bundle needing the flag."""
     if not needs_trust:
         return []
-    return [
-        call
-        for call in loader_calls(readme)
-        if not re.search(r"trust_user_code\s*=\s*True", call)
-    ]
+    return [call for call in loader_calls(readme) if not passes_trust(call)]
 
 
 def _bundle_repos(api, org):
+    """Yield every repository with a ``meta.yaml``; ``_check`` reads it."""
     for model in api.list_models(author=org, full=True):
-        names = [s.rfilename for s in (model.siblings or [])]
-        if "meta.yaml" in names and any(n.endswith("inference.yaml") for n in names):
+        if "meta.yaml" in [s.rfilename for s in (model.siblings or [])]:
             yield model.id
 
 
 def _check(api, repo, workdir):
     """Return the README calls missing the flag, or None if not a bundle."""
     import yaml
-    from huggingface_hub import snapshot_download
+    from huggingface_hub import hf_hub_download, snapshot_download
 
     from espnet3.publication.inference_model import bundle_needs_trust
 
+    # meta.yaml alone decides whether this is an ESPnet3 bundle, so the other
+    # files are fetched only for bundles.
+    meta_path = hf_hub_download(repo, "meta.yaml", cache_dir=workdir)
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = yaml.safe_load(f)
+    except yaml.YAMLError:
+        meta = None
+    if not isinstance(meta, dict):
+        # InferenceModel cannot read it either; some ESPnet2 packs hold a
+        # README in meta.yaml.
+        return None
+    if not (meta.get("yaml_files") or {}).get("inference_config"):
+        return None  # an ESPnet2 model zoo pack, not an ESPnet3 bundle
     root = Path(
         snapshot_download(
             repo,
@@ -79,10 +124,6 @@ def _check(api, repo, workdir):
             allow_patterns=["*.yaml", "*.yml", "*.py", "README.md"],
         )
     )
-    with (root / "meta.yaml").open(encoding="utf-8") as f:
-        meta = yaml.safe_load(f) or {}
-    if not (meta.get("yaml_files") or {}).get("inference_config"):
-        return None  # an ESPnet2 model zoo pack, not an ESPnet3 bundle
     readme_path = root / "README.md"
     readme = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
     return calls_missing_trust(readme, bundle_needs_trust(root))

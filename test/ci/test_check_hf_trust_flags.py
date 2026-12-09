@@ -46,3 +46,32 @@ def test_calls_missing_trust_is_empty_when_the_bundle_needs_no_trust():
 def test_a_flag_that_is_not_true_does_not_count(value):
     readme = f'InferenceModel.from_pretrained("espnet/x", trust_user_code={value})'
     assert check.calls_missing_trust(readme, needs_trust=True) == [readme]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'InferenceModel.from_pretrained(\n    "espnet/x",\n'
+        "    # trust_user_code=True,\n)",
+        'InferenceModel.from_pretrained("espnet/x", note="trust_user_code=True")',
+        'InferenceModel.from_pretrained(<repo>, note="trust_user_code=True")',
+        "InferenceModel.from_pretrained(<repo>,  # trust_user_code=True\n)",
+        "InferenceModel.from_pretrained(<repo>, trust_user_code=Trueish)",
+        "InferenceModel.from_pretrained(\"espnet/x\", **{'trust_user_code': True})",
+    ],
+)
+def test_a_flag_in_a_comment_or_string_does_not_count(call):
+    assert not check.passes_trust(call)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'InferenceModel.from_pretrained("espnet/x", trust_user_code=True)',
+        'InferenceModel.from_pretrained(\n    "espnet/x",  # comment\n'
+        "    trust_user_code=True,\n)",
+        "InferenceModel.from_pretrained(<your-hf-repo>, trust_user_code=True)",
+    ],
+)
+def test_a_real_keyword_counts_even_when_the_call_does_not_parse(call):
+    assert check.passes_trust(call)
