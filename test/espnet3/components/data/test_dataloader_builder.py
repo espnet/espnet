@@ -1237,6 +1237,47 @@ def test_build_iter_factory_defaults_to_the_builder_dataset(monkeypatch):
     assert list(loader) == [[0], [1]]
 
 
+class BatchRecordingIterFactory:
+    """Keeps the ``batches`` object it was constructed with."""
+
+    received = None
+
+    def __init__(self, dataset, batches, **kwargs):
+        type(self).received = batches
+
+    def build_iter(self, epoch, shuffle=False):
+        return list(type(self).received)
+
+
+def test_iter_factory_receives_the_batch_list_unconverted(monkeypatch):
+    """The batch list reaches the factory as is, not as OmegaConf nodes.
+
+    Passed through ``instantiate``, every batch and key becomes an OmegaConf
+    node: millions of objects on a large corpus, rebuilt and dropped as cyclic
+    garbage every epoch.
+    """
+    import espnet3.components.data.dataloader as dl
+
+    batches = [(0, 1), (2, 3)]
+    monkeypatch.setattr(dl, "build_batch_sampler", lambda **kw: batches)
+    organizer = build_organizer(DUMMY_DATASET_TARGET)
+    builder = build_builder(
+        organizer.train,
+        _make_generator_iter_factory_config(),
+        collate_fn=None,
+        num_device=1,
+        epoch=0,
+    )
+    factory_config = {
+        "_target_": f"{__name__}.BatchRecordingIterFactory",
+        "batches": {"dummy": 1},
+    }
+    loader = builder._build_iter_factory(factory_config)
+
+    assert BatchRecordingIterFactory.received is batches
+    assert list(loader) == [(0, 1), (2, 3)]
+
+
 # --- per-mode `dataloader.<mode>.batch_sampler` ---------------------------
 
 

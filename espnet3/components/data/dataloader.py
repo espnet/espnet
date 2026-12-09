@@ -622,7 +622,12 @@ class DataLoaderBuilder:
             )
             _LOGGED_DISTRIBUTED_BATCHES.add(log_key)
 
-        iter_factory = instantiate(factory_config, dataset, batches=batches)
+        # Pass dataset and batches at call time: given to `instantiate`, the
+        # batch list (millions of keys) is first converted to OmegaConf nodes,
+        # which are then discarded as cyclic garbage every epoch.
+        iter_factory = instantiate(factory_config, _partial_=True)(
+            dataset, batches=batches
+        )
         loader = EpochSyncIterator(partial(iter_factory.build_iter, espnet2_epoch))
         log_dataloader(
             logger,
