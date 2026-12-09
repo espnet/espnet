@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import logging
 from pathlib import Path
 
@@ -73,51 +72,3 @@ class BeatsCheckpointExport(Callback):
             )
             logger.info("Exported BEATs checkpoint: %s", self.output_path)
         trainer.strategy.barrier("beats_checkpoint_export")
-
-
-class GcBeforeDataLoaderFork(Callback):
-    """Collect Python garbage right before DataLoader workers are forked.
-
-    DataLoader workers are forked from the training process at the start of
-    every training and validation pass. A fork inherits the parent's
-    uncollected cyclic garbage. On a large corpus that garbage can hold CUDA
-    tensors, because Python's full collection rarely runs while millions of
-    objects are alive. When the worker's own collector frees one of them, the
-    CUDA call fails in the forked process (``CUDA error: initialization
-    error``) and training stops with ``DataLoader worker exited
-    unexpectedly``. On AudioSet-2M with two GPUs this happened at the first
-    validation pass, before any checkpoint was saved.
-
-    Collecting in the parent before each fork leaves nothing for the workers
-    to free. ``gc.collect()`` only frees unreachable objects, so results do not
-    change.
-
-    Examples:
-        Add it to ``trainer.callbacks`` of a training config:
-
-        .. code-block:: yaml
-
-            - _target_: espnet3.systems.esp2_beats.src.callbacks.GcBeforeDataLoaderFork
-    """
-
-    def on_train_epoch_start(self, trainer, pl_module) -> None:
-        """Collect before the training workers of this epoch are forked."""
-        gc.collect()
-
-    def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx) -> None:
-        """Collect after the last training batch of the epoch.
-
-        Lightning forks the validation workers before ``on_validation_start``,
-        so the last training batch is the latest hook ahead of that fork.
-        """
-        num_batches = trainer.num_training_batches
-        if isinstance(num_batches, int) and batch_idx + 1 >= num_batches:
-            gc.collect()
-
-    def on_validation_start(self, trainer, pl_module) -> None:
-        """Collect at the start of validation (covers the sanity check)."""
-        gc.collect()
-
-    def on_validation_end(self, trainer, pl_module) -> None:
-        """Collect before the next training epoch forks its workers."""
-        gc.collect()

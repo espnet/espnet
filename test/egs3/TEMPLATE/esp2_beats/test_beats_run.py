@@ -43,7 +43,7 @@ _RUN_PY_FILES = [
 # | Test Name                                       | Description              |
 # |-------------------------------------------------|--------------------------|
 # | test_training_defaults_reference_beats_tasks    | Tasks, optimizer, data.  |
-# | test_training_defaults_export_at_train_end      | Trainer callbacks.       |
+# | test_training_defaults_export_at_train_end      | BeatsCheckpointExport.   |
 # | test_tokenizer_defaults_freeze_the_teacher      | model.freeze_param.      |
 # | test_iteration_context_is_left_to_training      | `???` context keys.      |
 # | test_inference_defaults_use_tokenization_model  | Model, idx_key, dir.     |
@@ -148,12 +148,7 @@ def test_training_defaults_export_at_train_end(config_name, export_name):
             ),
             "exp_dir": "${exp_dir}",
             "output_path": "${export_path}",
-        },
-        {
-            "_target_": (
-                "espnet3.systems.esp2_beats.src.callbacks.GcBeforeDataLoaderFork"
-            ),
-        },
+        }
     ]
     assert raw["trainer"]["max_steps"] == 400000
 
