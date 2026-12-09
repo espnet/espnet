@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-import yaml
 from huggingface_hub.errors import HfHubHTTPError
 from omegaconf import OmegaConf
 
@@ -1067,17 +1066,21 @@ def test_pack_model_readme_recipe_line_uses_renamed_path(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("extra_config", "needs_trust"),
+    "extra_config",
     [
-        ({}, False),
-        ({"output_fn": "src.output.format_output"}, True),
-        ({"contract": {"imports": ["src.kinds"]}}, True),
-        ({"model": {"_target_": "builtins.dict"}}, True),
-        ({"provider": "src.provider.CustomProvider"}, True),
+        {},
+        {"output_fn": "src.output.format_output"},
+        {"contract": {"imports": ["src.kinds"]}},
+        {"model": {"_target_": "builtins.dict"}},
+        {"provider": "src.provider.CustomProvider"},
     ],
 )
-def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_trust):
-    """The generated example follows the same policy as InferenceModel."""
+def test_pack_model_readme_never_sets_trust_user_code(tmp_path, extra_config):
+    """The example leaves trust_user_code at its default False.
+
+    Trusting a bundle's publisher is the reader's decision; a bundle that
+    needs it is refused by InferenceModel with an error that says so.
+    """
     recipe_dir = tmp_path / "recipe"
     exp_dir = recipe_dir / "exp"
     exp_dir.mkdir(parents=True)
@@ -1103,74 +1106,8 @@ def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_tr
         inference_config=inference_config,
     )
     readme = (out_dir / "README.md").read_text(encoding="utf-8")
-    args = '"example/model"' + (", trust_user_code=True" if needs_trust else "")
-    assert f"InferenceModel.from_pretrained({args})" in readme
-
-
-@pytest.mark.parametrize(
-    ("frontend", "aux_frontend", "needs_trust"),
-    [
-        ("default", "default", False),
-        ("s3prl", "default", True),
-        (
-            {"type": "fused", "frontends": [{"frontend_type": "s3prl"}]},
-            "default",
-            True,
-        ),
-        # only a config the backend never reads selects S3PRL
-        ("default", "s3prl", False),
-    ],
-)
-def test_pack_model_readme_asks_for_trust_when_a_config_selects_s3prl(
-    tmp_path, frontend, aux_frontend, needs_trust
-):
-    """An allowed backend still needs the flag when its config selects S3PRL.
-
-    InferenceModel refuses such a bundle without trust_user_code=True while
-    the training config is read, after the target checks have passed. A YAML
-    file the backend does not read does not make the README ask for it.
-    """
-    recipe_dir = tmp_path / "recipe"
-    exp_dir = recipe_dir / "exp"
-    exp_dir.mkdir(parents=True)
-    (recipe_dir / "src").mkdir()
-    (recipe_dir / "src" / "__init__.py").write_text("")
-    (recipe_dir / "src" / "config.yaml").write_text(
-        yaml.safe_dump({"frontend": frontend})
-    )
-    (recipe_dir / "src" / "aux.yaml").write_text(
-        yaml.safe_dump({"frontend": aux_frontend})
-    )
-    publication_config = OmegaConf.create(
-        {
-            "pack_model": {
-                "out_dir": str(tmp_path / "pack"),
-                "include": [str(recipe_dir / "src")],
-                "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
-                "readme_context": {"hf_repo": "example/model"},
-            }
-        }
-    )
-    training_config = OmegaConf.create(
-        {"recipe_dir": str(recipe_dir), "exp_dir": str(exp_dir)}
-    )
-    inference_config = OmegaConf.create(
-        {
-            "recipe_dir": str(recipe_dir),
-            "model": {
-                "_target_": "espnet2.bin.asr_inference.Speech2Text",
-                "asr_train_config": "${recipe_dir}/src/config.yaml",
-            },
-        }
-    )
-    out_dir = publish.pack_model(
-        training_config=training_config,
-        publication_config=publication_config,
-        inference_config=inference_config,
-    )
-    readme = (out_dir / "README.md").read_text(encoding="utf-8")
-    args = '"example/model"' + (", trust_user_code=True" if needs_trust else "")
-    assert f"InferenceModel.from_pretrained({args})" in readme
+    assert 'InferenceModel.from_pretrained("example/model")' in readme
+    assert "trust_user_code" not in readme
 
 
 # ---------------------------------------------------------------------------
