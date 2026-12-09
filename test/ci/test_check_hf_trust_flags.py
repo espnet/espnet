@@ -75,3 +75,19 @@ def test_a_flag_in_a_comment_or_string_does_not_count(call):
 )
 def test_a_real_keyword_counts_even_when_the_call_does_not_parse(call):
     assert check.passes_trust(call)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'InferenceModel.from_packed("bundle)", trust_user_code=True)',
+        "InferenceModel.from_packed('a(b))', trust_user_code=True)",
+        'InferenceModel.from_packed("""x)""", trust_user_code=True)',
+        'InferenceModel.from_packed("a\\")", trust_user_code=True)',
+        'InferenceModel.from_packed(\n    "x",  # see f(\n    trust_user_code=True,\n)',
+    ],
+)
+def test_a_parenthesis_in_a_string_or_comment_does_not_end_the_call(call):
+    readme = f"```python\nmodel = {call}\nprint(model)\n```\n"
+    assert check.loader_calls(readme) == [call]
+    assert check.calls_missing_trust(readme, needs_trust=True) == []

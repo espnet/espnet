@@ -11,14 +11,21 @@ reports these calls:
 
   torch.load(..., weights_only=<anything but True>)
       Omitting weights_only is accepted: every supported PyTorch (>= 2.11)
-      defaults it to True. Use espnet2.torch_utils.safe_torch_load to unpickle
-      behind the user's opt-in.
+      defaults it to True. A call that passes **kwargs without naming
+      weights_only is reported, since the kwargs can set it. Use
+      espnet2.torch_utils.safe_torch_load to unpickle behind the user's
+      opt-in.
   pickle / joblib / dill / cloudpickle .load / .loads
   torch.jit.load                      a TorchScript archive carries code
-  numpy.load(..., allow_pickle=True)
+  numpy.load with allow_pickle (keyword, third positional argument or
+      **kwargs) set to anything but the literal False
   yaml.load with a loader other than SafeLoader/CSafeLoader,
   yaml.unsafe_load, yaml.full_load
   eval(...), exec(...)                the builtins, not Module.eval()
+
+Names are resolved through the module's imports first, so
+`import joblib as jl; jl.load(p)` and `from pickle import loads; loads(b)`
+are reported as joblib.load and pickle.loads.
 
 A call that is needed goes in ALLOWED below, keyed by file, enclosing
 function and call, with the reason it is safe. CODEOWNERS sends changes to
@@ -118,34 +125,96 @@ def _is_true(node):
     return isinstance(node, ast.Constant) and node.value is True
 
 
-def unsafe_call(node):
-    """Return the name of the unsafe call ``node`` makes, or None."""
-    name = _name(node.func)
-    if name is None:
-        return None
+def _is_false(node):
+    return isinstance(node, ast.Constant) and node.value is False
+
+
+def import_bindings(tree):
+    """Map each name an import binds in ``tree`` to the dotted name it means.
+
+    ``import numpy as xp`` gives ``{"xp": {"numpy"}}``; ``from pickle import
+    loads as pl`` gives ``{"pl": {"pickle.loads"}}``. A name imported as
+    different things in different functions keeps every meaning, and each is
+    checked. Relative imports are left out: they name modules of this
+    package, not loaders.
+    """
+    bindings = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    local, target = alias.asname, alias.name
+                else:
+                    local = target = alias.name.split(".")[0]
+                bindings.setdefault(local, set()).add(target)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                if alias.name != "*":
+                    bindings.setdefault(alias.asname or alias.name, set()).add(
+                        f"{node.module}.{alias.name}"
+                    )
+    return bindings
+
+
+def _resolve(name, bindings):
+    """Return every dotted name ``name`` can mean under ``bindings``."""
     head, _, rest = name.partition(".")
-    name = f"{_ALIASES.get(head, head)}.{rest}" if rest else head
+    heads = bindings.get(head) or {head}
+    return sorted(
+        f"{_ALIASES.get(h, h)}.{rest}" if rest else _ALIASES.get(h, h) for h in heads
+    )
+
+
+def unsafe_call(node, bindings=None):
+    """Return the name of the unsafe call ``node`` makes, or None.
+
+    ``bindings`` maps imported names to what they mean (see
+    :func:`import_bindings`); without it only ``np`` is resolved.
+    """
+    bindings = bindings or {}
+    raw = _name(node.func)
+    if raw is None:
+        return None
+    for name in _resolve(raw, bindings):
+        found = _classify(node, name, raw, bindings)
+        if found:
+            return found
+    return None
+
+
+def _classify(node, name, raw, bindings):
     keywords = {k.arg: k.value for k in node.keywords if k.arg}
+    has_kwargs = any(k.arg is None for k in node.keywords)
     last = name.rsplit(".", 1)[-1]
     if name == "torch.load":
         weights_only = keywords.get("weights_only")
-        return None if weights_only is None or _is_true(weights_only) else name
+        if weights_only is None:
+            return name if has_kwargs else None
+        return None if _is_true(weights_only) else name
     if name.split(".")[0] in _UNPICKLERS and last in ("load", "loads"):
         return name
     if name == "torch.jit.load":
         return name
     if name == "numpy.load":
-        return name if _is_true(keywords.get("allow_pickle")) else None
+        # numpy.load(file, mmap_mode=None, allow_pickle=False, ...)
+        allow_pickle = keywords.get("allow_pickle")
+        if allow_pickle is None and len(node.args) > 2:
+            allow_pickle = node.args[2]
+        if allow_pickle is None:
+            return name if has_kwargs else None
+        return None if _is_false(allow_pickle) else name
     if name in ("yaml.unsafe_load", "yaml.full_load"):
         return name
     if name == "yaml.load":
         loader = keywords.get("Loader")
         if loader is None and len(node.args) > 1:
             loader = node.args[1]
-        loader_name = _name(loader) if loader is not None else ""
-        return None if (loader_name or "").endswith(_SAFE_YAML_LOADERS) else name
-    if isinstance(node.func, ast.Name) and name in ("eval", "exec"):
-        return name
+        loader_name = _name(loader) if loader is not None else None
+        meanings = _resolve(loader_name, bindings) if loader_name else [""]
+        safe = all(m.endswith(_SAFE_YAML_LOADERS) for m in meanings)
+        return None if safe else name
+    if isinstance(node.func, ast.Name) and raw in ("eval", "exec"):
+        return raw
     return None
 
 
@@ -163,12 +232,14 @@ def find_unsafe_calls(source, path):
         visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _scoped
 
         def visit_Call(self, node):
-            call = unsafe_call(node)
+            call = unsafe_call(node, bindings)
             if call:
                 found.append((path, ".".join(scope) or "<module>", call, node.lineno))
             self.generic_visit(node)
 
-    Visitor().visit(ast.parse(source, filename=path))
+    tree = ast.parse(source, filename=path)
+    bindings = import_bindings(tree)
+    Visitor().visit(tree)
     return found
 
 

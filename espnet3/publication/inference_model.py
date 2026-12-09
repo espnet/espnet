@@ -30,6 +30,7 @@ from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from espnet2.utils.untrusted_bundle import (
     UntrustedBundleError,
+    iter_nodes,
     refused_components,
     untrusted_bundle,
 )
@@ -181,9 +182,11 @@ def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -
 
     True when the inference config fails the checks that
     :meth:`InferenceModel.from_packed` applies before building anything, or
-    when a YAML file in the bundle selects a component that an untrusted
-    bundle may not load (S3PRL). Only configs and Python files are read, so a
-    bundle downloaded without its weights is enough.
+    when a config the backend reads selects a component that an untrusted
+    bundle may not load (S3PRL). Other YAML files in the bundle, such as
+    ``conf/metrics.yaml``, are not read when the model loads and do not count;
+    see :func:`_configs_read_by_backend`. Only configs and Python files are
+    read, so a bundle downloaded without its weights is enough.
 
     ``pack_model`` uses it to write the README example, and
     ``ci/check_hf_trust_flags.py`` to check the examples published on the Hub.
@@ -209,17 +212,45 @@ def bundle_needs_trust(bundle_root: Path, inference_config: str | None = None) -
         _validate_untrusted_config(config, _get_bundled_module_names(bundle_root))
     except ValueError:
         return True
-    for path in sorted(bundle_root.rglob("*.y*ml")):
-        if path.suffix not in (".yaml", ".yml") or not path.is_file():
-            continue
+    for path in [bundle_root / inference_rel] + _configs_read_by_backend(
+        config, bundle_root
+    ):
         try:
             with path.open("r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
         except (yaml.YAMLError, UnicodeDecodeError):
-            continue
+            continue  # the backend cannot read it either
         if refused_components(data):
             return True
     return False
+
+
+def _configs_read_by_backend(config: DictConfig, bundle_root: Path) -> list[Path]:
+    """Return the bundle's training configs that building ``config`` reads.
+
+    ``AbsTask.build_model_from_file`` checks the training config it reads for
+    S3PRL. That config is either a YAML path in the inference config (such as
+    ``asr_train_config``) or ``config.yaml`` next to a model file it names
+    (such as ``asr_model_file``). Every path value inside the bundle is
+    considered, whichever key holds it; the model file itself need not exist,
+    so a bundle downloaded without its weights gives the same answer.
+    """
+    root = Path(bundle_root).resolve()
+    found = set()
+    for value in iter_nodes(OmegaConf.to_container(config, resolve=True)):
+        if not isinstance(value, str) or "/" not in value:
+            continue
+        path = Path(value) if Path(value).is_absolute() else root / value
+        try:
+            path = path.resolve()
+            path.relative_to(root)
+        except (OSError, ValueError):
+            continue
+        if path.suffix in (".yaml", ".yml"):
+            found.add(path)
+        elif path.suffix:
+            found.add(path.parent / "config.yaml")
+    return sorted(path for path in found if path.is_file())
 
 
 class InferenceModel:

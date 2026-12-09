@@ -36,20 +36,43 @@ from pathlib import Path
 _CALL = re.compile(r"InferenceModel\.from_(?:pretrained|packed)\(")
 
 
+def _call_end(text: str, start: int) -> int:
+    """Return the index just past the ``)`` closing the call open at ``start``.
+
+    Parentheses inside string literals (single, double or triple quoted, with
+    backslash escapes) and ``#`` comments are not counted. An unclosed call
+    runs to the end of ``text``.
+    """
+    depth, i = 1, start
+    while i < len(text) and depth:
+        char = text[i]
+        if char == "#":
+            newline = text.find("\n", i)
+            i = len(text) if newline < 0 else newline
+            continue
+        if char in "'\"":
+            quote = text[i : i + 3] if text[i : i + 3] == char * 3 else char
+            i += len(quote)
+            while i < len(text) and not text.startswith(quote, i):
+                i += 2 if text[i] == "\\" else 1
+            i += len(quote)
+            continue
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        i += 1
+    return min(i, len(text))
+
+
 def loader_calls(readme: str) -> list[str]:
     """Return each ``InferenceModel.from_pretrained/from_packed(...)`` call.
 
     A call is read up to its matching closing parenthesis, so arguments split
-    over several lines are included.
+    over several lines are included, and a parenthesis inside a string or a
+    comment does not end it.
     """
-    calls = []
-    for match in _CALL.finditer(readme):
-        depth, end = 1, match.end()
-        while end < len(readme) and depth:
-            depth += {"(": 1, ")": -1}.get(readme[end], 0)
-            end += 1
-        calls.append(readme[match.start() : end])
-    return calls
+    return [
+        readme[match.start() : _call_end(readme, match.end())]
+        for match in _CALL.finditer(readme)
+    ]
 
 
 def passes_trust(call: str) -> bool:

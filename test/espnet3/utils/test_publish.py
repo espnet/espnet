@@ -1108,20 +1108,27 @@ def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_tr
 
 
 @pytest.mark.parametrize(
-    ("frontend", "needs_trust"),
+    ("frontend", "aux_frontend", "needs_trust"),
     [
-        ("default", False),
-        ("s3prl", True),
-        ({"type": "fused", "frontends": [{"frontend_type": "s3prl"}]}, True),
+        ("default", "default", False),
+        ("s3prl", "default", True),
+        (
+            {"type": "fused", "frontends": [{"frontend_type": "s3prl"}]},
+            "default",
+            True,
+        ),
+        # only a config the backend never reads selects S3PRL
+        ("default", "s3prl", False),
     ],
 )
 def test_pack_model_readme_asks_for_trust_when_a_config_selects_s3prl(
-    tmp_path, frontend, needs_trust
+    tmp_path, frontend, aux_frontend, needs_trust
 ):
     """An allowed backend still needs the flag when its config selects S3PRL.
 
     InferenceModel refuses such a bundle without trust_user_code=True while
-    the training config is read, after the target checks have passed.
+    the training config is read, after the target checks have passed. A YAML
+    file the backend does not read does not make the README ask for it.
     """
     recipe_dir = tmp_path / "recipe"
     exp_dir = recipe_dir / "exp"
@@ -1130,6 +1137,9 @@ def test_pack_model_readme_asks_for_trust_when_a_config_selects_s3prl(
     (recipe_dir / "src" / "__init__.py").write_text("")
     (recipe_dir / "src" / "config.yaml").write_text(
         yaml.safe_dump({"frontend": frontend})
+    )
+    (recipe_dir / "src" / "aux.yaml").write_text(
+        yaml.safe_dump({"frontend": aux_frontend})
     )
     publication_config = OmegaConf.create(
         {
@@ -1144,7 +1154,15 @@ def test_pack_model_readme_asks_for_trust_when_a_config_selects_s3prl(
     training_config = OmegaConf.create(
         {"recipe_dir": str(recipe_dir), "exp_dir": str(exp_dir)}
     )
-    inference_config = OmegaConf.create({"recipe_dir": str(recipe_dir)})
+    inference_config = OmegaConf.create(
+        {
+            "recipe_dir": str(recipe_dir),
+            "model": {
+                "_target_": "espnet2.bin.asr_inference.Speech2Text",
+                "asr_train_config": "${recipe_dir}/src/config.yaml",
+            },
+        }
+    )
     out_dir = publish.pack_model(
         training_config=training_config,
         publication_config=publication_config,

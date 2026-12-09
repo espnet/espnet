@@ -93,3 +93,58 @@ def test_reports_an_allowed_entry_that_no_longer_matches(tmp_path):
 
 def test_the_repository_has_no_unsafe_load_outside_allowed():
     assert checker.check(Path(__file__).parents[2]) == []
+
+
+def _found(source):
+    return [call for _, _, call, _ in checker.find_unsafe_calls(source, "m.py")]
+
+
+@pytest.mark.parametrize(
+    "source,call",
+    [
+        ("from pickle import loads\nloads(b)", "pickle.loads"),
+        ("from pickle import load as unpickle\nunpickle(f)", "pickle.load"),
+        ("import joblib as jl\njl.load(p)", "joblib.load"),
+        ("import numpy as xp\nxp.load(p, allow_pickle=True)", "numpy.load"),
+        ("from numpy import load\nload(p, None, True)", "numpy.load"),
+        ("from torch import load\nload(p, weights_only=False)", "torch.load"),
+        ("from torch.jit import load\nload(p)", "torch.jit.load"),
+        ("from yaml import Loader\nyaml.load(f, Loader=Loader)", "yaml.load"),
+        # one name, two meanings in two functions
+        (
+            "def a(f):\n    from json import load\n    load(f)\n"
+            "def b(f):\n    from pickle import load\n    load(f)\n",
+            "pickle.load",
+        ),
+    ],
+)
+def test_resolves_names_through_imports(source, call):
+    assert call in _found(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "np.load(p, None, True)",
+        "np.load(p, allow_pickle=flag)",
+        "np.load(p, **kwargs)",
+        "torch.load(p, **kwargs)",
+    ],
+)
+def test_reports_flags_that_are_not_shown_to_be_off(source):
+    assert _call(source) is not None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from json import load\nload(f)",
+        "from numpy import load\nload(p)",
+        "from numpy import load\nload(p, None, False)",
+        "from yaml import CSafeLoader as L\nyaml.load(f, Loader=L)",
+        "from torch import load\nload(p, weights_only=True, **kwargs)",
+        "from .pickle import load\nload(f)",
+    ],
+)
+def test_resolved_safe_loads_stay_allowed(source):
+    assert _found(source) == []

@@ -1382,17 +1382,65 @@ def test_bundle_needs_trust_raises_without_an_inference_config(tmp_path):
         bundle_needs_trust(bundle_root)
 
 
-def test_bundle_needs_trust_finds_s3prl_in_any_config_of_the_bundle(tmp_path):
-    bundle_root = _make_pack_dir(tmp_path)
-    exp_dir = bundle_root / "exp"
-    exp_dir.mkdir()
-    # files the scan passes over: unreadable YAML, a name the glob matches
-    # that is not YAML, and a directory named like a config
-    (exp_dir / "broken.yaml").write_text("a: [1\n", encoding="utf-8")
-    (exp_dir / "binary.yaml").write_bytes(b"\xff\xfe\x00")
-    (exp_dir / "notes.yxml").write_text("frontend: s3prl\n", encoding="utf-8")
-    (exp_dir / "dir.yaml").mkdir()
+def _make_esp2_bundle(tmp_path: Path, model_args: dict) -> Path:
+    """Write a bundle whose inference config builds an ESPnet2 Speech2Text."""
+    bundle_root = tmp_path / "bundle"
+    (bundle_root / "conf").mkdir(parents=True)
+    (bundle_root / "exp").mkdir()
+    model = {"_target_": "espnet2.bin.asr_inference.Speech2Text", **model_args}
+    (bundle_root / "conf" / "inference.yaml").write_text(
+        yaml.safe_dump({"recipe_dir": ".", "input_key": "speech", "model": model}),
+        encoding="utf-8",
+    )
+    (bundle_root / "meta.yaml").write_text(
+        yaml.safe_dump({"yaml_files": {"inference_config": "conf/inference.yaml"}}),
+        encoding="utf-8",
+    )
+    return bundle_root
+
+
+@pytest.mark.parametrize(
+    "model_args",
+    [
+        # the training config named directly
+        {"asr_train_config": "${recipe_dir}/exp/config.yaml"},
+        # config.yaml next to the model file; the weights need not be present
+        {"asr_model_file": "${recipe_dir}/exp/valid.acc.best.pth"},
+    ],
+)
+def test_bundle_needs_trust_finds_s3prl_in_the_config_the_backend_reads(
+    tmp_path, model_args
+):
+    bundle_root = _make_esp2_bundle(tmp_path, model_args)
+    config = bundle_root / "exp" / "config.yaml"
+    config.write_text("frontend: default\n", encoding="utf-8")
+    assert bundle_needs_trust(bundle_root) is False
+    config.write_text("frontend: s3prl\n", encoding="utf-8")
+    assert bundle_needs_trust(bundle_root) is True
+
+
+def test_bundle_needs_trust_ignores_s3prl_in_configs_the_backend_does_not_read(
+    tmp_path,
+):
+    bundle_root = _make_esp2_bundle(
+        tmp_path, {"asr_train_config": "${recipe_dir}/exp/config.yaml"}
+    )
+    (bundle_root / "exp" / "config.yaml").write_text(
+        "frontend: default\n", encoding="utf-8"
+    )
+    (bundle_root / "conf" / "metrics.yaml").write_text(
+        "frontend: s3prl\n", encoding="utf-8"
+    )
+    (bundle_root / "exp" / "other").mkdir()
+    (bundle_root / "exp" / "other" / "config.yaml").write_text(
+        "frontend: s3prl\n", encoding="utf-8"
+    )
     assert bundle_needs_trust(bundle_root) is False
 
-    (exp_dir / "config.yaml").write_text("frontend: s3prl\n", encoding="utf-8")
-    assert bundle_needs_trust(bundle_root) is True
+
+def test_bundle_needs_trust_skips_a_named_config_it_cannot_parse(tmp_path):
+    bundle_root = _make_esp2_bundle(
+        tmp_path, {"asr_train_config": "${recipe_dir}/exp/config.yaml"}
+    )
+    (bundle_root / "exp" / "config.yaml").write_text("a: [1\n", encoding="utf-8")
+    assert bundle_needs_trust(bundle_root) is False
