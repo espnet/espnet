@@ -48,9 +48,9 @@ for f in s2st.sh path.sh db.sh scripts pyscripts; do
 done
 
 
-# Symlinks to Kaldi
+# Symlinks to TEMPLATE
 for f in steps utils; do
-    target=../../../tools/kaldi/egs/wsj/s5/"${f}"
+    target=../../TEMPLATE/asr1/"${f}"
     ln -sf "${target}" "${dir}"
     targets+="${dir}/${target} "
 done
