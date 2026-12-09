@@ -15,9 +15,12 @@
 # rewritten ESPnet3 configs under `conf/`. Raw distributed training shards,
 # loader state, logs, and inference outputs are excluded.
 #
-# The resulting bundle can be loaded directly without `trust_user_code=True`:
+# `BagpiperInference` rebuilds the model from the bundled `train.yaml` and
+# checkpoint, so the packed bundle loads with `trust_user_code=True`:
 #   from espnet3.publication import InferenceModel
-#   model = InferenceModel.from_packed("exp/<exp_tag>/model_pack")
+#   model = InferenceModel.from_packed(
+#       "exp/<exp_tag>/model_pack", trust_user_code=True
+#   )
 
 ##########################################################
 #                    PATHS AND OUTPUTS                   #

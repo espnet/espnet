@@ -29,6 +29,7 @@ class BagpiperDataset(BaseDataset):
     """
 
     def __init__(self, manifest: str | Path, mode: str) -> None:
+        """Load and validate requests from a prepared JSONL manifest."""
         if mode not in ("understand", "generate"):
             raise ValueError("mode must be 'understand' or 'generate'")
         self.fields = (
@@ -71,6 +72,7 @@ class BagpiperDataset(BaseDataset):
                 self.requests.append(row)
 
     def __len__(self) -> int:
+        """Return the number of prepared inference requests."""
         return len(self.requests)
 
     def __getitem__(self, index: int) -> dict[str, str]:

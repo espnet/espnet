@@ -297,7 +297,7 @@ def test_fine_tuning_recognizes_pp_and_deepspeed_checkpoints(config, tmp_path):
 def test_pack_model_and_load_with_inference_model(
     tmp_path, monkeypatch, infer_yaml, sample, model_reply, expected_text
 ):
-    """Verify pack_model -> InferenceModel.from_packed without trust_user_code."""
+    """Verify pack_model -> InferenceModel.from_packed with trust_user_code."""
     import logging
 
     repo_root = Path(__file__).resolve().parents[4]
@@ -353,7 +353,10 @@ def test_pack_model_and_load_with_inference_model(
 
     assert (pack_dir / "meta.yaml").is_file()
     assert (pack_dir / "README.md").is_file()
-    assert "trust_user_code" not in (pack_dir / "README.md").read_text(encoding="utf-8")
+    assert (
+        'InferenceModel.from_pretrained("espnet/bagpiper_speechlm_training_lora", '
+        "trust_user_code=True)"
+    ) in (pack_dir / "README.md").read_text(encoding="utf-8")
     assert (pack_dir / "exp" / "bagpiper_lora" / "model.pt").is_file()
     for excluded in ("checkpoints", "loader_state", "wandb", "understanding"):
         assert not (pack_dir / "exp" / "bagpiper_lora" / excluded).exists()
@@ -363,12 +366,17 @@ def test_pack_model_and_load_with_inference_model(
     assert "${recipe_dir}/exp/bagpiper_lora" in packed_inf_yaml
     assert str(recipe_dir) not in packed_inf_yaml
 
-    # Load from a completely separate directory with BAGPIPER_MODEL unset and
-    # trust_user_code=False to prove the bundle is self-contained and portable.
+    # Load from a completely separate directory with BAGPIPER_MODEL unset to
+    # prove the bundle is self-contained and portable. BagpiperInference
+    # rebuilds the model from bundled configs, so untrusted loading is refused
+    # and trust_user_code=True is required.
     caller_dir = tmp_path / "external_caller"
     caller_dir.mkdir()
     monkeypatch.chdir(caller_dir)
     monkeypatch.delenv("BAGPIPER_MODEL", raising=False)
+
+    with pytest.raises(ValueError, match="may not build"):
+        InferenceModel.from_packed(pack_dir, trust_user_code=False)
 
     preprocessor = Mock()
     preprocessor.collate_fn.return_value = {"keys": [], "seqs": torch.tensor([0])}
@@ -386,7 +394,7 @@ def test_pack_model_and_load_with_inference_model(
     with patch.object(
         LocalBagpiper, "from_pretrained", return_value=fake_native
     ) as loader:
-        packed_model = InferenceModel.from_packed(pack_dir, trust_user_code=False)
+        packed_model = InferenceModel.from_packed(pack_dir, trust_user_code=True)
         loaded_dir = Path(loader.call_args.args[0]).resolve()
         assert loaded_dir == (pack_dir / "exp" / "bagpiper_lora").resolve()
         result = packed_model(sample)
