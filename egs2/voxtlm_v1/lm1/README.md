@@ -161,3 +161,35 @@ done
 
 - **sWUGGY / sBLIMP** (lexical/syntactic zero-shot probing): not implemented anywhere in ESPnet. The official data is the `sLM21` benchmark package (`https://download.zerospeech.com/datasets/sLM21.dataset.zip`, ~30.6GB, no registration needed) plus the `zerospeech-benchmarks` (`zrc`) scoring toolkit; both `lexical/` (sWUGGY) and `syntactic/` (sBLIMP) items ship with paired text (word/sentence) alongside audio, so both the textLM and speechLM tracks can be evaluated from this one download. Not yet wired up to this recipe.
 - **TTS CER / MOSNet**: require converting Stage 10's discrete-unit output into actual audio via a HiFiGAN vocoder (+ x-vector speaker embedding, per the paper), then an external ASR (CER) and MOSNet (quality). None of this is implemented here yet — Stage 10 only gets as far as the unit sequences.
+
+### Optional OPT KV-cache TTS decoding
+
+For OPT checkpoints, Stage 10 can reuse attention keys/values instead of
+recomputing the entire prefix at every step. This is **off by default** and
+does not change training, checkpoint keys, beam scores, or stopping rules.
+The supplied config keeps the existing TTS settings (including maxlen=300);
+copy your own decode config and add `use_kv_cache: true` for other settings.
+
+Run from this recipe, keeping the same model/data options as your original run:
+
+```bash
+./run.sh --stage 10 --stop_stage 10 --gpu_inference true \
+  --lm_inference_tts_config conf/decode_tts_kvcache.yaml \
+  --tts_decode_tag kvcache
+```
+
+The tag puts outputs under `decode_test_tts/<test-text-basename>/kvcache/`,
+leaving the original untagged results intact. Use a fresh tag for each
+comparison. Omitting the tag preserves the existing output layout.
+
+Python callers can pass `use_kv_cache=True` to `GenerateText`.
+Only `HuggingfaceOPTModel`, batch_size=1 and no ngram scorer are supported.
+Per-beam caches follow parent selection (including duplicated parents);
+finished hypotheses discard their LM caches so long generations do not
+accumulate ended-prefix tensors. Active caches still require extra GPU memory.
+
+Tested with transformers 4.49.0. Cache APIs differ between transformers
+versions; validate your installed version before a full run. Compare token
+IDs first, then audio/metrics with the same vocoder. Floating-point differences
+can change near-tied beam decisions; bitwise equality is not guaranteed on all
+hardware/dtypes. KV cache does not cure repetition or replace fallback decoding.
