@@ -624,8 +624,10 @@ class DataLoaderBuilder:
 
         # Pass dataset and batches at call time: given to `instantiate`, the
         # batch list (millions of keys) is first converted to OmegaConf nodes,
-        # which are then discarded as cyclic garbage every epoch.
-        iter_factory = instantiate(factory_config, _partial_=True)(
+        # which are then discarded as cyclic garbage every epoch. `_args_=[]`
+        # drops configured positional arguments, which the runtime dataset
+        # replaces (as `instantiate(factory_config, dataset, ...)` did).
+        iter_factory = instantiate(factory_config, _args_=[], _partial_=True)(
             dataset, batches=batches
         )
         loader = EpochSyncIterator(partial(iter_factory.build_iter, espnet2_epoch))

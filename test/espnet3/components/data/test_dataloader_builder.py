@@ -1241,20 +1241,24 @@ class BatchRecordingIterFactory:
     """Keeps the ``batches`` object it was constructed with."""
 
     received = None
+    received_dataset = None
 
     def __init__(self, dataset, batches, **kwargs):
         type(self).received = batches
+        type(self).received_dataset = dataset
 
     def build_iter(self, epoch, shuffle=False):
         return list(type(self).received)
 
 
-def test_iter_factory_receives_the_batch_list_unconverted(monkeypatch):
+@pytest.mark.parametrize("configured_args", [None, [None]])
+def test_iter_factory_receives_the_batch_list_unconverted(monkeypatch, configured_args):
     """The batch list reaches the factory as is, not as OmegaConf nodes.
 
     Passed through ``instantiate``, every batch and key becomes an OmegaConf
     node: millions of objects on a large corpus, rebuilt and dropped as cyclic
-    garbage every epoch.
+    garbage every epoch. A configured ``_args_`` (a dataset placeholder) is
+    replaced by the runtime dataset.
     """
     import espnet3.components.data.dataloader as dl
 
@@ -1272,8 +1276,11 @@ def test_iter_factory_receives_the_batch_list_unconverted(monkeypatch):
         "_target_": f"{__name__}.BatchRecordingIterFactory",
         "batches": {"dummy": 1},
     }
+    if configured_args is not None:
+        factory_config["_args_"] = configured_args
     loader = builder._build_iter_factory(factory_config)
 
+    assert BatchRecordingIterFactory.received_dataset is organizer.train
     assert BatchRecordingIterFactory.received is batches
     assert list(loader) == [(0, 1), (2, 3)]
 
