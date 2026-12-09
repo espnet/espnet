@@ -19,6 +19,14 @@ def is_no_space_script(ch: str) -> bool:
     )
 
 
+# Punctuation that attaches to the preceding segment, and opening
+# brackets that attach to the following one.  A long-form decoding
+# chunk can start with e.g. ", ..." or end with "(", and inserting a
+# space there produces "hello , world" / "( really)".
+_NO_SPACE_BEFORE = frozenset(".,!?;:%)]}")
+_NO_SPACE_AFTER = frozenset("([{")
+
+
 def join_segment_texts(texts: Sequence[str]) -> str:
     """Join segment texts, avoiding spaces inside CJK/no-space scripts."""
     out: List[str] = []
@@ -31,6 +39,8 @@ def join_segment_texts(texts: Sequence[str]) -> str:
             if not (
                 prev.isspace()
                 or curr.isspace()
+                or curr in _NO_SPACE_BEFORE
+                or prev in _NO_SPACE_AFTER
                 or is_no_space_script(prev)
                 or is_no_space_script(curr)
             ):
