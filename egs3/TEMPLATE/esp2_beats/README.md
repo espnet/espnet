@@ -72,6 +72,11 @@ The config column lists the roles a stage needs, each passed as
 - The `.pt` exports are written by the `BeatsCheckpointExport` callback
   (`trainer.callbacks` in both training configs) when training ends, from the
   top-K checkpoints of that run.
+- Both training configs also list `GcBeforeDataLoaderFork`. It runs
+  `gc.collect()` before DataLoader workers are forked, which keeps large
+  multi-GPU runs from losing a worker at the first validation pass. A recipe
+  that sets its own `trainer.callbacks` replaces the list, so repeat both
+  callbacks there.
 - The TEMPLATE values are the BEATs base model (paper Table 4) with a
   400K-step budget (`trainer.max_steps`). Recipes that count in epochs of
   their corpus set `max_epochs` and `max_steps: -1`.

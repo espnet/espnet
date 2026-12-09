@@ -232,6 +232,9 @@ trainer:
     - _target_: espnet3.systems.esp2_beats.src.callbacks.BeatsCheckpointExport
       exp_dir: ${exp_dir}
       output_path: ${export_path}
+    # Frees Python garbage before DataLoader workers are forked; without it
+    # a large multi-GPU run can lose a worker at the first validation pass.
+    - _target_: espnet3.systems.esp2_beats.src.callbacks.GcBeforeDataLoaderFork
 
   logger:
     - _target_: lightning.pytorch.loggers.TensorBoardLogger
