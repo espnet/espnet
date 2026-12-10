@@ -1,0 +1,17 @@
+builder:
+  repo_id: espnet/Bagpiper_SFT_Data_ESPnet
+  revision: 643639bcd57d2cd4a66dbe4e081e2ff678da0ac4
+  script_name: prepare_espnet.py
+  tools_dir: data/tools
+  data_root: data/sft
+  prepared_dir: data/sft/prepared
+  partitions:
+    - generation
+    - understanding
+  request_manifests:
+    understand:
+      source: understanding/valid.json
+      output: understanding/valid_requests.jsonl
+    generate:
+      source: generation/valid.json
+      output: generation/valid_requests.jsonl
