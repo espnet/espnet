@@ -347,3 +347,25 @@ def test_run_trial_skips_last_ckpt_resume_when_train_was_invalidated(tmp_path):
     cfg_path = trial_dir / "resolved_training_config.yaml"
     cfg_path.write_text("optimizer:\n  lr: 0.001\n")
     assert RunTrialStage._prepare_resume_config(cfg_path, tmp_path, ckpt) is not None
+
+
+def test_architecture_search_does_not_train_failed_implementation():
+    """A failed implementation must never enter training without tests."""
+    graph = load_graph(REPO_ROOT / "espnet3/bin/atlas/graphs/architecture_search.yaml")
+    assert graph.route("implement_code", "success") == "run_tests"
+    assert graph.route("implement_code", "failure") == "reflect"
+
+
+def test_stage_retry_clears_current_invalidation_reason(tmp_path):
+    """Prior invalidation remains in history but does not label the new run."""
+    from espnet3.bin.atlas.stages.stage_status import (
+        _invalidate_stages,
+        _read_stage_status,
+        _set_stage_status,
+    )
+
+    _invalidate_stages(tmp_path, ["train"], "config changed")
+    _set_stage_status(tmp_path, "train", "running", "attempt_2")
+    entry = _read_stage_status(tmp_path)["stages"]["train"]
+    assert "reason" not in entry
+    assert entry["history"][0]["reason"] == "config changed"

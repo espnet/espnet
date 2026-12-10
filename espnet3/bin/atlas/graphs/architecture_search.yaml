@@ -32,7 +32,7 @@ nodes:
     execution: local
     "on":
       success: run_tests
-      failure: run_trial
+      failure: reflect
 
   run_tests:
     target: espnet3.bin.atlas.stages.run_tests.RunTestsStage

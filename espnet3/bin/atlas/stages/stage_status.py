@@ -72,6 +72,7 @@ def _set_stage_status(
         event["return_code"] = return_code
     entry.update(event)
     entry.pop("previous_status", None)
+    entry.pop("reason", None)
     entry.setdefault("history", []).append(dict(event))
     entry["history"] = entry["history"][-100:]
     _write_stage_status(trial_dir, data)
