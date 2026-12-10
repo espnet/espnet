@@ -155,6 +155,7 @@ def test_run_tests_gives_up_after_max_test_retries(tmp_path, monkeypatch):
 
     assert statuses == ["failure", "failure", "max_retries_exceeded"]
     assert len(calls) == 2
+    assert context.state.get_trial(context.current_trial.trial_id).status == "failed"
 
 
 def test_run_tests_without_allowed_dirs_skips_pytest(tmp_path, monkeypatch):
@@ -207,3 +208,20 @@ def test_run_tests_bounds_timeout_and_returns_recoverable_failure(
     error_text = Path(result.artifacts["error_log"]).read_text(encoding="utf-8")
     assert "timed out after 12s" in error_text
     assert "partial" in error_text
+
+
+def test_retry_budget_counts_consecutive_failures(tmp_path, monkeypatch):
+    """A successful test run resets the failure budget."""
+    context = _context(
+        tmp_path,
+        trial=_trial(),
+        atlas=_code_edit(allowed_dirs=["src"], max_test_retries=2),
+    )
+    stage = RunTestsStage()
+    _fake_pytest(monkeypatch, 1)
+    assert stage.run(context).status == "failure"
+    _fake_pytest(monkeypatch, 0)
+    assert stage.run(context).status == "success"
+    _fake_pytest(monkeypatch, 1)
+    assert stage.run(context).status == "failure"
+    assert context.state.get_trial(context.current_trial.trial_id).status == "proposed"

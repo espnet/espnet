@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 from espnet3.bin.atlas.core.models import StageResult
 from espnet3.bin.atlas.core.utils import get_utc_now, save_yaml
 from espnet3.bin.atlas.stages.base import BaseStage
@@ -20,6 +22,25 @@ def _create_next_run_dir(trial_dir: Path) -> tuple[Path, int]:
     d = base / f"run_{n:03d}"
     d.mkdir(parents=True, exist_ok=True)
     return d, n
+
+
+def _count_consecutive_failures(trial_dir: Path) -> int:
+    """Count failed completed test runs since the most recent success."""
+    runs = trial_dir / "test_runs"
+    if not runs.is_dir():
+        return 0
+    failures = 0
+    for run_dir in sorted(runs.glob("run_*"), reverse=True):
+        meta = run_dir / "meta.yaml"
+        if not meta.is_file():
+            break
+        record = yaml.safe_load(meta.read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or record.get("returncode") == 0:
+            break
+        if not isinstance(record.get("returncode"), int):
+            break
+        failures += 1
+    return failures
 
 
 def _find_test_dirs(recipe_dir: Path, allowed_dirs: list[str]) -> list[Path]:
@@ -81,14 +102,16 @@ class RunTestsStage(BaseStage):
         )
 
         trial_dir = context.get_trial_dir()
-        run_dir, run_index = _create_next_run_dir(trial_dir)
-
-        if run_index > max_retries:
+        failures = _count_consecutive_failures(trial_dir)
+        if failures >= max_retries:
+            trial.status = "failed"
+            context.state.update_trial(trial)
             return StageResult(
                 status="max_retries_exceeded",
-                message=f"Tests failed {run_index - 1} times — giving up",
-                payload={"trial_id": trial.trial_id, "run_index": run_index},
+                message=f"Tests failed {failures} consecutive times — giving up",
+                payload={"trial_id": trial.trial_id, "failure_count": failures},
             )
+        run_dir, run_index = _create_next_run_dir(trial_dir)
 
         test_targets = _find_test_dirs(context.recipe_dir, allowed_dirs)
         if not test_targets:
