@@ -81,7 +81,11 @@ elif [[ ${unames} =~ MINGW || ${unames} =~ CYGWIN || ${unames} =~ MSYS ]]; then
     # Windows
     url=https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
     download_with_retry "${url}" "ffmpeg-release-essentials_build.zip" --no-check-certificate
-    unzip -o ffmpeg-release-essentials_build.zip
+    if command -v unzip > /dev/null 2>&1; then
+        unzip -o ffmpeg-release-essentials_build.zip
+    else
+        python3 -m zipfile -e ffmpeg-release-essentials_build.zip .
+    fi
     ffmpegdir="$(ls -d ffmpeg-*-essentials_build)"
     ln -sf "${ffmpegdir}"/bin "${dirname}"
 else
