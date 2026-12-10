@@ -126,7 +126,8 @@ readme = {file = ["README.md"], content-type = "text/markdown"}
 include = ["espnet*", "egs3*", "splet*"]
 
 [tool.setuptools.package-data]
-egs3 = ["egs3/TEMPLATE/**/*.yaml"]
+# Paths in this table are relative to the ``egs3`` package directory.
+egs3 = ["TEMPLATE/**/*.yaml", "bagpiper/**/*.yaml"]
 "espnet3.bin.atlas.resources" = [
   "prompts/*.md",
   "schemas/*.json",
@@ -300,6 +301,7 @@ speechlm = [
   "joblib",
   "polars",
   "duckdb",
+  "zstandard",
   # Keep Linux training dependencies off Windows/macOS installs.
   # SpeechLM uses ParallelDims(etp=...), which TorchTitan 0.3 removed.
   "torchtitan==0.2.2; sys_platform == 'linux'",
