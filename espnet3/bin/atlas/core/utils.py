@@ -14,7 +14,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig, ListConfig, OmegaConf
 
 
 def get_utc_now() -> str:
@@ -33,7 +33,7 @@ def get_utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def to_plain_data(value: Any) -> Any:
+def to_plain_data(value: Any, resolve: bool = True) -> Any:
     """Recursively convert dataclasses/OmegaConf configs/paths to plain data.
 
     Used before JSON/YAML serialization so state records, trial objects, and
@@ -43,6 +43,7 @@ def to_plain_data(value: Any) -> Any:
         value: Any value, possibly nested (dataclass instance, OmegaConf
             ``DictConfig``, ``Path``, ``dict``, ``list``/``tuple``, or a
             plain JSON-safe scalar).
+        resolve: Whether to resolve OmegaConf interpolations.
 
     Returns:
         Any: An equivalent structure built only from JSON-safe types.
@@ -53,15 +54,15 @@ def to_plain_data(value: Any) -> Any:
         {'p': 'a/b'}
     """
     if is_dataclass(value):
-        return {k: to_plain_data(v) for k, v in asdict(value).items()}
-    if isinstance(value, DictConfig):
-        return OmegaConf.to_container(value, resolve=True)
+        return {k: to_plain_data(v, resolve=resolve) for k, v in asdict(value).items()}
+    if isinstance(value, (DictConfig, ListConfig)):
+        return OmegaConf.to_container(value, resolve=resolve)
     if isinstance(value, Path):
         return str(value)
     if isinstance(value, dict):
-        return {str(k): to_plain_data(v) for k, v in value.items()}
+        return {str(k): to_plain_data(v, resolve=resolve) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [to_plain_data(v) for v in value]
+        return [to_plain_data(v, resolve=resolve) for v in value]
     return value
 
 
@@ -115,7 +116,7 @@ def save_yaml(path: Path, data: Any, resolve: bool = True) -> None:
     Example:
         >>> save_yaml(Path("study/atlas.yaml"), {"atlas": {"study_name": "x"}})
     """
-    plain = to_plain_data(data)
+    plain = to_plain_data(data, resolve=resolve)
     cfg = OmegaConf.create(plain)
     yaml_text = OmegaConf.to_yaml(cfg, resolve=resolve)
     write_text_atomically(path, yaml_text)
@@ -209,13 +210,13 @@ def split_patch_by_search_space(patch: dict, search_space) -> tuple[dict, list[s
         >>> split_patch_by_search_space({"optimizer.lr": 1, "trainer.x": 2}, space)
         ({'optimizer.lr': 1}, ['trainer.x'])
     """
-    allowed = [
-        normalize_patch_key(p)
-        for p in (getattr(search_space, "allowed_keys", []) or [])
-    ]
-    denied = [
-        normalize_patch_key(p) for p in (getattr(search_space, "denied_keys", []) or [])
-    ]
+    def rules(name):
+        if isinstance(search_space, dict):
+            return search_space.get(name, []) or []
+        return getattr(search_space, name, []) or []
+
+    allowed = [normalize_patch_key(p) for p in rules("allowed_keys")]
+    denied = [normalize_patch_key(p) for p in rules("denied_keys")]
     kept: dict = {}
     removed: list[str] = []
     for raw_key, value in patch.items():
