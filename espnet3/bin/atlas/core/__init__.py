@@ -23,3 +23,7 @@ class InvalidAgentResponseError(AtlasError):
         Traceback (most recent call last):
         espnet3.bin.atlas.core.InvalidAgentResponseError: agent response is not ...
     """
+
+
+class SubmissionCancelledError(AtlasError):
+    """A queued submission was stopped before the agent was invoked."""

@@ -490,3 +490,44 @@ def test_local_successor_is_not_executed_if_another_controller_claimed_it(
     runtime._schedule_next("first", StageResult(status="success"), None, True)
     assert calls == []
     assert runtime.state.get_pending_node_runs("s1")[0]["node_name"] == "second"
+
+
+def test_cancelled_pre_dispatch_submission_releases_reservation(tmp_path, monkeypatch):
+    """A known cancellation never leaves a submitting reservation active."""
+    from espnet3.bin.atlas.core import SubmissionCancelledError
+
+    graph = ResearchGraph(name="g", version=1, start="n", nodes={})
+    runtime = _make_runtime(tmp_path, graph)
+
+    def cancel(*args, **kwargs):
+        raise SubmissionCancelledError("stopped")
+
+    monkeypatch.setattr(runtime, "_run_submission_action", cancel)
+    with pytest.raises(SubmissionCancelledError):
+        runtime.submit_job(
+            job_id="job",
+            job_type="trial",
+            name="n",
+            command=["true"],
+            workdir=tmp_path,
+            stdout=tmp_path / "out",
+            stderr=tmp_path / "err",
+            resources=Resources(),
+            node_run_id="run",
+        )
+    job = runtime.state.find_job_by_node_run("run")
+    assert job.status == "cancelled"
+    assert job.external_id is None
+    assert runtime.state.list_active_jobs("s1") == []
+
+
+def test_pre_dispatch_cancellation_keeps_node_pending_for_resume(tmp_path):
+    """A job that was never launched must not fail its node during reconciliation."""
+    graph = ResearchGraph(name="g", version=1, start="n", nodes={})
+    runtime = _make_runtime(tmp_path, graph)
+    runtime.state.create_node_run("run", "s1", "n")
+    job = _job("job", "cancelled", trial_id=None, node_run_id="run")
+    job.external_id = None
+    runtime.state.create_job(job)
+    runtime._reconcile_unreconciled_terminal_jobs()
+    assert runtime.state.get_node_run("run")["status"] == "pending"
