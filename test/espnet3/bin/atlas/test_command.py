@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 
 import pytest
@@ -14,10 +15,6 @@ from espnet3.bin.atlas.core.models import JobRecord, Resources, Trial
 from espnet3.bin.atlas.core.state import StateStore
 
 STUDY = "study"
-
-
-class _DummyStage:
-    """Minimal importable stage target used by graph-loading tests."""
 
 
 def _write_config(study_dir, extra=None):
@@ -385,7 +382,7 @@ def _init_args(tmp_path, application, objective=None):
     graph = recipe / "graph.yaml"
     graph.write_text(
         "name: g\nversion: 1\nstart: a\nnodes:\n  a:\n"
-        f"    target: {__name__}._DummyStage\n"
+        "    target: espnet3.bin.atlas.stages.check_budget.CheckBudgetStage\n"
         "    execution: local\n    terminal: true\n",
         encoding="utf-8",
     )
@@ -430,15 +427,19 @@ def test_handle_init_copies_objective_and_is_idempotent(tmp_path, monkeypatch):
     assert len(StateStore(study).list_node_runs("s1")) == 1
 
 
-def test_handle_init_writes_template_program_when_missing(tmp_path, monkeypatch):
-    """Fall back to a template objective when objective_file is absent."""
-    recipe, args = _init_args(tmp_path, "graph.yaml")
+def test_handle_init_uses_packaged_graph_and_template_program(tmp_path, monkeypatch):
+    """Fall back to a packaged graph and a template objective."""
+    recipe, args = _init_args(tmp_path, "hyperparameter_search")
+    (recipe / "graph.yaml").unlink()
     monkeypatch.setattr(command, "_build_agent", lambda *_: object())
 
     command.handle_init(args)
 
     study = recipe / "exp" / "atlas" / "s1"
     assert "Atlas Objective" in (study / "program.md").read_text()
+    assert json.dumps(
+        OmegaConf.to_container(OmegaConf.load(study / "graph.yaml"))
+    ).count("propose_trial")
 
 
 def test_add_arguments_registers_atlas_subcommands():

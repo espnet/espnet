@@ -133,14 +133,10 @@ def handle_init(args) -> int:
         with resources.as_file(packaged_graph) as path:
             graph_src = Path(path)
     else:
-        names = (
-            sorted(
-                path.name[: -len(".yaml")]
-                for path in graphs_dir.iterdir()
-                if path.name.endswith(".yaml")
-            )
-            if graphs_dir.is_dir()
-            else []
+        names = sorted(
+            path.name[: -len(".yaml")]
+            for path in graphs_dir.iterdir()
+            if path.name.endswith(".yaml")
         )
         raise ValueError(
             f"atlas.application must name a packaged graph ({', '.join(names)}) "
