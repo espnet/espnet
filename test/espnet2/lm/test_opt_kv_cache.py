@@ -1,5 +1,7 @@
 """Offline tests: tiny random OPT, no pretrained model downloads."""
 
+import importlib.util
+
 import pytest
 import torch
 
@@ -7,11 +9,14 @@ from espnet2.bin.lm_inference import CachedOPTBatchBeamSearch, get_parser
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.lm.huggingface_pretrained_opt_lm import HuggingfaceOPTModel
 
-transformers = pytest.importorskip("transformers")
-
 
 @pytest.fixture
 def model(monkeypatch):
+    if importlib.util.find_spec("transformers") is None:
+        pytest.skip("transformers is not installed")
+    # An installed but broken/incompatible dependency must fail, not skip.
+    import transformers
+
     config = transformers.OPTConfig(
         vocab_size=32,
         hidden_size=16,
@@ -121,3 +126,21 @@ def test_beam_search_matches_uncached(model):
         torch.testing.assert_close(old.yseq, new.yseq)
         assert float(old.score) == pytest.approx(float(new.score), abs=1e-4)
         assert new.states["lm"] is None
+
+
+@torch.no_grad()
+def test_cached_child_does_not_mutate_parent(model):
+    model.use_kv_cache = True
+    y = torch.tensor([31, 4, 5])
+    _, parent = model.score(y, None, None)
+    snapshot = tuple(tuple(t.clone() for t in layer) for layer in parent)
+    for token in [6, 7]:
+        child = torch.cat([y, torch.tensor([token])])
+        actual, _ = model.score(child, parent, None)
+        expected = model.lm_head(
+            model.decoder(child[None], use_cache=False).last_hidden_state[:, -1]
+        ).log_softmax(-1)[0]
+        torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
+    for old, saved in zip(parent, snapshot):
+        for tensor, original in zip(old, saved):
+            torch.testing.assert_close(tensor, original, atol=0, rtol=0)

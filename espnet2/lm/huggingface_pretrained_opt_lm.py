@@ -181,6 +181,15 @@ class HuggingfaceOPTModel(AbsLM):
             if past[0][0].shape[-2] != ys.shape[1] - 1:
                 raise ValueError("OPT cache does not match the supplied prefix")
             tokens = ys[:, -1:]
+            if self._kv_cache_is_dynamic:
+                from transformers.cache_utils import DynamicCache
+
+                # Rebuild a fresh cache: HF mutates it during decoding. Never
+                # mutate the parent states shared by multiple candidate beams.
+                dynamic_cache = DynamicCache()
+                for layer_idx, (key, value) in enumerate(past):
+                    dynamic_cache.update(key, value, layer_idx)
+                past = dynamic_cache
         output = self.decoder(
             tokens,
             past_key_values=past,
@@ -189,12 +198,15 @@ class HuggingfaceOPTModel(AbsLM):
             return_dict=True,
         )
         cache = output.past_key_values
-        if hasattr(cache, "to_legacy_cache"):
-            cache = cache.to_legacy_cache()
-        if not isinstance(cache, (tuple, list)):
-            raise TypeError(
-                "Unsupported OPT cache format; tested with transformers 4.49"
-            )
+        self._kv_cache_is_dynamic = not isinstance(cache, (tuple, list))
+        if self._kv_cache_is_dynamic:
+            from transformers.cache_utils import DynamicCache
+
+            if not isinstance(cache, DynamicCache):
+                raise TypeError(f"Unsupported OPT cache format: {type(cache).__name__}")
+            # New DynamicCache iteration may also yield sliding-window metadata.
+            # OPT uses full attention; only keys and values belong to beam state.
+            cache = tuple((layer[0], layer[1]) for layer in cache)
         logp = self.lm_head(output.last_hidden_state[:, -1]).log_softmax(-1)
         states = [
             tuple(tuple(t[b : b + 1] for t in layer) for layer in cache)

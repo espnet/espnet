@@ -188,8 +188,8 @@ Per-beam caches follow parent selection (including duplicated parents);
 finished hypotheses discard their LM caches so long generations do not
 accumulate ended-prefix tensors. Active caches still require extra GPU memory.
 
-Tested with transformers 4.49.0. Cache APIs differ between transformers
-versions; validate your installed version before a full run. Compare token
+Tested with transformers 4.49.0 and 5.27.0, supporting legacy tuple caches
+and newer DynamicCache objects. Cache APIs differ between transformers versions; validate your installed version before a full run. Compare token
 IDs first, then audio/metrics with the same vocoder. Floating-point differences
 can change near-tied beam decisions; bitwise equality is not guaranteed on all
 hardware/dtypes. KV cache does not cure repetition or replace fallback decoding.
