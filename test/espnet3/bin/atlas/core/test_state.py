@@ -108,8 +108,29 @@ def test_csv_state_tracks_active_jobs_and_node_runs(tmp_path):
     assert store.list_active_jobs("study") == []
 
 
+def _submitted_job(job_id, node_run_id, resources_json):
+    """Build a minimal submitted-job fixture for a node run."""
+    return JobRecord(
+        job_id=job_id,
+        study_id="study",
+        trial_id="trial-a",
+        node_run_id=node_run_id,
+        backend="local",
+        external_id="1",
+        status="completed",
+        command_json='["python", "train"]',
+        resources_json=resources_json,
+        workdir=None,
+        stdout_path=None,
+        stderr_path=None,
+        job_type="trial",
+        created_at="2026-01-01T00:00:00+00:00",
+        updated_at="2026-01-01T00:00:00+00:00",
+    )
+
+
 def test_gpu_hours_include_completed_and_inflight_runs(tmp_path):
-    """Count elapsed GPU time for finished and currently running trials."""
+    """Count elapsed GPU time for finished and currently running submitted jobs."""
     store = StateStore(tmp_path)
     store.create_or_load_study("study", tmp_path)
     start = datetime.now(timezone.utc) - timedelta(hours=2)
@@ -120,12 +141,52 @@ def test_gpu_hours_include_completed_and_inflight_runs(tmp_path):
         started_at=(start - timedelta(hours=1)).isoformat(),
         finished_at=start.isoformat(),
     )
+    store.create_job(_submitted_job("job-a", "run-a", json.dumps({"gpus": 1})))
     store.create_node_run("run-b", "study", "run_trial", "trial-b")
     store.begin_node_run("run-b")
     # Backdate the in-flight run so the expected total is stable.
     store._update_node_run("run-b", started_at=start.isoformat())
+    store.create_job(_submitted_job("job-b", "run-b", json.dumps({"gpus": 1})))
 
     assert 2.99 <= store.compute_trial_gpu_hours("study") <= 3.01
+
+
+def test_gpu_hours_do_not_charge_local_runs_without_a_job_record(tmp_path):
+    """A trial-scoped local stage with no submitted job charges 0 GPU-hours.
+
+    Before this fix, a node run with no job record (the normal case for
+    `execution: local`, which never submits anything) fell back to charging
+    1 GPU-hour per elapsed hour, which could exhaust a study's GPU budget
+    using nothing but CPU-only local stages.
+    """
+    store = StateStore(tmp_path)
+    store.create_or_load_study("study", tmp_path)
+    start = datetime.now(timezone.utc) - timedelta(hours=2)
+    store.create_node_run("run-local", "study", "run_trial", "trial-a")
+    store.begin_node_run("run-local")
+    store._update_node_run("run-local", started_at=start.isoformat())
+
+    assert store.compute_trial_gpu_hours("study") == 0.0
+
+
+def test_gpu_hours_fall_back_to_one_gpu_for_a_submitted_job_missing_resources(
+    tmp_path,
+):
+    """A submitted job with missing/invalid resource metadata still charges 1 GPU.
+
+    This preserves the conservative prior default for the case the fallback
+    was actually meant to cover: a real job record exists, but its resources
+    could not be determined.
+    """
+    store = StateStore(tmp_path)
+    store.create_or_load_study("study", tmp_path)
+    start = datetime.now(timezone.utc) - timedelta(hours=1)
+    store.create_node_run("run-a", "study", "run_trial", "trial-a")
+    store.begin_node_run("run-a")
+    store._update_node_run("run-a", started_at=start.isoformat())
+    store.create_job(_submitted_job("job-a", "run-a", resources_json=None))
+
+    assert 0.99 <= store.compute_trial_gpu_hours("study") <= 1.01
 
 
 def test_events_csv_preserves_json_payload(tmp_path):

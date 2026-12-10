@@ -778,9 +778,15 @@ class StateStore:
                 end = end.replace(tzinfo=timezone.utc)
             elapsed_hours = max(0.0, (end - start).total_seconds() / 3600)
 
-            gpu_count = 1
+            # No job row means this run was never submitted as a job -- a
+            # trial-scoped `execution: local` stage, which never requested a
+            # GPU. Only a submitted job with missing/invalid resource
+            # metadata falls back to charging 1 GPU, preserving the prior
+            # conservative default for that case.
+            gpu_count = 0
             job_row = jobs_by_run.get(str(row["run_id"]))
             if job_row is not None:
+                gpu_count = 1
                 try:
                     res = json.loads(job_row.get("resources_json") or "{}")
                 except json.JSONDecodeError:
