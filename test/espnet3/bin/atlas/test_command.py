@@ -301,6 +301,35 @@ def test_controller_worker_hands_off_to_a_successor(tmp_path, no_sleep, monkeypa
     assert runtime.ticks == 1 and handoffs == ["me"] and no_sleep == []
 
 
+def test_controller_worker_hands_off_after_capped_sleep_without_extra_tick(
+    tmp_path, monkeypatch
+):
+    """Hand off immediately after waking from a capped sleep past handoff_after."""
+    _write_config(tmp_path)
+    runtime = _FakeRuntime(tmp_path)
+    handoffs = []
+    monkeypatch.setattr(
+        command,
+        "_ensure_tick_job",
+        lambda rt, res, exclude_job_id=None: handoffs.append(exclude_job_id),
+    )
+    now = [0.0]
+    sleeps = []
+
+    async def advancing_sleep(seconds):
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(command.asyncio, "sleep", advancing_sleep)
+    monkeypatch.setattr(command.time, "monotonic", lambda: now[0])
+
+    asyncio.run(command._run_controller_worker(runtime, "me", Resources(), 2.0, 0.0))
+
+    assert runtime.ticks == 1
+    assert sleeps == [2.0]
+    assert handoffs == ["me"]
+
+
 def _patch_runtime(monkeypatch, runtime):
     monkeypatch.setattr(command, "_load_runtime", lambda *_: runtime)
 

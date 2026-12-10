@@ -416,6 +416,9 @@ async def _run_controller_worker(
                 return
             sleep_sec = min(sleep_sec, remaining)
         await asyncio.sleep(sleep_sec)
+        if handoff_after and time.monotonic() - started >= handoff_after:
+            _ensure_tick_job(runtime, controller_resources, exclude_job_id=job_id)
+            return
 
 
 def handle_status(args) -> int:

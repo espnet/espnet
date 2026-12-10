@@ -1651,25 +1651,28 @@ class AtlasGraphRuntime:
         node_runs = self.state.list_node_runs(self.study_id)
         if any(nr["status"] in {"pending", "running"} for nr in node_runs):
             return
-        failed_runs = [nr for nr in node_runs if nr["status"] == "failed"]
-        if not failed_runs:
+        invalid_runs = []
+        for nr in node_runs:
+            if nr["status"] != "failed":
+                continue
+            try:
+                payload = json.loads(nr.get("result_payload_json") or "{}").get(
+                    "payload", {}
+                )
+            except json.JSONDecodeError:
+                payload = {}
+            if isinstance(payload, dict) and payload.get("invalid_agent_response"):
+                invalid_runs.append(nr)
+        if not invalid_runs:
             return
         latest = max(
-            failed_runs,
+            invalid_runs,
             key=lambda nr: (
                 nr.get("finished_at") or "",
                 nr.get("started_at") or "",
                 nr["run_id"],
             ),
         )
-        try:
-            payload = json.loads(latest.get("result_payload_json") or "{}").get(
-                "payload", {}
-            )
-        except json.JSONDecodeError:
-            payload = {}
-        if not isinstance(payload, dict) or not payload.get("invalid_agent_response"):
-            return
         retry_run_id = f"run_{uuid.uuid4().hex}"
         self.state.create_node_run(
             run_id=retry_run_id,
