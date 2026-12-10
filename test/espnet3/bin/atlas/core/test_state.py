@@ -238,3 +238,16 @@ def test_resources_from_config_converts_nested_omegaconf_to_plain_containers():
     assert json.loads(json.dumps(asdict(res)))["extra"]["env"] == {
         "CUDA_VISIBLE_DEVICES": "0,1"
     }
+
+
+def test_claim_pending_node_run_is_atomic(tmp_path):
+    """Only one controller can claim a pending node run."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    state = StateStore(tmp_path)
+    state.create_node_run("run", "study", "node", None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(state.claim_pending_node_run, ["run", "run"]))
+    assert sorted(outcomes) == [False, True]
+    assert state.get_node_run("run")["status"] == "running"
+    assert state.claim_pending_node_run("unknown") is False

@@ -1107,6 +1107,8 @@ class AtlasGraphRuntime:
             node_cfg = self.graph.nodes[node_run["node_name"]]
             if node_cfg.execution != "local":
                 continue
+            if not self.state.claim_pending_node_run(node_run["run_id"]):
+                continue
             self.run_node(
                 node_name=node_run["node_name"],
                 run_id=node_run["run_id"],
