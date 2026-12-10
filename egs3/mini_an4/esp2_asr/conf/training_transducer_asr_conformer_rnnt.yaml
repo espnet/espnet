@@ -46,7 +46,6 @@ dataset:
 create_dataset:
   recipe_dir: ${recipe_dir}
   data_path: ${data_dir}
-  data_path: ${data_dir}
 
 ##########################################################
 #                   TOKENIZER SETTING                    #
