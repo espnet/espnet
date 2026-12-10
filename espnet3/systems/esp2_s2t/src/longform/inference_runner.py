@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from espnet2.text.utils import join_segment_texts
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_runner import InferenceRunner
 
@@ -76,7 +77,8 @@ class S2TLongFormInferenceRunner(InferenceRunner):
             start, end, text = utterance
             segments.append({"text": text, "start": start, "end": end})
         return {
-            "hyp": " ".join(segment["text"] for segment in segments),
+            # No space is put between segments in CJK, Thai and similar scripts.
+            "hyp": join_segment_texts([segment["text"] for segment in segments]),
             "segments": segments,
         }
 

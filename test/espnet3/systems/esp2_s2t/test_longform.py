@@ -59,6 +59,16 @@ def test_utterances_become_hyp_and_segments():
     ]
 
 
+def test_segments_in_a_script_without_spaces_are_joined_without_one():
+    out = _runner_output([(0.0, 1.5, "今日は"), (1.5, 3.0, "晴れです")])
+    assert out["hyp"] == "今日は晴れです"
+
+
+def test_a_join_next_to_a_script_without_spaces_gets_no_space():
+    out = _runner_output([(0.0, 1.0, "hello"), (1.0, 2.0, "世界"), (2.0, 3.0, "ok")])
+    assert out["hyp"] == "hello世界ok"
+
+
 def test_a_recording_with_nothing_in_it_is_an_empty_hypothesis():
     """Scored against the reference rather than dropped, which would flatter."""
     assert _runner_output([]) == {"hyp": "", "segments": []}
