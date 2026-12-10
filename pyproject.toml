@@ -189,6 +189,14 @@ asr = [
   "jiwer",
 ]
 
+# Phone recognition (espnet3/systems/pr, egs3/*/pr). panphon supplies the IPA
+# segmenter and the articulatory feature table that PER and PFER score with.
+# PER uses jiwer 4 or later to score empty references without a placeholder.
+pr = [
+  "panphon==0.22.2",
+  "jiwer>=4.0",
+]
+
 tts = [
   "pyworld>=0.3.4",
   "pypinyin<=0.44.0",
@@ -383,6 +391,7 @@ all = [
   "espnet[train]",
   "espnet[asr]",
   "espnet[asr2]",
+  "espnet[pr]",
   "espnet[tts]",
   "espnet[enh]",
   "espnet[rst]",

@@ -1,0 +1,18 @@
+# Scores a pretrained model, so `exp_tag` is set here rather than inherited
+# from a training config.
+exp_tag: phoneticxeus
+data_dir: ${oc.env:TIMIT_OUTPUT,${recipe_dir}/data}
+
+dataset:
+  test:
+    - name: test
+      data_src_args: {}
+
+# _target_, input_key, batch_size and the contract are inherited from
+# egs3/TEMPLATE/pr/conf/inference.yaml; only the real checkpoint identity is
+# recipe-specific.
+model:
+  model_id: changelinglab/PhoneticXeus
+  # Pinned so a later update to the Hub repo cannot silently change the
+  # vocabulary or weights the published PER/PFER were measured against.
+  revision: ed64f14aeb0e903a80a825cf67a079aa8f93d3ac
