@@ -46,6 +46,76 @@ def _fake_claude(tmp_path, reply):
     return script
 
 
+def _fake_claude_with_descendant(tmp_path, pid_path):
+    """A fake CLI that spawns a long-lived descendant and then stalls.
+
+    The descendant writes its own pid to ``pid_path`` and sleeps far past
+    the test's timeout; the parent itself also sleeps past the timeout, so
+    the CLI call times out while the descendant is still alive. Both
+    processes inherit the new session/process group started for the CLI
+    process, so killing that whole group (not just the direct child)
+    should also reap the descendant.
+    """
+    script = tmp_path / "fake_claude_stall.py"
+    script.write_text(
+        "#!" + sys.executable + "\n"
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([\n"
+        "    sys.executable, '-c',\n"
+        "    'import os, time, sys\\n'\n"
+        "    'open(sys.argv[1], \"w\").write(str(os.getpid()))\\n'\n"
+        "    'time.sleep(60)',\n"
+        "    " + repr(str(pid_path)) + ",\n"
+        "])\n"
+        "sys.stdin.read()\n"
+        "time.sleep(60)\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return script
+
+
+def test_timeout_kills_the_whole_process_group_not_just_the_cli(tmp_path):
+    """A timed-out call must not leave descendant tool processes running."""
+    import os
+    import time
+
+    pid_path = tmp_path / "child.pid"
+    script = _fake_claude_with_descendant(tmp_path, pid_path)
+    agent = CliAgent(
+        {
+            "provider": "claude",
+            "claude": {"executable": str(script)},
+            "timeout_sec": 0.5,
+        },
+        recipe_dir=tmp_path,
+    )
+
+    response = agent.run(_request(), artifact_dir=tmp_path / "artifacts")
+
+    assert response.status == "failure"
+    assert "timed out" in response.message
+
+    deadline = time.monotonic() + 5
+    child_pid = None
+    while time.monotonic() < deadline:
+        if pid_path.exists():
+            child_pid = int(pid_path.read_text())
+            break
+        time.sleep(0.05)
+    assert child_pid is not None, "descendant never started"
+
+    deadline = time.monotonic() + 5
+    alive = True
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            alive = False
+            break
+        time.sleep(0.05)
+    assert not alive, "descendant process survived the timeout"
+
+
 def test_validate_output_accepts_a_conforming_reply():
     CliAgent._validate_output(
         {"should_stop": False, "reason": "still improving", "key_metrics": []},

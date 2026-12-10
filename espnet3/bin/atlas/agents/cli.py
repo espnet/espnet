@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import signal
 import subprocess
 import uuid
 from pathlib import Path
@@ -174,45 +175,65 @@ class CliAgent:
             schema_path=schema_path,
         )
         command = invocation.argv
-        stdin = (
-            {"input": invocation.stdin}
-            if invocation.stdin is not None
-            else {"stdin": subprocess.DEVNULL}
-        )
+        has_input = invocation.stdin is not None
+        env = {
+            **os.environ,
+            **self.provider.build_env(self.recipe_dir),
+            **self.env,
+        }
+        # Run the CLI in its own session, so any tool process it starts
+        # shares its process group: on a timeout, the whole group is
+        # killed below rather than leaving descendants running and
+        # writing to the trial workspace while debug_trial retries it.
+        # start_new_session is POSIX-only; on platforms without it (or
+        # without os.killpg) only the direct CLI process is killed.
+        use_process_group = hasattr(os, "killpg") and hasattr(os, "getpgid")
         try:
-            proc = subprocess.run(
+            popen = subprocess.Popen(
                 command,
-                **stdin,
+                stdin=subprocess.PIPE if has_input else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                capture_output=True,
                 cwd=self.cwd,
-                env={
-                    **os.environ,
-                    **self.provider.build_env(self.recipe_dir),
-                    **self.env,
-                },
-                timeout=self.config.timeout_sec,
-                check=False,
+                env=env,
+                start_new_session=use_process_group,
             )
-        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-            if isinstance(exc, subprocess.TimeoutExpired):
-                for path, value in (
-                    (stdout_path, exc.stdout),
-                    (stderr_path, exc.stderr),
-                    (events_path, exc.stdout),
-                ):
-                    if isinstance(value, bytes):
-                        value = value.decode("utf-8", errors="replace")
-                    _write_artifact(path, value or "")
-            message = (
-                f"Agent executable was not found: {command[0]}"
-                if isinstance(exc, FileNotFoundError)
-                else f"Agent CLI timed out after {self.config.timeout_sec} seconds."
-            )
+        except FileNotFoundError:
+            message = f"Agent executable was not found: {command[0]}"
             return AgentResponse(
                 status="failure", message=message, content="", artifacts=artifacts
             )
-
+        try:
+            stdout, stderr = popen.communicate(
+                input=invocation.stdin if has_input else None,
+                timeout=self.config.timeout_sec,
+            )
+            proc = subprocess.CompletedProcess(
+                command, popen.returncode, stdout, stderr
+            )
+        except subprocess.TimeoutExpired:
+            if use_process_group:
+                try:
+                    os.killpg(os.getpgid(popen.pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                popen.kill()
+            try:
+                exc_stdout, exc_stderr = popen.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                exc_stdout, exc_stderr = "", ""
+            for path, value in (
+                (stdout_path, exc_stdout),
+                (stderr_path, exc_stderr),
+                (events_path, exc_stdout),
+            ):
+                _write_artifact(path, value or "")
+            message = f"Agent CLI timed out after {self.config.timeout_sec} seconds."
+            return AgentResponse(
+                status="failure", message=message, content="", artifacts=artifacts
+            )
         _write_artifact(stdout_path, proc.stdout)
         _write_artifact(stderr_path, proc.stderr)
         _write_artifact(events_path, proc.stdout)
