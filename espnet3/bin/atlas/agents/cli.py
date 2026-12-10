@@ -134,7 +134,7 @@ class CliAgent:
         """
         if artifact_dir is None:
             raise ValueError("artifact_dir is required for CliAgent")
-        artifact_dir = Path(artifact_dir)
+        artifact_dir = Path(artifact_dir).resolve()
         artifact_dir.mkdir(parents=True, exist_ok=True)
         invocation_dir = artifact_dir / "agent_calls" / f"call_{uuid.uuid4().hex}"
         invocation_dir.mkdir(parents=True)
@@ -219,6 +219,7 @@ class CliAgent:
         self.provider.record_usage(artifact_dir, request, command, proc.stdout)
         parsed = self.provider.parse(proc.stdout, output_path)
         content, thread_id = parsed.content, parsed.thread_id
+        _write_artifact(output_path, content)
         if proc.returncode != 0:
             return AgentResponse(
                 status="failure",
@@ -231,7 +232,6 @@ class CliAgent:
                 artifacts=artifacts,
             )
 
-        _write_artifact(output_path, content)
         if parsed.error:
             return AgentResponse(
                 status="failure",

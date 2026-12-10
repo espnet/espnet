@@ -775,7 +775,7 @@ class StateStore:
         ]
         if not rows:
             return None
-        row = max(rows, key=lambda r: r["created_at"])
+        row = max(enumerate(rows), key=lambda item: (item[1]["created_at"], item[0]))[1]
         return JobRecord(**{k: v for k, v in row.items() if k != "id"})
 
     def list_events(self, study_id: str) -> list[dict]:
