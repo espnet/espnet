@@ -6,6 +6,8 @@ import csv
 import io
 from pathlib import Path
 
+from filelock import FileLock
+
 from espnet3.bin.atlas.core.utils import flatten_dict, write_text_atomically
 
 
@@ -29,6 +31,13 @@ def sync_trials_csv(state, study_dir: Path, study_id: str) -> None:
     Example:
         >>> sync_trials_csv(state, Path("exp/atlas/my_study"), "my_study")
     """
+    study_dir.mkdir(parents=True, exist_ok=True)
+    with FileLock(study_dir / ".trials-report.lock"):
+        _write_trials_csv(state, study_dir, study_id)
+
+
+def _write_trials_csv(state, study_dir: Path, study_id: str) -> None:
+    """Write one report while holding its publication lock."""
     trials = state.list_trials(study_id)
     all_patch_keys = sorted({k for trial in trials for k in trial.config_patch})
     all_metric_keys = sorted(
