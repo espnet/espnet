@@ -304,6 +304,19 @@ class ProposeTrialStage(BaseStage):
             if str(s) in _known_stages
         ]
 
+        code_stages = {"implement_code", "write_files"} & set(extra_stages)
+        if code_stages and "implement_code" not in allowed_actions:
+            trial.status = "cancelled"
+            context.state.update_trial(trial)
+            return StageResult(
+                status="failure",
+                message=(
+                    f"Application {application!r} does not permit code stages: "
+                    + ", ".join(sorted(code_stages))
+                ),
+                payload={"trial_id": trial_id},
+            )
+
         patch, removed = split_patch_by_search_space(
             patch, context.config.atlas.search_space
         )
@@ -324,6 +337,8 @@ class ProposeTrialStage(BaseStage):
         )
         hp_patch = {k: v for k, v in patch.items() if k not in _runtime_keys}
         for existing in trials:
+            if existing.status == "cancelled" and existing.resolved_config_path is None:
+                continue
             existing_hp = {
                 k: v for k, v in existing.config_patch.items() if k not in _runtime_keys
             }
@@ -437,7 +452,6 @@ class ProposeTrialStage(BaseStage):
         if response.status == "success" and getattr(response, "thread_id", None):
             trial.codex_thread_id = response.thread_id
         trial.extra_stages = extra_stages
-        context.state.update_trial(trial)
         save_yaml(
             trial_dir / "trial.yaml",
             {
@@ -453,6 +467,7 @@ class ProposeTrialStage(BaseStage):
             },
             resolve=False,
         )
+        context.state.update_trial(trial)
 
         next_node = None
         if "write_files" in extra_stages or "implement_code" in extra_stages:

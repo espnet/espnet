@@ -319,7 +319,7 @@ def test_propose_trial_prefers_write_files_over_implement_code(env):
     agent = _FakeAgent(
         _proposal({"optimizer.lr": 0.5}, extra_stages=["implement_code", "write_files"])
     )
-    context = env.make(agent=agent)
+    context = env.make(agent=agent, atlas={"application": "architecture_search"})
 
     result = ProposeTrialStage().run(context)
 
@@ -427,3 +427,38 @@ def test_propose_trial_fails_and_cancels_the_trial_when_the_agent_fails(tmp_path
     assert result.status == "failure"
     assert "agent down" in result.message
     assert state.get_trial("trial_000001").status == "cancelled"
+
+
+def test_hyperparameter_search_rejects_agent_code_edits(env):
+    """Config-only studies must not dispatch agent-requested code changes."""
+    agent = _FakeAgent(
+        _proposal({"optimizer.lr": 0.5}, extra_stages=["implement_code"])
+    )
+    context = env.make(agent=agent, atlas={"application": "hyperparameter_search"})
+    result = ProposeTrialStage().run(context)
+    assert result.status == "failure"
+    assert "does not permit code stages" in result.message
+    assert env.state.get_trial("trial_000001").status == "cancelled"
+
+
+def test_cancelled_reservation_does_not_make_empty_proposal_duplicate(env):
+    """A failed agent call without a config is not an existing experiment."""
+    first = env.make(agent=_FakeAgent(_failure()))
+    assert ProposeTrialStage().run(first).status == "failure"
+    second = env.make(agent=_FakeAgent(_proposal({})))
+    assert ProposeTrialStage().run(second).status == "success"
+
+
+def test_failed_metadata_write_does_not_publish_proposed_trial(env, monkeypatch):
+    """A partial trial remains provisional if its metadata cannot be written."""
+    save = propose_trial.save_yaml
+
+    def fail_metadata(path, *args, **kwargs):
+        if path.name == "trial.yaml":
+            raise OSError("metadata write failed")
+        return save(path, *args, **kwargs)
+
+    monkeypatch.setattr(propose_trial, "save_yaml", fail_metadata)
+    with pytest.raises(OSError, match="metadata write failed"):
+        _propose(env)
+    assert env.state.get_trial("trial_000001").status == "proposing"
