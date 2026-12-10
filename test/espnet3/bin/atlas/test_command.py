@@ -484,3 +484,44 @@ def test_add_arguments_registers_atlas_subcommands():
     assert stop.func is command.handle_stop
     status = parser.parse_args(["atlas", "status", "--study-dir", "s"])
     assert status.func is command.handle_status
+
+
+def test_atlas_cli_reports_user_errors_without_traceback(monkeypatch, capsys):
+    """User-correctable Atlas errors are reported by the main CLI."""
+    from espnet3.bin.atlas.core import AtlasError
+    from espnet3.bin.main import main
+
+    def fail(_args):
+        raise AtlasError("invalid atlas setting")
+
+    monkeypatch.setattr(command, "handle_status", fail)
+    assert main(["atlas", "status", "--study-dir", "study"]) == 1
+    error = capsys.readouterr().err
+    assert "invalid atlas setting" in error
+    assert "Traceback" not in error
+
+
+def test_init_rejects_incompatible_graph_without_overwriting(tmp_path):
+    """An existing pending run retains its graph when a refresh removes its node."""
+    from espnet3.bin.atlas.core import AtlasError
+
+    recipe, args = _init_args(tmp_path, "graph.yaml")
+    assert command.handle_init(args) == 0
+    study = recipe / "exp" / "atlas" / "s1"
+    existing = (study / "graph.yaml").read_text()
+    source = recipe / "graph.yaml"
+    source.write_text(existing.replace("start: a", "start: b").replace("  a:", "  b:"))
+    with pytest.raises(AtlasError, match="missing pending nodes: a"):
+        command.handle_init(args)
+    assert (study / "graph.yaml").read_text() == existing
+
+
+def test_concurrent_init_creates_one_bootstrap_run(tmp_path):
+    """Concurrent initializations cannot enqueue the bootstrap node twice."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    recipe, args = _init_args(tmp_path, "graph.yaml")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(command.handle_init, [args, args])) == [0, 0]
+    study = recipe / "exp" / "atlas" / "s1"
+    assert len(StateStore(study).list_node_runs("s1")) == 1

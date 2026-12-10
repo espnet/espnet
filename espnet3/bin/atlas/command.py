@@ -17,11 +17,12 @@ from filelock import FileLock
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.agents.cli import CliAgent
+from espnet3.bin.atlas.core import AtlasError
 from espnet3.bin.atlas.core.config import load_atlas_config
 from espnet3.bin.atlas.core.graph import Resources, load_graph
 from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
 from espnet3.bin.atlas.core.state import StateStore
-from espnet3.bin.atlas.core.utils import save_yaml
+from espnet3.bin.atlas.core.utils import save_yaml, write_text_atomically
 
 
 def _configure_logging() -> None:
@@ -120,6 +121,13 @@ def handle_init(args) -> int:
 
     # 1. The study directory and the subdirectories every study has.
     study_dir = _resolve_study_dir(recipe_dir, config.atlas.study_dir)
+    study_dir.mkdir(parents=True, exist_ok=True)
+    with FileLock(study_dir / ".init.lock"):
+        return _initialize_study(recipe_dir, config_path, config, study_id, study_dir)
+
+
+def _initialize_study(recipe_dir, config_path, config, study_id, study_dir) -> int:
+    """Initialize one study while serializing concurrent init commands."""
     for name in ("knowledge", "trials", "node_runs"):
         (study_dir / name).mkdir(parents=True, exist_ok=True)
 
@@ -143,13 +151,19 @@ def handle_init(args) -> int:
             f"or a graph YAML file in the recipe, got {application!r}"
         )
 
-    # 3. Freeze the study's config and graph inside the study directory. Later
-    #    commands (run, status, the trial jobs) read these copies, not the recipe.
-    save_yaml(study_dir / "atlas.yaml", config)
-    shutil.copyfile(graph_src, study_dir / "graph.yaml")
-
-    # 4. Register the study in the state tables.
+    # Validate before replacing files read by an existing study.
+    graph = load_graph(graph_src, recipe_dir=recipe_dir)
     state = StateStore(study_dir)
+    pending = state.get_pending_node_runs(study_id)
+    missing = sorted({row["node_name"] for row in pending} - set(graph.nodes))
+    if missing:
+        raise AtlasError("Graph is missing pending nodes: " + ", ".join(missing))
+
+    # Freeze the study's config and graph for subsequent commands.
+    save_yaml(study_dir / "atlas.yaml", config)
+    write_text_atomically(
+        study_dir / "graph.yaml", graph_src.read_text(encoding="utf-8")
+    )
     state.create_or_load_study(study_id, study_dir)
 
     # 5. The objective (program.md), unless the study already has one: the file
