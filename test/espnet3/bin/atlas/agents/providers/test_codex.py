@@ -139,7 +139,7 @@ def test_build_command_without_sandbox_omits_sandbox_options():
         (1.5, "1.5"),
         ('a"b', '"a\\"b"'),
         ([1, "x"], '[1, "x"]'),
-        ({"k": [True]}, "{k = [true]}"),
+        ({"k": [True]}, '{"k" = [true]}'),
     ],
 )
 def test_format_toml_value_serializes_supported_types(value, text):
@@ -266,3 +266,22 @@ def test_codex_provider_records_token_usage(tmp_path):
     summary = json.loads((tmp_path / "agent_usage.json").read_text())
     assert summary["last_usage"] == {"input_tokens": 3}
     assert (tmp_path / "agent_usage_history.jsonl").is_file()
+
+
+def test_toml_override_preserves_literal_nested_keys():
+    """Dotted and spaced keys remain literal TOML keys."""
+    import tomllib
+
+    value = {"a.b": {"x y": True}}
+    assert tomllib.loads("value = " + _format_toml_value(value))["value"] == value
+
+
+def test_private_copy_failed_source_leaves_no_destination(tmp_path):
+    """A failed copy never publishes a partial credentials file."""
+    from espnet3.bin.atlas.agents.providers.codex import _copy_private_file
+
+    destination = tmp_path / "auth.json"
+    with pytest.raises(FileNotFoundError):
+        _copy_private_file(tmp_path / "missing", destination)
+    assert not destination.exists()
+    assert list(tmp_path.iterdir()) == []

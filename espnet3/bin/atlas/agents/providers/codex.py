@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,8 @@ def _format_toml_value(value: Any) -> str:
         return "[" + ", ".join(_format_toml_value(item) for item in value) + "]"
     if isinstance(value, dict):
         fields = ", ".join(
-            f"{key} = {_format_toml_value(item)}" for key, item in value.items()
+            f"{json.dumps(str(key), ensure_ascii=False)} = {_format_toml_value(item)}"
+            for key, item in value.items()
         )
         return "{" + fields + "}"
     raise TypeError(f"Unsupported Codex config value: {type(value).__name__}")
@@ -79,21 +81,16 @@ def _collect_usage_objects(value: Any) -> list[dict[str, Any]]:
 
 def _copy_private_file(source: Path, destination: Path) -> None:
     """Copy ``source`` to ``destination`` with owner-only (0600) permissions."""
+    fd, temp_name = tempfile.mkstemp(dir=destination.parent, prefix=".credentials_")
     try:
-        fd = os.open(
-            destination,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o600,
-        )
-    except FileExistsError:
-        return
-    try:
-        os.fchmod(fd, 0o600)
-        with source.open("rb") as src, os.fdopen(fd, "wb") as dst:
+        with os.fdopen(fd, "wb") as dst, source.open("rb") as src:
             shutil.copyfileobj(src, dst)
-    except BaseException:
-        destination.unlink(missing_ok=True)
-        raise
+        try:
+            os.link(temp_name, destination)
+        except FileExistsError:
+            pass
+    finally:
+        os.unlink(temp_name)
 
 
 class CodexProvider(Provider):

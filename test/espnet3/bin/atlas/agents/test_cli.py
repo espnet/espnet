@@ -262,3 +262,23 @@ def test_study_session_preserves_task_repo_context(tmp_path):
     assert seen[0].repo_context == "Edit src/model.py to add layer norm."
     assert seen[0].knowledge == ""
     assert seen[0].trial_history_csv == ""
+
+
+def test_relative_artifacts_and_failed_reply_are_archived(tmp_path, monkeypatch):
+    """Use absolute paths for child processes and retain failed parsed output."""
+    recipe = tmp_path / "recipe"
+    recipe.mkdir()
+    script = _fake_claude(tmp_path, {"should_stop": False})
+    script.write_text(script.read_text() + "sys.exit(1)\n")
+    monkeypatch.chdir(tmp_path)
+    agent = CliAgent(
+        {"provider": "claude", "claude": {"executable": str(script)}},
+        recipe_dir=recipe,
+    )
+    response = agent.run(
+        _request(output_schema={"type": "object"}), artifact_dir="artifacts"
+    )
+    assert response.status == "failure"
+    assert '"should_stop"' in (tmp_path / "artifacts" / "agent_output.txt").read_text()
+    archived = tmp_path / "artifacts" / "agent_calls"
+    assert '"should_stop"' in next(archived.glob("*/agent_output.txt")).read_text()
