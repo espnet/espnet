@@ -1,6 +1,7 @@
 import os
 import sys
 import tarfile
+import tempfile
 import zipfile
 from datetime import datetime
 from io import BytesIO, TextIOWrapper
@@ -196,28 +197,70 @@ def find_path_and_change_it_recursive(value, src: str, tgt: str):
         return value
 
 
-def get_dict_from_cache(meta: Union[Path, str]) -> Optional[Dict[str, str]]:
+# unpack() adds this key to the meta.yaml of the directory it unpacks into, and
+# writes that meta.yaml last, once every other file is in place. Older versions
+# wrote meta.yaml first, so a meta.yaml without the key may vouch for files that
+# an interrupted extraction left half written: such a cache is extracted again.
+UNPACK_COMPLETE_KEY = "unpack_complete"
+UNPACK_COMPLETE_VERSION = 1
+
+
+def get_dict_from_cache(
+    meta: Union[Path, str], outpath: Optional[Union[Path, str]] = None
+) -> Optional[Dict[str, str]]:
+    """Return the files of an unpacked archive, or None if it cannot be reused.
+
+    Args:
+        meta: The meta.yaml that unpack() wrote.
+        outpath: The directory the archive was unpacked into, which the paths in
+            meta.yaml are relative to. Defaults to the directory that holds
+            meta.yaml, which is where pack() puts it.
+    """
     meta = Path(meta)
-    # pack() writes meta.yaml at the top of the archive, so the paths in it are
-    # relative to the directory that holds meta.yaml.
-    outpath = meta.parent
+    outpath = meta.parent if outpath is None else Path(outpath)
     if not meta.exists():
         return None
 
-    with meta.open("r", encoding="utf-8") as f:
-        d = yaml.safe_load(f)
-        assert isinstance(d, dict), type(d)
-        yaml_files = d["yaml_files"]
-        files = d["files"]
-        assert isinstance(yaml_files, dict), type(yaml_files)
-        assert isinstance(files, dict), type(files)
+    try:
+        with meta.open("r", encoding="utf-8") as f:
+            d = yaml.safe_load(f)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    if not isinstance(d, dict) or d.get(UNPACK_COMPLETE_KEY) != UNPACK_COMPLETE_VERSION:
+        return None
+    yaml_files = d.get("yaml_files")
+    files = d.get("files")
+    if not isinstance(yaml_files, dict) or not isinstance(files, dict):
+        return None
 
-        retval = {}
-        for key, value in list(yaml_files.items()) + list(files.items()):
-            if not (outpath / value).exists():
-                return None
-            retval[key] = str(outpath / value)
-        return retval
+    retval = {}
+    for key, value in list(yaml_files.items()) + list(files.items()):
+        if not (outpath / value).exists():
+            return None
+        retval[key] = str(outpath / value)
+    return retval
+
+
+def _publish_meta(meta_path: Path, meta: dict):
+    """Write meta.yaml with the completion key, so that it is whole or absent.
+
+    It is written to a temporary file in the same directory and then renamed, so
+    a failure while writing it never leaves a meta.yaml behind.
+    """
+    meta = dict(meta, **{UNPACK_COMPLETE_KEY: UNPACK_COMPLETE_VERSION})
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(
+        dir=meta_path.parent, prefix=f".{meta_path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            yaml.safe_dump(meta, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, meta_path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def unpack(
@@ -244,7 +287,8 @@ def unpack(
             if Path(archive.get_name_from_info(info)).name == "meta.yaml":
                 meta_path = _resolve_within(outpath, archive.get_name_from_info(info))
                 if use_cache and meta_path.exists():
-                    retval = get_dict_from_cache(meta_path)
+                    # The paths in meta.yaml are relative to outpath, as below
+                    retval = get_dict_from_cache(meta_path, outpath)
                     if retval is not None:
                         return retval
                 d = yaml.safe_load(archive.extractfile(info))
@@ -253,6 +297,7 @@ def unpack(
                 files = d["files"]
                 assert isinstance(yaml_files, dict), type(yaml_files)
                 assert isinstance(files, dict), type(files)
+                meta = d
                 meta_info = info
                 break
         else:
@@ -281,7 +326,7 @@ def unpack(
                     yaml.safe_dump(d, f)
             else:
                 archive.extract(info, path=outpath)
-        archive.extract(meta_info, path=outpath)
+        _publish_meta(meta_path, meta)
 
         retval = {}
         for key, value in list(yaml_files.items()) + list(files.items()):
