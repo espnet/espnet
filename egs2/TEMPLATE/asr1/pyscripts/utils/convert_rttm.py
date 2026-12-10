@@ -44,11 +44,11 @@ def convert_rttm_text(
     utt_ids = set()
     with Path(path).open("r", encoding="utf-8") as f:
         for linenum, line in enumerate(f, 1):
-            sps = re.split(" +", line.rstrip())
-
-            # RTTM format must have exactly 9 fields
-            assert len(sps) == 9, "{} does not have exactly 9 fields".format(path)
-            label_type, utt_id, channel, start, duration, _, _, spk_id, _ = sps
+            sps = line.split()
+            # Some writers omit the final RTTM signal lookahead field.
+            if len(sps) not in (9, 10):
+                raise ValueError(f"{path}:{linenum}: expected 9 or 10 RTTM fields")
+            label_type, utt_id, channel, start, duration, _, _, spk_id = sps[:8]
 
             # Only support speaker label now
             assert label_type == "SPEAKER"
