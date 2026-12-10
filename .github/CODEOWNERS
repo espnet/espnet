@@ -6,6 +6,7 @@
 /SECURITY.md @sw005320 @Masao-Someki @popcornell @Fhrozen
 /ci/check_unsafe_loads.py @sw005320 @Masao-Someki @popcornell @Fhrozen
 /espnet2/torch_utils/safe_torch_load.py @sw005320 @Masao-Someki @popcornell @Fhrozen
+/espnet3/systems/speechlm/src/utils/safe_torch_load_utils.py @sw005320 @Masao-Someki @popcornell @Fhrozen
 /espnet2/utils/untrusted_bundle.py @sw005320 @Masao-Someki @popcornell @Fhrozen
 /espnet2/main_funcs/pack_funcs.py @sw005320 @Masao-Someki @popcornell @Fhrozen
 /espnet3/utils/untrusted_targets.py @sw005320 @Masao-Someki @popcornell @Fhrozen
