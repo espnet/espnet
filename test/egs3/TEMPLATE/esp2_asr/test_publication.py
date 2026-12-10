@@ -21,7 +21,7 @@ def test_pack_saved_siblings_keeps_ter_without_inherited_training_config(
     sentencepiece = pytest.importorskip("sentencepiece")
     pytest.importorskip("jiwer")
     recipe = tmp_path / "recipe"
-    train_dir = recipe / "data" / "exp" / "train"
+    train_dir = recipe / "exp" / "train"
     train_dir.mkdir(parents=True)
     sentencepiece.SentencePieceTrainer.train(
         sentence_iterator=iter(["hello world", "hello there", "a cat sat"] * 8),
@@ -123,8 +123,8 @@ def test_pack_saved_siblings_keeps_ter_without_inherited_training_config(
     bpemodel = OmegaConf.to_container(metrics, resolve=False)["metrics"][0]["metric"][
         "bpemodel"
     ]
-    assert bpemodel == "${recipe_dir}/data/exp/train/bpe.model"
-    assert (bundle / "data/exp/train/bpe.model").is_file()
+    assert bpemodel == "${recipe_dir}/exp/train/bpe.model"
+    assert (bundle / "exp/train/bpe.model").is_file()
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(

@@ -8,7 +8,7 @@
 # cannot be used alone.
 recipe_dir: .
 exp_tag: whisper_sot_train
-exp_dir: ${data_dir}/exp/${exp_tag}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
 stats_dir: ${exp_dir}/stats
 
 num_device: 1

@@ -26,14 +26,13 @@ num_nodes: 1
 # If unset, `model` is instantiated directly via Hydra.
 task:
 
-# Directory-tree experiment scaffold. data_dir is the parent data node;
-# each training config creates an independent child under it.
+# Dataset outputs and training runs use separate directories under recipe_dir.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
-exp_dir: ${data_dir}/exp/${exp_tag}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
 # Reuse these statistics across training tags with the same feature setup.
-stats_dir: ${data_dir}/exp/stats
+stats_dir: ${recipe_dir}/exp/stats
 
 # Directory where this recipe stores prepared manifests and any recipe-local
 # dataset artifacts.

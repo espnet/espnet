@@ -8,7 +8,7 @@
 # sets the task and the iter_factory and collate_fn of the dataloader.
 recipe_dir: .
 exp_tag: mini_an4_sot
-exp_dir: ${data_dir}/exp/${exp_tag}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
 stats_dir: ${exp_dir}/stats
 
 num_device: 1

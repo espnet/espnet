@@ -1,5 +1,5 @@
 recipe_dir: __ROOT__
-exp_dir: __ROOT__/data/v1/exp/train_a
+exp_dir: __ROOT__/exp/train_a
 inference_dir: ${exp_dir}/infer_a
 metrics_dir: ${inference_dir}/metrics_wer
 metrics:

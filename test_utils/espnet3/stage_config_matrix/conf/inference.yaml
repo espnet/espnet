@@ -1,6 +1,6 @@
 recipe_dir: __ROOT__
 data_dir: __ROOT__/data/v1
-exp_dir: __ROOT__/data/v1/exp/train_a
+exp_dir: __ROOT__/exp/train_a
 inference_dir: ${exp_dir}/infer_a
 model:
   inference_marker: infer_a

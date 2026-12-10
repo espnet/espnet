@@ -27,8 +27,8 @@ printed.
 
 Example:
     python ci/check_espnet3_parallel_workers.py \
-        --inference data/exp/training/inference_serial \
-        --inference-parallel data/exp/training/inference_parallel \
+        --inference exp/training/inference_serial \
+        --inference-parallel exp/training/inference_parallel \
         --stats exp/stats_serial --stats-parallel exp/stats_parallel
 """
 

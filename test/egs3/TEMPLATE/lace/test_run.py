@@ -28,7 +28,7 @@ def test_default_training_config_has_no_task_or_init():
     config = load_default_config("training.yaml", PACKAGE)
     assert "task" not in config
     assert "init" not in config
-    assert config.exp_dir == "./data/exp/training"
+    assert config.exp_dir == "./exp/training"
     assert config.trainer.devices == 1
 
 
@@ -190,7 +190,7 @@ def test_libritts_inference_config_keeps_the_template_runner_and_contract():
         default_package=PACKAGE,
         resolve=False,
     )
-    config.exp_dir = "./data/exp/dac"
+    config.exp_dir = "./exp/dac"
     assert (
         config.model._target_
         == "espnet3.systems.lace.src.inference.inference.LACEAudioCoding"
@@ -254,7 +254,7 @@ def test_libritts_publication_config_ships_no_recipe_code():
         default_package=PACKAGE,
         resolve=False,
     )
-    config.exp_dir = "./data/exp/dac"
+    config.exp_dir = "./exp/dac"
     assert config.pack_model.files.model_file.endswith("/last.ckpt")
     assert list(config.pack_model.include) == []
 

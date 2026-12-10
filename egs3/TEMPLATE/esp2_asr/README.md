@@ -46,40 +46,39 @@ ESPnet3 represents experiment lineage directly in the filesystem. Each concrete
 stage instance stores its resolved config in its own output directory:
 
 ```text
-data/data_v1/
-  create_dataset.yaml
-  exp/
-    stats/
-      collect_stats.yaml
-    training_a/
-      train.yaml
-      inference_beam10/
-        infer.yaml
-        metrics_wer/
-          measure.yaml
-          metrics.json
-      inference_beam20/
-        infer.yaml
-        metrics_wer/
-          measure.yaml
-          metrics.json
+data/
+  data_v1/
+    create_dataset.yaml
+exp/
+  stats/
+    collect_stats.yaml
+  training_a/
+    train.yaml
+    inference_beam10/
+      infer.yaml
+      metrics_wer/
+        measure.yaml
+        metrics.json
+    inference_beam20/
+      infer.yaml
+      metrics_wer/
+        measure.yaml
+        metrics.json
 ```
 
-The directory path is the provenance. There is no separate canonical
-`exp_dir/config/infer.yaml` that is replaced when another inference trial is
-run.
+The experiment tree groups each inference trial and its evaluations under
+the training run. The saved configs record the inputs used by each stage.
 
-A data variation is selected by its `data_dir`. Training variants become
-children of that data node because the TEMPLATE defines
-`exp_dir: ${data_dir}/exp/${exp_tag}`.
+A data variation is selected by its `data_dir`. Training runs go under
+`exp/` at the recipe root, using `exp_dir: ${recipe_dir}/exp/${exp_tag}`.
+The training snapshot records its `data_dir`. Use a distinct training config
+name, `exp_tag`, or `--exp-dir` to keep runs for different datasets side by side.
 
-The default `stats_dir` is `${data_dir}/exp/stats`, shared by training runs
-with the same frontend and preprocessing. Run `collect_stats` once
-for those runs. Use a separate `stats_dir` in the training config
-when the frontend or other settings that affect statistics or shapes
-change, such as the tokenizer or the data subset. To choose a named stats
-directory from the CLI, pass the same `--stats-dir data/data_v1/exp/stats_b`
-to both `collect_stats` and `train`.
+The default `stats_dir` is `${recipe_dir}/exp/stats`. Run `collect_stats`
+once for training runs that use the same data subset, frontend,
+preprocessing, and tokenizer. When those settings change and affect
+statistics or shapes, use a separate `stats_dir` in the training config
+or pass the same `--stats-dir exp/stats_b` to both `collect_stats` and `train`.
 
 ```bash
 # Materialize/select data variation 1.
@@ -107,11 +106,11 @@ name:
 
 ```bash
 python run.py --stages infer \
-  --exp_dir data/data_v1/exp/training_a \
+  --exp_dir exp/training_a \
   --inference_config conf/inference_beam10.yaml
 
 python run.py --stages infer \
-  --exp_dir data/data_v1/exp/training_a \
+  --exp_dir exp/training_a \
   --inference_config conf/inference_beam20.yaml
 ```
 
@@ -120,7 +119,7 @@ inference directory:
 
 ```bash
 python run.py --stages measure \
-  --inference_dir data/data_v1/exp/training_a/inference_beam10 \
+  --inference_dir exp/training_a/inference_beam10 \
   --metrics_config conf/metrics_wer.yaml
 ```
 
@@ -131,7 +130,7 @@ written, the same leaf can be retried with the same resolved config:
 
 ```bash
 python run.py --stages measure \
-  --metrics_dir data/data_v1/exp/training_a/inference_beam10/metrics_wer
+  --metrics_dir exp/training_a/inference_beam10/metrics_wer
 ```
 
 Publication is a selection over completed leaves rather than an implicit final
@@ -141,8 +140,8 @@ child of the most recent inference. Put the selected metrics directories in
 ```yaml
 pack_model:
   results:
-    - data/data_v1/exp/training_a/inference_beam10/metrics_wer
-    - data/data_v1/exp/training_a/inference_beam20/metrics_wer
+    - exp/training_a/inference_beam10/metrics_wer
+    - exp/training_a/inference_beam20/metrics_wer
 ```
 
 The first selected result is copied to bundle-root `metrics.json` for

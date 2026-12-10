@@ -25,7 +25,7 @@ def test_the_released_training_config_changes_only_the_experiment_paths():
     assert released.pop("exp_tag") == "whisper_small_sot"
     default.pop("exp_tag")
     assert released.pop("exp_dir") == "${recipe_dir}/exp/${exp_tag}"
-    assert default.pop("exp_dir") == "${data_dir}/exp/${exp_tag}"
+    assert default.pop("exp_dir") == "${recipe_dir}/exp/${exp_tag}"
     assert released.pop("stats_dir") == "${recipe_dir}/exp/stats/${exp_tag}"
     assert default.pop("stats_dir") == "${exp_dir}/stats"
     assert released == default

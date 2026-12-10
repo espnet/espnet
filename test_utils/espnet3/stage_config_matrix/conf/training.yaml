@@ -1,8 +1,8 @@
 recipe_dir: __ROOT__
 data_dir: __ROOT__/data/v1
 exp_tag: train_a
-exp_dir: __ROOT__/data/v1/exp/train_a
-stats_dir: __ROOT__/data/v1/exp/train_a/stats
+exp_dir: __ROOT__/exp/train_a
+stats_dir: __ROOT__/exp/stats
 tokenizer:
   save_path: __ROOT__/data/v1/tokenizer
   model_type: bpe

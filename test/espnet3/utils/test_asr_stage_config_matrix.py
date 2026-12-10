@@ -9,6 +9,7 @@ from omegaconf import OmegaConf
 from espnet3.contract.stages import resolve_config_roles, stage_spec
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.systems.launch import launch
+from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.stage_configs import resolve_stage_configs
 
 _FIXTURES = (
@@ -19,6 +20,49 @@ _FIXTURES = (
 )
 _CASES = OmegaConf.to_container(OmegaConf.load(_FIXTURES / "cases.yaml"))
 _STAGES = list(_CASES)
+
+
+@pytest.mark.parametrize(
+    ("recipe", "training_file"),
+    [
+        ("mini_an4", "training_asr_transformer.yaml"),
+        ("librispeech_100", "tuning/training_e_branchformer.yaml"),
+    ],
+)
+@pytest.mark.parametrize("data_node", [None, "data/data_v1"])
+def test_recipe_keeps_data_and_experiments_in_separate_trees(
+    recipe, training_file, data_node
+):
+    conf = _FIXTURES.parents[2] / "egs3" / recipe / "esp2_asr" / "conf"
+    configs = {
+        role: load_and_merge_config(
+            conf / filename, f"{role}.yaml", "egs3.TEMPLATE.esp2_asr", resolve=False
+        )
+        for role, filename in (
+            ("training", training_file),
+            ("inference", "inference.yaml"),
+            ("metrics", "metrics.yaml"),
+        )
+    }
+    overrides = {"data_dir": data_node} if data_node else {}
+    stages, _, _ = resolve_stage_configs(
+        ASRSystem, ["collect_stats", "train", "infer", "measure"], configs, overrides
+    )
+
+    data_dir = Path(data_node or "data")
+    exp_dir = Path("exp") / Path(training_file).stem
+    assert Path(stages["create_dataset"].data_dir) == data_dir
+    assert Path(stages["collect_stats"].stats_dir) == Path("exp/stats")
+    assert Path(stages["train"].data_dir) == data_dir
+    assert Path(stages["train"].exp_dir) == exp_dir
+    assert Path(stages["infer"].inference_dir) == exp_dir / "inference"
+    assert Path(stages["measure"].metrics_dir) == exp_dir / "inference" / "metrics"
+    if recipe == "mini_an4":
+        train_args = stages["train"].dataset.train[0].data_src_args
+        infer_args = stages["infer"].dataset.test[0].data_src_args
+        assert Path(stages["create_dataset"].create_dataset.data_path) == data_dir
+        assert Path(train_args.data_path) == data_dir
+        assert Path(infer_args.data_path) == data_dir
 
 
 class ASRConfigCase:
@@ -229,8 +273,7 @@ def test_reusing_data_node_does_not_contaminate_new_training_variant(case):
 
     training_b = OmegaConf.create(OmegaConf.to_container(training_a, resolve=False))
     training_b.exp_tag = "train_b"
-    training_b.exp_dir = f"{training_b.data_dir}/exp/train_b"
-    training_b.stats_dir = f"{training_b.exp_dir}/stats"
+    training_b.exp_dir = f"{training_b.recipe_dir}/exp/train_b"
     training_b.model = {"training_marker": "train_b"}
     training_b.optim = {"lr": 0.002}
     del training_b["training_only_a"]

@@ -30,9 +30,11 @@ task: espnet3.systems.esp2_asr.src.transducer_task.ASRTransducerTask
 dataset:
   train:
     - data_src_args:
+        data_path: ${data_dir}
         split: train
   valid:
     - data_src_args:
+        data_path: ${data_dir}
         split: valid
   preprocessor:
     _target_: espnet2.train.preprocessor.CommonPreprocessor
@@ -43,6 +45,8 @@ dataset:
 
 create_dataset:
   recipe_dir: ${recipe_dir}
+  data_path: ${data_dir}
+  data_path: ${data_dir}
 
 ##########################################################
 #                   TOKENIZER SETTING                    #

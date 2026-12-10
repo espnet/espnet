@@ -446,8 +446,10 @@ def test_asr_training_variants_share_stats_and_publish_the_selected_file(tmp_pat
         recipe / "conf/publication.yaml", "publication.yaml", package, resolve=False
     )
     training.exp_tag = "training_a"
-    data_dir = tmp_path / "data_v1"
-    stats_dir = data_dir / "exp" / "stats"
+    training.recipe_dir = str(tmp_path)
+    data_dir = tmp_path / "data" / "data_v1"
+    exp_dir = tmp_path / "exp"
+    stats_dir = exp_dir / "stats"
     directories = {"data_dir": str(data_dir)}
     first, keys, _ = resolve_stage_configs(
         ASRSystem, ["collect_stats", "train"], {"training": training}, directories
@@ -471,20 +473,24 @@ def test_asr_training_variants_share_stats_and_publish_the_selected_file(tmp_pat
     )
     train = second["train"]
     stats_file = stats_dir / "train/feats_stats.npz"
-    assert Path(train.exp_dir).name == "training_b"
-    assert Path(first["train"].exp_dir).name == "training_a"
+    assert Path(train.exp_dir) == exp_dir / "training_b"
+    assert Path(first["train"].exp_dir) == exp_dir / "training_a"
+    assert Path(train.data_dir) == data_dir
     assert train.model.encoder_conf.num_blocks == 6
     assert Path(train.model.normalize_conf.stats_file) == stats_file
     assert str(stats_file) in second["pack_model"].pack_model.include
 
     alternate = stats_dir.with_name("stats_other_frontend")
+    alternate_data = data_dir.with_name("data_v2")
     isolated, _, _ = resolve_stage_configs(
         ASRSystem,
         ["collect_stats", "train"],
         {"training": training},
-        {**directories, "stats_dir": str(alternate)},
+        {"data_dir": str(alternate_data), "stats_dir": str(alternate)},
     )
     assert Path(isolated["collect_stats"].stats_dir) == alternate
+    assert Path(isolated["train"].data_dir) == alternate_data
+    assert Path(isolated["train"].exp_dir) == exp_dir / "training_b"
     assert Path(isolated["train"].model.normalize_conf.stats_file) == (
         alternate / "train/feats_stats.npz"
     )
