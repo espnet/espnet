@@ -240,3 +240,14 @@ def test_init_rejects_incompatible_graph_without_overwriting(tmp_path):
     with pytest.raises(AtlasError, match="missing pending nodes: a"):
         command.handle_init(args)
     assert (study / "graph.yaml").read_text() == existing
+
+
+def test_concurrent_init_creates_one_bootstrap_run(tmp_path):
+    """Concurrent initializations cannot enqueue the bootstrap node twice."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    recipe, args = _init_args(tmp_path, "graph.yaml")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(command.handle_init, [args, args])) == [0, 0]
+    study = recipe / "exp" / "atlas" / "s1"
+    assert len(StateStore(study).list_node_runs("s1")) == 1

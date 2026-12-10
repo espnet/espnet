@@ -8,6 +8,7 @@ import uuid
 from importlib import resources
 from pathlib import Path
 
+from filelock import FileLock
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
@@ -88,6 +89,13 @@ def handle_init(args) -> int:
 
     # 1. The study directory and the subdirectories every study has.
     study_dir = _resolve_study_dir(recipe_dir, config.atlas.study_dir)
+    study_dir.mkdir(parents=True, exist_ok=True)
+    with FileLock(study_dir / ".init.lock"):
+        return _initialize_study(recipe_dir, config_path, config, study_id, study_dir)
+
+
+def _initialize_study(recipe_dir, config_path, config, study_id, study_dir) -> int:
+    """Initialize one study while serializing concurrent init commands."""
     for name in ("knowledge", "trials", "node_runs"):
         (study_dir / name).mkdir(parents=True, exist_ok=True)
 
