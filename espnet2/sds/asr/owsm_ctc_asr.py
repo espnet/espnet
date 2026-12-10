@@ -3,7 +3,7 @@ import numpy as np
 import torch
 from typeguard import typechecked
 
-from espnet2.bin.s2t_inference_ctc import Speech2TextGreedySearch
+from espnet2.bin.s2t_inference import Speech2Text
 from espnet2.sds.asr.abs_asr import AbsASR
 
 
@@ -15,7 +15,7 @@ class OWSMCTCModel(AbsASR):
         self,
         tag: str = "pyf98/owsm_ctc_v3.1_1B",
         device: str = "cuda",
-        dtype: str = "float16",
+        dtype: str = "float32",
     ):
         """Initializer method.
 
@@ -29,13 +29,14 @@ class OWSMCTCModel(AbsASR):
             Defaults to "cuda".
             Common options include "cuda" or "cpu".
         dtype (str, optional):
-            The floating-point precision to use.
-            Defaults to "float16".
+            The floating-point precision the model runs in.
+            Defaults to "float32".
         """
         super().__init__()
-        self.s2t = Speech2TextGreedySearch.from_pretrained(
+        self.s2t = Speech2Text.from_pretrained(
             tag,
             device=device,
+            dtype=dtype,
             generate_interctc_outputs=False,
             lang_sym="<eng>",
             task_sym="<asr>",
@@ -59,7 +60,7 @@ class OWSMCTCModel(AbsASR):
                 .numpy()
             )
             speech = librosa.util.fix_length(dummy_input, size=(16000 * 30))
-            _ = self.s2t(speech)
+            _ = self.s2t.best_path(speech)
 
     def forward(self, array: np.ndarray) -> str:
         """Perform a forward pass on the given audio data,
@@ -78,5 +79,11 @@ class OWSMCTCModel(AbsASR):
         """
         with torch.no_grad():
             array = librosa.util.fix_length(array, size=(16000 * 30))
-            prompt = " ".join(self.s2t(array)[0][0].split()[1:])
-            return prompt
+            # best_path, not __call__: this is the fast CTC route the
+            # class this replaced always took, and a dialogue turn cannot
+            # wait for a beam search
+            # Return text_nospecial, the transcript without the language,
+            # task and timestamp symbols. The CTC path writes none of those
+            # symbols, so dropping the first space-separated item removed
+            # the first word of the transcript.
+            return self.s2t.best_path(array)[0][3]

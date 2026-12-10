@@ -72,10 +72,19 @@ def utterance_mvn(
 
     if norm_means:
         x -= mean
+        # mean is broadcast over the padded frames too, so restore the zero padding
+        # before it reaches the variance below or the caller.
+        if x.requires_grad:
+            x = x.masked_fill(make_pad_mask(ilens, x, 1), 0.0)
+        else:
+            x.masked_fill_(make_pad_mask(ilens, x, 1), 0.0)
 
         if norm_vars:
             var = x.pow(2).sum(dim=1, keepdim=True) / ilens_
-            std = torch.clamp(var.sqrt(), min=eps)
+            # Avoid sqrt's undefined gradient at zero before applying the floor.
+            zero_var = var == 0
+            std = var.masked_fill(zero_var, 1.0).sqrt()
+            std = torch.clamp(std.masked_fill(zero_var, 0.0), min=eps)
             x = x / std
         return x, ilens
     else:
@@ -83,6 +92,8 @@ def utterance_mvn(
             y = x - mean
             y.masked_fill_(make_pad_mask(ilens, y, 1), 0.0)
             var = y.pow(2).sum(dim=1, keepdim=True) / ilens_
-            std = torch.clamp(var.sqrt(), min=eps)
+            zero_var = var == 0
+            std = var.masked_fill(zero_var, 1.0).sqrt()
+            std = torch.clamp(std.masked_fill(zero_var, 0.0), min=eps)
             x /= std
         return x, ilens

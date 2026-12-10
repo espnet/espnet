@@ -1,6 +1,15 @@
-# PyTorch version: The latest six versions have been tested.
+# PyTorch version: The latest three versions have been tested.
 # Please check https://github.com/espnet/espnet?tab=readme-ov-file#espnet-end-to-end-speech-processing-toolkit
-TH_VERSION := 2.7.1
+# Only used when TH_VERSION is not passed in. ci/install.sh always passes it,
+# so this default is what a manual `make` and the docker build get - and it is
+# checked against ci/image_variants.json by ci/check_ci_image_config.py,
+# because install_torch.sh exits 1 on anything outside that set and nothing
+# noticed for five months when this said 2.7.1.
+#
+# Deliberately one behind the newest supported version: k2 publishes no wheel
+# for torch 2.14.0 yet (see k2_missing_for in installers/install_k2.sh), and a
+# plain `make` should not quietly come out without k2.
+TH_VERSION := 2.13.0
 
 # Use pip for pytorch installation even if you have anaconda
 ifneq ($(shell test -f ./activate_python.sh && grep 'conda activate' ./activate_python.sh),)
@@ -116,7 +125,14 @@ sph2pipe/sph2pipe:
 setuptools.done: activate_python.sh
 	$(call start_timer,setuptools.done)
 	# NOTE(jiatong): For python 3.12 case, as distutils are not default from 3.12
-	. ./activate_python.sh && { python -m ensurepip --upgrade; pip install setuptools; }
+	# --default-pip: without it, ensurepip installs only pip3 and pip3.X. On
+	# python 3.13 the bundled pip is newer than the pip==25.2 setup_venv.sh pins,
+	# so the upgrade really runs, removes venv/bin/pip and does not put it back.
+	# Every bare `pip` after this (install_fairscale.sh and ten other
+	# installers) then runs the system interpreter's pip: fairscale resolved
+	# torch there, pulled the CUDA build's ~3 GB of nvidia-* wheels, and filled
+	# the CI runner's disk.
+	. ./activate_python.sh && { python -m ensurepip --upgrade --default-pip; python -m pip install setuptools; }
 	$(call end_timer_and_touch,setuptools.done)
 
 packaging.done: setuptools.done
@@ -159,11 +175,37 @@ espnet.done: pytorch.done conda_packages.done lightning.done
 	$(call start_timer,espnet.done)
 	@echo NUMPY_VERSION=$(shell . ./activate_python.sh && python3 -c "import numpy; print(numpy.__version__)")
 	# Install additional packages that cannot be included in setup.py due to package build issues.
-	. ./activate_python.sh && python3 -m pip install git+https://github.com/espnet/g2p.git@053dfa9  # https://github.com/espnet/g2p/pull/1
-	. ./activate_python.sh && python3 -m pip install git+https://github.com/espnet/ctc-segmentation.git@9b9ea1d
-	. ./activate_python.sh && python3 -m pip install -e ".."  # Install editable mode by default
+	# The fork this used to install from git, now published under its own name
+	# because PyPI rejects a distribution whose metadata contains a git URL. It is
+	# also declared in the tts extra; the distributions are identical, so nothing
+	# installs two copies of g2p_en.
+	. ./activate_python.sh && python3 -m pip install espnet-g2p-en
+	. ./activate_python.sh && python3 -m pip install "ctc-segmentation==1.7.5"
+	# torch==$(TH_VERSION) on the same line, not because it is missing - it was
+	# installed above - but to hold it still. Unpinned, this resolve is free to
+	# move torch anywhere the dependency range allows, and it did: it dropped
+	# 2.13.0 for 2.12.1, so install_k2.sh then built against 2.12.1 and the
+	# version check at the end of ci/install.sh failed the job.
+	. ./activate_python.sh && python3 -m pip install -e "..[train]" "torch==$(TH_VERSION)"  # Install editable mode by default; recipes train, so the [train] extra comes along
 	@echo NUMPY_VERSION=$(shell . ./activate_python.sh && python3 -c "import numpy; print(numpy.__version__)")
-	. ./activate_python.sh && python -m nltk.downloader averaged_perceptron_tagger_eng
+	# Into the venv, not $$HOME. docker/ci.dockerfile builds in a builder stage
+	# and copies only /espnet/tools into the final image, so a download to
+	# /root/nltk_data - nltk's default - is left behind in the discarded stage
+	# and the prebuilt image ships without the tagger. <prefix>/share/nltk_data
+	# is on nltk's default search path and lives inside the venv, so it is
+	# copied, and it is found without depending on who $$HOME belongs to.
+	. ./activate_python.sh && installers/install_nltk_data.sh \
+		averaged_perceptron_tagger_eng \
+		"$$(python -c 'import sys; print(sys.prefix)')/share/nltk_data"
+	# nltk.downloader exits 0 on some failures, so check the download landed.
+	# Two things this deliberately does not do. Not nltk.data.find: that
+	# searches $$HOME too, so it passes on a machine that happens to have the
+	# tagger there - including the builder stage whose /root/nltk_data is then
+	# discarded, which is the bug being guarded. And not assert: PYTHONOPTIMIZE
+	# strips those, and execution then falls through to the print, so the step
+	# reports success and names a file that is not there. A guard against a
+	# silent omission must not itself be silenceable.
+	. ./activate_python.sh && python -c "import pathlib, sys; p = pathlib.Path(sys.prefix) / 'share/nltk_data/taggers/averaged_perceptron_tagger_eng.zip'; print('nltk tagger:', p) if p.is_file() else sys.exit('nltk tagger was not downloaded into the venv: %s' % p)"
 	$(call end_timer_and_touch,espnet.done)
 
 sounfile_test: espnet.done
@@ -264,6 +306,11 @@ s3prl.done: espnet.done
 	. ./activate_python.sh && ./installers/install_s3prl.sh
 	$(call end_timer_and_touch,s3prl.done)
 
+lang2vec.done: espnet.done
+	$(call start_timer,lang2vec.done)
+	. ./activate_python.sh && ./installers/install_lang2vec.sh
+	$(call end_timer_and_touch,lang2vec.done)
+
 whisper.done: espnet.done
 	$(call start_timer,whisper.done)
 	. ./activate_python.sh && ./installers/install_whisper.sh
@@ -278,11 +325,6 @@ k2.done: espnet.done
 	$(call start_timer,k2.done)
 	. ./activate_python.sh && ./installers/install_k2.sh
 	$(call end_timer_and_touch,k2.done)
-
-gtn.done: espnet.done
-	$(call start_timer,gtn.done)
-	. ./activate_python.sh && ./installers/install_gtn.sh
-	$(call end_timer_and_touch,gtn.done)
 
 transformers.done: espnet.done
 	$(call start_timer,transformers.done)
@@ -353,6 +395,7 @@ clean_extra:
 	rm -rf muskits.done
 	rm -rf rvad_fast.done
 	rm -rf lightning_constraints.txt
+	rm -rf torcheval_constraints.txt
 	rm -rf espeak-ng festival MBROLA ParallelWaveGAN versa
 	rm -rf py3mmseg sctk* speech_tools sph2pipe* ._mwerSegmenter
 	rm -rf nkf mecab swig moses mwerSegmenter

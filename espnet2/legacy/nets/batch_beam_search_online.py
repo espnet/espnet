@@ -1,10 +1,7 @@
 """Parallel beam search module for online simulation."""
 
 import logging
-from typing import Any  # noqa: H301
-from typing import Dict  # noqa: H301
-from typing import List  # noqa: H301
-from typing import Tuple  # noqa: H301
+from typing import Any, Dict, List, Tuple
 
 import torch
 
@@ -16,7 +13,6 @@ from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.legacy.nets.beam_search_timesync_streaming import (
     BeamSearchTimeSyncStreaming,
 )
-from espnet2.legacy.nets.e2e_asr_common import end_detect
 
 
 class BatchBeamSearchOnline(BatchBeamSearch):
@@ -229,7 +225,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
                 )
             else:
                 ret = self.process_one_block(
-                    h, block_is_final, maxlen - self.process_idx, maxlenratio
+                    h, block_is_final, maxlen - self.process_idx, minlen, maxlenratio
                 )
             logging.debug("Finished processing chunk: %d", self.processed_block)
             self.processed_block += 1
@@ -391,6 +387,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         """Recognize one block."""
         # extend states for ctc
         self.extend(h, self.running_hyps)
+        local_ended_hyps = []
         while self.process_idx < maxlen:
             logging.debug("position " + str(self.process_idx))
             best = self.search(self.running_hyps, h)
@@ -431,9 +428,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
             if (
                 is_final
                 and maxlenratio == 0.0
-                and end_detect(
-                    [lh.asdict() for lh in self.ended_hyps], self.process_idx
-                )
+                and self.end_detected(self.ended_hyps, self.process_idx)
             ):
                 logging.info(f"end detected at {self.process_idx}")
                 return self.assemble_hyps(self.ended_hyps)
@@ -464,11 +459,6 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         if is_final:
             return self.assemble_hyps(self.ended_hyps)
         else:
-            try:
-                local_ended_hyps
-            except Exception:
-                local_ended_hyps = []
-
             for hyp in self.ended_hyps:
                 local_ended_hyps.append(hyp)
             rets = self.assemble_hyps(local_ended_hyps)

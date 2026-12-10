@@ -7,8 +7,9 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any, Iterable, List, Sequence, Tuple
+from typing import Any, Iterable, List, Sequence
 
+from espnet3.contract.stages import stage_log_dir
 from espnet3.utils.logging_utils import (
     log_stage,
     log_stage_metadata,
@@ -69,50 +70,6 @@ def resolve_stages(
     return [s for s in stages if s in requested_set]
 
 
-def parse_cli_and_stage_args(
-    parser: argparse.ArgumentParser,
-    stages: Sequence[str],
-) -> Tuple[argparse.Namespace, List[str]]:
-    """Parse CLI arguments and expand the requested stage selection.
-
-    This helper is a thin wrapper around ``ArgumentParser.parse_args()`` plus
-    :func:`resolve_stages`. It keeps the runner entrypoints concise and ensures
-    the `"all"` shorthand is expanded consistently across recipes.
-
-    Args:
-        parser (argparse.ArgumentParser): Parser configured by the recipe
-            entrypoint. It is expected to define a ``--stages`` argument whose
-            value is compatible with ``resolve_stages(...)``.
-        stages (Sequence[str]): Ordered list of stage names supported by the
-            current runner, for example ``["create_dataset", "train", "infer"]``.
-
-    Returns:
-        Tuple[argparse.Namespace, List[str]]: A pair containing:
-            - the parsed CLI namespace returned by ``parser.parse_args()``
-            - the resolved list of stages to execute, preserving the canonical
-              order from ``stages``
-
-    Examples:
-        >>> parser = argparse.ArgumentParser()
-        >>> parser.add_argument("--stages", nargs="+", default=["all"])
-        >>> # If argv is: ["--stages", "infer", "train"]
-        >>> args, stages_to_run = parse_cli_and_stage_args(
-        ...     parser,
-        ...     ["create_dataset", "train", "infer"],
-        ... )
-        >>> stages_to_run
-        ['train', 'infer']
-
-    Notes:
-        The returned stage order is not the same as CLI input order when they
-        differ. The canonical order defined by ``stages`` always wins so stage
-        execution remains deterministic.
-    """
-    args = parser.parse_args()
-    stages_to_run = resolve_stages(args.stages, stages)
-    return args, stages_to_run
-
-
 def run_stages(
     system: Any,
     stages_to_run: Iterable[str],
@@ -132,6 +89,16 @@ def run_stages(
         AttributeError: If a named stage method is missing on ``system``.
         TypeError: If a stage method rejects CLI-provided arguments.
         Exception: Re-raises any exception from a stage method.
+
+    Examples:
+        >>> from espnet3.contract.stages import StageSpec
+        >>> class ExampleSystem:
+        ...     stages = (StageSpec(name="train", config="training"),)
+        ...     _default_log_dir = None
+        ...     def train(self):
+        ...         print("training ran")
+        >>> run_stages(ExampleSystem(), ["train"])
+        training ran
     """
     log = log or logger
     dry_run = bool(getattr(args, "dry_run", False))
@@ -145,32 +112,35 @@ def run_stages(
                 log.info("[DRY RUN] would run stage: %s", stage)
                 continue
 
-            stage_log_dirs = system.stage_log_dirs
-            log_dir = stage_log_dirs.get(stage) or stage_log_dirs.get("default")
-            filename = f"{stage}.log"
+            log_dir = stage_log_dir(system, stage)
 
-            if stage == "train":
-                # stage_log_mode controls per-rank logging: "rank0" or "per_rank".
-                # rank0 avoids multi-process rotation races;
-                # per_rank writes per-rank logs.
-                stage_log_mode = _get_stage_log_mode(system)
-                rank = _get_process_rank()
-                if stage_log_mode not in {"rank0", "per_rank"}:
-                    log.error(
-                        "Unknown stage_log_mode=%r (expected 'rank0' or 'per_rank'); "
-                        "falling back to 'rank0'.",
-                        stage_log_mode,
-                    )
-                    stage_log_mode = "rank0"
-                if stage_log_mode == "rank0" and rank != 0:
-                    # Non-zero ranks skip file logging in rank0 mode.
-                    log_dir = None
-
-                filename = (
-                    f"{stage}.log"
-                    if stage_log_mode == "rank0"
-                    else f"{stage}_rank{rank}.log"
+            # stage_log_mode controls per-rank logging: "rank0" or "per_rank".
+            # rank0 avoids multi-process rotation races;
+            # per_rank writes per-rank logs.
+            #
+            # This applies to every stage, not just `train`: one `srun python
+            # run.py --stages create_dataset train` launches all ranks through
+            # the earlier stages too, and unguarded rotation there made every
+            # rank but the winner of the `os.replace` race die with
+            # FileNotFoundError.
+            stage_log_mode = _get_stage_log_mode(system)
+            rank = _get_process_rank()
+            if stage_log_mode not in {"rank0", "per_rank"}:
+                log.error(
+                    "Unknown stage_log_mode=%r (expected 'rank0' or 'per_rank'); "
+                    "falling back to 'rank0'.",
+                    stage_log_mode,
                 )
+                stage_log_mode = "rank0"
+            if stage_log_mode == "rank0" and rank != 0:
+                # Non-zero ranks skip file logging in rank0 mode.
+                log_dir = None
+
+            filename = (
+                f"{stage}.log"
+                if stage_log_mode == "rank0"
+                else f"{stage}_rank{rank}.log"
+            )
 
             set_stage_log_handler(
                 Path(log_dir) if log_dir else None,
@@ -181,13 +151,10 @@ def run_stages(
             start = time.perf_counter()
             log.info("=== [START] stage: %s ===", stage)
             try:
+                # Stages are invoked with no CLI args; any TypeError here is an
+                # internal failure (e.g. stats collation), not a bad-arguments
+                # error from the stage signature.
                 fn()
-            except TypeError as e:
-                log.exception("Stage '%s' failed (bad arguments)", stage)
-                raise TypeError(
-                    f"Stage '{stage}' does not accept CLI arguments; "
-                    "put all settings in the YAML config."
-                ) from e
             except Exception:
                 elapsed = time.perf_counter() - start
                 log.exception("Stage '%s' failed after %.2fs", stage, elapsed)

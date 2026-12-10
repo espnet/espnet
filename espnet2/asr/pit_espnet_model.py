@@ -88,7 +88,7 @@ class PITLossWrapper(AbsLossWrapper):
         return min_losses.mean(), opt_perm
 
     @classmethod
-    def permutate(self, perm, *args):
+    def permutate(cls, perm, *args):
         ret = []
         batch_size = None
         num_ref = None

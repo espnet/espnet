@@ -21,9 +21,10 @@ from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.tasks.tts2 import TTS2Task
 from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
-from espnet2.tts2.fastspeech2 import FastSpeech2Discrete
 from espnet2.tts.utils import DurationCalculator
+from espnet2.tts2.fastspeech2 import FastSpeech2Discrete
 from espnet2.utils import config_argparse
+from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
 
@@ -226,17 +227,7 @@ class Text2Speech:
 
         """
         if model_tag is not None:
-            try:
-                from espnet_model_zoo.downloader import ModelDownloader
-
-            except ImportError:
-                logging.error(
-                    "`espnet_model_zoo` is not installed. "
-                    "Please install via `pip install -U espnet_model_zoo`."
-                )
-                raise
-            d = ModelDownloader()
-            kwargs.update(**d.download_and_unpack(model_tag))
+            kwargs.update(download_pretrained(model_tag))
 
         if vocoder_tag is not None:
             if vocoder_tag.startswith("parallel_wavegan/"):
@@ -457,11 +448,11 @@ def inference(
                     )
                 )
                 fig.suptitle(f"{key}")
-                axes = fig.subplots(att_w.shape[0], att_w.shape[1])
-                if len(att_w) == 1:
-                    axes = [[axes]]
-                for ax, att_w in zip(axes, att_w):
-                    for ax_, att_w_ in zip(ax, att_w):
+                # squeeze=False keeps axes 2-D (layers x heads) for any shape,
+                # including a single layer or a single head.
+                axes = fig.subplots(att_w.shape[0], att_w.shape[1], squeeze=False)
+                for ax, att_w_row in zip(axes, att_w):
+                    for ax_, att_w_ in zip(ax, att_w_row):
                         ax_.imshow(att_w_.astype(np.float32), aspect="auto")
                         ax_.set_xlabel("Input")
                         ax_.set_ylabel("Output")

@@ -1,6 +1,5 @@
 import string
 from argparse import ArgumentParser
-from distutils.version import LooseVersion
 from pathlib import Path
 
 import numpy as np
@@ -12,11 +11,25 @@ from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.lm import LMTask
 from espnet2.tasks.slu import SLUTask
 
-is_torch_1_5_plus = LooseVersion(torch.__version__) >= LooseVersion("1.5.0")
-
 
 def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
+
+
+def test_get_parser_transducer_conf():
+    base = [
+        "--output_dir",
+        "out",
+        "--data_path_and_name_and_type",
+        "wav.scp,speech,sound",
+    ]
+    args = get_parser().parse_args(base)
+    assert args.transducer_conf is None
+
+    args = get_parser().parse_args(
+        base + ["--transducer_conf", "{search_type: tsd, max_sym_exp: 3}"]
+    )
+    assert args.transducer_conf == {"search_type": "tsd", "max_sym_exp": 3}
 
 
 def test_main():

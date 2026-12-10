@@ -1,4 +1,5 @@
 import argparse
+import ast
 import copy
 
 import yaml
@@ -57,13 +58,24 @@ e.g.
             metavar=metavar,
         )
 
+    @staticmethod
+    def _is_key_value(values: str) -> bool:
+        if "=" not in values:
+            return False
+        if values.lstrip().startswith("{"):
+            return False
+        key, _ = values.split("=", maxsplit=1)
+        if not key or "\n" in key or any(sep in key for sep in (": ", ":\t", ":\r")):
+            return False
+        return True
+
     def __call__(self, parser, namespace, values, option_strings=None):
         # --{option} a.b=3 -> {'a': {'b': 3}}
-        if "=" in values:
+        if self._is_key_value(values):
             indict = copy.deepcopy(getattr(namespace, self.dest, {}))
             key, value = values.split("=", maxsplit=1)
             if not value.strip() == "":
-                value = yaml.load(value, Loader=yaml.Loader)
+                value = yaml.safe_load(value)
             if not isinstance(indict, dict):
                 indict = {}
 
@@ -82,17 +94,24 @@ e.g.
             setattr(namespace, self.dest, indict)
         else:
             try:
-                # At the first, try eval(), i.e. Python syntax dict.
+                # At the first, try a Python literal dict.
                 # e.g. --{option} "{'a': 3}" -> {'a': 3}
                 # This is workaround for internal behaviour of configargparse.
-                value = eval(values, {}, {})
+                # literal_eval, not eval: this parses a value that can come
+                # from a config file, and eval would execute it.
+                value = ast.literal_eval(values)
                 if not isinstance(value, dict):
                     syntax = self._syntax.format(op=option_strings)
                     mes = f"must be interpreted as dict: but got {values}\n{syntax}"
                     raise argparse.ArgumentTypeError(self, mes)
             except Exception:
-                # and the second, try yaml.load
-                value = yaml.load(values, Loader=yaml.Loader)
+                # and the second, try yaml
+                try:
+                    value = yaml.safe_load(values)
+                except yaml.YAMLError as err:
+                    syntax = self._syntax.format(op=option_strings)
+                    mes = f"must be interpreted as dict: but got {values}\n{syntax}"
+                    raise argparse.ArgumentError(self, mes) from err
                 if not isinstance(value, dict):
                     syntax = self._syntax.format(op=option_strings)
                     mes = f"must be interpreted as dict: but got {values}\n{syntax}"
@@ -100,7 +119,9 @@ e.g.
 
             d = getattr(namespace, self.dest, None)
             if isinstance(d, dict):
+                d = copy.deepcopy(d)
                 d.update(value)
+                setattr(namespace, self.dest, d)
             else:
                 # Remove existing params, and overwrite
                 setattr(namespace, self.dest, value)

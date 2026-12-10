@@ -7,14 +7,14 @@ def func(a: int, b, *, c, **kwargs):
 
 def kwargs2args(func, kwargs):
     parameters = inspect.signature(func).parameters
-    d = {k: i for i, k in enumerate(parameters)}
-    args = [None for i in range(len(parameters))]
-    for k, v in kwargs.items():
-        if k in d:
-            args[d[k]] = v
-
-    for i, v in enumerate(args):
-        if v is None:
+    args = []
+    for name, param in parameters.items():
+        if param.kind not in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
             break
-
-    return tuple(args[:i])
+        if name not in kwargs:
+            break
+        args.append(kwargs[name])
+    return tuple(args)

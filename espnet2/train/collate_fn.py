@@ -1,4 +1,5 @@
 import math
+import numbers
 import random
 from typing import Collection, Dict, List, Tuple, Union
 
@@ -29,7 +30,7 @@ class CommonCollateFn:
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value})"
+            f"int_pad_value={self.int_pad_value})"
         )
 
     def __call__(
@@ -43,8 +44,44 @@ class CommonCollateFn:
         )
 
 
+class DiarCollateFn(CommonCollateFn):
+    """common_collate_fn() with the speaker labels widened to num_spk columns.
+
+    A recording in which fewer than num_spk speakers speak, e.g. one without
+    speech (an RTTM with only its END line gives a (length, 0) label), gets
+    all-zero columns up to num_spk, so that it can share a mini-batch with
+    the others. Labels with more than num_spk columns are kept as they are.
+    """
+
+    @typechecked
+    def __init__(
+        self,
+        num_spk: int,
+        float_pad_value: Union[float, int] = 0.0,
+        int_pad_value: int = -32768,
+        label_key: str = "spk_labels",
+    ):
+        super().__init__(float_pad_value=float_pad_value, int_pad_value=int_pad_value)
+        self.num_spk = num_spk
+        self.label_key = label_key
+
+    def __call__(
+        self, data: Collection[Tuple[str, Dict[str, np.ndarray]]]
+    ) -> Tuple[List[str], Dict[str, torch.Tensor]]:
+        widened = []
+        for uid, d in data:
+            label = d.get(self.label_key)
+            if label is not None and label.ndim == 2 and label.shape[1] < self.num_spk:
+                d = dict(d)
+                d[self.label_key] = np.pad(
+                    label, ((0, 0), (0, self.num_spk - label.shape[1]))
+                )
+            widened.append((uid, d))
+        return super().__call__(widened)
+
+
 class HuBERTCollateFn(CommonCollateFn):
-    """Functor class of common_collate_fn()"""
+    """HuBERT functor class of common_collate_fn()"""
 
     @typechecked
     def __init__(
@@ -112,7 +149,7 @@ class HuBERTCollateFn(CommonCollateFn):
                 self.noise_db_low, self.noise_db_high = float(sps[0]), float(sps[1])
             else:
                 raise ValueError(
-                    "Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
+                    f"Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
                 )
         else:
             self.noises = None
@@ -234,7 +271,7 @@ class HuBERTCollateFn(CommonCollateFn):
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value}, "
+            f"int_pad_value={self.int_pad_value}, "
             f"label_downsampling={self.label_downsampling}, "
             f"pad_value={self.pad}, rand_crop={self.rand_crop}) "
         )
@@ -422,3 +459,84 @@ def common_collate_fn(
 
     output = (uttids, output)
     return output
+
+
+class MappingCollateFn(CommonCollateFn):
+    """Collate named numeric annotation mappings alongside sequence inputs.
+
+    ``fields`` maps each structured input name to its ordered scalar label keys.
+    Missing keys use ``mapping_pad_value``. Strings require task-specific
+    tokenization before collation; arbitrary nested objects are not tensorized.
+    """
+
+    @typechecked
+    def __init__(
+        self,
+        fields: Dict[str, List[str]],
+        float_pad_value: Union[float, int] = 0.0,
+        mapping_pad_value: Union[float, int] = -1e10,
+        int_pad_value: int = -32768,
+        not_sequence: Collection[str] = (),
+    ):
+        super().__init__(float_pad_value, int_pad_value, not_sequence)
+        self.fields = fields
+        self.mapping_pad_value = mapping_pad_value
+
+    def __call__(self, data):
+        """Pad sequences and collate only explicitly declared scalar mappings."""
+        data = list(data)
+        sequences = [
+            (
+                uid,
+                {key: value for key, value in sample.items() if key not in self.fields},
+            )
+            for uid, sample in data
+        ]
+        uttids, output = super().__call__(sequences)
+        for name, labels in self.fields.items():
+            if not any(name in sample for _, sample in data):
+                continue
+            output[name] = {}
+            for label in labels:
+                values = [
+                    sample.get(name, {}).get(label, self.mapping_pad_value)
+                    for _, sample in data
+                ]
+                if not all(isinstance(value, numbers.Real) for value in values):
+                    raise ValueError(
+                        f"{name}.{label} must contain numeric scalar annotations; "
+                        "tokenize categorical values before collation"
+                    )
+                output[name][label] = torch.tensor(values, dtype=torch.float32)
+        return uttids, output
+
+
+class UniversaCollateFn(MappingCollateFn):
+    """Legacy metric-specific interface to numeric mapping collation."""
+
+    @typechecked
+    def __init__(
+        self,
+        metrics_list: List[str],
+        float_pad_value: Union[float, int] = 0.0,
+        metric_pad_value: Union[float, int] = -1e10,
+        int_pad_value: int = -32768,
+        not_sequence: Collection[str] = (),
+    ):
+        super().__init__(
+            fields={"metrics": metrics_list},
+            float_pad_value=float_pad_value,
+            mapping_pad_value=metric_pad_value,
+            int_pad_value=int_pad_value,
+            not_sequence=not_sequence,
+        )
+        self.metrics_list = metrics_list
+        self.metric_pad_value = metric_pad_value
+
+    def __repr__(self):
+        return (
+            f"{self.__class__}(float_pad_value={self.float_pad_value}, "
+            f"int_pad_value={self.int_pad_value}, "
+            f"metrics_list={self.metrics_list}, "
+            f"metric_pad_value={self.metric_pad_value})"
+        )

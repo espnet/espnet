@@ -8,8 +8,6 @@ description = "ESPnet: end-to-end speech processing toolkit"
 classifiers = [
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Development Status :: 5 - Production/Stable",
@@ -18,14 +16,31 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.12,<3.14"
 license = { "text" = "Apache Software License" }
 
-# We can use newer setuptools after removing chainer support.
 # We didn't specify torch-related packages as it highly depends on environment.
 dependencies = [
-    # ESPnet-2 and ESPnet-3 dependencies
-    "setuptools>=38.5.1,<74.0.0",
+    # What `pip install espnet` has to be able to do: load a pretrained model
+    # through a from_pretrained constructor in espnet2/bin and run it.
+    # Nothing here is for training -
+    # that stack (lightning, tensorboard, wandb, torch_optimizer, matplotlib,
+    # nltk, and datasets, dask for espnet3) is the [train] extra, which [all]
+    # includes.
+    # ci/check_inference_imports.py, run by the test_import job on a wheel
+    # installed with no extras, fails when an inference module starts
+    # importing one of them at module level.
+    # Both ends are torch's, near enough. The floor: torch 2.13.0 and 2.14.0
+    # require setuptools>=77.0.3, and the "<74.0.0" that stood here - left over
+    # from chainer, which is gone - meant pip could satisfy espnet only by
+    # resolving torch backwards, which it did, quietly, until ci/install.sh
+    # pinned the version and turned it into the ResolutionImpossible it always
+    # was. The cap: setuptools 82.0.0 removed pkg_resources, and pyworld imports
+    # it at module scope, so every TTS/SVS test module fails to import under 82
+    # with ModuleNotFoundError. torch 2.11.0 declares setuptools<82 itself for
+    # the same class of reason. Drop the cap when pyworld stops importing
+    # pkg_resources, not before.
+    "setuptools>=77.0.3,<82",
     "configargparse>=1.2.1",
     "packaging",
     "typeguard",
@@ -34,33 +49,67 @@ dependencies = [
     "numpy>=2.0.0",
     "PyYAML>=5.1.2",
     "soundfile>=0.10.2",
-    "torch_optimizer",
-    "kaldiio>=2.18.0",
+    # Kaldi ark/scp I/O. Replaced kaldiio, whose license restricts
+    # redistribution; see https://github.com/espnet/espnet/issues/6529.
+    # 0.1.2 is the floor, not a preference: earlier versions refuse the WAV
+    # header sox leaves behind when it pipes to stdout and so cannot read a
+    # speed-perturbed wav.scp entry at all.
+    "omniio>=0.1.2",
+    # Imported directly by espnet2/asr/encoder/{hubert,avhubert,wav2vec2}_encoder.py.
+    "filelock",
     "sentencepiece==0.2.1",
     "librosa>=0.10.2",
-    "lightning",
     "torch_complex",
-    "tensorboard>=1.14",
     "einops",
-    "lhotse",
-    "espnet_model_zoo",
-    "matplotlib",
-    "nltk>=3.4.5",
-
-    # ESPnet-3 related
-    "hydra-core",
-    "omegaconf",
-    "datasets",
-    "dask[distributed]",
-    "dask_jobqueue",
-    "torch>=2.3.1",
-    "torchaudio>=2.3.1",
+    # enh_inference and enh_tse_inference import it at module level; until now
+    # it arrived only through huggingface_hub.
+    "tqdm>=4.64",
+    # 0.1.12 refuses meta.yaml paths that resolve outside the downloaded
+    # snapshot (GHSA-j592-q8xx-p24p); 0.1.13 accepts the blob store that
+    # huggingface_hub 2 shares across the cache, which 0.1.12 refused.
+    "espnet_model_zoo>=0.1.13",
+    # Configuration composition and model construction for ESPnet3 recipes.
+    # Keep Hydra/OmegaConf within the versions exercised by training CI.
+    "hydra-core>=1.3,<1.4",
+    "omegaconf>=2.3,<2.4",
+    # The supported set is exactly {2.11.0, 2.13.0, 2.14.0}, and three places
+    # have to agree on it: ci/image_variants.json, which is what CI builds
+    # images for; tools/installers/install_torch.sh, which exits 1 on anything
+    # else; and here. 2.12.0 and 2.12.1 exist and sit between two supported
+    # versions, so they are excluded one at a time: a plain range would let pip
+    # resolve to a torch CI never tests, and it does exactly that given the
+    # chance - `pip install -e ".[test,all]"` in ci/install.sh picked 2.12.1
+    # while the environment had been built for 2.13.0.
+    # The two bounds differ on purpose. torchaudio's newest release is 2.11.0
+    # and there is no 2.12, 2.13 or 2.14, so from torch 2.12 on the pair is no
+    # longer lockstep: torchaudio 2.11.0 is what every supported torch above it
+    # gets, which makes this range exactly that one version.
+    # That pairing is deliberate now rather than an accident of resolution:
+    # torchaudio 2.11.0's native libraries import only PyTorch's stable ABI (the
+    # aoti_torch_* C API, no mangled C++ torch symbols), and it was run against
+    # both torch 2.13.0 and 2.14.0 - resample, MelSpectrogram, Spectrogram and
+    # compliance.kaldi.fbank all work.
+    # The bounds still have to be written out, because torchaudio publishes no
+    # dependency metadata at all: nothing here would otherwise stop pip from
+    # pairing torchaudio 2.11.0 with a torch past the set CI tests, which is how
+    # `pip install espnet[asr]==202609` reached torch 2.12.1 back when the
+    # supported set stopped at 2.11.0.
+    "torch>=2.11.0,!=2.12.0,!=2.12.1,<2.15",
+    "torchaudio>=2.11.0,<2.12",
     "huggingface_hub",
-    "wandb",
 ]
 
 [project.urls]
 Homepage = "http://github.com/espnet/espnet"
+
+[project.scripts]
+espnet = "espnet2.bin.cli:main"
+espnet-mcp = "espnet2.bin.mcp_server:main"
+espnet3 = "espnet3.bin.main:main"
+# The text-side counterpart of VERSA's `versa-score`, with the same shape of
+# command. Named after espnet3's `measure` stage rather than after VERSA's,
+# because in ESPnet a "scorer" is a beam-search component.
+splet-measure = "splet.bin.measure:main"
 
 [build-system]
 requires = ["setuptools>=38.5.1,<74.0.0", "wheel", "setuptools-scm>=8.0,<9.0"]
@@ -71,15 +120,70 @@ version = {file = "version.txt"}
 readme = {file = ["README.md"], content-type = "text/markdown"}
 
 [tool.setuptools.packages.find]
-include = ["espnet*", "egs3*"]
+# splet* is listed explicitly because SPLET is deliberately not named
+# espnet-anything: it is a self-contained toolkit that lives here for now and
+# is meant to be extracted into its own repository (espnet/espnet#6760).
+include = ["espnet*", "egs3*", "splet*"]
 
 [tool.setuptools.package-data]
 egs3 = ["egs3/TEMPLATE/**/*.yaml"]
+# Defaults of the `espnet3 snoar` command, read with importlib.resources.
+"espnet3.bin.snoar" = ["*.yaml"]
+# splet/egs/ is deliberately not shipped: it holds one example config to copy
+# out of the repository, nothing loads it through importlib.resources, and it
+# is not a package (no __init__.py).
 
 
 [project.optional-dependencies]
+# Training, with espnet2 (espnet2/bin/*_train.py, egs2 recipes) or espnet3
+# (espnet3/, egs3/: Hydra configs, the Lightning trainer, Hugging Face
+# datasets, Dask for the parallel/ helpers). Every one of these was a hard
+# dependency until 202609, so `pip install espnet` dragged W&B, Lightning,
+# TensorBoard and Dask into installs that only ever ran a model. abs_task.py
+# and espnet2/train import wandb, torch_optimizer and matplotlib lazily;
+# lightning_train.py, the Lightning callbacks, the speechlm trainers and
+# espnet3 import theirs at module level and are training entry points.
+train = [
+  "lightning",
+  "tensorboard>=1.14",
+  "torch_optimizer",
+  "matplotlib",
+  "nltk>=3.4.5",
+  "wandb",
+  # CER/WER during validation (legacy/nets/e2e_asr_common.py, the transducer
+  # error calculator, uasr/espnet_model.py); also in [asr].
+  "editdistance",
+  "datasets",
+  "dask[distributed]",
+  "dask_jobqueue",
+  # SQL index over omniio dumps (espnet3/components/data/omniio_dataset.py).
+  # 1.1 is the floor: earlier versions ignore file_search_path, which resolves
+  # the queries' relative paths against the dump root.
+  "duckdb>=1.1",
+]
+# Two of the packages below are ESPnet-maintained forks of projects whose
+# upstream releases do not work here, published to PyPI under their own names:
+# espnet-g2p-en and espnet-s3prl. Their import names are unchanged (g2p_en,
+# s3prl), and each carries a FORK_NOTICE.md saying what differs from upstream
+# and why.
+#
+# They must be declared like this, by name and version. A direct reference -
+# "name @ git+https://..." - makes PyPI reject the whole distribution with
+# 400 Can't have direct dependency, which is what kept ESPnet off PyPI from
+# v.202604 to v.202609 with nothing local reporting it. ci/check_ci_image_config.py
+# now fails on one.
+# SPLET, the spoken language evaluation toolkit under splet/. It is
+# separable on purpose: everything it needs is here, nothing it needs comes
+# from ESPnet, and ci/check_splet_independence.py fails if that stops being
+# true. PyYAML is the only hard requirement; rapidfuzz is the linear-memory
+# alignment backend, needed for transcripts too long for a full DP table.
+splet = [
+  "PyYAML>=5.1.2",
+  "rapidfuzz",
+]
+
 asr = [
-  "ctc-segmentation @ git+https://github.com/espnet/ctc-segmentation.git@9b9ea1d",
+  "ctc-segmentation==1.7.5",
   "editdistance",
   "opt_einsum",
   "jiwer",
@@ -88,15 +192,25 @@ asr = [
 tts = [
   "pyworld>=0.3.4",
   "pypinyin<=0.44.0",
+  "rjieba<=0.2.1",
+  "vocos",
   "espnet_tts_frontend",
-  "g2p_en @ git+https://github.com/espnet/g2p.git@master",
+  "espnet-g2p-en>=2.1.0.post1",  # fork of Kyubyong/g2p
   "jamo==0.4.1",
   "jaconv",
 ]
 
 enh = [
-  "ci_sdr",
+  "ci_sdr>=0.0.3",  # 0.0.2 declares a git URL dependency, which pip>=26.3 refuses
   "fast-bss-eval==0.1.3",
+  # Scoring for espnet3 enhancement recipes (espnet3/systems/esp2_enh/metrics).
+  "pesq",
+  "pystoi>=0.2.2",
+]
+rst = [
+  "peft",
+  "pyroomacoustics",
+  "transformers",  # the w2v-BERT 2.0 backbone
 ]
 
 asr2 = [
@@ -105,22 +219,51 @@ asr2 = [
 
 s2st = [
   "editdistance",
-  "s3prl @ git+https://github.com/espnet/s3prl.git@572af70",
+  "espnet-s3prl>=2026.5.14",  # fork of s3prl/s3prl
 ]
 
 st = [
   "editdistance",
+  # 2.x for the scorer API espnet3/systems/st/metrics/bleu.py uses: in 1.x
+  # `sacrebleu.BLEU` is the score namedtuple, not a class, and takes neither
+  # `tokenize` nor `lowercase`.
+  "sacrebleu>=2.0.0",
 ]
 
+# espnet2/s2t and espnet3/systems/esp2_s2t (OWSM and Whisper-style S2T),
+# plus the egs3 recipes built on them. Whisper models also need ESPnet's own
+# whisper package, which tools/installers/install_whisper.sh installs.
 s2t = [
   "editdistance",
+  # egs3 recipes read their splits as Lhotse CutSets.
+  "lhotse",
+  # espnet3/systems/esp2_s2t/metrics: cpWER over speaker permutations, and DER.
+  # meeteval is published only as source code, and its C++ extension does not
+  # compile with MSVC, so it is not installed on Windows.
+  "meeteval; sys_platform != 'win32'",
+  "pyannote.metrics",
 ]
 
 spk = [
-  "asteroid_filterbanks==0.4.0"
+  "asteroid_filterbanks==0.4.0",
+  # The checkpoints with an SSL front end (WavLM, HuBERT, ...) load it through
+  # S3PRL. Upstream s3prl calls torchaudio.set_audio_backend, removed in
+  # torchaudio 2.9, so it has to be the fork.
+  "espnet-s3prl>=2026.5.14",  # fork of s3prl/s3prl
+]
+
+# espnet2/cls/espnet_model.py raises ImportError without torcheval, and the
+# espnet3 classification metrics need scikit-learn. espnet-s3prl is here
+# because SSL frontends are the usual choice for classification, and it was
+# only reachable through the s2st extras.
+cls = [
+  "torcheval>=0.0.7",
+  "scikit-learn>=1.0.0",
+  "espnet-s3prl>=2026.5.14",  # fork of s3prl/s3prl
 ]
 
 egs2 = [
+  "espnet[train]",
   "gdown",
   "resampy",
   "pysptk>=0.2.1",
@@ -137,24 +280,27 @@ egs2 = [
   "scikit-learn>=1.0.0",
 ]
 
-# Extras needed for SpeechLM training (espnet2/speechlm).
-# Contains only packages not already in the base "dependencies" above.
-# GPU-only runtime deps (torchtitan, liger-kernel) are listed here so that
-# `pip install espnet[speechlm]` pulls them, but they are not imported at
-# module load time in the hot path, so CPU-only installs still succeed.
+# Dependencies for SpeechLM training (espnet2/speechlm).
+# Shared packages are supplied by the base dependencies above.
 speechlm = [
+  "lhotse",
+  # dataloader/batch.py and the polars/duckdb loaders import these at module
+  # level; until the training stack left the core dependencies they arrived
+  # through dask[distributed] and datasets, undeclared.
+  "sortedcontainers",
+  "pyarrow",
   "psutil",
-  "transformers==5.5.4",
+  "transformers==5.14.1",
   "huggingface-hub",
   "joblib",
   "polars",
   "duckdb",
-  # torchtitan (distributed training) and liger-kernel (CUDA Triton
-  # kernels) are Linux+CUDA only. Leave them off Windows/macOS so
-  # `pip install espnet[all]` doesn't spend minutes backtracking
-  # through incompatible versions and then fail.
-  "torchtitan; sys_platform == 'linux'",
+  # Keep Linux training dependencies off Windows/macOS installs.
+  # SpeechLM uses ParallelDims(etp=...), which TorchTitan 0.3 removed.
+  "torchtitan==0.2.2; sys_platform == 'linux'",
   "liger-kernel; sys_platform == 'linux'",
+  "flash-linear-attention>=0.2.2; sys_platform == 'linux'",
+  "tilelang>=0.1.12; sys_platform == 'linux'",
 ]
 
 # Extras for the spoken dialogue system demo (espnet2/sds and
@@ -175,30 +321,50 @@ sds = [
   "transformers",
 ]
 
+# The browser demo (espnet2/bin/demo.py): `espnet demo` serves the OWSM app
+# the Hugging Face Spaces run. gradio is the only thing it needs beyond a bare
+# install, and it stays here rather than in the core dependencies because a
+# web framework has no business in `pip install espnet`: the command imports
+# it inside the function that builds the app and names this extra when it is
+# missing. Not in [all], for the reason [sds] is not - one demo must not drag
+# gradio into every install.
+demo = [
+  "gradio",
+]
+
+# Model Context Protocol server (espnet2/bin/mcp_server.py): the `espnet-mcp`
+# command through which Claude Code, Cursor and other agents call ESPnet as
+# tools. It pulls the three task extras because its default tools cover ASR,
+# TTS and enhancement.
+mcp = [
+  "mcp>=2.0",
+  "espnet[asr]",
+  "espnet[tts]",
+  "espnet[enh]",
+]
+
 dev = [
   "black",
-  "flake8>=3.7.8",
+  "pre-commit",
   "pytest>=7.0.0,<8.4.0",
   "pytest-cov>=2.7.1",
-  "isort",
 ]
 
 test = [
+  "espnet[train]",
+  # Keep this version in sync with the Ruff hook in .pre-commit-config.yaml.
+  "ruff==0.17.6",
   "pytest>=7.0.0,<8.4.0",
   "pytest-timeouts>=1.2.1",
   "pytest-pythonpath>=0.7.3",
   "pytest-cov>=2.7.1",
-  "hacking>=2.0.0",
-  "mock>=2.0.0",
-  "pycodestyle",
   "jsondiff>=2.0.0",
-  "flake8>=3.7.8",
-  "flake8-docstrings>=1.3.1",
   "black",
-  "isort",
   "h5py>=2.10.0",
   "gradio",
   "playwright",
+  # test_mcp_server.py imports mcp outright; macOS CI installs only .[test].
+  "mcp>=2.0",
 ]
 
 doc = [
@@ -210,14 +376,94 @@ doc = [
   "sphinx-markdown-tables"
 ]
 
+# Every task extra plus training. Not sds: it pins litgpt==0.4.3 and pulls
+# openai-whisper and gradio for one demo, and would drag those into every
+# `pip install espnet[all]`; install it by name.
 all = [
+  "espnet[train]",
   "espnet[asr]",
+  "espnet[asr2]",
   "espnet[tts]",
   "espnet[enh]",
+  "espnet[rst]",
+  "espnet[st]",
+  "espnet[s2t]",
+  "espnet[s2st]",
   "espnet[spk]",
+  "espnet[cls]",
   "espnet[speechlm]",
   "espnet[egs2]",
+  "espnet[mcp]",
   "fairscale",
   "transformers",
   "evaluate",
 ]
+
+
+[tool.ruff]
+# Exclude vendored code (Kaldi utils/steps and the tts1 sid scripts).
+# force-exclude also applies to files that pre-commit names one by one.
+extend-exclude = [
+  "egs2/TEMPLATE/asr1/utils",
+  "egs2/TEMPLATE/asr1/steps",
+  "egs2/TEMPLATE/tts1/sid",
+]
+force-exclude = true
+line-length = 88
+
+[tool.ruff.lint]
+# Rules are added a group at a time, after the tree passes them.
+#   E, W: pycodestyle. E203 and E231 conflict with black's formatting.
+#   F: pyflakes, including undefined names in __all__ (F822)
+#   I: isort import sorting, replacing the standalone isort hook.
+#   PLE: pylint errors, including non-string items in __all__ (PLE0604)
+#   B002-B005, B011-B022, B025-B026, B029-B035, B039: bugbear rules for code
+#     that does not do what it reads as (lstrip with a word, assert False
+#     under -O, return/break/continue in finally, duplicate except/set/dict
+#     keys, expression whose result is dropped, loop variable rebinding its
+#     iterable, re.sub/re.split positional count/flags, mutable ContextVar,
+#     etc.); B017: pytest.raises(Exception).
+#   ASYNC, COM818, N804, N805, NPY001, NPY003, NPY201, PGH005, PIE796,
+#     PLW0177, PLW1508, PYI016, RUF006, RUF008, RUF016, RUF018, RUF027,
+#     RUF030, T10, YTT: targeted bug-class rules (NumPy 2.0 removed aliases,
+#     stray debuggers, method receiver bugs, missing f-string prefixes outside
+#     Hydra configs, print() in assert, NaN identity checks, non-str environ
+#     defaults, duplicate enum/union members, bare 1-tuples, invalid mock
+#     assertions, sys.version pitfalls, async bugs).
+#   D: pydocstyle, in full for espnet3, egs3 and splet only (pep257 rules
+#     plus D212), as flake8-docstrings was. In espnet2, test and utils only
+#     the docstring layout rules that flake8's hacking plugin enforced: D205,
+#     D209, D210, D212 (see per-file-ignores).
+#   UP005, UP026: deprecated unittest aliases and the mock backport, as
+#     hacking's H213 and H216 required.
+# E741 (a variable named l, O or I) is a naming style rule and stays off.
+# preview makes F822 check __init__.py too. It also reports a submodule named
+# in a package's __all__, which star-import does load: mark that name with
+# `# noqa: F822`.
+preview = true
+select = [
+  "E", "W", "F", "I", "PLE",
+  "B002", "B003", "B004", "B005", "B011", "B012", "B013", "B014", "B015",
+  "B016", "B017", "B018", "B019", "B020", "B021", "B022", "B025", "B026",
+  "B029", "B030", "B031", "B032", "B033", "B034", "B035", "B039",
+  "ASYNC", "COM818", "N804", "N805", "NPY001", "NPY003", "NPY201",
+  "PGH005", "PIE796", "PLW0177", "PLW1508", "PYI016",
+  "RUF006", "RUF008", "RUF016", "RUF018", "RUF027", "RUF030",
+  "T10", "YTT",
+  "D1", "D200", "D201", "D202", "D204", "D205", "D206", "D207", "D208",
+  "D209", "D210", "D211", "D212", "D3", "D400", "D401", "D402", "D403",
+  "D412", "D414", "D418", "D419",
+  "UP005", "UP026",
+]
+ignore = ["E203", "E231", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Apply docstring rules to documentation scripts, packages, tests and utils.
+"!{doc,egs3,espnet2,espnet3,splet,test,utils}/**" = ["D"]
+# Outside espnet3, egs3 and splet, only D205, D209, D210 and D212 apply.
+"!{egs3,espnet3,splet}/**" = [
+  "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
+  "D3", "D4",
+]
+# OmegaConf/Hydra ${var} interpolations look like unprefixed {var} f-strings.
+"{espnet3,egs3,test/egs3,test/espnet3}/**" = ["RUF027"]

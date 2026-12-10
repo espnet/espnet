@@ -7,7 +7,6 @@ from typing import Any, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.fileio.datadir_writer import DatadirWriter
@@ -20,8 +19,10 @@ from espnet2.tasks.lm import LMTask
 from espnet2.text.build_tokenizer import build_tokenizer
 from espnet2.text.token_id_converter import TokenIDConverter
 from espnet2.text.whisper_token_id_converter import OpenAIWhisperTokenIDConverter
+from espnet2.torch_utils.quantization import quantize_dynamic
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
+from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
 # Alias for typing
@@ -33,6 +34,17 @@ ListOfHypothesis = List[
         Hypothesis,
     ]
 ]
+
+
+class CachedOPTBatchBeamSearch(BatchBeamSearch):
+    """Discard finished OPT caches without changing live-beam selection."""
+
+    @staticmethod
+    def _release(hyp):
+        # Ended hypotheses are never scored again. Retaining their full prefix
+        # caches can otherwise exhaust GPU memory during long generations.
+        hyp = hyp._replace(states={**hyp.states, "lm": None})
+        return BatchBeamSearch._release(hyp)
 
 
 class GenerateText:
@@ -72,6 +84,7 @@ class GenerateText:
         quantize_lm: bool = False,
         quantize_modules: List[str] = ["Linear"],
         quantize_dtype: str = "qint8",
+        use_kv_cache: bool = False,
     ):
 
         # 1. Build language model
@@ -83,11 +96,24 @@ class GenerateText:
         if quantize_lm:
             logging.info("Use quantized LM for decoding.")
 
-            lm = torch.quantization.quantize_dynamic(
+            lm = quantize_dynamic(
                 lm,
                 qconfig_spec=set([getattr(torch.nn, q) for q in quantize_modules]),
                 dtype=getattr(torch, quantize_dtype),
             )
+
+        if use_kv_cache:
+            from espnet2.lm.huggingface_pretrained_opt_lm import HuggingfaceOPTModel
+
+            if not isinstance(lm.lm, HuggingfaceOPTModel):
+                raise ValueError(
+                    "use_kv_cache currently supports HuggingfaceOPTModel only"
+                )
+            if batch_size != 1 or ngram_file is not None:
+                raise ValueError(
+                    "OPT KV cache requires batch_size=1 and no ngram scorer"
+                )
+            lm.lm.use_kv_cache = True
 
         token_list = lm_train_args.token_list
 
@@ -135,7 +161,9 @@ class GenerateText:
                 if not isinstance(v, BatchScorerInterface)
             ]
             if len(non_batch) == 0:
-                beam_search.__class__ = BatchBeamSearch
+                beam_search.__class__ = (
+                    CachedOPTBatchBeamSearch if use_kv_cache else BatchBeamSearch
+                )
                 logging.info("BatchBeamSearch implementation is selected.")
             else:
                 logging.warning(
@@ -262,17 +290,7 @@ class GenerateText:
 
         """
         if model_tag is not None:
-            try:
-                from espnet_model_zoo.downloader import ModelDownloader
-
-            except ImportError:
-                logging.error(
-                    "`espnet_model_zoo` is not installed. "
-                    "Please install via `pip install -U espnet_model_zoo`."
-                )
-                raise
-            d = ModelDownloader()
-            kwargs.update(**d.download_and_unpack(model_tag))
+            kwargs.update(download_pretrained(model_tag))
 
         return GenerateText(**kwargs)
 
@@ -306,6 +324,7 @@ def inference(
     quantize_lm: bool,
     quantize_modules: List[str],
     quantize_dtype: str,
+    use_kv_cache: bool = False,
 ):
     if batch_size > 1:
         raise NotImplementedError("batch decoding is not implemented")
@@ -345,6 +364,7 @@ def inference(
         quantize_lm=quantize_lm,
         quantize_modules=quantize_modules,
         quantize_dtype=quantize_dtype,
+        use_kv_cache=use_kv_cache,
     )
     generatetext = GenerateText.from_pretrained(
         model_tag=model_tag,
@@ -408,6 +428,12 @@ def get_parser():
         help="The verbose level of logging",
     )
 
+    parser.add_argument(
+        "--use_kv_cache",
+        type=str2bool,
+        default=False,
+        help="Opt-in OPT KV cache (batch_size=1, no ngram); disabled by default",
+    )
     parser.add_argument("--output_dir", type=str, required=True)
     parser.add_argument(
         "--ngpu",

@@ -36,37 +36,32 @@ uninstall_extra_deps(){
     echo "::endgroup::"
 }
 
-pytorch_plus(){
-    python3 <<EOF
-from packaging.version import parse as L
-import torch
-if L(torch.__version__) >= L('$1'):
-    print("true")
-else:
-    print("false")
-EOF
-}
-
-#### Make sure chainer-independent ####
-python3 -m pip uninstall -y chainer
-
 # First uninstall all espnet-related dependencies including all extras.
 # I use toml and load the pyproject.toml
 python3 -m pip install toml
 python3 test_utils/uninstall_extra.py
 
-if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
-    # [ESPnet2] test asr recipe
-    # Install ASR dependency
-    python3 -m pip install -e '.[asr]'
+# The asr recipe used to be one config-task taking 53 min - the longest job in
+# the matrix by a wide margin, and so the critical path of an entire run. It is
+# now three, sized from measured per-block timings to come out near 19 min each.
+#
+# Each task redoes the stage 1-5 data preparation, and two of them additionally
+# train the LMs that used to fall out of the asr loop (see train_asr_lms). That
+# is the cost of splitting and it is small: mini_an4 is tiny, and it buys back
+# roughly 33 min of critical path. It only became worth paying once the prebuilt image dropped environment
+# setup from 8.5 min to under 90 s - before that the extra jobs cost more in
+# runner-minutes than the split was worth.
+#
+# feats_types and token_types are set here rather than inside prepare_asr_data
+# because the task blocks below read them too.
+feats_types="raw fbank_pitch"
+token_types="bpe char"
 
-    # Run tests
+prepare_asr_data() {
     cd ./egs2/mini_an4/asr1
     gen_dummy_coverage
-    echo "==== [ESPnet2] ASR ==="
+    echo "==== [ESPnet2] ASR: prepare data ==="
     ./run.sh --stage 1 --stop-stage 1
-    feats_types="raw fbank_pitch"
-    token_types="bpe char"
     for t in ${feats_types}; do
         ./run.sh --stage 2 --stop-stage 4 --feats-type "${t}" --python "${python}"
     done
@@ -76,6 +71,41 @@ if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
     for t in ${token_types}; do
         ./run.sh --stage 5 --stop-stage 5 --token-type "${t}" --python "${python}"
     done
+}
+
+finish_asr() {
+    # Remove generated files in order to reduce the disk usage
+    rm -rf exp dump data
+    cd "${cwd}"
+    uninstall_extra_deps
+}
+
+# Stages 6-9 train the LM that stage 12's decoding loads. When the asr recipe was
+# one job this happened as a side effect: the feats x token loop below starts at
+# stage 6, so by the time anything ran from stage 10 the LMs were already on
+# disk. Split apart, the transducer and misc tasks start at stage 10 and looked
+# for an LM nothing had trained:
+#
+#   FileNotFoundError: exp/lm_train_lm_rnn_debug_en_bpe30/config.yaml
+#
+# so they now train it themselves. Both token types, in both tasks: the
+# standalone transducer loop decodes with bpe and char, and training the pair
+# unconditionally means adding a char-based case to either task later does not
+# reintroduce this. Measured on 3.10/2.9.1, stages 6-9 take about 50 s per token
+# type, so this is ~100 s against the ~19 min each task now targets.
+train_asr_lms() {
+    for t in ${token_types}; do
+        echo "::group::==== [ESPnet2] ASR: LM for token_type=${t} ==="
+        ./run.sh --use_lm true --ngpu 0 --stage 6 --stop-stage 9 \
+            --feats-type "raw" --token-type "${t}" --python "${python}"
+        echo "::endgroup::"
+    done
+}
+
+if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
+    # [ESPnet2] test asr recipe: the feats_type x token_type matrix
+    python3 -m pip install -e '.[asr]'
+    prepare_asr_data
     use_lm=true
     for t in ${feats_types}; do
         for t2 in ${token_types}; do
@@ -90,29 +120,33 @@ if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
             --train_set raw/train_nodev --valid_set raw/train_dev --test_sets raw/test --python "${python}" --asr-args "--num_workers 0"
         echo "::endgroup::"
     done
-    echo "::group::==== feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn ==="
+
+    # Decoding several utterances in one beam search. Needs a decoder whose
+    # scorers are all batch scorers, so the RNN decoder that the other asr1
+    # cases use will not do. inference_nj=1 keeps the test sets in one job, so
+    # that a batch really holds more than one utterance.
+    # NOTE: this only checks that batch decoding runs and writes a result for
+    # every key. The output is deliberately not compared against --batch_size 1:
+    # an utterance's encoder output length depends on the longest utterance
+    # beside it, because Conv1dSubsampling* subsamples the padding mask
+    # relative to the padded width of the batch.
+    echo "::group::==== batch decoding, feats_type=raw, token_types=bpe ==="
     ./run.sh --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
-        --feats_normalize "utterance_mvn" --python "${python}" \
-        --asr-args "--model_conf extract_feats_in_collect_stats=false --num_workers 0"
+        --python "${python}" \
+        --asr_config "conf/train_asr_transformer_debug.yaml" \
+        --asr-tag "train_raw_bpe_batch_decode" \
+        --asr-args "--num_workers 0" \
+        --inference_nj 1 \
+        --inference_args "--batch_size 2"
     echo "::endgroup::"
+    finish_asr
+fi
 
-    echo "::group::==== feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn, with data augmentation ==="
-    ./run.sh --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
-        --asr_config "conf/train_asr_rnn_data_aug_debug.yaml" \
-        --feats_normalize "utterance_mvn" --python "${python}" \
-        --asr-args "--model_conf extract_feats_in_collect_stats=false --num_workers 0"
-    echo "::endgroup::"
-
-    echo "::group::==== use_streaming, feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn ==="
-    ./run.sh --use_streaming true --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
-        --feats_normalize "utterance_mvn"  --python "${python}" \
-        --asr_config "" --asr-tag "train_raw_bpe_streaming" \
-        --asr-args "--model_conf extract_feats_in_collect_stats=false --encoder=contextual_block_transformer
-                    --encoder_conf='{'block_size': 40, 'hop_size': 16, 'look_ahead': 16, 'output_size': 2, 'attention_heads': 2, 'linear_units': 2, 'num_blocks': 1}'
-                    --decoder=transformer --decoder_conf='{'attention_heads': 2, 'linear_units': 2, 'num_blocks': 1}'
-                    --max_epoch 1 --num_iters_per_epoch 1 --batch_size 2 --batch_type folded --num_workers 0"
-    echo "::endgroup::"
-
+if [ "${task}" == "asr_transducer" ] || [ "${task}" == "all" ]; then
+    # Transducer in the asr task, k2, and the standalone asr_transducer task
+    python3 -m pip install -e '.[asr]'
+    prepare_asr_data
+    train_asr_lms
     if python3 -c "from warprnnt_pytorch import RNNTLoss" &> /dev/null; then
         echo "::group::==== Transducer, feats_type=raw, token_types=bpe ==="
         ./run.sh --asr-tag "espnet_model_transducer" --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false \
@@ -134,9 +168,22 @@ if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
         fi
     fi
 
+    # These two decode with the utterance_mvn / extract_feats_in_collect_stats=false
+    # model. In the single asr job that model came from a training run earlier in
+    # the same job; after the split that run lives in asr_misc, so the first of
+    # these starts at stage 10 and trains it, and the second decodes at stage 12
+    # against what the first left behind.
+    #
+    # The note that used to sit here said a latent cross-task dependency was
+    # harmless because k2 was never installed, and that whoever installed it would
+    # have to train the model here. That happened, and it failed exactly as
+    # described:
+    #
+    #   FileNotFoundError: exp/asr_train_asr_rnn_debug_raw_en_bpe30_model_conf...
+    #                      /config.yaml
     if python3 -c "import k2" &> /dev/null; then
         echo "::group::==== use_k2, num_paths > nll_batch_size, feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn ==="
-        ./run.sh --num_paths 4 --nll_batch_size 2 --use_k2 true --ngpu 0 --stage 12 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
+        ./run.sh --num_paths 4 --nll_batch_size 2 --use_k2 true --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
             --feats_normalize "utterance_mvn" --python "${python}" --asr-args "--model_conf extract_feats_in_collect_stats=false --num_workers 0"
         echo "::endgroup::"
 
@@ -175,6 +222,37 @@ if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
             echo "::endgroup::"
         done
     fi
+    finish_asr
+fi
+
+if [ "${task}" == "asr_misc" ] || [ "${task}" == "all" ]; then
+    # Everything else the asr recipe covers: collect-stats variants, streaming,
+    # and multi-speaker PIT.
+    python3 -m pip install -e '.[asr]'
+    prepare_asr_data
+    train_asr_lms
+    echo "::group::==== feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn ==="
+    ./run.sh --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
+        --feats_normalize "utterance_mvn" --python "${python}" \
+        --asr-args "--model_conf extract_feats_in_collect_stats=false --num_workers 0"
+    echo "::endgroup::"
+
+    echo "::group::==== feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn, with data augmentation ==="
+    ./run.sh --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
+        --asr_config "conf/train_asr_rnn_data_aug_debug.yaml" \
+        --feats_normalize "utterance_mvn" --python "${python}" \
+        --asr-args "--model_conf extract_feats_in_collect_stats=false --num_workers 0"
+    echo "::endgroup::"
+
+    echo "::group::==== use_streaming, feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn ==="
+    ./run.sh --use_streaming true --ngpu 0 --stage 10 --stop-stage 13 --skip-packing false --feats-type "raw" --token-type "bpe" \
+        --feats_normalize "utterance_mvn"  --python "${python}" \
+        --asr_config "" --asr-tag "train_raw_bpe_streaming" \
+        --asr-args "--model_conf extract_feats_in_collect_stats=false --encoder=contextual_block_transformer
+                    --encoder_conf='{'block_size': 40, 'hop_size': 16, 'look_ahead': 16, 'output_size': 2, 'attention_heads': 2, 'linear_units': 2, 'num_blocks': 1}'
+                    --decoder=transformer --decoder_conf='{'attention_heads': 2, 'linear_units': 2, 'num_blocks': 1}'
+                    --max_epoch 1 --num_iters_per_epoch 1 --batch_size 2 --batch_type folded --num_workers 0"
+    echo "::endgroup::"
 
     echo "::group::==== [PIT_ASR] feats_type=raw, token_types=bpe, model_conf.extract_feats_in_collect_stats=False, normalize=utt_mvn ==="
     for i in $(seq 2); do
@@ -198,12 +276,7 @@ if [ "${task}" == "asr" ] || [ "${task}" == "all" ]; then
                     --max_epoch 1 --num_iters_per_epoch 1 --batch_size 2 --batch_type folded --num_workers 0" \
         --inference-args "--multi_asr true"
     echo "::endgroup::"
-
-    # Remove generated files in order to reduce the disk usage
-    rm -rf exp dump data
-    cd "${cwd}"
-
-    uninstall_extra_deps
+    finish_asr
 fi
 
 if [ "${task}" == "tts" ] || [ "${task}" == "all" ]; then
@@ -286,6 +359,27 @@ if [ "${task}" == "enh" ] || [ "${task}" == "all" ]; then
             ./run.sh --ngpu 0 --stage 2 --stop-stage 10 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" --enh-args "--num_workers 0"
             ./run.sh --ngpu 0 --stage 6 --stop-stage 10 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" \
                 --enh_config conf/train_with_chunk_iterator_debug.yaml --enh-args "--num_workers 0"
+
+            echo "==== feats_type=${t} diffusion model: inference split by line count ==="
+            # A diffusion model draws its noise sequentially within a job, so enh.sh
+            # splits its inference by line count also with --split_by_length true.
+            # On train_nodev (4 keys) with 3 jobs the line and the length split differ.
+            ./run.sh --ngpu 0 --stage 6 --stop-stage 7 --skip-packing false --feats-type "${t}" --ref-num 1 --python "${python}" \
+                --enh_config conf/train_diffusion_debug.yaml --enh_tag diffusion_debug --enh-args "--num_workers 0" \
+                --test_sets train_nodev --inference_nj 3
+            _dset=dump/${t}/train_nodev
+            _logdir=exp/enh_diffusion_debug/enhanced_train_nodev/logdir
+            utils/split_scp.pl "${_dset}/wav.scp" "${_logdir}"/by_line.{1,2,3}.scp
+            scripts/utils/split_by_length.sh "${_dset}/wav.scp" "${_dset}/utt2num_samples" "${_logdir}"/by_length.{1,2,3}.scp
+            _splits_differ=false
+            for n in 1 2 3; do
+                diff "${_logdir}/keys.${n}.scp" "${_logdir}/by_line.${n}.scp"
+                cmp -s "${_logdir}/by_line.${n}.scp" "${_logdir}/by_length.${n}.scp" || _splits_differ=true
+            done
+            if ! "${_splits_differ}"; then
+                echo "The line and the length split of ${_dset} coincide; the check above proves nothing" >&2
+                exit 1
+            fi
         done
         # Remove generated files in order to reduce the disk usage
         rm -rf exp dump data
@@ -421,6 +515,70 @@ if [ "${task}" == "lid" ] || [ "${task}" == "all" ]; then
     cd "${cwd}"
 fi
 
+if [ "${task}" == "diar" ] || [ "${task}" == "all" ]; then
+    # [ESPnet2] test diar1 recipe: two-speaker mixtures simulated from mini_an4
+    cd ./egs2/mini_an4/diar1
+    gen_dummy_coverage
+    echo "==== [ESPnet2] DIAR ==="
+    # EEND: data, training, inference, scoring and packing
+    ./run.sh --ngpu 0 --stage 1 --stop-stage 8 --skip_packing false --python "${python}" \
+        --diar-args "--num_workers 0"
+    # EEND-EDA: the number of speakers is estimated by the attractors
+    ./run.sh --ngpu 0 --stage 5 --stop-stage 7 --python "${python}" \
+        --diar_config conf/train_diar_eda_debug.yaml --inference_config conf/decode_diar_eda.yaml \
+        --diar-args "--num_workers 0"
+    # Batched inference gives every recording what it gets alone (11 recordings
+    # of different lengths, batches of 4)
+    local/check_batch_inference.sh --python "${python}" \
+        exp/diar_train_diar_debug_raw_num_workers0 conf/decode_diar.yaml dump/raw/train
+    local/check_batch_inference.sh --python "${python}" \
+        exp/diar_train_diar_eda_debug_raw_num_workers0 conf/decode_diar_eda.yaml dump/raw/train
+    # Causal VAD (num_spk 1, causal TCN, STFT without centring) on the same
+    # mixtures labelled with the union of the speech. It recomputes the feature
+    # statistics in exp/diar_stats_16k, so it runs after the EEND models.
+    ./run.sh --ngpu 0 --stage 2 --stop-stage 7 --python "${python}" --num_spk 1 \
+        --train_set train_vad --valid_set test_vad --test_sets test_vad \
+        --diar_config conf/train_vad_tcn_causal_debug.yaml --inference_config conf/decode_vad.yaml \
+        --diar-args "--num_workers 0"
+    local/check_batch_inference.sh --python "${python}" \
+        exp/diar_train_vad_tcn_causal_debug_raw_num_workers0 conf/decode_vad.yaml dump/raw/train_vad
+    # The prediction of a frame does not change when later samples are removed
+    ${python} local/check_causal_inference.py \
+        exp/diar_train_vad_tcn_causal_debug_raw_num_workers0 dump/raw/train_vad/wav.scp
+    # frontia_vad_v1's scoring on this VAD: --collar reaches the report, and a
+    # smaller threshold grid leaves no result of the larger one
+    vad_exp=$(pwd)/exp/diar_train_vad_tcn_causal_debug_raw_num_workers0
+    vad_dump=$(pwd)/dump/raw
+    (
+        cd ../../frontia_vad_v1/diar1
+        # path.sh puts utils/ (run.pl) on PATH, then activates the venv, whose
+        # activate restores the PATH it saved at the first activation and drops
+        # utils/ again; tools/extra_path.sh (md-eval.pl) comes after and stays
+        . ./path.sh
+        export PATH="${PWD}/utils:${PATH}"
+        local/score.sh --nj 2 --collar 0.25 --thresholds "0.4 0.6" --medians 1 \
+            --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
+        grep -q "collar 0.25" "${vad_exp}/RESULTS_vad.md"
+        local/score.sh --nj 1 --collar 0.25 --thresholds 0.6 --medians 1 \
+            --tune_set test_vad "${vad_exp}" "${vad_dump}" test_vad
+        results=("${vad_exp}"/diarized_test_vad/scoring/result_th*_med*_collar0.25)
+        [ "${#results[@]}" -eq 1 ] && [ "${results[0]##*/}" = result_th0.6_med1_collar0.25 ]
+    )
+    # Dual-mode VAD (one set of weights, look-ahead 0 and 6 frames): online it reads
+    # no future sample; offline it reads exactly 6 frames ahead
+    ./run.sh --ngpu 0 --stage 5 --stop-stage 7 --python "${python}" --num_spk 1 \
+        --train_set train_vad --valid_set test_vad --test_sets test_vad \
+        --diar_config conf/train_vad_tcn_dualmode_debug.yaml --inference_config conf/decode_vad.yaml \
+        --diar-args "--num_workers 0"
+    for look_ahead in 0 6; do
+        ${python} local/check_causal_inference.py --look_ahead "${look_ahead}" \
+            exp/diar_train_vad_tcn_dualmode_debug_raw_num_workers0 dump/raw/train_vad/wav.scp
+    done
+    # Remove generated files in order to reduce the disk usage
+    rm -rf exp dump data
+    cd "${cwd}"
+fi
+
 if [ "${task}" == "s2t" ] || [ "${task}" == "all" ]; then
     # [ESPnet2] test s2t1 recipe
     # # Install s2t dependency
@@ -442,21 +600,13 @@ if [ "${task}" == "s2st" ] || [ "${task}" == "all" ]; then
     # # Install s2st dependency
     python3 -m pip install -e '.[s2st]'
 
-    if pytorch_plus 2.9.0; then
-        # TODO(Nelson): Remove this once s3prl supports torchaudio 2.9.0
-        echo "WARN: Currently, S3prl does not support pytorch/torchaudio 2.9.0. CI test related to s3prl has been disabled."
-    else
-        # [ESPnet2] test s2st1 recipe
-        cd ./egs2/mini_an4/s2st1
-        gen_dummy_coverage
-        echo "==== [ESPnet2] S2ST ==="
-        ./run.sh --ngpu 0 --stage 1 --stop_stage 8 --use_discrete_unit false --s2st_config conf/s2st_spec_debug.yaml --python "${python}"
-        if python3 -c "import s3prl" &> /dev/null; then
-            ./run.sh --ngpu 0 --stage 1 --stop_stage 8 --python "${python}" --use_discrete_unit true --s2st_config conf/train_s2st_discrete_unit_debug.yaml --clustering_num_threads 2 --feature_num_clusters 5
-        fi
-        # Remove generated files in order to reduce the disk usage
-        rm -rf exp dump data ckpt .cache
-        cd "${cwd}"
+    # [ESPnet2] test s2st1 recipe
+    cd ./egs2/mini_an4/s2st1
+    gen_dummy_coverage
+    echo "==== [ESPnet2] S2ST ==="
+    ./run.sh --ngpu 0 --stage 1 --stop_stage 8 --use_discrete_unit false --s2st_config conf/s2st_spec_debug.yaml --python "${python}"
+    if python3 -c "import s3prl" &> /dev/null; then
+        ./run.sh --ngpu 0 --stage 1 --stop_stage 8 --python "${python}" --use_discrete_unit true --s2st_config conf/train_s2st_discrete_unit_debug.yaml --clustering_num_threads 2 --feature_num_clusters 5
     fi
     # Remove generated files in order to reduce the disk usage
     rm -rf exp dump data ckpt .cache
@@ -484,6 +634,31 @@ if [ "${task}" == "codec" ] || [ "${task}" == "all" ]; then
     ./run.sh --ngpu 0 --stage 1 --stop_stage 6 --python "${python}"
     # Remove generated files in order to reduce the disk usage
     rm -rf exp dump data
+    cd "${cwd}"
+fi
+
+if [ "${task}" == "rst" ] || [ "${task}" == "all" ]; then
+    # [ESPnet2] test rst1 recipe: feature predictor, vocoder pretraining and
+    # finetuning, and inference, with a tiny w2v-BERT 2.0
+    echo "::group::Installing RST dependencies ==="
+    python3 -m pip install -e '.[rst]'
+    echo "::endgroup::"
+    cd ./egs2/mini_an4/rst1
+    gen_dummy_coverage
+    echo "==== [ESPnet2] RST ==="
+    ./run.sh --stage 1 --stop_stage 9 --python "${python}"
+    # Remove generated files in order to reduce the disk usage
+    rm -rf exp dump data downloads
+    cd "${cwd}"
+fi
+
+if [ "${task}" == "aqa" ] || [ "${task}" == "all" ]; then
+    # [ESPnet2] test AQA training and inference with synthetic metric labels
+    cd ./egs2/mini_an4/aqa1
+    gen_dummy_coverage
+    echo "==== [ESPnet2] AQA ==="
+    ./run.sh --ngpu 0 --stage 1 --stop_stage 9 --python "${python}"
+    rm -rf exp dump data downloads
     cd "${cwd}"
 fi
 

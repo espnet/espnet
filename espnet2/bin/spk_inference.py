@@ -15,6 +15,7 @@ from espnet2.tasks.spk import SpeakerTask
 from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
+from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2triple_str, str_or_none
 
 
@@ -94,17 +95,7 @@ class Speech2Embedding:
 
         """
         if model_tag is not None:
-            try:
-                from espnet_model_zoo.downloader import ModelDownloader
-
-            except ImportError:
-                logging.error(
-                    "`espnet_model_zoo` is not installed. "
-                    "Please install via `pip install -U espnet_model_zoo`."
-                )
-                raise
-            d = ModelDownloader()
-            kwargs.update(**d.download_and_unpack(model_tag))
+            kwargs.update(download_pretrained(model_tag))
 
         return Speech2Embedding(**kwargs)
 
@@ -155,6 +146,15 @@ def inference(
         **speech2embedding_kwargs,
     )
 
+    # The speaker trial preprocessor expects paired utterances. This command
+    # embeds each waveform independently, just like Speech2Embedding.
+    train_args = speech2embedding.spk_train_args
+    preprocess_fn = (
+        None
+        if getattr(train_args, "preprocessor", None) == "spk"
+        else SpeakerTask.build_preprocess_fn(train_args, False)
+    )
+
     # 3. Build data-iterator
     loader = SpeakerTask.build_streaming_iterator(
         data_path_and_name_and_type,
@@ -162,15 +162,14 @@ def inference(
         batch_size=batch_size,
         key_file=key_file,
         num_workers=num_workers,
-        preprocess_fn=SpeakerTask.build_preprocess_fn(
-            speech2embedding.spk_train_args, False
-        ),
-        collate_fn=SpeakerTask.build_colate_fn(speech2embedding.spk_train_args, False),
+        preprocess_fn=preprocess_fn,
+        collate_fn=SpeakerTask.build_collate_fn(train_args, False),
         inference=True,
     )
 
     # 4. Start for-loop
-    with NpyScpWriter(output_dir / "embed", output_dir / "embed.scp") as writer:
+    output_path = Path(output_dir)
+    with NpyScpWriter(output_path / "embed", output_path / "embed.scp") as writer:
         for keys, batch in loader:
             assert isinstance(batch, dict), type(batch)
             assert all(isinstance(s, str) for s in keys), keys

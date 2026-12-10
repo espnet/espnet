@@ -23,6 +23,7 @@ from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.train.abs_espnet_model import AbsESPnetModel
 from espnet2.utils import config_argparse
+from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
 EPS = torch.finfo(torch.get_default_dtype()).eps
@@ -234,18 +235,18 @@ class SeparateSpeech:
             feats_aux = enroll_ref
             flens_aux = aux_lengths
 
-        if self.segmenting and lengths[0] > self.segment_size * fs:
+        T = round(self.segment_size * fs) if self.segmenting else None
+        if self.segmenting and lengths[0] > T:
             # Segment-wise speech enhancement/separation
-            overlap_length = int(np.round(fs * (self.segment_size - self.hop_size)))
-            num_segments = int(
-                np.ceil((speech_mix.size(1) - overlap_length) / (self.hop_size * fs))
-            )
-            t = T = int(self.segment_size * fs)
+            H = round(self.hop_size * fs)
+            overlap_length = T - H
+            num_segments = (speech_mix.size(1) - overlap_length + H - 1) // H
+            t = T
             pad_shape = speech_mix[:, :T].shape
             enh_waves = []
             range_ = trange if self.show_progressbar else range
             for i in range_(num_segments):
-                st = int(i * self.hop_size * fs)
+                st = i * H
                 en = st + T
                 if en >= lengths[0]:
                     # en - st < T (last segment)
@@ -394,17 +395,7 @@ class SeparateSpeech:
 
         """
         if model_tag is not None:
-            try:
-                from espnet_model_zoo.downloader import ModelDownloader
-
-            except ImportError:
-                logging.error(
-                    "`espnet_model_zoo` is not installed. "
-                    "Please install via `pip install -U espnet_model_zoo`."
-                )
-                raise
-            d = ModelDownloader()
-            kwargs.update(**d.download_and_unpack(model_tag))
+            kwargs.update(download_pretrained(model_tag))
 
         return SeparateSpeech(**kwargs)
 
