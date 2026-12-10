@@ -1,3 +1,5 @@
+import os
+import stat
 import tarfile
 from io import BytesIO
 from pathlib import Path
@@ -233,6 +235,50 @@ def test_unpack_repairs_legacy_cache(tmp_path: Path, monkeypatch, type):
     model.write_bytes(b"in use")
     assert unpack(f"out.{type}", "cache") == retval
     assert model.read_bytes() == b"in use"
+
+
+@pytest.mark.parametrize("value", [None, 3, ["exp/model.pth"]])
+@pytest.mark.parametrize("field", ["files", "yaml_files"])
+def test_unpack_repairs_cache_with_malformed_path(
+    tmp_path: Path, monkeypatch, field, value
+):
+    monkeypatch.chdir(tmp_path)
+    model = _make_archive("tgz", "packed")
+    retval = unpack("out.tgz", "cache")
+
+    # meta.yaml has the completion key, but a path in it is not a string
+    meta = Path("cache/meta.yaml")
+    d = yaml.safe_load(meta.read_text())
+    assert d[UNPACK_COMPLETE_KEY] == 1
+    key = next(iter(d[field]))
+    d[field][key] = value
+    meta.write_text(yaml.safe_dump(d))
+    model.write_bytes(b"mo")
+    assert get_dict_from_cache(meta) is None
+
+    assert unpack("out.tgz", "cache") == retval
+    assert model.read_bytes() == b"model"
+    assert get_dict_from_cache(meta) == retval
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+@pytest.mark.parametrize("umask", [0o022, 0o002])
+@pytest.mark.parametrize("type", ["tgz", "zip"])
+def test_unpack_publishes_meta_with_umask_mode(
+    tmp_path: Path, monkeypatch, type, umask
+):
+    monkeypatch.chdir(tmp_path)
+    model = _make_archive(type, "packed")
+    old_umask = os.umask(umask)
+    try:
+        unpack(f"out.{type}", "cache")
+    finally:
+        os.umask(old_umask)
+
+    # Created as open() creates a file, so whoever can read the model can read it
+    mode = stat.S_IMODE(Path("cache/meta.yaml").stat().st_mode)
+    assert mode == 0o666 & ~umask
+    assert mode & 0o444 == stat.S_IMODE(model.stat().st_mode) & 0o444
 
 
 @pytest.mark.parametrize("content", ["", "files:\n", "- a list\n"])

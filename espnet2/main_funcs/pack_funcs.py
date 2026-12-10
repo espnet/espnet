@@ -1,7 +1,7 @@
 import os
 import sys
 import tarfile
-import tempfile
+import uuid
 import zipfile
 from datetime import datetime
 from io import BytesIO, TextIOWrapper
@@ -235,7 +235,7 @@ def get_dict_from_cache(
 
     retval = {}
     for key, value in list(yaml_files.items()) + list(files.items()):
-        if not (outpath / value).exists():
+        if not isinstance(value, str) or not (outpath / value).exists():
             return None
         retval[key] = str(outpath / value)
     return retval
@@ -249,9 +249,11 @@ def _publish_meta(meta_path: Path, meta: dict):
     """
     meta = dict(meta, **{UNPACK_COMPLETE_KEY: UNPACK_COMPLETE_VERSION})
     meta_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(
-        dir=meta_path.parent, prefix=f".{meta_path.name}.", suffix=".tmp"
-    )
+    # Not tempfile.mkstemp(): its mode 0600 would carry over to meta.yaml through
+    # os.replace(), and other users of a shared cache could not read it. The file
+    # is created as open() creates one, with mode 0666 less the umask.
+    tmp = meta_path.with_name(f".{meta_path.name}.{uuid.uuid4().hex}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             yaml.safe_dump(meta, f)
