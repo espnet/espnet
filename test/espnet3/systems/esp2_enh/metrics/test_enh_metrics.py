@@ -49,8 +49,9 @@ def test_esp2_enh_metrics_config_uses_versa_metric(recipe_config):
     assert [item["name"] for item in metric.score_config] == [
         "signal_metric",
         "pesq",
+        "stoi",
     ]
-    assert [field.name for field in metric.outputs] == ["si_snr", "pesq"]
+    assert [field.name for field in metric.outputs] == ["si_snr", "pesq", "stoi"]
     assert [field.name for field in metric.inputs] == ["wav", "ref"]
     assert metric.use_gpu is False
 

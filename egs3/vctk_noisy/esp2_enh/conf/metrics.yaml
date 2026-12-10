@@ -7,5 +7,5 @@
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 #
-# SI-SNR and PESQ are scored via VERSA in TEMPLATE/esp2_enh/conf/metrics.yaml,
+# SI-SNR, PESQ and STOI are scored via VERSA in TEMPLATE/esp2_enh/conf/metrics.yaml,
 # so this recipe does not override any metric settings.

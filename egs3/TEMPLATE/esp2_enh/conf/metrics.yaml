@@ -15,14 +15,14 @@
 #   `${inference_dir}` subdirectories.
 # - Scores are computed with VERSA (https://github.com/wavlab-speech/versa),
 #   which must be installed in the evaluation environment
-#   (`tools/installers/install_versa.sh`) together with `pesq`.
+#   (`VERSA_REF=9b1950979356661f2038e83c3b6e497812c63b40 ./installers/install_versa.sh`
+#   from `tools/`) together with `pesq` and `pystoi`.
 #
 # Common speech enhancement metrics:
 # - si_snr: SI-SNR in dB (VERSA's `signal_metric`; it also writes sdr, sar,
 #   ci_sdr to `scoring/versa_eval/avg_result.json`)
 # - pesq: wide-band PESQ at 16 kHz
-# Note: VERSA's `stoi` metric is currently omitted because `versa==1.1.0`
-# fails static score-config validation for `name: stoi` (`unknown metric name`).
+# - stoi: STOI
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
@@ -48,9 +48,11 @@ metrics:
       score_config:
         - name: signal_metric
         - name: pesq
+        - name: stoi
       outputs:
         - si_snr
         - pesq
+        - stoi
       wav_key: wav
       ref_key: ref
       use_gpu: false

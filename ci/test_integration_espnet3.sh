@@ -165,7 +165,7 @@ source path.sh
 # its dependencies; the signal metrics also need these three (`pesq` and
 # `pystoi` come from `.[enh]`).
 python3 -m pip install \
-    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
+    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@9b1950979356661f2038e83c3b6e497812c63b40" \
     ci-sdr fast-bss-eval mir-eval
 # No train_tokenizer: ESP2EnhSystem does not implement it.
 
@@ -189,7 +189,7 @@ source path.sh
 # with bare `pip`, which is not the venv's pip there). Install it here with
 # its dependencies; the signal metrics also need these three.
 python3 -m pip install \
-    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
+    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@9b1950979356661f2038e83c3b6e497812c63b40" \
     ci-sdr fast-bss-eval mir-eval
 ${python} run.py \
     --stages create_dataset remove_long_short create_token_list collect_stats \
@@ -209,7 +209,7 @@ source path.sh
 # with bare `pip`, which is not the venv's pip there). Install it here with
 # its dependencies; the signal metrics also need these three.
 python3 -m pip install \
-    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
+    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@9b1950979356661f2038e83c3b6e497812c63b40" \
     ci-sdr fast-bss-eval mir-eval
 ${python} run.py \
     --stages create_dataset collect_stats train infer measure \
@@ -228,7 +228,7 @@ source path.sh
 # with bare `pip`, which is not the venv's pip there). Install it here with
 # its dependencies; the signal metrics also need these three.
 python3 -m pip install \
-    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
+    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@9b1950979356661f2038e83c3b6e497812c63b40" \
     ci-sdr fast-bss-eval mir-eval
 ${python} run.py \
     --stages create_dataset collect_stats train infer measure \
