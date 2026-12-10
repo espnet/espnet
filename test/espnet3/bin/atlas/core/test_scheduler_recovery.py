@@ -412,6 +412,77 @@ def test_tick_resumes_invalid_agent_response_even_after_later_ordinary_failure(
     assert executed == [("analyze", None)]
 
 
+def test_invalid_agent_response_retry_survives_draining_inflight_work(
+    tmp_path, monkeypatch
+):
+    """The retry a resume could not create yet still runs once work drains.
+
+    Before this fix, a resume whose retry was blocked by in-flight trial
+    work flipped the study straight to "running" and never recorded the
+    retry obligation, so once that work finished the next tick saw a
+    "running" (not "stopped") study and silently dropped the retry forever.
+    """
+    graph = ResearchGraph(
+        name="g",
+        version=1,
+        start="analyze",
+        nodes={
+            "analyze": NodeConfig(
+                name="analyze",
+                target="dummy.Analyze",
+                execution="local",
+                resources=None,
+                terminal=True,
+            ),
+            "run_trial": NodeConfig(
+                name="run_trial",
+                target="dummy.RunTrial",
+                execution="submission",
+                resources=None,
+                terminal=True,
+            ),
+        },
+    )
+    runtime = _make_runtime(tmp_path, graph)
+    runtime.state.create_node_run("run_1", "s1", "analyze", trial_id=None)
+    runtime.state.begin_node_run("run_1")
+    runtime.state.finish_node_run(
+        "run_1",
+        StageResult(
+            status="failure",
+            message="invalid reply",
+            payload={"invalid_agent_response": True},
+        ),
+    )
+    # Another trial is still running when STOP is lifted.
+    runtime.state.create_node_run("run_2", "s1", "run_trial", trial_id="t1")
+    runtime.state.begin_node_run("run_2")
+    runtime.state.update_study_status("s1", "stopped")
+
+    executed = []
+
+    def fake_run_node(**kwargs):
+        executed.append((kwargs["node_name"], kwargs["trial_id"]))
+        runtime.state.finish_node_run(kwargs["run_id"], StageResult(status="success"))
+        return StageResult(status="success")
+
+    monkeypatch.setattr(runtime, "run_node", fake_run_node)
+    monkeypatch.setattr(runtime, "_submit_pending_trial_nodes", lambda: None)
+
+    runtime.tick()
+
+    # Resumed, but the retry could not be created yet: t1 is still running.
+    assert runtime.state.get_study("s1").status == "running"
+    assert executed == []
+
+    # The in-flight trial work finishes between ticks.
+    runtime.state.finish_node_run("run_2", StageResult(status="success"))
+
+    runtime.tick()
+
+    assert executed == [("analyze", None)]
+
+
 def test_local_stage_exception_records_failed_node(tmp_path, monkeypatch):
     """An exception cannot leave a claimed local node permanently running."""
 

@@ -1682,19 +1682,52 @@ class AtlasGraphRuntime:
             )
 
     def _resume_stopped_study_if_needed(self) -> None:
-        """Re-open a stopped study after ``STOP`` is removed and retry its node."""
+        """Re-open a stopped study after ``STOP`` is removed, flagging any retry.
+
+        The invalid-response retry itself is not created here: another trial
+        can still be in flight at the moment ``STOP`` is lifted, and by the
+        time it drains this method's own one-shot ``stopped`` guard has
+        already flipped the study to ``"running"``, so a later call would
+        never re-enter this branch. ``invalid_response_retry_requested``
+        records the obligation durably so
+        :meth:`_maybe_create_invalid_response_retry`, called on every tick,
+        can act once the study is actually idle.
+        """
         study = self.state.get_study(self.study_id)
         if study.status != "stopped":
             return
         self.state.update_study_status(self.study_id, "running")
         self.state.append_event(self.study_id, "study_resumed", {})
+        self.state.append_event(self.study_id, "invalid_response_retry_requested", {})
+
+    def _has_pending_invalid_response_retry(self) -> bool:
+        """Whether a resume requested an invalid-response retry not yet created."""
+        for event in reversed(self.state.list_events(self.study_id)):
+            event_type = event.get("event_type")
+            if event_type == "invalid_response_retry_requested":
+                return True
+            if event_type == "invalid_response_retry_created":
+                return False
+        return False
+
+    def _maybe_create_invalid_response_retry(self) -> bool:
+        """Create the retry a resume requested, once no in-flight work remains.
+
+        Safe to call on every tick: it is a no-op unless
+        :meth:`_resume_stopped_study_if_needed` left a request pending, and it
+        always records ``invalid_response_retry_created`` before returning so
+        the request cannot be replayed on a later tick, including when no
+        invalid-response failure is actually found.
+        """
+        if not self._has_pending_invalid_response_retry():
+            return False
         if self._has_inflight_trial_work():
-            return
+            return False
         if self.state.get_pending_node_runs(self.study_id):
-            return
+            return False
         node_runs = self.state.list_node_runs(self.study_id)
         if any(nr["status"] in {"pending", "running"} for nr in node_runs):
-            return
+            return False
         invalid_runs = []
         for nr in node_runs:
             if nr["status"] != "failed":
@@ -1707,8 +1740,9 @@ class AtlasGraphRuntime:
                 payload = {}
             if isinstance(payload, dict) and payload.get("invalid_agent_response"):
                 invalid_runs.append(nr)
+        self.state.append_event(self.study_id, "invalid_response_retry_created", {})
         if not invalid_runs:
-            return
+            return False
         latest = max(
             invalid_runs,
             key=lambda nr: (
@@ -1735,6 +1769,7 @@ class AtlasGraphRuntime:
                 "resumed_after_invalid_agent_response": True,
             },
         )
+        return True
 
     def tick(self, trial_id: str | None = None) -> None:
         """Run one scheduler cycle: bootstrap, reconcile jobs, advance.
@@ -1776,6 +1811,11 @@ class AtlasGraphRuntime:
             include_trial_jobs=True,
         )
         if trial_id is None:
+            # Must run after _refresh_active_jobs (so in-flight-work checks
+            # see this tick's reconciled job statuses) and before
+            # _advance_local_ready_nodes (so a retry node run it creates is
+            # executed in this same tick rather than waiting for the next).
+            self._maybe_create_invalid_response_retry()
             self._maybe_schedule_parallel_proposals()
         self._submit_pending_trial_nodes()
         self._advance_local_ready_nodes(trial_id=trial_id)
