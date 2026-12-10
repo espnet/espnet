@@ -301,6 +301,51 @@ def test_resources_from_config_converts_nested_omegaconf_to_plain_containers():
     }
 
 
+def test_resources_merge_with_honors_explicit_zero_and_default_valued_overrides():
+    """An explicit `gpus: 0` or `nodes: 1` node override must not be dropped.
+
+    `merge_with` used to infer "the node set this field" from the value
+    differing from the dataclass default, so a CPU-only node explicitly
+    requesting `gpus: 0, nodes: 1` was indistinguishable from a node that
+    did not mention resources at all, and silently inherited the study's
+    GPU/node counts instead.
+    """
+    study_default = Resources.from_config({"gpus": 2, "nodes": 2})
+    cpu_only_override = Resources.from_config({"gpus": 0, "nodes": 1})
+
+    merged = study_default.merge_with(cpu_only_override)
+
+    assert merged.gpus == 0
+    assert merged.nodes == 1
+
+
+def test_resources_merge_with_inherits_fields_the_node_did_not_mention():
+    """A node override that omits a field still inherits the study default."""
+    study_default = Resources.from_config({"gpus": 2, "nodes": 2, "mem": "32G"})
+    override = Resources.from_config({"cpus": 8})
+
+    merged = study_default.merge_with(override)
+
+    assert merged.gpus == 2
+    assert merged.nodes == 2
+    assert merged.mem == "32G"
+    assert merged.cpus == 8
+
+
+def test_resources_merge_with_is_json_serializable():
+    """The merge result (and its `explicit` bookkeeping) must survive asdict+JSON.
+
+    Resources flows into a job record's `resources_json` via
+    `json.dumps(asdict(...))`; `explicit` must not break that regardless of
+    which side of a merge it came from.
+    """
+    study_default = Resources.from_config({"gpus": 2})
+    override = Resources.from_config({"gpus": 0, "nodes": 1})
+    merged = study_default.merge_with(override)
+
+    assert json.loads(json.dumps(asdict(merged)))["gpus"] == 0
+
+
 def test_claim_pending_node_run_is_atomic(tmp_path):
     """Only one controller can claim a pending node run."""
     from concurrent.futures import ThreadPoolExecutor

@@ -103,6 +103,12 @@ class Resources:
             ``None`` for the backend's default.
         extra: Backend-specific extra fields (e.g. Slurm ``partition``,
             ``account``, ``reservation``) passed through as-is.
+        explicit: Names of ``gpus``/``cpus``/``nodes``/``mem``/``time``
+            fields that were present as keys in the source config, set by
+            :meth:`from_config`. Lets :meth:`merge_with` tell an explicit
+            override (e.g. ``gpus: 0`` or ``nodes: 1``) apart from a field
+            the node simply did not mention; excluded from equality so two
+            ``Resources`` with the same resolved values still compare equal.
     """
 
     gpus: int = 0
@@ -111,6 +117,7 @@ class Resources:
     mem: str | None = None
     time: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    explicit: tuple[str, ...] = field(default_factory=tuple, compare=False)
 
     @classmethod
     def from_config(cls, config) -> "Resources":
@@ -140,6 +147,7 @@ class Resources:
             values = dict(config) if hasattr(config, "items") else vars(config)
         fields = ("gpus", "cpus", "nodes", "mem", "time")
         known = {key: values.get(key) for key in fields}
+        explicit = tuple(key for key in fields if key in values)
         extra = dict(values.get("extra", {}) or {})
         extra.update(
             {
@@ -155,17 +163,21 @@ class Resources:
             mem=known["mem"],
             time=known["time"],
             extra=extra,
+            explicit=explicit,
         )
 
     def merge_with(self, override: "Resources | None") -> "Resources":
         """Layer a node-level resource override onto this (study-level) default.
 
-        ``cpus``/``nodes`` are only taken from ``override`` when they differ
-        from the dataclass default (``1``), since a node that does not set
-        them should inherit the default rather than silently overriding to
-        ``1``. ``gpus``/``mem``/``time`` are taken from ``override`` whenever
-        truthy. ``extra`` is merged, with ``override`` taking priority on key
-        collisions.
+        A field is taken from ``override`` only when its name is in
+        ``override.explicit`` -- i.e. the node's own config named it,
+        however it was set (including ``gpus: 0`` or ``nodes: 1``). A field
+        the node did not mention inherits this (study-level) default
+        instead. ``extra`` is merged, with ``override`` taking priority on
+        key collisions. ``override.explicit`` built by :meth:`from_config`
+        is required for this to work; a ``Resources`` built directly
+        (bypassing ``from_config``) has an empty ``explicit`` and so merges
+        as if it set nothing.
 
         Args:
             override: Node-specific resources to layer on top, or ``None``
@@ -175,19 +187,22 @@ class Resources:
             Resources: The merged resource limits.
 
         Example:
-            >>> Resources(gpus=1).merge_with(Resources(gpus=2))
-            Resources(gpus=2, cpus=1, nodes=1, mem=None, time=None, extra={})
+            >>> base = Resources(gpus=1)
+            >>> override = Resources.from_config({"gpus": 2})
+            >>> base.merge_with(override).gpus
+            2
         """
         if override is None:
             return Resources(
                 self.gpus, self.cpus, self.nodes, self.mem, self.time, dict(self.extra)
             )
+        explicit = override.explicit
         return Resources(
-            gpus=override.gpus or self.gpus,
-            cpus=override.cpus if override.cpus != 1 else self.cpus,
-            nodes=override.nodes if override.nodes != 1 else self.nodes,
-            mem=override.mem or self.mem,
-            time=override.time or self.time,
+            gpus=override.gpus if "gpus" in explicit else self.gpus,
+            cpus=override.cpus if "cpus" in explicit else self.cpus,
+            nodes=override.nodes if "nodes" in explicit else self.nodes,
+            mem=override.mem if "mem" in explicit else self.mem,
+            time=override.time if "time" in explicit else self.time,
             extra={**self.extra, **override.extra},
         )
 
