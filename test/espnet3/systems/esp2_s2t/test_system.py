@@ -9,6 +9,11 @@ import espnet3.systems.esp2_s2t.system as sysmod  # noqa: E402
 from espnet3.systems.esp2_s2t.system import ESP2S2TSystem  # noqa: E402
 
 
+def test_pack_model_uses_publication_role():
+    pack = next(stage for stage in ESP2S2TSystem.stages if stage.name == "pack_model")
+    assert pack.config == "publication"
+
+
 class _RecordingTrainer:
     def __init__(self):
         self.collect_stats_calls = 0

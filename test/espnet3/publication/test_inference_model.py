@@ -9,9 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import yaml
-from hydra.errors import InstantiationException
 
-from espnet2.utils.untrusted_bundle import UntrustedBundleError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.publication import InferenceModel
 from espnet3.systems.base.inference_provider import InferenceProvider
