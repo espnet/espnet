@@ -150,7 +150,6 @@ class StudySessionAgentClient:
                     )
                 ),
                 knowledge="",
-                repo_context="",
                 trial_history_csv="",
             )
             response = self._delegate.run(request, artifact_dir=artifact_dir)

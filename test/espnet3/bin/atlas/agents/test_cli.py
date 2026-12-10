@@ -216,3 +216,49 @@ def test_agent_config_accepts_claude_options():
     assert config.claude.allowed_tools == ["Read", "Bash"]
     assert config.claude.max_turns == 5
     assert build_agent_config({"provider": "Claude"}).provider == "claude"
+
+
+def test_study_session_preserves_task_repo_context(tmp_path):
+    """StudySessionAgentClient must keep task-specific repo_context intact."""
+    from espnet3.bin.atlas.agents.session import StudySessionAgentClient
+    from espnet3.bin.atlas.core.models import AgentRequest, AgentResponse
+    from espnet3.bin.atlas.core.state import StateStore
+
+    study_dir = tmp_path / "study"
+    study_dir.mkdir()
+    state = StateStore(study_dir)
+    state.create_or_load_study("s1", study_dir)
+
+    seen = []
+
+    class _FakeDelegate:
+        def run(self, request, artifact_dir=None):
+            seen.append(request)
+            return AgentResponse(
+                status="success", content={}, message="ok", thread_id="t1"
+            )
+
+    client = StudySessionAgentClient(
+        delegate=_FakeDelegate(),
+        state=state,
+        study_id="s1",
+        study_dir=study_dir,
+        recipe_dir=tmp_path,
+    )
+    req = AgentRequest(
+        task="implement_code",
+        objective="obj",
+        knowledge="k",
+        repo_context="Edit src/model.py to add layer norm.",
+        trial_history_csv="t",
+        latest_metrics={},
+        context_files=[],
+        allowed_actions=[],
+        output_schema={},
+    )
+    resp = client.run(req)
+    assert resp.status == "success"
+    assert len(seen) == 1
+    assert seen[0].repo_context == "Edit src/model.py to add layer norm."
+    assert seen[0].knowledge == ""
+    assert seen[0].trial_history_csv == ""

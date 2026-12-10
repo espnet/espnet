@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import csv
 import json
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
-from espnet3.bin.atlas.core.models import JobRecord, Trial
+from omegaconf import OmegaConf
+
+from espnet3.bin.atlas.core.models import JobRecord, Resources, Trial
 from espnet3.bin.atlas.core.state import StateStore
 
 
@@ -214,3 +217,24 @@ def test_best_trial_can_leave_one_trial_out(tmp_path):
         ).trial_id
         == "trial_000002"
     )
+
+
+def test_resources_from_config_converts_nested_omegaconf_to_plain_containers():
+    """Nested OmegaConf values in Resources.extra must be JSON-serializable."""
+    cfg = OmegaConf.create(
+        {
+            "gpus": 2,
+            "cpus": 4,
+            "extra": {"env": {"CUDA_VISIBLE_DEVICES": "0,1"}, "flags": ["--fast"]},
+            "directives": ["#PBS -l walltime=01:00:00"],
+        }
+    )
+    res = Resources.from_config(cfg)
+    assert res.gpus == 2
+    assert res.cpus == 4
+    assert type(res.extra["env"]) is dict
+    assert type(res.extra["flags"]) is list
+    assert type(res.extra["directives"]) is list
+    assert json.loads(json.dumps(asdict(res)))["extra"]["env"] == {
+        "CUDA_VISIBLE_DEVICES": "0,1"
+    }

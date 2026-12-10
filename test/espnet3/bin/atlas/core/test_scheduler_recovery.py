@@ -349,3 +349,64 @@ def test_tick_resumes_stopped_study_after_invalid_agent_response(tmp_path, monke
 
     assert runtime.state.get_study("s1").status == "running"
     assert executed == [("analyze", None)]
+
+
+def test_tick_resumes_invalid_agent_response_even_after_later_ordinary_failure(
+    tmp_path, monkeypatch
+):
+    """Select the invalid-agent-response run even if another run failed later."""
+    graph = ResearchGraph(
+        name="g",
+        version=1,
+        start="analyze",
+        nodes={
+            "analyze": NodeConfig(
+                name="analyze",
+                target="dummy.Analyze",
+                execution="local",
+                resources=None,
+                terminal=True,
+            ),
+            "run_trial": NodeConfig(
+                name="run_trial",
+                target="dummy.RunTrial",
+                execution="submission",
+                resources=None,
+                terminal=True,
+            ),
+        },
+    )
+    runtime = _make_runtime(tmp_path, graph)
+    runtime.state.create_node_run("run_1", "s1", "analyze", trial_id=None)
+    runtime.state.begin_node_run("run_1")
+    runtime.state.finish_node_run(
+        "run_1",
+        StageResult(
+            status="failure",
+            message="invalid reply",
+            payload={"invalid_agent_response": True},
+        ),
+    )
+    # A later ordinary trial failure while draining must not hide run_1.
+    runtime.state.create_node_run("run_2", "s1", "run_trial", trial_id="t1")
+    runtime.state.begin_node_run("run_2")
+    runtime.state.finish_node_run(
+        "run_2",
+        StageResult(status="failure", message="OOM"),
+    )
+    runtime.state.update_study_status("s1", "stopped")
+
+    executed = []
+
+    def fake_run_node(**kwargs):
+        executed.append((kwargs["node_name"], kwargs["trial_id"]))
+        runtime.state.finish_node_run(kwargs["run_id"], StageResult(status="success"))
+        return StageResult(status="success")
+
+    monkeypatch.setattr(runtime, "run_node", fake_run_node)
+    monkeypatch.setattr(runtime, "_submit_pending_trial_nodes", lambda: None)
+
+    runtime.tick()
+
+    assert runtime.state.get_study("s1").status == "running"
+    assert executed == [("analyze", None)]
