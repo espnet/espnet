@@ -16,15 +16,14 @@
 #   reference waveform is the data's, so it is read from the data, into
 #   `<test_name>/dataset/wav_path.scp` on first use.
 #
-# Recipe configs fill in the `metrics` list; see
-# `egs3/libritts/lace/conf/metrics.yaml` for a working example built on
-# `espnet3.components.metrics.versa.VersaMetric` (signal metrics, pseudo-MOS
-# predictors and more). Every entry binds the metric's declared inputs beside
-# `metric`, so `infer` writes only what the model produced.
+# LACE recipes use the shared VersaMetric for scoring. See
+# `egs3/libritts/lace/conf/metrics.yaml` for an example with signal metrics and
+# pseudo-MOS predictors. Each entry declares its input bindings alongside
+# `metric` so `infer` can write just the model outputs.
 #
-# `metrics: []` is deliberate rather than a populated example: OmegaConf
-# merges lists by whole replacement, so a non-empty default here would leak
-# into every downstream LACE recipe that omits `metrics:`.
+# Define a non-empty `metrics` list in the recipe's config. A recipe's list
+# replaces the template list in OmegaConf. The empty default lets
+# `measure()` report an error when the recipe defines no metrics.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #

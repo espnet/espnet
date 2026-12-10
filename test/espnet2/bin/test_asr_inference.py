@@ -12,6 +12,7 @@ from espnet2.bin.asr_inference import Speech2Text, get_parser, main
 from espnet2.bin.asr_inference_streaming import Speech2TextStreaming
 from espnet2.bin.whisper_export_vocabulary import export_vocabulary
 from espnet2.legacy.nets.beam_search import Hypothesis
+from espnet2.legacy.nets.beam_search_timesync import BeamSearchTimeSync
 from espnet2.tasks.asr import ASRTask
 from espnet2.tasks.enh_s2t import EnhS2TTask
 from espnet2.tasks.lm import LMTask
@@ -139,6 +140,42 @@ def test_Speech2Text_quantized(asr_config_file, lm_config_file):
         assert isinstance(token[0], str)
         assert isinstance(token_int[0], int)
         assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(10)
+def test_Speech2Text_time_sync(asr_config_file, lm_config_file):
+    speech2text = Speech2Text(
+        asr_train_config=asr_config_file,
+        lm_train_config=lm_config_file,
+        beam_size=2,
+        ctc_weight=0.5,
+        time_sync=True,
+    )
+    assert isinstance(speech2text.beam_search, BeamSearchTimeSync)
+    speech = np.random.randn(1000)
+    results = speech2text(speech)
+    assert len(results) > 0
+    for text, token, token_int, hyp in results:
+        assert isinstance(text, str)
+        assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(30)
+def test_Speech2Text_s4_decoder(asr_config_file):
+    config = yaml.safe_load(asr_config_file.read_text())
+    config["encoder_conf"] = {"output_size": 16, "hidden_size": 16, "num_layers": 1}
+    config["decoder"] = "s4"
+    config["decoder_conf"] = {
+        "n_layers": 1,
+        "layer": [{"_name_": "s4", "keops": True}, {"_name_": "mha", "n_head": 4}],
+        "residual": "residual",
+        "norm": "layer",
+    }
+    asr_config_file.write_text(yaml.safe_dump(config))
+    speech2text = Speech2Text(asr_train_config=asr_config_file, beam_size=2)
+    results = speech2text(np.random.randn(1000))
+    assert results
+    assert isinstance(results[0][-1], Hypothesis)
 
 
 @pytest.fixture()

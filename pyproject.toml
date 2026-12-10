@@ -64,7 +64,10 @@ dependencies = [
     # enh_inference and enh_tse_inference import it at module level; until now
     # it arrived only through huggingface_hub.
     "tqdm>=4.64",
-    "espnet_model_zoo",
+    # 0.1.12 refuses meta.yaml paths that resolve outside the downloaded
+    # snapshot (GHSA-j592-q8xx-p24p); 0.1.13 accepts the blob store that
+    # huggingface_hub 2 shares across the cache, which 0.1.12 refused.
+    "espnet_model_zoo>=0.1.13",
     # Configuration composition and model construction for ESPnet3 recipes.
     # Keep Hydra/OmegaConf within the versions exercised by training CI.
     "hydra-core>=1.3,<1.4",
@@ -427,9 +430,9 @@ line-length = 88
 #     Hydra configs, print() in assert, NaN identity checks, non-str environ
 #     defaults, duplicate enum/union members, bare 1-tuples, invalid mock
 #     assertions, sys.version pitfalls, async bugs).
-#   D: pydocstyle, in full for espnet3 and splet only (pep257 rules plus
-#     D212), as flake8-docstrings was. In espnet2, test and utils only the
-#     docstring layout rules that flake8's hacking plugin enforced: D205,
+#   D: pydocstyle, in full for espnet3, egs3 and splet only (pep257 rules
+#     plus D212), as flake8-docstrings was. In espnet2, test and utils only
+#     the docstring layout rules that flake8's hacking plugin enforced: D205,
 #     D209, D210, D212 (see per-file-ignores).
 #   UP005, UP026: deprecated unittest aliases and the mock backport, as
 #     hacking's H213 and H216 required.
@@ -456,9 +459,9 @@ ignore = ["E203", "E231", "E741"]
 
 [tool.ruff.lint.per-file-ignores]
 # Apply docstring rules to documentation scripts, packages, tests and utils.
-"!{doc,espnet2,espnet3,splet,test,utils}/**" = ["D"]
-# Outside espnet3 and splet, only D205, D209, D210 and D212 apply.
-"!{espnet3,splet}/**" = [
+"!{doc,egs3,espnet2,espnet3,splet,test,utils}/**" = ["D"]
+# Outside espnet3, egs3 and splet, only D205, D209, D210 and D212 apply.
+"!{egs3,espnet3,splet}/**" = [
   "D1", "D200", "D201", "D202", "D204", "D206", "D207", "D208", "D211",
   "D3", "D4",
 ]

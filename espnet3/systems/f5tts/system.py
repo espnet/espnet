@@ -15,8 +15,8 @@ from omegaconf import OmegaConf
 
 from espnet3.contract.stages import StageSpec
 from espnet3.systems.base.system import BaseSystem
-from espnet3.systems.f5tts.src.create_token_list import create_token_list
-from espnet3.systems.f5tts.src.remove_long_short import remove_long_short
+from espnet3.systems.f5tts.src.duration_filter import remove_long_short
+from espnet3.systems.f5tts.src.token_list import create_token_list
 
 logger = logging.getLogger(__name__)
 

@@ -34,8 +34,9 @@ data_dir: ${recipe_dir}/data
 # `${exp_dir}`), and the token list that config points at, which the recipe
 # names in `include` (`[${data_dir}/<token list dir>]`). No recipe code is
 # shipped: the packed inference config names only the system's `F5TTSInference`
-# and declares its contract inline, so the bundle loads with
-# `trust_user_code=False`; `src/app.py` is read from the recipe by
+# and declares its contract inline. `F5TTSInference` rebuilds the model from
+# the bundled training config, so the bundle loads with
+# `trust_user_code=True`; `src/app.py` is read from the recipe by
 # `pack_demo`, not from the bundle, and the `dataset/` package is not needed
 # to run the model.
 pack_model:

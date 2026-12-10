@@ -292,7 +292,8 @@ def test_inference_model_serves_a_bundle_with_the_template_config(
         pack / "meta.yaml",
     )
 
-    model = InferenceModel.from_packed(pack, device="cpu")
+    # Speech2Language is an ESPnet3 system backend: trust_user_code is needed.
+    model = InferenceModel.from_packed(pack, device="cpu", trust_user_code=True)
     result = model(np.zeros(160, dtype=np.float32))
     batch = model.forward_batch([np.zeros(160), np.zeros(320)])
 
@@ -359,5 +360,6 @@ def test_pack_model_bundle_with_the_template_configs_loads(tmp_path, monkeypatch
     )
 
     assert (pack / "exp" / "stats" / "train" / "lang2utt").is_file()
-    model = InferenceModel.from_packed(pack, device="cpu")
+    # Speech2Language is an ESPnet3 system backend: trust_user_code is needed.
+    model = InferenceModel.from_packed(pack, device="cpu", trust_user_code=True)
     assert model(np.zeros(160, dtype=np.float32))["language"] == "jpn"
