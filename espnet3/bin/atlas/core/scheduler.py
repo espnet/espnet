@@ -17,7 +17,11 @@ from filelock import FileLock
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.agents.session import StudySessionAgentClient
-from espnet3.bin.atlas.core import AtlasError, InvalidAgentResponseError
+from espnet3.bin.atlas.core import (
+    AtlasError,
+    InvalidAgentResponseError,
+    SubmissionCancelledError,
+)
 from espnet3.bin.atlas.core.graph import Resources, load_stage_class
 from espnet3.bin.atlas.core.models import AgentRequest, StageContext, StageResult
 from espnet3.bin.atlas.core.state import JobRecord
@@ -627,6 +631,7 @@ class AtlasGraphRuntime:
             if (
                 job.job_type == "tick"
                 or job.status not in terminal_statuses
+                or (job.status == "cancelled" and job.external_id is None)
                 or not job.node_run_id
             ):
                 continue
@@ -993,7 +998,11 @@ class AtlasGraphRuntime:
             updated_at=now,
         )
         self.state.create_job(reserved)
-        result = self._run_submission_action("submit", context)
+        try:
+            result = self._run_submission_action("submit", context)
+        except SubmissionCancelledError:
+            self.state.update_job_status(job_id, "cancelled")
+            raise
         if result.get("status") != "submitted" or not result.get("external_id"):
             self.state.update_job_status(job_id, "failed")
             raise RuntimeError(
@@ -1576,7 +1585,10 @@ class AtlasGraphRuntime:
         if (self.study_dir / "STOP").exists():
             return
         with FileLock(self.study_dir / ".lock_trial_submit"):
-            self._submit_pending_trial_nodes_locked()
+            try:
+                self._submit_pending_trial_nodes_locked()
+            except SubmissionCancelledError:
+                return
 
     def _submit_pending_trial_nodes_locked(self) -> None:
         """Submit pending ``execution: submission`` node runs, up to the free slots.
@@ -1600,7 +1612,10 @@ class AtlasGraphRuntime:
                 continue
             if active_trial_jobs >= max_parallel:
                 return
-            if self.state.find_job_by_node_run(node_run["run_id"]) is not None:
+            existing = self.state.find_job_by_node_run(node_run["run_id"])
+            if existing is not None and not (
+                existing.status == "cancelled" and existing.external_id is None
+            ):
                 continue
             trial_id = node_run["trial_id"]
             attempt = int(node_run["attempt"] or 0)

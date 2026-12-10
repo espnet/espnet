@@ -282,3 +282,29 @@ def test_relative_artifacts_and_failed_reply_are_archived(tmp_path, monkeypatch)
     assert '"should_stop"' in (tmp_path / "artifacts" / "agent_output.txt").read_text()
     archived = tmp_path / "artifacts" / "agent_calls"
     assert '"should_stop"' in next(archived.glob("*/agent_output.txt")).read_text()
+
+
+def test_stop_blocks_submissions_but_not_status_queries(tmp_path):
+    """STOP is checked under the session lock without blocking job queries."""
+    from espnet3.bin.atlas.agents.session import StudySessionAgentClient
+    from espnet3.bin.atlas.core import SubmissionCancelledError
+    from espnet3.bin.atlas.core.models import AgentResponse
+    from espnet3.bin.atlas.core.state import StateStore
+
+    study = tmp_path / "study"
+    study.mkdir()
+    state = StateStore(study)
+    state.create_or_load_study("s1", study)
+    seen = []
+
+    class Delegate:
+        def run(self, request, artifact_dir=None):
+            seen.append(request.task)
+            return AgentResponse(status="success", content="{}", message="ok")
+
+    client = StudySessionAgentClient(Delegate(), state, "s1", study, tmp_path)
+    (study / "STOP").write_text("stop")
+    with pytest.raises(SubmissionCancelledError):
+        client.run(_request(task="job_submit"))
+    assert client.run(_request(task="job_status")).status == "success"
+    assert seen == ["job_status"]

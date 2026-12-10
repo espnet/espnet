@@ -8,7 +8,7 @@ from pathlib import Path
 
 from filelock import FileLock
 
-from espnet3.bin.atlas.core import InvalidAgentResponseError
+from espnet3.bin.atlas.core import InvalidAgentResponseError, SubmissionCancelledError
 from espnet3.bin.atlas.core.models import AgentRequest, AgentResponse
 from espnet3.bin.atlas.core.utils import write_text_atomically
 from espnet3.bin.atlas.resources import load_prompt
@@ -125,6 +125,8 @@ class StudySessionAgentClient:
             'success'
         """
         with self.lock_session():
+            if request.task == "job_submit" and (self._study_dir / "STOP").exists():
+                raise SubmissionCancelledError("Study stopped before job submission")
             # A study session deliberately overrides trial-local sessions so every
             # proposal, reflection, and debug action shares one conversation.
             if self.session_id:
