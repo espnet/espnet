@@ -531,3 +531,49 @@ def test_pre_dispatch_cancellation_keeps_node_pending_for_resume(tmp_path):
     runtime.state.create_job(job)
     runtime._reconcile_unreconciled_terminal_jobs()
     assert runtime.state.get_node_run("run")["status"] == "pending"
+
+
+def test_reconciling_a_terminal_job_twice_routes_only_one_successor(tmp_path):
+    """Two ticks observing the same still-open node run must not both route.
+
+    Both ticks can read the node run as "running" before either writes its
+    terminal status (the check in ``_reconcile_terminal_job`` and the write
+    in ``finish_node_run`` are not one atomic step from the caller's view).
+    ``finish_node_run`` must still refuse the second write so only one
+    successor node run is created for the one terminal job.
+    """
+    graph = ResearchGraph(
+        name="g",
+        version=1,
+        start="run_trial",
+        nodes={
+            "run_trial": NodeConfig(
+                name="run_trial",
+                target="dummy.Run",
+                execution="submission",
+                resources=None,
+                on={"success": "measure"},
+            ),
+            "measure": NodeConfig(
+                name="measure",
+                target="dummy.Measure",
+                execution="submission",
+                resources=None,
+            ),
+        },
+    )
+    runtime = _make_runtime(tmp_path, graph)
+    runtime.state.create_trial(_trial("trial_001"))
+    runtime.state.create_node_run("run_1", "s1", "run_trial", trial_id="trial_001")
+    runtime.state.begin_node_run("run_1")
+    job = _job("job_1", "completed", node_run_id="run_1")
+    runtime.state.create_job(job)
+
+    # Simulate two ticks both observing run_1 as still open before either
+    # finishes it: call the reconciliation twice for the same job/status.
+    runtime._reconcile_terminal_job(job, "completed")
+    runtime._reconcile_terminal_job(job, "completed")
+
+    pending = runtime.state.get_pending_node_runs("s1")
+    assert len(pending) == 1
+    assert pending[0]["node_name"] == "measure"

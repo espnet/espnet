@@ -1089,7 +1089,12 @@ class AtlasGraphRuntime:
                     status="failure", message=f"External job ended with {status}"
                 )
 
-        self.state.finish_node_run(job.node_run_id, result)
+        if not self.state.finish_node_run(job.node_run_id, result):
+            # Another reconciliation tick for the same terminal job already
+            # finished this node run first (both can pass the open-node
+            # check above before either writes). Do not route a second
+            # successor for the one terminal job.
+            return
         self.state.append_event(
             self.study_id,
             "node_finished",

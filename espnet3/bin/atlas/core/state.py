@@ -506,8 +506,16 @@ class StateStore:
             run_id, status="running", started_at=get_utc_now(), local_pid=pid
         )
 
-    def finish_node_run(self, run_id: str, result: StageResult) -> None:
+    def finish_node_run(self, run_id: str, result: StageResult) -> bool:
         """Mark a node run ``"completed"`` or ``"failed"`` and record its result.
+
+        Atomic: only transitions a run whose status is still ``"pending"``
+        or ``"running"``. Two callers can both read a node run as still open
+        (e.g. two reconciliation ticks for the same terminal backend job)
+        and both build a finish result; without this check both would write
+        and both would go on to route a successor, producing two node runs
+        for one terminal job. The second (or concurrent) caller here gets
+        ``False`` and must not route a successor.
 
         Args:
             run_id: The node run to mark as finished.
@@ -516,23 +524,37 @@ class StateStore:
                 ``"failed"``, anything else to ``"completed"``.
 
         Returns:
-            None.
+            bool: ``True`` if this call performed the transition, ``False``
+            if the run was already finished (by this or another caller).
 
         Example:
             >>> store.finish_node_run("run_1", StageResult(status="success"))
+            True
         """
         status = (
             "failed"
             if result.status in {"failure", "timeout", "retry"}
             else "completed"
         )
-        self._update_node_run(
-            run_id,
-            status=status,
-            finished_at=get_utc_now(),
-            result_status=result.status,
-            result_payload_json=result.to_json(),
-        )
+        with FileLock(self.lock_path):
+            rows = self._read_unlocked("node_runs")
+            finished = False
+            for row in rows:
+                if row["run_id"] == run_id and row["status"] in {
+                    "pending",
+                    "running",
+                }:
+                    row.update(
+                        status=status,
+                        finished_at=get_utc_now(),
+                        result_status=result.status,
+                        result_payload_json=result.to_json(),
+                    )
+                    finished = True
+                    break
+            if finished:
+                self._write_unlocked("node_runs", rows)
+            return finished
 
     def get_pending_node_runs(self, study_id: str) -> list[dict]:
         """List a study's not-yet-started node runs, ordered by run id.
