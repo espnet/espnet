@@ -225,3 +225,18 @@ def test_atlas_cli_reports_user_errors_without_traceback(monkeypatch, capsys):
     error = capsys.readouterr().err
     assert "invalid atlas setting" in error
     assert "Traceback" not in error
+
+
+def test_init_rejects_incompatible_graph_without_overwriting(tmp_path):
+    """An existing pending run retains its graph when a refresh removes its node."""
+    from espnet3.bin.atlas.core import AtlasError
+
+    recipe, args = _init_args(tmp_path, "graph.yaml")
+    assert command.handle_init(args) == 0
+    study = recipe / "exp" / "atlas" / "s1"
+    existing = (study / "graph.yaml").read_text()
+    source = recipe / "graph.yaml"
+    source.write_text(existing.replace("start: a", "start: b").replace("  a:", "  b:"))
+    with pytest.raises(AtlasError, match="missing pending nodes: a"):
+        command.handle_init(args)
+    assert (study / "graph.yaml").read_text() == existing

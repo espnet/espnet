@@ -10,10 +10,11 @@ from pathlib import Path
 
 from omegaconf import OmegaConf
 
+from espnet3.bin.atlas.core import AtlasError
 from espnet3.bin.atlas.core.config import load_atlas_config
 from espnet3.bin.atlas.core.graph import load_graph
 from espnet3.bin.atlas.core.state import StateStore
-from espnet3.bin.atlas.core.utils import save_yaml
+from espnet3.bin.atlas.core.utils import save_yaml, write_text_atomically
 
 
 def _configure_logging() -> None:
@@ -114,13 +115,19 @@ def handle_init(args) -> int:
             f"or a graph YAML file in the recipe, got {application!r}"
         )
 
-    # 3. Freeze the study's config and graph inside the study directory. Later
-    #    commands (run, status, the trial jobs) read these copies, not the recipe.
-    save_yaml(study_dir / "atlas.yaml", config)
-    shutil.copyfile(graph_src, study_dir / "graph.yaml")
-
-    # 4. Register the study in the state tables.
+    # Validate before replacing files read by an existing study.
+    graph = load_graph(graph_src, recipe_dir=recipe_dir)
     state = StateStore(study_dir)
+    pending = state.get_pending_node_runs(study_id)
+    missing = sorted({row["node_name"] for row in pending} - set(graph.nodes))
+    if missing:
+        raise AtlasError("Graph is missing pending nodes: " + ", ".join(missing))
+
+    # Freeze the study's config and graph for subsequent commands.
+    save_yaml(study_dir / "atlas.yaml", config)
+    write_text_atomically(
+        study_dir / "graph.yaml", graph_src.read_text(encoding="utf-8")
+    )
     state.create_or_load_study(study_id, study_dir)
 
     # 5. The objective (program.md), unless the study already has one: the file
@@ -144,7 +151,6 @@ def handle_init(args) -> int:
     # 6. Queue the first node run, once. Running init again on a study that
     #    already has node runs only refreshes the files above.
     if not state.list_node_runs(study_id):
-        graph = load_graph(study_dir / "graph.yaml", recipe_dir=recipe_dir)
         state.create_node_run(
             run_id=f"run_{uuid.uuid4().hex}",
             study_id=study_id,
