@@ -120,7 +120,7 @@ from espnet3.publication import InferenceModel
 model = InferenceModel.from_packed("exp/my_run/model_pack")
 
 # From a model uploaded to Hugging Face Hub via upload_model:
-model = InferenceModel.from_pretrained("espnet/my-model", trust_user_code=True)
+model = InferenceModel.from_pretrained("espnet/my-model")
 
 result = model(audio_array)
 batch_result = model.forward_batch([audio_a, audio_b])
@@ -133,6 +133,26 @@ output validation). It then calls the same optional recipe `output_fn` used duri
 `trust_user_code=True` when the packed `inference.yaml` references bundled
 `src.*` modules (e.g., custom kinds/normalizers via `contract.imports`); the
 bundle root is then added to `sys.path`.
+
+With the default `trust_user_code=False`, a bundle may build only the classes
+listed in `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`: the
+ESPnet2 inference backends in `espnet2.bin` (ASR, transducer ASR, S2T,
+classification, codec), `InferenceProvider`, and the runners that format their
+outputs. Hydra calls every `_target_` with arguments the bundle chooses, and
+ESPnet3 system backends such as F5-TTS, LACE and SNOAR rebuild their models
+from further bundled configs, so their bundles load only with
+`trust_user_code=True`. The README usage example `pack_model` writes never
+sets the flag: trusting a bundle's publisher is the reader's decision, and
+`InferenceModel` refuses a bundle that needs it with an error that says how to
+load it. The `dataset` block of `inference.yaml` is removed
+before an untrusted bundle is built, since `InferenceModel` never uses it.
+Hydra `_args_` and `_partial_` are refused. While the model is built,
+every training config and model file the ESPnet2 backend reads, including the
+`config.yaml` it picks next to the model file, must lie in the bundle once
+resolved the way the operating system opens it, and that resolved path is the
+one read (a Hugging Face snapshot file may link into its own blob store),
+and the training configs may not select S3PRL, whose upstreams evaluate
+strings from the checkpoint they load.
 
 ## 5. `upload_model`
 

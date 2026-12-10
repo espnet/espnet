@@ -1,4 +1,5 @@
-"""
+"""Equal error rate and minimum DCF.
+
 Source code from:
 https://github.com/clovaai/voxceleb_trainer/blob/master/tuneThreshold.py
 """

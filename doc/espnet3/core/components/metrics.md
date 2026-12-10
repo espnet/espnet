@@ -78,7 +78,20 @@ into `metrics_config`); passing only `--training_config` +
 
 ## BaseMetric
 
-Implement `update`/`compute`, not `__call__`:
+Implement `update()` to accumulate a batch and `compute()` to return scores
+from the accumulated state. Use the inherited `BaseMetric.__call__()` for
+SCP-based scoring. It reads the SCP files and converts values declared as
+`number` to floats before passing them to `update()`.
+
+Use `write_artifacts()` for reports written after `compute()` returns. For
+reports keyed by utterance ID, call
+`self.iter_inputs(self._scored_data, "hyp")` inside `write_artifacts()`,
+using the metric's input alias in place of `"hyp"`.
+
+Override `__call__()` only if scoring itself needs the output directory.
+For example, `VersaMetric` sets the directory before `compute()` launches
+the external scorer, which writes its results there. Explain the reason
+for the override in the subclass docstring.
 
 ```python
 from espnet3.contract import Field

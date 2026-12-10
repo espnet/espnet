@@ -1,15 +1,18 @@
 import pytest
 import torch
+import torch.nn as nn
 
 from espnet2.asr.frontend.default import DefaultFrontend
 from espnet2.asr.specaug.specaug import SpecAug
 from espnet2.layers.utterance_mvn import UtteranceMVN
 from espnet2.lid.espnet_model import ESPnetLIDModel
 from espnet2.spk.encoder.ecapa_tdnn_encoder import EcapaTdnnEncoder
+from espnet2.spk.encoder.xvector_encoder import XvectorEncoder
 from espnet2.spk.loss.aamsoftmax_subcenter_intertopk import (
     ArcMarginProduct_intertopk_subcenter,
 )
 from espnet2.spk.pooling.chn_attn_stat_pooling import ChnAttnStatPooling
+from espnet2.spk.pooling.mean_pooling import MeanPooling
 from espnet2.spk.projector.rawnet3_projector import RawNet3Projector
 
 default_frontend = DefaultFrontend(
@@ -192,3 +195,70 @@ def test_conditioning_requires_ssl_frontend(plain_lid_args):
     plain_lid_args.projector_condition = "rawnet3"
     with pytest.raises(ValueError, match="require S3prlFrontend"):
         LIDTask.build_model(plain_lid_args)
+
+
+class _RecordingMeanPooling(MeanPooling):
+    def forward(self, x, feat_lengths=None):
+        self.frames = x.size(-1)
+        self.lengths = feat_lengths
+        return super().forward(x, feat_lengths=feat_lengths)
+
+
+def test_lid_pooling_gets_encoded_lengths():
+    torch.manual_seed(0)
+    frontend = DefaultFrontend(n_fft=128, hop_length=64, n_mels=16)
+    encoder = XvectorEncoder(frontend.output_size(), ndim=8, output_size=12)
+    pooling = _RecordingMeanPooling(input_size=encoder.output_size())
+    projector = RawNet3Projector(input_size=pooling.output_size(), output_size=8)
+    lid_model = ESPnetLIDModel(
+        frontend=frontend,
+        specaug=None,
+        normalize=None,
+        encoder=encoder,
+        pooling=pooling,
+        projector=projector,
+        loss=ArcMarginProduct_intertopk_subcenter(
+            nout=8, nclasses=10, margin=0.3, scale=15, K=2, mp=0.06, k_top=2
+        ),
+    ).eval()
+    speech = torch.randn(2, 8000)
+    speech_lengths = torch.tensor([8000, 5600])
+
+    with torch.no_grad():
+        lid_model(speech, speech_lengths, extract_embd=True)
+        expected = []
+        for i, length in enumerate(speech_lengths.tolist()):
+            feats, _ = lid_model.extract_feats(
+                speech[i : i + 1, :length], speech_lengths[i : i + 1]
+            )
+            expected.append(encoder(feats).size(-1))
+
+    assert pooling.lengths.tolist() == expected
+    assert max(expected) == pooling.frames
+
+
+def test_conditioned_layer_pools_over_encoded_lengths():
+    from espnet2.lid.conditioned_layer import Lang2VecConditionedLayer
+
+    torch.manual_seed(0)
+    encoder = XvectorEncoder(16, ndim=8, output_size=12)
+    pooling = _RecordingMeanPooling(input_size=encoder.output_size())
+    layer = Lang2VecConditionedLayer(
+        layer=lambda hidden_states, **kwargs: (hidden_states,),
+        encoder=encoder,
+        pooling=pooling,
+        projector=nn.Identity(),
+        prediction=nn.Linear(12, 4),
+    ).eval()
+    hidden_states = torch.randn(2, 40, 16)
+    attention_mask = torch.arange(40)[None, :] < torch.tensor([[40], [25]])
+
+    with torch.no_grad():
+        layer(hidden_states, attention_mask=attention_mask)
+        expected = [
+            encoder(hidden_states[i : i + 1, :n]).size(-1)
+            for i, n in [(0, 40), (1, 25)]
+        ]
+
+    assert pooling.lengths.tolist() == expected
+    assert pooling.frames == expected[0]

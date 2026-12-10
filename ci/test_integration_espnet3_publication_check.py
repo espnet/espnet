@@ -155,7 +155,9 @@ def _run_smoke_check(session: InferenceModel, sample: dict[str, Any]) -> str:
     # This is the native Speech2Text result, independently of runner formatting.
     expected = [session.model(speech=item["speech"][1])[0][0] or "" for item in samples]
     assert expected[0].strip(), "The speech fixture must produce nonempty text"
-    assert result["text"] == expected[0]
+    assert (
+        result["text"] == expected[0]
+    ), f"session: {result['text']!r} != Speech2Text: {expected[0]!r}"
     demo = DemoSession(
         Path("."),
         OmegaConf.create(
@@ -173,8 +175,20 @@ def _run_smoke_check(session: InferenceModel, sample: dict[str, Any]) -> str:
         assert len(batch_result) == len(order)
         for item, index, batch_item in zip(ordered, order, batch_result):
             _validate_output(batch_item, expected_utt_id=f"oracle-{index}")
-            assert batch_item["text"] == session(item)["text"] == expected[index]
-            assert callback(item["speech"]) == expected[index]
+            # Each decode is named in the message, so a mismatch says which
+            # path differs (espnet/espnet#7099).
+            texts = {
+                "forward_batch": batch_item["text"],
+                "session": session(item)["text"],
+                "Speech2Text": expected[index],
+            }
+            assert (
+                len(set(texts.values())) == 1
+            ), f"decodes of sample {index} differ in batch order {order}: {texts}"
+            demo_text = callback(item["speech"])
+            assert (
+                demo_text == expected[index]
+            ), f"demo callback: {demo_text!r} != Speech2Text: {expected[index]!r}"
     assert session.forward_batch([]) == []
     # Validation failures must leave the loaded session usable.
     for invalid in (None, (rate, np.array([np.nan], dtype=np.float32))):
@@ -184,7 +198,10 @@ def _run_smoke_check(session: InferenceModel, sample: dict[str, Any]) -> str:
             pass
         else:
             raise AssertionError("Invalid audio unexpectedly reached inference")
-        assert session(sample)["text"] == expected[0]
+        after = session(sample)["text"]
+        assert (
+            after == expected[0]
+        ), f"after invalid input {invalid!r}: {after!r} != {expected[0]!r}"
     return expected[0]
 
 

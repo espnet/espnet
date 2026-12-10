@@ -8,7 +8,13 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 _INCLUDED_DIRS = {"src", "conf", "dataset"}
-_INCLUDED_FILES = ("*.py", "README.md", "readme.md", "requirements*.txt")
+_INCLUDED_FILES = (
+    "*.py",
+    "README.md",
+    "readme.md",
+    "requirements*.txt",
+    "prepare_corpora.md",
+)
 
 _DESCRIPTION = """\
 Copy an egs3 recipe to a new directory so you can customise it without
