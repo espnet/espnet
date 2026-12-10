@@ -13,10 +13,9 @@
 # conf/training_conv_tasnet.yaml does.
 dataset_dir:
 
-# Experiment trained with conf/training_conv_tasnet.yaml. run.py replaces both
-# with the training config values when --training_config is passed.
-exp_tag: training_conv_tasnet
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# Use the selected training run, with the Conv-TasNet run as the standalone default.
+inference_exp_dir: ${oc.select:exp_dir,${recipe_dir}/exp/training_conv_tasnet}
+inference_dir: ${inference_exp_dir}/${self_name:}
 
 ##########################################################
 #                    DATASET DEFINITION                  #
@@ -41,6 +40,6 @@ dataset:
 ##########################################################
 model:
   _target_: espnet3.systems.esp2_enh.src.inference.Inference
-  train_config: ${exp_dir}/config.yaml
-  model_file: ${exp_dir}/last.ckpt
+  train_config: ${inference_exp_dir}/config.yaml
+  model_file: ${inference_exp_dir}/last.ckpt
   normalize_output_wav: true

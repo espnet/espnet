@@ -1,10 +1,12 @@
 ##########################################################
 #  WHAM! 16 kHz -- enhance tt (and cv) with an export    #
 ##########################################################
-# Pick the model with exp_tag, e.g. snoar_dnf:
+# Select an exported training run with --exp-dir, e.g. exp/snoar_dnf:
 #   python run.py --stages infer measure \
+#     --exp-dir exp/snoar_dnf \
 #     --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
-exp_tag: snoar_dnf
+inference_exp_dir: ${oc.select:exp_dir,${recipe_dir}/exp/snoar_dnf}
+inference_dir: ${inference_exp_dir}/${self_name:}
 data_dir: ${oc.env:WHAM_OUTPUT,./data}
 
 dataset:
@@ -15,5 +17,5 @@ dataset:
         manifest: ${data_dir}/manifest/test.jsonl
 
 model:
-  model_dir: ${exp_dir}/export
+  model_dir: ${oc.select:export.out_dir,${inference_exp_dir}/export}
   device: cuda

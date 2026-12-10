@@ -208,7 +208,7 @@ def _discover_snapshots(
             if directory is None:
                 continue
 
-            path = _snapshot_path(directory, spec.name)
+            path = _snapshot_path(directory, spec.snapshot_stem or spec.name)
             if not path.is_file() or loaded_paths.get(spec.name) == path:
                 continue
 
@@ -460,6 +460,7 @@ def snapshot_config(
     resolved,
     *,
     own_keys: tuple[str, ...] | None = None,
+    snapshot_stem: str | None = None,
     dry_run: bool = False,
     is_rank0: bool = True,
 ) -> Optional[Path]:
@@ -469,7 +470,8 @@ def snapshot_config(
 
     directory = Path(log_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    path = _snapshot_path(directory, stage)
+    stem = snapshot_stem or stage
+    path = _snapshot_path(directory, stem)
     new_text = OmegaConf.to_yaml(resolved, resolve=True)
     if own_keys is not None:
         # Commit the keys atomically with the YAML while keeping the file a
@@ -482,7 +484,7 @@ def snapshot_config(
             return path
         history = directory / ".config_history"
         history.mkdir(parents=True, exist_ok=True)
-        previous = history / f"{stage}.{int(time.time())}.yaml"
+        previous = history / f"{stem}.{int(time.time())}.yaml"
         shutil.copy2(path, previous)
         logger.info("%s config changed; previous snapshot kept at %s", stage, previous)
 

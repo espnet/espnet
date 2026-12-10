@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -23,6 +23,8 @@ class StageSpec:
             whose value is the stage's log directory (e.g. ``"exp_dir"``,
             ``"pack.out_dir"``); ``None`` falls back to the system's own
             default log directory.
+        snapshot_stem: Optional filename stem for the resolved YAML if the
+            stage already produces an artifact named after the method.
 
     Examples:
         >>> StageSpec(name="train", config="training", log_dir="exp_dir")
@@ -34,6 +36,7 @@ class StageSpec:
     name: str
     config: str | tuple[str, ...]
     log_dir: str | None = None
+    snapshot_stem: str | None = field(default=None, repr=False)
 
 
 def resolve_config_roles(config: str | tuple[str, ...]) -> tuple[str, ...]:
@@ -158,6 +161,14 @@ def check_stage_contract(cls: type) -> None:
         raise StageContractError(f"{cls.__qualname__}.stages repeats a name: {names}")
     for spec in stages:
         _validate_config_roles(cls.__qualname__, spec.name, spec.config)
+        if spec.snapshot_stem is not None and (
+            not isinstance(spec.snapshot_stem, str)
+            or not spec.snapshot_stem.isidentifier()
+        ):
+            raise StageContractError(
+                f"{cls.__qualname__} stage {spec.name!r}: "
+                "snapshot_stem must be a Python identifier or None"
+            )
         if spec.log_dir is not None and not isinstance(spec.log_dir, str):
             raise StageContractError(
                 f"{cls.__qualname__} stage {spec.name!r}: log_dir must be a "

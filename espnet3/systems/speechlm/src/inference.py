@@ -843,7 +843,9 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 def _one_yaml(directory: Path) -> Path:
     """Return the single train config YAML shipped in ``directory``."""
     found = sorted(
-        p for p in directory.glob("*.yaml") if not p.name.startswith("inference")
+        p
+        for p in directory.glob("*.yaml")
+        if p.name != "train_stage.yaml" and not p.name.startswith("inference")
     )
     if len(found) != 1:
         raise FileNotFoundError(

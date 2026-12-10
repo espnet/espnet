@@ -331,6 +331,7 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
     # Release files discovery and ambiguity messages
     (tmp_path / "model.pt").write_bytes(b"")
     (tmp_path / "train_x.yaml").write_text("job_type: speechlm\n")
+    (tmp_path / "train_stage.yaml").write_text("exp_dir: exp/run\n")
     assert mod._resolve(tmp_path) == tmp_path
     assert mod._one_yaml(tmp_path).name == "train_x.yaml"
     assert mod._one_checkpoint(tmp_path).name == "model.pt"

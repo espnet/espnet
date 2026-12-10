@@ -102,6 +102,7 @@ def _guard_existing_stage_node(
     *,
     stage: str,
     log_dir: Path | None,
+    snapshot_stem: str | None = None,
     config: Any,
     rank: int,
 ) -> None:
@@ -115,7 +116,7 @@ def _guard_existing_stage_node(
         return
 
     directory = Path(log_dir)
-    snapshot = directory / f"{stage}.yaml"
+    snapshot = directory / f"{snapshot_stem or stage}.yaml"
     completed = directory / f"{stage}.done"
 
     # Completion markers are written only after a successful stage, so every
@@ -246,10 +247,12 @@ def run_stages(
             rank = _get_process_rank()
             config = getattr(system, "stage_configs", {}).get(stage)
             _bind_resolved_stage_config(system, stage, config)
+            snapshot_stem = stage_spec(type(system), stage).snapshot_stem
 
             _guard_existing_stage_node(
                 stage=stage,
                 log_dir=Path(log_dir) if log_dir else None,
+                snapshot_stem=snapshot_stem,
                 config=config,
                 rank=rank,
             )
@@ -263,6 +266,7 @@ def run_stages(
                     stage=stage,
                     resolved=config,
                     own_keys=getattr(system, "own_keys", {}).get(stage),
+                    snapshot_stem=snapshot_stem,
                     is_rank0=(rank == 0),
                 )
 

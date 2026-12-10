@@ -1,5 +1,4 @@
 ##########################################################
 #  WHAM! 16 kHz -- SI-SDR, PESQ (wb), STOI (VERSA) on tt  #
 ##########################################################
-exp_tag: snoar_dnf
-data_dir: ${oc.env:WHAM_OUTPUT,./data}
+# The metrics and inputs are inherited from the SNOAR template.
