@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
 
@@ -133,7 +133,10 @@ class Resources:
         """
         if config is None:
             return cls()
-        values = dict(config) if hasattr(config, "items") else vars(config)
+        if OmegaConf.is_config(config):
+            values = OmegaConf.to_container(config, resolve=True)
+        else:
+            values = dict(config) if hasattr(config, "items") else vars(config)
         fields = ("gpus", "cpus", "nodes", "mem", "time")
         known = {key: values.get(key) for key in fields}
         extra = dict(values.get("extra", {}) or {})
