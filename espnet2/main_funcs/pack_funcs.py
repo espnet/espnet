@@ -198,7 +198,9 @@ def find_path_and_change_it_recursive(value, src: str, tgt: str):
 
 def get_dict_from_cache(meta: Union[Path, str]) -> Optional[Dict[str, str]]:
     meta = Path(meta)
-    outpath = meta.parent.parent
+    # pack() writes meta.yaml at the top of the archive, so the paths in it are
+    # relative to the directory that holds meta.yaml.
+    outpath = meta.parent
     if not meta.exists():
         return None
 
@@ -251,12 +253,16 @@ def unpack(
                 files = d["files"]
                 assert isinstance(yaml_files, dict), type(yaml_files)
                 assert isinstance(files, dict), type(files)
+                meta_info = info
                 break
         else:
             raise RuntimeError("Format error: not found meta.yaml")
 
         for info in archive:
             fname = archive.get_name_from_info(info)
+            if fname == archive.get_name_from_info(meta_info):
+                # meta.yaml marks the cache as complete, so it is written last
+                continue
             # Checked even for the tarfile branch below: the yaml-rewrite path
             # writes through this join without going through tarfile at all.
             outname = _resolve_within(outpath, fname)
@@ -271,6 +277,7 @@ def unpack(
                     yaml.safe_dump(d, f)
             else:
                 archive.extract(info, path=outpath)
+        archive.extract(meta_info, path=outpath)
 
         retval = {}
         for key, value in list(yaml_files.items()) + list(files.items()):
