@@ -210,6 +210,7 @@ def split_patch_by_search_space(patch: dict, search_space) -> tuple[dict, list[s
         >>> split_patch_by_search_space({"optimizer.lr": 1, "trainer.x": 2}, space)
         ({'optimizer.lr': 1}, ['trainer.x'])
     """
+
     def rules(name):
         if isinstance(search_space, dict):
             return search_space.get(name, []) or []
