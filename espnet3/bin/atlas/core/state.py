@@ -556,6 +556,33 @@ class StateStore:
             key=lambda r: r["run_id"],
         )
 
+    def get_active_node_runs(self, study_id: str) -> list[dict]:
+        """List a study's pending or running node runs, ordered by run id.
+
+        Unlike :meth:`get_pending_node_runs`, this also includes runs a
+        worker has already started. Used before replacing a study's graph,
+        so a refresh that drops or renames an in-flight node is rejected
+        rather than left to raise ``KeyError`` on the next scheduler tick.
+
+        Args:
+            study_id: Study whose node runs to list.
+
+        Returns:
+            list[dict]: Pending and running node-run rows (raw dicts).
+
+        Example:
+            >>> len(store.get_active_node_runs("my_study"))
+            1
+        """
+        return sorted(
+            [
+                r
+                for r in self._read_table_rows("node_runs")
+                if r["study_id"] == study_id and r["status"] in ("pending", "running")
+            ],
+            key=lambda r: r["run_id"],
+        )
+
     def get_node_run(self, run_id: str) -> dict | None:
         """Return one node run's row by id, or ``None`` if it does not exist.
 

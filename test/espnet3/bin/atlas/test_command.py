@@ -510,7 +510,33 @@ def test_init_rejects_incompatible_graph_without_overwriting(tmp_path):
     existing = (study / "graph.yaml").read_text()
     source = recipe / "graph.yaml"
     source.write_text(existing.replace("start: a", "start: b").replace("  a:", "  b:"))
-    with pytest.raises(AtlasError, match="missing pending nodes: a"):
+    with pytest.raises(AtlasError, match="missing active nodes: a"):
+        command.handle_init(args)
+    assert (study / "graph.yaml").read_text() == existing
+
+
+def test_init_rejects_incompatible_graph_for_a_running_node(tmp_path):
+    """A refresh dropping an in-flight (not just pending) node is also rejected.
+
+    get_pending_node_runs excludes runs a worker already marked "running", so
+    checking only pending runs would let this refresh through, and the next
+    scheduler tick would raise KeyError looking up the routed node's result.
+    """
+    from espnet3.bin.atlas.core import AtlasError
+    from espnet3.bin.atlas.core.state import StateStore
+
+    recipe, args = _init_args(tmp_path, "graph.yaml")
+    assert command.handle_init(args) == 0
+    study = recipe / "exp" / "atlas" / "s1"
+    existing = (study / "graph.yaml").read_text()
+
+    state = StateStore(study)
+    [run] = state.get_pending_node_runs("s1")
+    state.begin_node_run(run["run_id"])
+
+    source = recipe / "graph.yaml"
+    source.write_text(existing.replace("start: a", "start: b").replace("  a:", "  b:"))
+    with pytest.raises(AtlasError, match="missing active nodes: a"):
         command.handle_init(args)
     assert (study / "graph.yaml").read_text() == existing
 
@@ -524,3 +550,25 @@ def test_concurrent_init_creates_one_bootstrap_run(tmp_path):
         assert list(pool.map(command.handle_init, [args, args])) == [0, 0]
     study = recipe / "exp" / "atlas" / "s1"
     assert len(StateStore(study).list_node_runs("s1")) == 1
+
+
+def test_build_agent_requires_the_atlas_extra(monkeypatch):
+    """A missing jsonschema install is reported before any job is reserved."""
+    import builtins
+
+    from espnet3.bin.atlas.core import AtlasError
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "jsonschema":
+            raise ImportError("No module named 'jsonschema'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+    with pytest.raises(AtlasError, match=r"pip install espnet\[atlas\]"):
+        command._build_agent(
+            OmegaConf.create({"atlas": {"agent": {"provider": "codex"}}}),
+            recipe_dir=None,
+        )

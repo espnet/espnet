@@ -41,8 +41,32 @@ def _configure_logging() -> None:
     logging.getLogger("espnet3.bin.atlas").setLevel(logging.INFO)
 
 
+def _require_atlas_extra() -> None:
+    """Raise a clear error if the optional ``atlas`` extra is not installed.
+
+    ``jsonschema`` validates a coding agent's structured replies
+    (``espnet3/bin/atlas/agents/cli.py``) but is only imported lazily, right
+    before validation runs. Without this check a queue submission can
+    reserve a job and launch the agent first, and only then hit an
+    ``ImportError`` -- after the job may already have been submitted.
+    Called once before a study's runtime is built, so the failure surfaces
+    before anything is reserved or submitted.
+
+    Raises:
+        AtlasError: If ``jsonschema`` cannot be imported.
+    """
+    try:
+        import jsonschema  # noqa: F401
+    except ImportError as e:
+        raise AtlasError(
+            "Atlas requires the 'atlas' extra for coding-agent response "
+            "validation. Install it with `pip install espnet[atlas]`."
+        ) from e
+
+
 def _build_agent(config, recipe_dir: Path):
     """Build the coding-agent client configured under ``config.atlas.agent``."""
+    _require_atlas_extra()
     return CliAgent(config.atlas.agent, recipe_dir=recipe_dir)
 
 
@@ -155,13 +179,16 @@ def _initialize_study(recipe_dir, config_path, config, study_id, study_dir) -> i
             f"or a graph YAML file in the recipe, got {application!r}"
         )
 
-    # Validate before replacing files read by an existing study.
+    # Validate before replacing files read by an existing study. Pending AND
+    # running node runs matter here: a running node's stage still finishes
+    # and routes against the new graph, so a refresh that drops or renames
+    # it would raise KeyError on the next tick, after init already returned.
     graph = load_graph(graph_src, recipe_dir=recipe_dir)
     state = StateStore(study_dir)
-    pending = state.get_pending_node_runs(study_id)
-    missing = sorted({row["node_name"] for row in pending} - set(graph.nodes))
+    active = state.get_active_node_runs(study_id)
+    missing = sorted({row["node_name"] for row in active} - set(graph.nodes))
     if missing:
-        raise AtlasError("Graph is missing pending nodes: " + ", ".join(missing))
+        raise AtlasError("Graph is missing active nodes: " + ", ".join(missing))
 
     # Freeze the study's config and graph for subsequent commands.
     save_yaml(study_dir / "atlas.yaml", config)
