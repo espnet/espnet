@@ -286,3 +286,29 @@ def test_gpu_monitor_kills_and_reaps_process_on_timeout_and_skips_late_early_sto
     )
     assert outcome2 == "completed"
     assert proc2 is finishing
+
+
+def test_packaged_atlas_skill_used_outside_checkout(tmp_path):
+    """Built-in graphs can load skills without an ancestor .agents directory."""
+    from espnet3.bin.atlas.core.scheduler import _find_skill_path
+
+    name = "atlas_hyperparameter_search_research_context"
+    builtin = _find_skill_path(tmp_path, name)
+    assert builtin.read_text(encoding="utf-8")
+    custom = tmp_path / ".agents" / "skills" / name / "SKILL.md"
+    custom.parent.mkdir(parents=True)
+    custom.write_text("recipe override", encoding="utf-8")
+    assert _find_skill_path(tmp_path, name).read_text() == "recipe override"
+    with pytest.raises(FileNotFoundError):
+        _find_skill_path(tmp_path, "atlas_missing_skill")
+
+
+def test_packaged_skills_match_checkout_skills():
+    """The distributable copies stay in sync with the agent-facing skills."""
+    from importlib.resources import files
+
+    skills = REPO_ROOT / ".agents" / "skills"
+    packaged = files("espnet3.bin.atlas.resources").joinpath("skills")
+    for skill in skills.glob("atlas_*/SKILL.md"):
+        resource = packaged.joinpath(skill.parent.name, "SKILL.md")
+        assert resource.read_text(encoding="utf-8") == skill.read_text(encoding="utf-8")

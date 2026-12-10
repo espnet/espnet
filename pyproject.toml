@@ -132,6 +132,7 @@ egs3 = ["TEMPLATE/**/*.yaml", "bagpiper/**/*.yaml"]
 "espnet3.bin.atlas.resources" = [
   "prompts/*.md",
   "schemas/*.json",
+  "skills/*/SKILL.md",
   "*.yaml",
 ]
 # Defaults of the `espnet3 snoar` command, read with importlib.resources.

@@ -11,6 +11,8 @@ import sys
 import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 from pathlib import Path
 
 from filelock import FileLock
@@ -36,7 +38,7 @@ from espnet3.bin.atlas.resources import load_prompt, load_schema
 class _SkillAgent:
     """Attach the graph-selected skill instructions to an agent request."""
 
-    def __init__(self, agent, skill_path: Path):
+    def __init__(self, agent, skill_path: Traversable):
         """Wrap ``agent`` so every request is given ``skill_path``'s instructions."""
         self.agent = agent
         self.skill_path = skill_path
@@ -52,7 +54,7 @@ class _SkillAgent:
         )
 
 
-def _find_skill_path(recipe_dir: Path, skill: str) -> Path:
+def _find_skill_path(recipe_dir: Path, skill: str) -> Traversable:
     """Find ``skill``'s ``SKILL.md`` under ``.agents/skills/`` near ``recipe_dir``."""
     if not skill or any(part in skill for part in ("/", "\\", "..")):
         raise ValueError(f"Invalid skill name: {skill!r}")
@@ -60,8 +62,12 @@ def _find_skill_path(recipe_dir: Path, skill: str) -> Path:
         path = root / ".agents" / "skills" / skill / "SKILL.md"
         if path.is_file():
             return path
+    builtin = files("espnet3.bin.atlas.resources").joinpath("skills", skill, "SKILL.md")
+    if builtin.is_file():
+        return builtin
     raise FileNotFoundError(
-        f"Skill '{skill}' not found under .agents/skills from {recipe_dir}"
+        f"Skill '{skill}' not found under .agents/skills from {recipe_dir} "
+        "or in packaged ATLAS skills"
     )
 
 
