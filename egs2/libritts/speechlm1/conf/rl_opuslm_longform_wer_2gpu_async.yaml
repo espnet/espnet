@@ -1,0 +1,67 @@
+# Long-form ASR on two H100 80GB: GPU 0 trains, GPU 1 runs the engine. Plain
+# OpusLM (OLMo2) is 7.41e9 parameters, 27.6 GiB per FP32 copy, so the
+# reference is scored on the CPU and Adam runs there too, exactly as the
+# accepted two-GPU ASR profile does. There is no one-GPU Plain recipe: policy
+# plus gradients (55.2) and the engine's own weights (27.6) exceed 80 GB.
+#
+# Long-form raises both budgets. One KV token is 1 MiB (32 layers x 2 x 4096
+# x 4 B) and the engine's pool is 0.85 x ~79.1 - 27.6 = 39.6 GiB = ~40.6k
+# tokens, so context_length 4096 allows max_running_requests 9
+# (9 x 4096 = 36.9k < 40.6k) with no retraction. Microbatch 1 with a
+# 4,608-token budget holds the learner's activation peak.
+family: opuslm
+execution_mode: disagg_async
+rollout_backend: sglang
+train_config: /path/to/released/config.yaml
+checkpoint: /path/to/released/model.pth
+manifest: data/rl/longform_train.jsonl
+eval_manifest: data/rl/longform_dev.jsonl
+output_dir: exp/rl_opuslm_longform_wer_2gpu_async
+adapter_factory: espnet2.speechlm.rl.policy:factory
+exporter: espnet2.speechlm.rl.integration:exporter
+sglang_engine: espnet2.speechlm.rl.integration:OpusLMEngine
+reward_function: longform_wer
+sglang_source: /path/to/pinned/sglang
+rollout_python: /path/to/optional_rl_env/bin/python
+dtype: float32
+seed: 42
+steps: 5
+warmup_steps: 1
+prompts_per_step: 32
+group_size: 8
+micro_batch_size: 1
+ppo_epochs: 1
+learning_rate: 1.0e-06
+weight_decay: 0.0
+max_grad_norm: 1.0
+clip_ratio: 0.2
+kl_coef: 0.01
+kl_type: k3
+normalize_advantage: true
+loss_agg_mode: token-mean
+max_tokens: 512
+temperature: 1.0
+top_p: 1.0
+top_k: -1
+score_tolerance: 0.03
+device: cuda:0
+reference_device: cpu
+optimizer_device: cpu
+distributed_timeout_minutes: 4320
+update_weights_interval: 1
+max_weight_staleness: 1
+tis_clip_low: 0.5
+tis_clip: 2.0
+train_gpus: '0'
+rollout_gpus: '1'
+rollout_mem_fraction: 0.85
+adapter_options:
+  reference_assets: /path/to/checkpoint/hf_assets
+  native_attention: sdpa
+  inference_semantics: native
+  gradient_checkpointing: true
+sglang_engine_kwargs:
+  attention_backend: triton
+  context_length: 4096
+  max_running_requests: 9
+micro_batch_tokens: 4608

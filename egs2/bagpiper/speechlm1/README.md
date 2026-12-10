@@ -273,6 +273,8 @@ IDs depend on that order. When saving a modified configuration with PyYAML, use
 
 ## Training
 
+For post-training audio QA, see the [WEST-aligned four-GPU GRPO profile](WEST_GRPO.md) (32 × eight candidates, 1,000 updates, a checkpoint every 100 updates for the ordinary evaluator).
+
 ### Curriculum and recipe defaults
 
 | Stage | Configuration | Initialization | Steps | Peak LR | LR warmup | Accumulation | Min. LR ratio |
@@ -403,3 +405,334 @@ shared output paths.
   url       = {https://openreview.net/forum?id=FuHs64E3X6}
 }
 ```
+
+## Optional Miles RL stage
+
+Optional stage 6 adds native RL through the unchanged Miles library and a
+persistent SGLang Bagpiper engine. The main templates are `conf/rl.yaml`
+(one H100, collocated) and `conf/rl_disagg_async.yaml` (two H100s, one learner
+and one rollout). Both retain 32 prompts × 8 candidates, five default updates
+and the `bagpiper_qa_v1` reward (accuracy and format, equal weights).
+Small-GPU memory, probability and full-loop acceptance remain required.
+
+Use the shared [prepare/train/evaluate guide](../../../espnet2/rl/README.md) and
+[environment setup](../../../espnet2/rl/ENVIRONMENT.md). Public AVQA preparation
+uses `python -m espnet2.rl.tasks avqa`; user audio additionally requires questions,
+choices and reference answers. Keep independent train/dev manifests and the
+original native checkpoint configuration, tokenizer, codec/audio assets and
+activation checkpointing. Reference answers supervise reward without entering
+the model prompt or selecting the extracted prediction.
+
+```bash
+python -m espnet2.bin.rl_train --config conf/rl.yaml \
+  --manifest /path/to/train.jsonl --eval-manifest /path/to/dev.jsonl \
+  --checkpoint /path/to/native.pt --train-config /path/to/native.yaml \
+  --output-dir /path/to/fresh/run --validate-only
+```
+
+Remove `--validate-only` to train. Existing `run.sh --stage 6` and `rl.sh`
+preparation/stage options forward training to the same entry. Two-GPU execution
+also takes explicit Ray/node selectors as described in the shared guide.
+
+Optional think templates and the four-H100 synchronous WEST example live under
+`conf/advanced/`. The [WEST guide](WEST_GRPO.md) distinguishes its raw-T1 loss,
+top-k sampling and native final-answer reward from the main templates. Changing
+prompt, reward or parser is an explicit experiment change. Current public
+examples do not require private admission/observer or periodic-evaluation tools.
+
+Evaluate a complete matched held-out set with
+`espnet2.speechlm.model.speechlm.rl.bagpiper.evaluate`. Historical fuzzy QA
+accuracy, exact final-choice accuracy and format bonus are distinct; preserve
+raw answers and report the selected metric and denominator. Training reward or
+nonzero gradients alone do not demonstrate MMAU improvement.
+
+### QA templates and measured update times
+
+The Bagpiper QA templates use FP32 native SDPA and SGLang Triton
+attention with IEEE FP32 arithmetic, CPU Adam and GPU reference scoring with
+CPU storage between passes. They use at most two candidates and 2,048 padded
+tokens per microbatch, preserving the complete 32 × 8 update. One GPU uses
+`miles_shm`; two GPUs use Miles NCCL.
+
+Observed means across the four non-warmup update intervals were:
+
+| Measured time (s/update) | One H100, synchronous | Two H100s, asynchronous |
+| --- | ---: | ---: |
+| Native learner | 377.540 | 426.046 |
+| Outside native | 413.158 | 70.406 |
+| Update cadence | 790.699 | 496.452 |
+
+These intervals exclude startup and final checkpoint/publication/cleanup.
+Table cells are rounded independently. Outside-native time already includes
+its rollout/publication waits. Layouts differ in overlap and behavior auditing;
+these measurements do not isolate a transport speedup or demonstrate linear
+GPU scaling.
+
+Bagpiper QA passed five-update engineering acceptance on one and two H100s,
+including strict probability/support checks, weight-publication acknowledgments,
+clean exit and CPU checkpoint audits. Matched bounded greedy evaluations
+completed 32 items each for SFT and both final native checkpoints. The two-GPU
+final had one token-limit truncation, retained in the full 32-item denominator.
+These short checks do not establish long-run stability, a quality gain or full
+MMAU results.
+
+### Worked example: one GPU
+
+Use the reviewed environment from the
+[RL environment guide](../../../espnet2/rl/ENVIRONMENT.md), with
+`ESPNET_RL_SOURCE`, `ESPNET_RL_ENV`, `ESPNET_MILES_SOURCE` and
+`ESPNET_SGLANG_SOURCE` set to its actual paths. Supply a matching native Bagpiper
+SFT checkpoint and released SpeechLM YAML, plus a local raw train parquet from
+an identified AVQA revision. A native checkpoint is a single model-state file
+(raw state or weights under `module`); export a supervised DCP first using
+`espnet2.speechlm.bin.export_checkpoint`. Model weights and AVQA are not supplied
+by the RL installer. Use fresh output paths throughout this example.
+
+```bash
+. "$ESPNET_RL_ENV/bin/activate"
+export PYTHONPATH="$ESPNET_MILES_SOURCE"
+export PYTORCH_ALLOC_CONF=expandable_segments:True
+unset PYTORCH_CUDA_ALLOC_CONF
+cd "$ESPNET_RL_SOURCE"
+export QA_WORK=/absolute/path/to/new-bagpiper-qa-pilot
+export QA_CHECKPOINT=/absolute/path/to/bagpiper-sft/bagpiper.native.pth
+export QA_NATIVE_YAML=/absolute/path/to/matching/released-train.yaml
+export QA_PARQUET=/absolute/path/to/avqa/train.parquet
+export QA_DATASET_REVISION=ACTUAL_DATASET_COMMIT
+```
+
+Build checkpoint-compatible tokenizer/codec/audio metadata on CPU. This command
+fetches only pinned public metadata, not model weights. Its optional
+`--text-assets`, `--audio-assets`, `--codec-assets` use existing local metadata.
+The released YAML's modality order, freezing and activation-checkpointing
+settings are retained; metadata preparation does not establish model/GPU fit.
+
+```bash
+python -m espnet2.speechlm.model.speechlm.rl.bagpiper.prepare_assets \
+  --train-config "$QA_NATIVE_YAML" --output-dir "$QA_WORK/assets"
+python -m espnet2.rl.tasks avqa --input "$QA_PARQUET" \
+  --source-dataset gijs/avqa-processed --source-revision "$QA_DATASET_REVISION" \
+  --source-split train --qa-template default --train-count 3200 \
+  --heldout-count 32 --seed 42 --output-dir "$QA_WORK/data"
+```
+
+The preparer needs enough eligible distinct audio/IDs for both partitions.
+It creates `data/train.jsonl`, `data/dev.jsonl`, audio and `admission.json` under
+`QA_WORK`. The default prompt matches the main template's `bagpiper_qa_v1` reward;
+native-answer/WEST-training profiles have different explicit prompt/reward
+contracts. The learner's allocator setting above stays out of the memory-saver
+inference subprocess; the one-GPU profile needs the separate shared-memory
+budget described in [resource planning](../../../espnet2/rl/ENVIRONMENT.md#resource-planning).
+
+Create a personal YAML outside the source checkout. Merge the asset receipt's
+paths into the template's existing adapter options, retaining its memory
+settings. The five-step pilot writes its full milestone only at step 5.
+
+```bash
+python - <<'PY'
+import json, os, sys
+from pathlib import Path
+import yaml
+
+work = Path(os.environ["QA_WORK"]).resolve()
+source = Path(os.environ["ESPNET_RL_SOURCE"]).resolve(strict=True)
+receipt = json.loads((work / "assets/asset_manifest.json").read_text())
+cfg = yaml.safe_load(
+    (source / "egs2/bagpiper/speechlm1/conf/rl.yaml").read_text()
+)
+cfg["adapter_options"].update(receipt["adapter_options"])
+cfg.update(
+    train_config=receipt["train_config"],
+    checkpoint=str(Path(os.environ["QA_CHECKPOINT"]).resolve(strict=True)),
+    manifest=str(work / "data/train.jsonl"),
+    eval_manifest=str(work / "data/dev.jsonl"),
+    output_dir=str(work / "run"), steps=5, save_interval=5,
+    miles_source=str(Path(os.environ["ESPNET_MILES_SOURCE"]).resolve(strict=True)),
+    sglang_source=str(Path(os.environ["ESPNET_SGLANG_SOURCE"]).resolve(strict=True)),
+    rollout_python=sys.executable,
+)
+with (work / "pilot.yaml").open("x") as stream:
+    yaml.safe_dump(cfg, stream, sort_keys=False)
+PY
+python -m espnet2.bin.rl_train --config "$QA_WORK/pilot.yaml" \
+  --data-admission "$QA_WORK/data/admission.json" --validate-only
+```
+
+Validation checks configuration, sources and admission; it does not load the
+checkpoint or validate GPU memory/numerics. Run the following only on an
+available authorized H100 with adequate host RAM/disk. No Ray daemon is needed
+for this one-GPU synchronous profile. Use a dedicated GPU 0, and wait for each
+command to exit before starting the next. Evaluate the original weights first,
+train from the same pilot YAML, then evaluate the saved native weights:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m espnet2.speechlm.model.speechlm.rl.bagpiper.evaluate \
+  --config "$QA_WORK/pilot.yaml" --checkpoint "$QA_CHECKPOINT" --policy-step 0 \
+  --manifest "$QA_WORK/data/dev.jsonl" --output "$QA_WORK/before" \
+  --qa-protocol west --temperature 0 --samples 1 --max-new-tokens 2048 \
+  --audio-seconds 30 --batch-size 32 --device cuda:0
+CUDA_VISIBLE_DEVICES=0 python -m espnet2.bin.rl_train --config "$QA_WORK/pilot.yaml" \
+  --data-admission "$QA_WORK/data/admission.json"
+CUDA_VISIBLE_DEVICES=0 python -m espnet2.speechlm.model.speechlm.rl.bagpiper.evaluate \
+  --config "$QA_WORK/run/frozen_config.json" \
+  --checkpoint "$QA_WORK/run/step-000005.native.pth" --policy-step 5 \
+  --manifest "$QA_WORK/data/dev.jsonl" --output "$QA_WORK/after" \
+  --qa-protocol west --temperature 0 --samples 1 --max-new-tokens 2048 \
+  --audio-seconds 30 --batch-size 32 --device cuda:0
+```
+
+Baseline evaluation uses `pilot.yaml` because the training run does not exist
+yet. Never train from an evaluator's frozen config: evaluation sets one sample
+per prompt. Greedy evaluation intentionally omits `--verify-native`; training's
+sampled-action probability checks are separate. Final evaluation uses
+`*.native.pth`, not the combined optimizer `*.pt` checkpoint.
+The evaluator's 2,048 response tokens extend this training profile's engine
+context from 2,048 to 2,560 and reduce concurrent requests from eight to six;
+verify evaluation memory independently of training.
+
+Each evaluation retains `responses.json`, `items.jsonl`, `protocol.json`,
+`summary.json` and `completion.json`. Require success and the same ordered 32 dev
+IDs/settings in both outputs. Compare **`summary.v1_accuracy`**, matching the
+main recipe's answer extractor, and also report `west_accuracy`; this evaluator
+still names `west_accuracy` its primary metric. Check `count == 32` and include
+truncations/unresolved answers in the reported denominator.
+
+Training retains `run/metrics.jsonl`, rollout evidence, `frozen_config.json`,
+`step-000005.pt` (full state) and `step-000005.native.pth`. Five updates and 32
+local-dev items are an engineering pilot, not full MMAU or quality-improvement
+acceptance. File/PCM exclusions do not prove component/SFT independence. This
+one-H100 profile has five-update GPU-loop evidence with the reviewed assets;
+its CPU checkpoint audit and bounded greedy evaluation also passed. The
+corresponding two-H100 profile passed the same engineering checks.
+
+### Held-out QA evaluation on MMAU test-mini
+
+AVQA is the QA training set; QA quality is scored on MMAU test-mini, 1,000
+multiple-choice items over sound, music and speech
+([`gamma-lab-umd/MMAU-test-mini`](https://huggingface.co/datasets/gamma-lab-umd/MMAU-test-mini),
+CC BY-NC 4.0). `local/prepare_mmau_test_mini.sh` downloads its parquet at a
+pinned revision, checks the hash and writes the held-out manifest:
+
+```bash
+local/prepare_mmau_test_mini.sh --output-dir "$QA_WORK/mmau"
+```
+
+This creates `mmau/test_mini.jsonl`, its audit file and `mmau/audio/`. Pass
+`--data-input /path/to/test_mini.parquet` to reuse a local copy of the same file.
+Option letters are stripped from the choices and the answer, as the official MMAU
+matcher expects, and each item keeps MMAU's task, category, sub-category and
+difficulty so `summary.json` also reports accuracy `by_category`.
+
+The default `--qa-template bagpiper` writes the native prompt of the WEST-aligned
+profile, scored with `--qa-protocol bagpiper_native`. For the main templates
+prepare with `--qa-template default` and score with `--qa-protocol west`; the
+evaluator rejects a manifest whose template does not match the protocol. Set the
+manifest as `eval_manifest` of the run, or pass it to the evaluator:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m espnet2.speechlm.model.speechlm.rl.bagpiper.evaluate \
+  --config /path/to/run/frozen_config.json \
+  --checkpoint /path/to/run/step-001000.native.pth --policy-step 1000 \
+  --manifest "$QA_WORK/mmau/test_mini.jsonl" --output "$QA_WORK/mmau_step1000" \
+  --qa-protocol bagpiper_native --temperature 0 --samples 1 \
+  --max-new-tokens 2048 --audio-seconds 30 --device cuda:0
+```
+
+Decoding is greedy with up to 2,048 new tokens and every clip cut to its first
+30 s. Check `count == 1000` in `summary.json`; truncated and unresolved answers
+stay in the denominator.
+
+### Two-speaker ASR from a captioner policy
+
+`multispeaker_cpwer` is flat wherever the response is worse than silence, which
+is where an audio captioner policy starts; the
+[shared guide](../../../espnet2/rl/README.md) explains why that stops learning.
+Measured on 256 mixtures at 0.3 overlap with one unchanged Bagpiper policy and
+the preparer's default instruction, the reward took 1 distinct value over the
+whole set. With the shaped reward
+(`conf/advanced/rl_multispeaker_cpwer_shaped.yaml`) and `--prompt-template
+verbatim_tagged`, the same policy and mixtures gave 29 distinct rewards, and 200
+steps took cpWER mean 1.6177 to 0.0626, with 249 of 256 mixtures improved and
+none worsened.
+
+## RL results
+
+Task experiments from a base Bagpiper checkpoint; configs are under `conf/advanced/`.
+"Before" is the unchanged checkpoint with the same prompt on the same held-out items,
+and tests are paired per item. The runs used the batch and GPU layout stated below,
+not the one-GPU geometry of the shipped templates.
+
+**Two-speaker ASR** (`rl_multispeaker_cpwer.yaml`, plain reward, and
+`rl_multispeaker_cpwer_shaped.yaml`, both with `--prompt-template verbatim_tagged`):
+one GPU, learner and engine collocated, 8 prompts × 8 candidates, 200 updates on
+0.3-overlap mixtures. Mean cpWER on 256 held-out mixtures per overlap, greedy:
+
+| Overlap | Before | After, plain reward | After, shaped reward |
+| --- | ---: | ---: | ---: |
+| 0.0 (not trained on) | 1.8618 | 0.0516 | 0.0533 |
+| 0.3 (trained on) | 1.6177 | 0.0629 | 0.0626 |
+| 0.7 (not trained on) | 1.3615 | 0.2947 | 0.2535 |
+
+At 0.3 overlap 249 of 256 mixtures improved and 0 worsened under either reward (sign
+test p=2.8e-15). The base policy answered with captions (tag-format rate 0.2656,
+98.12 words per response credited to no speaker); after RL these are 1.0000 and 3.00.
+The two rewards are indistinguishable, so the instruction, not the shaping, is what
+made the task learnable. This does not show how much of the drop is speaker
+separation. Changing the instruction alone, with no training, lowered cpWER by 1.1191
+(p=5.1e-07) through shorter responses while the tag-format rate did not move (+0.016,
+p=0.75). After RL the format rate is flat across overlaps (0.996 / 1.000 / 0.984)
+while cpWER is not, so format alone does not explain the result, but update-0 output
+was never rescored in the correct format, so the split is not quantified.
+
+**Closed-set speaker identification, 10 choices** (`rl_speaker_id.yaml`): 4 GPUs (2
+learners, 2 rollout engines), 300 updates, LibriSpeech dev-clean with 40 speakers
+split by utterance (2139 train, 535 held-out), greedy, one sample:
+
+| Metric on the 535 held-out utterances | Before | Update 50 | McNemar p |
+| --- | ---: | ---: | ---: |
+| Format rate | 0.0505 | 1.0000 | 2.4e-153 |
+| Answer rate | 0.6150 | 1.0000 | 1.9e-62 |
+| Accuracy over all items | 0.0617 | 0.0991 | 0.0066 |
+| Accuracy over answered items (chance 0.1) | 0.1003 | 0.0991 | |
+
+RL learned the format and to always answer; it learned no speaker recognition. The
+accuracy rise is coverage only, and accuracy stayed between 0.0972 and 0.1215 from
+update 50 to 300 (0.0972 at 300), never significantly above chance. At update 300
+accuracy was 0.1738 on 535 utterances seen in training against 0.0972 on unseen
+utterances of the same speakers (Fisher p=3.29e-04): training items were memorized,
+not voices. A data note: the first preparer keyed each candidate list on the speaker,
+so with this split the list determined the label (2674 records, 40 distinct lists).
+This was caught before these runs; they use per-utterance lists, now the default.
+
+**Speaker verification, same/different** (`rl_speaker_verification.yaml`): 4 GPUs (2
+learners, 2 rollout engines), LibriSpeech pairs, 184 training speakers and 31
+held-out speakers never trained on. Balanced accuracy on two disjoint 558-item
+held-out sets, unparsed answers counted as wrong:
+
+| Held-out set | Decoding | Before | Update 50 | Update 100 | Paired change at update 100 |
+| --- | --- | ---: | ---: | ---: | --- |
+| A | greedy | 0.4982 | 0.8047 | 0.8907 | +39.25 pp, 95% CI [+35.77, +42.73], McNemar p=8.95e-47 |
+| A | T=0.7 | 0.5358 | 0.7634 | 0.8530 | +31.72 pp, 95% CI [+27.20, +36.31], p=9.15e-32 |
+| B | greedy | 0.4785 | 0.8011 | 0.8907 | +41.22 pp, 95% CI [+37.59, +44.79], p=4.58e-46 |
+| B | T=0.7 | 0.4731 | 0.7294 | 0.8369 | +36.38 pp, 95% CI [+31.73, +40.82], p=1.00e-39 |
+
+Both error types improved (TPR / TNR 0.104 / 0.892 to 0.882 / 0.900 on set A,
+greedy), so this is not a shifted threshold, and update 100 exceeds a model-free
+baseline (MFCC cosine similarity with an oracle threshold, 0.8136 on A and 0.8082 on
+B) that update 50 did not. It does not separate voice from recording channel: in
+LibriSpeech one speaker largely means one recording setup. Training ran 150 updates;
+the update-150 checkpoint was not evaluated on held-out data.
+
+**Multiple-choice audio QA, trained on AVQA and scored on MMAU test-mini**
+(WEST-aligned setting of `rl_west_4gpu.yaml`, 1000 updates). Accuracy on the 1,000
+MMAU test-mini items, native prompt and answer protocol, greedy, prepared as in
+[Held-out QA evaluation on MMAU test-mini](#held-out-qa-evaluation-on-mmau-test-mini):
+
+| Update | 0 | 100 | 900 | 1000 |
+| --- | ---: | ---: | ---: | ---: |
+| MMAU test-mini accuracy | 73.9% | 72.4% | 76.2% | 75.0% |
+
+The paired 95% interval of the change at update 1000 (+1.1 pp) is [-1.26, +3.46] pp
+and includes zero; only update 900's (+2.3 pp, [+0.01, +4.59] pp) excludes it, with
+no correction for the ten evaluations. This is consistent with a small gain but
+does not establish one.

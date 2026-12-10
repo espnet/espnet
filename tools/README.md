@@ -46,3 +46,12 @@ bash -c ". ./activate_python.sh; . ./extra_path.sh; python3 check_install.py"
 ## Caution
 
 ESPnet recommends preparing a new Python environment independent of your pre-existing Python environment because pre-installed modules in your existing Python environment sometimes conflict with the dependencies of ESPnet. If you still want to install ESPnet in your original Python, all issues that might happen are under your responsibility.
+
+## Optional speech RL environment
+
+For the pinned native ESPnet/Miles/SGLang profile, follow the
+[RL environment guide](../espnet2/rl/ENVIRONMENT.md). It uses
+`installers/install_miles_async_env.sh` to create a new isolated environment
+and verifies source pins, dependency hashes and imports. Keep it separate from
+full supervised SpeechLM extras. Training itself is described in the
+[RL guide](../espnet2/rl/README.md).
