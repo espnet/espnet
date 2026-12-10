@@ -210,3 +210,18 @@ def test_add_arguments_registers_atlas_subcommands():
     assert stop.func is command.handle_stop
     status = parser.parse_args(["atlas", "status", "--study-dir", "s"])
     assert status.func is command.handle_status
+
+
+def test_atlas_cli_reports_user_errors_without_traceback(monkeypatch, capsys):
+    """User-correctable Atlas errors are reported by the main CLI."""
+    from espnet3.bin.atlas.core import AtlasError
+    from espnet3.bin.main import main
+
+    def fail(_args):
+        raise AtlasError("invalid atlas setting")
+
+    monkeypatch.setattr(command, "handle_status", fail)
+    assert main(["atlas", "status", "--study-dir", "study"]) == 1
+    error = capsys.readouterr().err
+    assert "invalid atlas setting" in error
+    assert "Traceback" not in error
