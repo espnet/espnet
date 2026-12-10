@@ -258,6 +258,10 @@ def unpack(
         else:
             raise RuntimeError("Format error: not found meta.yaml")
 
+        # An old meta.yaml would vouch for files that a failed extraction leaves
+        # half written, so it is removed before anything is extracted.
+        meta_path.unlink(missing_ok=True)
+
         for info in archive:
             fname = archive.get_name_from_info(info)
             if fname == archive.get_name_from_info(meta_info):

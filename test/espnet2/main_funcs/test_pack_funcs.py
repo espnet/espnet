@@ -116,6 +116,38 @@ def test_unpack_interrupted_leaves_no_cache(tmp_path: Path, monkeypatch, type):
     assert Path("cache/exp/model.pth").read_bytes() == b"model"
 
 
+@pytest.mark.parametrize(
+    "type",
+    ["tgz", "zip"],
+)
+def test_unpack_interrupted_reextraction_drops_old_cache(
+    tmp_path: Path, monkeypatch, type
+):
+    monkeypatch.chdir(tmp_path)
+    _pack_relative(type)
+    unpack(f"out.{type}", "cache")
+    # The cached model goes missing, so the next call extracts again
+    Path("cache/exp/model.pth").unlink()
+
+    extract = Archiver.extract
+
+    def partial_extract(self, info, path=None):
+        name = self.get_name_from_info(info)
+        if name.endswith("model.pth"):
+            (Path(path) / name).write_bytes(b"mo")
+            raise RuntimeError("interrupted")
+        return extract(self, info, path)
+
+    with monkeypatch.context() as m:
+        m.setattr(Archiver, "extract", partial_extract)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            unpack(f"out.{type}", "cache")
+    assert not Path("cache/meta.yaml").exists()
+
+    unpack(f"out.{type}", "cache")
+    assert Path("cache/exp/model.pth").read_bytes() == b"model"
+
+
 def test_pack_not_exist_file():
     with pytest.raises(FileNotFoundError):
         pack(files={"a": "aaa"}, yaml_files={}, outpath="out")
