@@ -28,6 +28,15 @@ class BaseStage(ABC):
     def execute(self, context) -> StageResult:
         """Run this stage once, idempotently, caching the result on disk.
 
+        The cache check, the call to :meth:`run`, and the marker write all
+        happen under one lock, so two concurrent ``execute()`` calls for the
+        same node run cannot both miss the success marker and both re-run
+        the stage. A stage with ``study_lock_name`` set uses that
+        study-wide lock (serializing with its other callers too); otherwise
+        a lock scoped to this run alone is used. A failed/timed-out/retry
+        result is written to ``failure_path``, not ``success_path``, so it
+        is never cached as success and stays retryable.
+
         Args:
             context: The node run's ``StageContext`` (study/graph/trial state).
 
@@ -46,21 +55,23 @@ class BaseStage(ABC):
         failure_path = marker_dir / ".stage_failure.json"
         started_path = marker_dir / ".stage_started.json"
         force = bool(context.config.get("force", False))
-        if success_path.exists() and not force:
-            return StageResult.from_json(success_path.read_text(encoding="utf-8"))
-        if force and success_path.exists():
-            success_path.unlink()
-        write_text_atomically(started_path, f'{{"started_at": "{get_utc_now()}"}}')
-        if self.study_lock_name is None:
+        lock_path = (
+            context.study_dir / f".lock_{self.study_lock_name}"
+            if self.study_lock_name is not None
+            else marker_dir / ".lock_run"
+        )
+        with FileLock(lock_path):
+            if success_path.exists() and not force:
+                return StageResult.from_json(success_path.read_text(encoding="utf-8"))
+            if force and success_path.exists():
+                success_path.unlink()
+            write_text_atomically(started_path, f'{{"started_at": "{get_utc_now()}"}}')
             result = self.run(context)
-        else:
-            with FileLock(context.study_dir / f".lock_{self.study_lock_name}"):
-                result = self.run(context)
-        target = success_path
-        if result.status in {"failure", "timeout", "retry"}:
-            target = failure_path
-        write_text_atomically(target, result.to_json())
-        return result
+            target = success_path
+            if result.status in {"failure", "timeout", "retry"}:
+                target = failure_path
+            write_text_atomically(target, result.to_json())
+            return result
 
     @abstractmethod
     def run(self, context) -> StageResult:
