@@ -4,6 +4,11 @@ import glob
 import os
 
 
+# Broken recording: 0.04 s (752 bytes) for a full sentence. ESPnet returns an
+# empty result for it, and the RTF step of asr.sh stage 12 then fails.
+SKIP_FILES = {"Urban-Low-Income-Workers/0603_12_1.3gp"}
+
+
 def parse_file_id(file_id):
     # file_id like "0248_02_1" → sentence "0248", speaker "02", take "1"
     sentence, speaker, take = file_id.split("_")
@@ -44,6 +49,8 @@ if __name__ == "__main__":
         # Speaker numbers restart in each folder, so the folder is part
         # of the speaker ID; utt_id starts with the speaker ID
         folder = os.path.basename(os.path.dirname(audio_path))
+        if f"{folder}/{os.path.basename(audio_path)}" in SKIP_FILES:
+            continue
         sentence, speaker, take = parse_file_id(base)
         spk = f"{folder}_{speaker}"
         utt_id = f"{spk}-{sentence}_{take}"

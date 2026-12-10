@@ -13,7 +13,7 @@ The recordings are `.3gp` files, which `wav.scp` decodes with ffmpeg.
 
 The trained ASR model and LM are available at [espnet/marathi_lrec2020](https://huggingface.co/espnet/marathi_lrec2020) on Hugging Face.
 
-The [RESULTS](#results) below were generated with `scripts/utils/show_asr_result.sh exp/asr_train_raw_char_sp`. `marathi_dev` is also the validation set, so its results appear under `org/marathi_dev` (all 9,189 utterances, before the length filter).
+The [RESULTS](#results) below were generated with `scripts/utils/show_asr_result.sh exp/asr_train_raw_char_sp`. `marathi_dev` is also the validation set, so its results appear under `org/marathi_dev` (all 9,188 utterances, before the length filter).
 
 ## Corpus
 
@@ -37,7 +37,7 @@ The train/dev/test split is made by `local/split_tr_dt_et.sh` from `egs2/voxforg
 | set | transcripts | utterances | speakers |
 |-----|------------:|-----------:|---------:|
 | `marathi_train` | 2,303 | 74,174 | 31 |
-| `marathi_dev`   |   287 |  9,189 | 31 |
+| `marathi_dev`   |   287 |  9,188 | 31 |
 | `marathi_test`  |   287 |  9,108 | 31 |
 
 All speakers appear in all three sets, so the test set measures unseen transcripts from seen speakers.
