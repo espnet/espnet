@@ -477,6 +477,17 @@ class StateStore:
                     break
             self._write_unlocked("node_runs", rows)
 
+    def claim_pending_node_run(self, run_id: str) -> bool:
+        """Atomically claim one pending local run before executing its stage."""
+        with FileLock(self.lock_path):
+            rows = self._read_unlocked("node_runs")
+            for row in rows:
+                if row["run_id"] == run_id and row["status"] == "pending":
+                    row.update(status="running", started_at=get_utc_now())
+                    self._write_unlocked("node_runs", rows)
+                    return True
+        return False
+
     def begin_node_run(self, run_id: str, pid: int | None = None) -> None:
         """Mark a node run ``"running"`` and record its start time/local pid.
 
