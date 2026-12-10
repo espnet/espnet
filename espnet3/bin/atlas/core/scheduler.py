@@ -499,14 +499,26 @@ class AtlasGraphRuntime:
                 "trial_id": current_trial_id,
             },
         )
-        if next_cfg.execution == "local" and controller_mode:
-            self.run_node(
-                node_name=next_node,
-                run_id=next_run_id,
-                trial_id=current_trial_id,
-                attempt_id=attempt_id,
-                controller_mode=True,
-            )
+        if (
+            next_cfg.execution == "local"
+            and controller_mode
+            and self.state.claim_pending_node_run(next_run_id)
+        ):
+            try:
+                self.run_node(
+                    node_name=next_node,
+                    run_id=next_run_id,
+                    trial_id=current_trial_id,
+                    attempt_id=attempt_id,
+                    controller_mode=True,
+                )
+            except Exception as exc:
+                current = self.state.get_node_run(next_run_id)
+                if current and current["status"] == "running":
+                    self.state.finish_node_run(
+                        next_run_id, StageResult(status="failure", message=str(exc))
+                    )
+                raise
 
     def should_stop(self) -> bool:
         """Return whether the controller should stop scheduling study work.
