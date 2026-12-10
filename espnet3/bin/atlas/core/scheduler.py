@@ -284,6 +284,9 @@ class AtlasGraphRuntime:
             write_text_atomically(
                 context.get_artifact_dir() / ".stage_failure.json", result.to_json()
             )
+        except Exception as exc:
+            self.logger.exception("ATLAS node %s failed", node_name)
+            result = StageResult(status="failure", message=str(exc))
         self.state.finish_node_run(run_id, result)
         self.state.append_event(
             self.study_id,
@@ -297,6 +300,9 @@ class AtlasGraphRuntime:
             },
         )
         if result.payload.get("invalid_agent_response"):
+            return result
+        if node_cfg.terminal and result.status in {"failure", "timeout"}:
+            self.state.update_study_status(self.study_id, "failed")
             return result
         self._schedule_next(
             current_node=node_name,
@@ -1109,13 +1115,22 @@ class AtlasGraphRuntime:
                 continue
             if not self.state.claim_pending_node_run(node_run["run_id"]):
                 continue
-            self.run_node(
-                node_name=node_run["node_name"],
-                run_id=node_run["run_id"],
-                trial_id=node_run["trial_id"],
-                attempt_id=f"attempt_{int(node_run['attempt']):06d}",
-                controller_mode=True,
-            )
+            try:
+                self.run_node(
+                    node_name=node_run["node_name"],
+                    run_id=node_run["run_id"],
+                    trial_id=node_run["trial_id"],
+                    attempt_id=f"attempt_{int(node_run['attempt']):06d}",
+                    controller_mode=True,
+                )
+            except Exception as exc:
+                current = self.state.get_node_run(node_run["run_id"])
+                if current and current["status"] == "running":
+                    self.state.finish_node_run(
+                        node_run["run_id"],
+                        StageResult(status="failure", message=str(exc)),
+                    )
+                raise
             self._submit_pending_trial_nodes()
 
     @staticmethod

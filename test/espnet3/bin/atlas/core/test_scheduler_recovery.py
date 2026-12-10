@@ -410,3 +410,52 @@ def test_tick_resumes_invalid_agent_response_even_after_later_ordinary_failure(
 
     assert runtime.state.get_study("s1").status == "running"
     assert executed == [("analyze", None)]
+
+
+def test_local_stage_exception_records_failed_node(tmp_path, monkeypatch):
+    """An exception cannot leave a claimed local node permanently running."""
+
+    class BrokenStage:
+        def execute(self, context):
+            raise RuntimeError("broken stage")
+
+    monkeypatch.setattr(
+        "espnet3.bin.atlas.core.scheduler.load_stage_class", lambda *a, **k: BrokenStage
+    )
+    node = NodeConfig(
+        name="broken",
+        target="stage.Broken",
+        execution="local",
+        resources=None,
+        terminal=True,
+    )
+    graph = ResearchGraph(name="g", version=1, start="broken", nodes={"broken": node})
+    runtime = _make_runtime(tmp_path, graph)
+    runtime.state.create_node_run("run", "s1", "broken")
+    runtime._advance_local_ready_nodes()
+    result = runtime.state.get_node_run("run")
+    assert result["status"] == "failed"
+    assert result["result_status"] == "failure"
+    assert runtime.state.get_study("s1").status == "failed"
+
+
+def test_local_stage_setup_error_releases_claim(tmp_path, monkeypatch):
+    """An import error after claiming a node records failure before propagating."""
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("cannot load stage")
+
+    monkeypatch.setattr("espnet3.bin.atlas.core.scheduler.load_stage_class", fail)
+    node = NodeConfig(
+        name="broken",
+        target="stage.Broken",
+        execution="local",
+        resources=None,
+        terminal=True,
+    )
+    graph = ResearchGraph(name="g", version=1, start="broken", nodes={"broken": node})
+    runtime = _make_runtime(tmp_path, graph)
+    runtime.state.create_node_run("run", "s1", "broken")
+    with pytest.raises(RuntimeError, match="cannot load stage"):
+        runtime._advance_local_ready_nodes()
+    assert runtime.state.get_node_run("run")["status"] == "failed"
