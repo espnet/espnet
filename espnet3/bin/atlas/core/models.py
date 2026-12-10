@@ -13,6 +13,7 @@ from omegaconf import DictConfig
 from espnet3.bin.atlas.core import AtlasError
 
 if TYPE_CHECKING:
+    from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
     from espnet3.bin.atlas.core.state import StateStore
 
 
@@ -559,7 +560,7 @@ class StageContext:
     state: "StateStore"
     agent: Any
     logger: logging.Logger
-    scheduler: Any
+    scheduler: "AtlasGraphRuntime"
     current_trial: Trial | None = None
     gpu_self_controller: bool = False
 

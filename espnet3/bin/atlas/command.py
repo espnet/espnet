@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import logging
+import os
 import shutil
+import sys
+import time
 import uuid
 from importlib import resources
 from pathlib import Path
 
+from filelock import FileLock
 from omegaconf import OmegaConf
 
+from espnet3.bin.atlas.agents.cli import CliAgent
 from espnet3.bin.atlas.core.config import load_atlas_config
-from espnet3.bin.atlas.core.graph import load_graph
+from espnet3.bin.atlas.core.graph import Resources, load_graph
+from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
 from espnet3.bin.atlas.core.state import StateStore
 from espnet3.bin.atlas.core.utils import save_yaml
 
@@ -32,10 +40,35 @@ def _configure_logging() -> None:
     logging.getLogger("espnet3.bin.atlas").setLevel(logging.INFO)
 
 
+def _build_agent(config, recipe_dir: Path):
+    """Build the coding-agent client configured under ``config.atlas.agent``."""
+    return CliAgent(config.atlas.agent, recipe_dir=recipe_dir)
+
+
 def _resolve_study_dir(recipe_dir: Path, configured: str | Path) -> Path:
     """Resolve a study's configured ``study_dir`` relative to the recipe root."""
     path = Path(configured)
     return path.resolve() if path.is_absolute() else (recipe_dir / path).resolve()
+
+
+def _load_runtime(study_dir: Path, recipe_dir: Path):
+    """Rebuild an ``AtlasGraphRuntime`` from a study dir's saved config/graph/state."""
+    config = OmegaConf.load(study_dir / "atlas.yaml")
+    OmegaConf.resolve(config)
+    graph = load_graph(study_dir / "graph.yaml", recipe_dir=recipe_dir)
+    state = StateStore(study_dir)
+    trial_resources_default = Resources.from_config(
+        getattr(config.atlas.submission, "resources", None)
+    )
+    return AtlasGraphRuntime(
+        study_dir=study_dir,
+        recipe_dir=recipe_dir,
+        config=config,
+        graph=graph,
+        state=state,
+        trial_resources_default=trial_resources_default,
+        agent=_build_agent(config, recipe_dir),
+    )
 
 
 def handle_init(args) -> int:
@@ -144,13 +177,245 @@ def handle_init(args) -> int:
     # 6. Queue the first node run, once. Running init again on a study that
     #    already has node runs only refreshes the files above.
     if not state.list_node_runs(study_id):
-        graph = load_graph(study_dir / "graph.yaml", recipe_dir=recipe_dir)
+        runtime = _load_runtime(study_dir, recipe_dir)
         state.create_node_run(
             run_id=f"run_{uuid.uuid4().hex}",
             study_id=study_id,
-            node_name=graph.start,
+            node_name=runtime.get_bootstrap_node_name(),
         )
     return 0
+
+
+def _ensure_tick_job(
+    runtime, resources: Resources, exclude_job_id: str | None = None
+) -> str | None:
+    """Keep exactly one tick job alive: reuse the live one or submit a new one.
+
+    The tick job is the controller running as a scheduler job. It is started by
+    ``handle_run`` and replaced by ``_run_controller_worker`` before its walltime
+    runs out ("handoff"). Under the controller lock this first corrects the
+    recorded status of tick jobs that died, does nothing if a ``STOP`` file
+    exists, and submits a new one only if no other tick job is active
+    (``exclude_job_id`` is the caller's own job)::
+
+        time ───────────────────────────────►
+        trial jobs  [─ trial 1 ─][─ trial 3 ─] ...   (independent)
+        tick job A  [tick·tick·tick]··✕      ✕ = walltime
+                                   ▲ handoff: A submits B, exits
+        tick job B                   [tick·tick·tick]··✕
+                                                    ▲ handoff: B submits C, ...
+    """
+    with FileLock(runtime.study_dir / ".lock_study_controller"):
+        # Correct the recorded status of tick jobs that died, so that a dead
+        # controller is not mistaken for a live one below.
+        runtime.reconcile_tick_jobs(exclude_job_id=exclude_job_id)
+        if (runtime.study_dir / "STOP").exists():
+            runtime.logger.info("Study STOP file exists; no controller tick submitted.")
+            return None
+        active_ticks = [
+            job
+            for job in runtime.state.list_active_jobs(runtime.study_id)
+            if job.job_type == "tick" and job.job_id != exclude_job_id
+        ]
+        if active_ticks:
+            runtime.logger.info(
+                "Controller already active: %s", active_ticks[0].external_id
+            )
+            return active_ticks[0].job_id
+        return _register_tick_job(runtime, resources)
+
+
+def _register_tick_job(runtime, resources: Resources):
+    """Submit the tick job, which runs ``atlas run --job-id <id>``.
+
+    Its logs and ``job.yaml`` go to ``<study_dir>/ticks/tick_<id>/``. A failed
+    submission is written to ``submission_error.txt``, recorded as a
+    ``tick_job_submission_failed`` event, and raised again.
+    """
+    study_dir = runtime.study_dir
+    recipe_dir = runtime.recipe_dir
+    tick_dir = study_dir / "ticks" / f"tick_{uuid.uuid4().hex}"
+    tick_dir.mkdir(parents=True, exist_ok=True)
+    job_id = f"ar_tick_{uuid.uuid4().hex}"
+    stdout, stderr = tick_dir / "stdout.log", tick_dir / "stderr.log"
+    command = [
+        sys.executable,
+        "-m",
+        "espnet3.bin.main",
+        "atlas",
+        "run",
+        "--study-dir",
+        str(study_dir),
+        "--recipe-dir",
+        str(recipe_dir),
+        "--job-id",
+        job_id,
+    ]
+    metadata = {
+        "job_id": job_id,
+        "command": command,
+        "resources": resources.__dict__,
+        "workdir": str(recipe_dir),
+        "job_type": "tick",
+    }
+    repo_root = Path(__file__).resolve().parents[3]
+    pythonpath = os.pathsep.join(
+        path for path in (str(repo_root), os.environ.get("PYTHONPATH", "")) if path
+    )
+    try:
+        job = runtime.submit_job(
+            job_id=job_id,
+            job_type="tick",
+            name=f"ar-{study_dir.name.replace('_', '-')}-controller",
+            command=command,
+            workdir=recipe_dir,
+            stdout=stdout,
+            stderr=stderr,
+            resources=resources,
+            env={"PYTHONPATH": pythonpath},
+            metadata=metadata,
+        )
+    except Exception as exc:
+        error_path = tick_dir / "submission_error.txt"
+        error_path.write_text(f"{type(exc).__name__}: {exc}\n", encoding="utf-8")
+        runtime.state.append_event(
+            runtime.study_id,
+            "tick_job_submission_failed",
+            {"job_id": job_id, "error": f"{type(exc).__name__}: {exc}"},
+        )
+        raise
+    tick_metadata = {**metadata, "backend": job.backend, "external_id": job.external_id}
+    (tick_dir / "job.yaml").write_text(
+        OmegaConf.to_yaml(OmegaConf.create(tick_metadata)), encoding="utf-8"
+    )
+    return job_id
+
+
+def handle_run(args) -> int:
+    """Run a study's controller: the process that ticks the scheduler.
+
+    Implements ``espnet3 atlas run``. A tick runs the local graph nodes, submits
+    trial jobs, notices dead jobs and checks the budget. Trial jobs start the
+    next trial themselves when they finish, but only a controller notices a job
+    that died. Where it runs is set by ``atlas.submission.controller.run_in``:
+
+    * ``local`` (default): this process is the controller and loops until the
+      study is done (run it in tmux on a login node).
+    * ``queue``: submit the controller as a tick job through ``_ensure_tick_job``
+      and return. The job runs this command with ``--job-id``, which marks the
+      process as that tick job, so it loops instead of submitting again.
+
+    Args:
+        args: Parsed CLI args with ``study_dir``, ``recipe_dir``,
+            ``poll_interval``, and ``job_id`` (set only for a tick job).
+
+    Returns:
+        int: Always ``0``, except that unhandled exceptions from the worker
+        path propagate after marking the job ``"failed"``.
+
+    Example:
+        >>> handle_run(argparse.Namespace(
+        ...     study_dir="exp/atlas/s", recipe_dir=".", poll_interval=None,
+        ...     job_id=None,
+        ... ))
+        0
+    """
+    study_dir = Path(args.study_dir).resolve()
+    recipe_dir = Path(args.recipe_dir).resolve()
+    _configure_logging()
+    config = OmegaConf.load(study_dir / "atlas.yaml")
+    submission_cfg = config.atlas.submission
+    state = StateStore(study_dir)
+    runtime = _load_runtime(study_dir, recipe_dir)
+    controller_cfg = getattr(submission_cfg, "controller", None)
+    controller_resources = Resources.from_config(
+        getattr(controller_cfg, "resources", None)
+    )
+    job_id = getattr(args, "job_id", None)
+    run_in = str(getattr(controller_cfg, "run_in", "local"))
+    if run_in == "queue" and not job_id:
+        _ensure_tick_job(runtime, controller_resources)
+        return 0
+    # Only a tick job hands over to a successor; a controller run by hand stays.
+    handoff_after = None
+    if job_id:
+        handoff_after = getattr(controller_cfg, "handoff_after_sec", 0) or None
+    started = time.monotonic()
+    status = "completed"
+    try:
+        asyncio.run(
+            _run_controller_worker(
+                runtime,
+                job_id,
+                controller_resources,
+                handoff_after,
+                started,
+                args.poll_interval,
+            )
+        )
+    except BaseException:
+        status = "failed"
+        raise
+    finally:
+        if job_id:
+            state.update_job_status(job_id, status)
+    return 0
+
+
+async def _run_controller_worker(
+    runtime, job_id, controller_resources, handoff_after, started, poll_interval=None
+):
+    """Run the controller tick loop: tick, log, sleep, repeat.
+
+    Returns when a ``STOP`` file exists, when the study has finished (budget
+    spent, nothing pending, no trial job active), or after ``handoff_after``
+    seconds, having submitted a successor first (see ``_ensure_tick_job``).
+    ``handoff_after=None``, as for a controller started by hand, never hands off.
+    The sleep is ``tick_interval_sec_trial_active`` while trials run, else
+    ``tick_interval_sec_idle``.
+    """
+    while True:
+        if (runtime.study_dir / "STOP").exists():
+            return
+        runtime.tick()
+        runtime.logger.info(
+            "tick done: study=%s running_trials=%d pending_node_runs=%d",
+            runtime.study_id,
+            len(runtime.state.list_trials(runtime.study_id, status="running")),
+            len(runtime.state.get_pending_node_runs(runtime.study_id)),
+        )
+        if (runtime.study_dir / "STOP").exists():
+            return
+        if runtime.should_stop():
+            pending = runtime.state.get_pending_node_runs(runtime.study_id)
+            active = [
+                job
+                for job in runtime.state.list_active_jobs(runtime.study_id)
+                if job.job_id != job_id and job.job_type != "tick"
+            ]
+            if not pending and not active:
+                return
+        if handoff_after and time.monotonic() - started >= handoff_after:
+            _ensure_tick_job(runtime, controller_resources, exclude_job_id=job_id)
+            return
+        active_trials = runtime.state.list_trials(runtime.study_id, status="running")
+        interval_key = (
+            "tick_interval_sec_trial_active"
+            if active_trials
+            else "tick_interval_sec_idle"
+        )
+        interval = poll_interval or int(
+            getattr(runtime.config.atlas, interval_key, 600 if active_trials else 60)
+            or 1
+        )
+        sleep_sec = float(max(1, interval))
+        if handoff_after:
+            remaining = handoff_after - (time.monotonic() - started)
+            if remaining <= 0:
+                _ensure_tick_job(runtime, controller_resources, exclude_job_id=job_id)
+                return
+            sleep_sec = min(sleep_sec, remaining)
+        await asyncio.sleep(sleep_sec)
 
 
 def handle_status(args) -> int:
@@ -243,7 +508,7 @@ def handle_stop(args) -> int:
 
 
 def add_arguments(subparsers) -> None:
-    """Register the ``atlas`` subcommand (``init``/``status``/``stop``).
+    """Register the ``atlas`` subcommand (``init``/``run``/``status``/``stop``).
 
     Args:
         subparsers: The ``espnet3`` CLI's top-level subparsers action, as
@@ -265,6 +530,14 @@ def add_arguments(subparsers) -> None:
     init.add_argument("--recipe-dir", required=True)
     init.add_argument("--config", required=True)
     init.set_defaults(func=handle_init)
+    run = commands.add_parser(
+        "run", help="Run the study controller (in-process or as a tick job)."
+    )
+    run.add_argument("--study-dir", required=True)
+    run.add_argument("--recipe-dir", required=True)
+    run.add_argument("--poll-interval", type=float, default=None)
+    run.add_argument("--job-id", default=None, help=argparse.SUPPRESS)
+    run.set_defaults(func=handle_run)
     status = commands.add_parser("status", help="Show study status and best trial.")
     status.add_argument("--study-dir", required=True)
     status.set_defaults(func=handle_status)
