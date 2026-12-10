@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -577,3 +578,76 @@ def test_reconciling_a_terminal_job_twice_routes_only_one_successor(tmp_path):
     pending = runtime.state.get_pending_node_runs("s1")
     assert len(pending) == 1
     assert pending[0]["node_name"] == "measure"
+
+
+def test_schedule_next_advances_a_long_local_self_loop_without_recursing(
+    tmp_path, monkeypatch
+):
+    """A self-looping local node with no budget guard must not grow the stack.
+
+    ``propose_trial`` routing ``duplicate`` back to itself has no natural
+    stop: previously each hop recursed through ``run_node`` ->
+    ``_schedule_next`` -> ``run_node``, two stack frames per hop, so a long
+    run of duplicates could raise ``RecursionError``. ``_schedule_next`` now
+    advances the chain in a loop instead. To prove that cheaply (each hop
+    here does real, somewhat slow StateStore I/O), the recursion limit is
+    lowered rather than run for thousands of hops: with the old recursive
+    design, a limit this low would raise ``RecursionError`` after only a
+    few dozen hops; with the loop, hop count has no effect on stack depth
+    at all.
+    """
+    graph = ResearchGraph(
+        name="g",
+        version=1,
+        start="propose_trial",
+        nodes={
+            "propose_trial": NodeConfig(
+                name="propose_trial",
+                target="dummy.Propose",
+                execution="local",
+                resources=None,
+                on={"duplicate": "propose_trial", "success": "run_trial"},
+            ),
+            "run_trial": NodeConfig(
+                name="run_trial",
+                target="dummy.Run",
+                execution="submission",
+                resources=None,
+            ),
+        },
+    )
+    runtime = _make_runtime(tmp_path, graph)
+    hops = 100
+    calls = {"n": 0}
+
+    def fake_execute_node_stage(node_name, run_id, trial_id, attempt_id, *a, **k):
+        calls["n"] += 1
+        runtime.state.finish_node_run(run_id, StageResult(status="duplicate"))
+        if calls["n"] >= hops:
+            return StageResult(status="success"), False
+        return StageResult(status="duplicate"), False
+
+    monkeypatch.setattr(runtime, "_execute_node_stage", fake_execute_node_stage)
+    runtime.state.create_node_run("run_0", "s1", "propose_trial")
+    runtime.state.claim_pending_node_run("run_0")
+
+    original_limit = sys.getrecursionlimit()
+    # Comfortably below the current call depth (pytest + asyncio-free call
+    # chain here is well under this already) but far above what one loop
+    # iteration of _schedule_next itself needs, so only *repeated* recursion
+    # across hops would trip it.
+    sys.setrecursionlimit(max(original_limit // 20, 60))
+    try:
+        runtime._schedule_next(
+            current_node="propose_trial",
+            result=StageResult(status="duplicate"),
+            current_trial_id=None,
+            controller_mode=True,
+        )
+    finally:
+        sys.setrecursionlimit(original_limit)
+
+    assert calls["n"] == hops
+    pending = runtime.state.get_pending_node_runs("s1")
+    assert len(pending) == 1
+    assert pending[0]["node_name"] == "run_trial"

@@ -250,6 +250,52 @@ class AtlasGraphRuntime:
             >>> result.status
             'success'
         """
+        result, done = self._execute_node_stage(
+            node_name, run_id, trial_id, attempt_id, gpu_self_controller
+        )
+        if done:
+            return result
+        self._schedule_next(
+            current_node=node_name,
+            result=result,
+            current_trial_id=trial_id,
+            controller_mode=controller_mode,
+        )
+        return result
+
+    def _execute_node_stage(
+        self,
+        node_name: str,
+        run_id: str,
+        trial_id: str | None,
+        attempt_id: str | None,
+        gpu_self_controller: bool = False,
+    ) -> tuple[StageResult, bool]:
+        """Run one node's stage and record its events, without routing onward.
+
+        Factored out of :meth:`run_node` so that :meth:`_schedule_next` can
+        run a chain of immediately-ready local successors iteratively
+        (calling this directly) instead of recursing back through
+        :meth:`run_node` -> :meth:`_schedule_next` -> :meth:`run_node` for
+        each one, which a self-looping node (e.g. ``propose_trial`` routing
+        ``duplicate`` back to itself with no budget guard) could otherwise
+        recurse through without bound.
+
+        Args:
+            node_name: Graph node to run.
+            run_id: This node run's unique id.
+            trial_id: Trial the node operates on, or ``None`` for a
+                study-level node.
+            attempt_id: Attempt id within this node run; defaults to
+                ``"attempt_000000"`` when ``None``.
+            gpu_self_controller: Whether this run is executing inside a GPU
+                job acting as its own controller.
+
+        Returns:
+            tuple[StageResult, bool]: The stage's result, and whether the
+            caller should stop here (``True``) rather than route onward --
+            an invalid agent response, or a terminal node's failure/timeout.
+        """
         node_cfg = self.graph.nodes[node_name]
         stage_cls = load_stage_class(node_cfg.target, recipe_dir=self.recipe_dir)
         stage = stage_cls()
@@ -310,17 +356,11 @@ class AtlasGraphRuntime:
             },
         )
         if result.payload.get("invalid_agent_response"):
-            return result
+            return result, True
         if node_cfg.terminal and result.status in {"failure", "timeout"}:
             self.state.update_study_status(self.study_id, "failed")
-            return result
-        self._schedule_next(
-            current_node=node_name,
-            result=result,
-            current_trial_id=trial_id,
-            controller_mode=controller_mode,
-        )
-        return result
+            return result, True
+        return result, False
 
     def run_gpu_self_controller(
         self,
@@ -434,93 +474,100 @@ class AtlasGraphRuntime:
         otherwise), and — for a node routed to ``"local"`` execution while
         already in controller mode — runs it immediately rather than waiting
         for the next tick.
+
+        A chain of immediately-ready local successors (e.g. a packaged
+        graph routing ``duplicate`` from ``propose_trial`` back to itself)
+        is advanced by looping here, not by recursing back through
+        :meth:`run_node`. With no budget guard that chain has no natural
+        length limit, and each recursive ``run_node``/``_schedule_next``
+        pair added two stack frames; this loop advances the same chain in
+        constant stack depth instead.
         """
-        if (self.study_dir / "STOP").exists():
-            return
-        if current_node == "run_trial" and current_trial_id:
-            trial = self.state.get_trial(current_trial_id)
-            if result.status in {"failure", "timeout"}:
-                trial.recovery_active = True
-                self.state.update_trial(trial)
-            elif result.status in {"success", "early_stopped"}:
-                trial.recovery_active = False
-                self.state.update_trial(trial)
-        payload_trial_id = result.payload.get("trial_id")
-        if isinstance(payload_trial_id, str) and payload_trial_id:
-            current_trial_id = payload_trial_id
-        next_node = (
-            result.next_node
-            if result.next_node
-            else (
-                None
-                if (
-                    current_node == "propose_trial"
-                    and result.status == "duplicate"
-                    and "duplicate" not in self.graph.nodes[current_node].on
+        while True:
+            if (self.study_dir / "STOP").exists():
+                return
+            if current_node == "run_trial" and current_trial_id:
+                trial = self.state.get_trial(current_trial_id)
+                if result.status in {"failure", "timeout"}:
+                    trial.recovery_active = True
+                    self.state.update_trial(trial)
+                elif result.status in {"success", "early_stopped"}:
+                    trial.recovery_active = False
+                    self.state.update_trial(trial)
+            payload_trial_id = result.payload.get("trial_id")
+            if isinstance(payload_trial_id, str) and payload_trial_id:
+                current_trial_id = payload_trial_id
+            next_node = (
+                result.next_node
+                if result.next_node
+                else (
+                    None
+                    if (
+                        current_node == "propose_trial"
+                        and result.status == "duplicate"
+                        and "duplicate" not in self.graph.nodes[current_node].on
+                    )
+                    else self.graph.route(current_node, result.status)
                 )
-                else self.graph.route(current_node, result.status)
             )
-        )
-        if next_node is None:
-            if self._has_inflight_trial_work():
+            if next_node is None:
+                if self._has_inflight_trial_work():
+                    self.state.append_event(
+                        self.study_id,
+                        "study_completion_deferred",
+                        {"current_node": current_node, "status": result.status},
+                    )
+                    return
+                self.state.update_study_status(self.study_id, "completed")
                 self.state.append_event(
                     self.study_id,
-                    "study_completion_deferred",
+                    "study_completed",
                     {"current_node": current_node, "status": result.status},
                 )
                 return
-            self.state.update_study_status(self.study_id, "completed")
+            # A proposal is study-scoped: it must not inherit the trial that
+            # triggered reflection/update_knowledge.  Otherwise global ticks
+            # skip the local node while the parallel-slot accounting still
+            # counts it.
+            if next_node == "propose_trial":
+                current_trial_id = None
+            next_cfg = self.graph.nodes[next_node]
+            next_run_id = f"run_{uuid.uuid4().hex}"
+            attempt = 0
+            attempt_id = "attempt_000000"
+            if current_trial_id:
+                trial = self.state.get_trial(current_trial_id)
+                attempt = (
+                    trial.attempt_count + 1
+                    if next_node == "run_trial"
+                    else trial.attempt_count
+                )
+                attempt_id = f"attempt_{attempt:06d}"
+            self.state.create_node_run(
+                run_id=next_run_id,
+                study_id=self.study_id,
+                node_name=next_node,
+                trial_id=current_trial_id,
+                attempt=attempt,
+            )
             self.state.append_event(
                 self.study_id,
-                "study_completed",
-                {"current_node": current_node, "status": result.status},
+                "node_scheduled",
+                {
+                    "run_id": next_run_id,
+                    "node_name": next_node,
+                    "trial_id": current_trial_id,
+                },
             )
-            return
-        # A proposal is study-scoped: it must not inherit the trial that
-        # triggered reflection/update_knowledge.  Otherwise global ticks skip
-        # the local node while the parallel-slot accounting still counts it.
-        if next_node == "propose_trial":
-            current_trial_id = None
-        next_cfg = self.graph.nodes[next_node]
-        next_run_id = f"run_{uuid.uuid4().hex}"
-        attempt = 0
-        attempt_id = "attempt_000000"
-        if current_trial_id:
-            trial = self.state.get_trial(current_trial_id)
-            attempt = (
-                trial.attempt_count + 1
-                if next_node == "run_trial"
-                else trial.attempt_count
-            )
-            attempt_id = f"attempt_{attempt:06d}"
-        self.state.create_node_run(
-            run_id=next_run_id,
-            study_id=self.study_id,
-            node_name=next_node,
-            trial_id=current_trial_id,
-            attempt=attempt,
-        )
-        self.state.append_event(
-            self.study_id,
-            "node_scheduled",
-            {
-                "run_id": next_run_id,
-                "node_name": next_node,
-                "trial_id": current_trial_id,
-            },
-        )
-        if (
-            next_cfg.execution == "local"
-            and controller_mode
-            and self.state.claim_pending_node_run(next_run_id)
-        ):
+            if not (
+                next_cfg.execution == "local"
+                and controller_mode
+                and self.state.claim_pending_node_run(next_run_id)
+            ):
+                return
             try:
-                self.run_node(
-                    node_name=next_node,
-                    run_id=next_run_id,
-                    trial_id=current_trial_id,
-                    attempt_id=attempt_id,
-                    controller_mode=True,
+                result, done = self._execute_node_stage(
+                    next_node, next_run_id, current_trial_id, attempt_id
                 )
             except Exception as exc:
                 current = self.state.get_node_run(next_run_id)
@@ -529,6 +576,10 @@ class AtlasGraphRuntime:
                         next_run_id, StageResult(status="failure", message=str(exc))
                     )
                 raise
+            if done:
+                return
+            # Loop: route `result` from `next_node` instead of recursing.
+            current_node = next_node
 
     def should_stop(self) -> bool:
         """Return whether the controller should stop scheduling study work.
