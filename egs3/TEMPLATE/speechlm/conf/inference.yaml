@@ -1,0 +1,106 @@
+##########################################################
+#          SPEECHLM SYSTEM: INFERENCE DEFAULTS           #
+##########################################################
+# Quick usage (from a recipe directory):
+#   python run.py --stages infer --inference_config conf/inference.yaml
+#
+# Outputs:
+# - `${inference_dir}/<test_name>/text.scp` (assistant text responses)
+# - `${inference_dir}/<test_name>/audio.scp` and WAV files when `audio` is
+#   declared in `contract.outputs` and `output_artifacts` (generation mode).
+
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+recipe_dir: .
+# When both `--training_config` and `--inference_config` are passed, `launch()`
+# copies `exp_tag` and `exp_dir` from the training config.
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir: ${exp_dir}/${self_name:}
+
+# Test split definitions for `infer`. Each item under `dataset.test` names a
+# test set and points to a `BaseDataset` subclass declaring `fields` matching
+# `contract.inputs`.
+# Example:
+# dataset:
+#   test:
+#     - name: valid
+#       data_src: egs3.bagpiper.speechlm.dataset
+#       data_src_args:
+#         manifest: data/sft/prepared/understanding/valid_requests.jsonl
+#         mode: understand
+dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  test: []
+
+##########################################################
+#                  PARALLELIZATION SETTING               #
+##########################################################
+# Set `env: local_gpu` and `n_workers: <num_gpus>` to shard test items across
+# multiple local GPUs, or configure a cluster backend (Slurm/PBS) via Dask.
+parallel:
+  env: local
+  n_workers: 1
+
+##########################################################
+#                    MODEL AND OUTPUT                    #
+##########################################################
+# `BagpiperInference` loads a SpeechLM checkpoint locally in-process via
+# `LocalBagpiper`. For high-throughput serving, run the ESPnet vLLM server and
+# call `espnet3.systems.speechlm.src.inference.from_server()`.
+#
+# Configure:
+# - `mode`: `understand` (audio + prompt -> text) or `generate` (prompt -> text + audio)
+# - `tag_or_dir`: Hugging Face model ID or local directory containing `train.yaml`
+#   and `model.pt` (for a packed fine-tuned model, point to `${exp_dir}`).
+# - Optional `train_config`, `checkpoint`, `dtype`, `attn_implementation`,
+#   `decoding`, `tts_system`.
+model:
+  _target_: espnet3.systems.speechlm.inference.BagpiperInference
+  tag_or_dir: ${exp_dir}
+
+# Input fields forwarded to `BagpiperInference.__call__`.
+# For understanding mode, override with `[prompt, speech, system]`.
+# For generation mode, keep `[prompt, system]`.
+input_key:
+  - prompt
+  - system
+
+# Bagpiper processes one dialogue request per call; keep `batch_size: null`.
+batch_size: null
+
+# Sample identifier field written as the first column of output SCP files.
+idx_key: utt_id
+
+# Shared inference contract used by `infer` and `InferenceModel.from_pretrained()`.
+# - Understanding recipes add `speech: {kind: audio}` under `inputs`.
+# - Generation recipes add `audio: {kind: audio}` under `outputs` and
+#   `output_artifacts: {audio: {type: wav}}`.
+contract:
+  inputs:
+    prompt:
+      kind: text
+      label: Prompt
+    system:
+      kind: text
+      label: System Prompt
+      optional: true
+  outputs:
+    text:
+      kind: text
+      label: Assistant Response
+
+##########################################################
+#               PROVIDER AND RUNNER SETTING              #
+##########################################################
+provider:
+  _target_: espnet3.systems.base.inference_provider.InferenceProvider
+runner:
+  _target_: espnet3.systems.base.inference_runner.InferenceRunner
+  # A completed shard only records its indices. The same indices can refer to
+  # new requests, a different checkpoint, or different decoding settings.
+  resume: false
