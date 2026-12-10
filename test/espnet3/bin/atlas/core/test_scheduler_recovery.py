@@ -459,3 +459,34 @@ def test_local_stage_setup_error_releases_claim(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="cannot load stage"):
         runtime._advance_local_ready_nodes()
     assert runtime.state.get_node_run("run")["status"] == "failed"
+
+
+def test_local_successor_is_not_executed_if_another_controller_claimed_it(
+    tmp_path, monkeypatch
+):
+    """Immediate routing must respect the same claim as a polling controller."""
+    nodes = {
+        "first": NodeConfig(
+            name="first",
+            target="stage.First",
+            execution="local",
+            resources=None,
+            on={"success": "second"},
+        ),
+        "second": NodeConfig(
+            name="second",
+            target="stage.Second",
+            execution="local",
+            resources=None,
+            terminal=True,
+        ),
+    }
+    runtime = _make_runtime(
+        tmp_path, ResearchGraph(name="g", version=1, start="first", nodes=nodes)
+    )
+    calls = []
+    monkeypatch.setattr(runtime.state, "claim_pending_node_run", lambda run_id: False)
+    monkeypatch.setattr(runtime, "run_node", lambda **kwargs: calls.append(kwargs))
+    runtime._schedule_next("first", StageResult(status="success"), None, True)
+    assert calls == []
+    assert runtime.state.get_pending_node_runs("s1")[0]["node_name"] == "second"
