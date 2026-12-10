@@ -4,6 +4,7 @@ import runpy
 from pathlib import Path
 
 import pytest
+from omegaconf import OmegaConf
 
 from espnet3.contract.stages import roles, stage_names, stage_spec
 from espnet3.systems.launch import default_conf_package
@@ -98,6 +99,23 @@ def test_recipe_uses_the_stage_tree(entrypoint, tmp_path, monkeypatch):
         for stage in ("create_dataset", "train", "infer", "measure", "pack_model")
         if stage in supported
     ]
+    if "train" in requested:
+        training = OmegaConf.create(
+            OmegaConf.to_container(defaults["training"], resolve=False)
+        )
+        training.exp_dir = str(tmp_path / "experiments" / "yaml-run")
+        configured = {**defaults, "training": training}
+        resolved, _, _ = resolve_stage_configs(system, requested, configured, {})
+        assert resolved["train"].exp_dir == training.exp_dir
+        _check_paths(resolved, "custom exp_dir in the training config")
+
+        cli_exp_dir = str(tmp_path / "experiments" / "cli-run")
+        resolved, _, _ = resolve_stage_configs(
+            system, requested, configured, {"exp_dir": cli_exp_dir}
+        )
+        assert resolved["train"].exp_dir == cli_exp_dir
+        _check_paths(resolved, "custom --exp-dir")
+
     data_path = str(tmp_path / "data" / "data_v1")
     for role, options in variants.items():
         for name, config in options:
