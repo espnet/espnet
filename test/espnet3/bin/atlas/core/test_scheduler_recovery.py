@@ -436,6 +436,7 @@ def test_local_stage_exception_records_failed_node(tmp_path, monkeypatch):
     result = runtime.state.get_node_run("run")
     assert result["status"] == "failed"
     assert result["result_status"] == "failure"
+    assert runtime.state.get_study("s1").status == "failed"
 
 
 def test_local_stage_setup_error_releases_claim(tmp_path, monkeypatch):

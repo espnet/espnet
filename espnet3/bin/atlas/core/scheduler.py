@@ -301,6 +301,9 @@ class AtlasGraphRuntime:
         )
         if result.payload.get("invalid_agent_response"):
             return result
+        if node_cfg.terminal and result.status in {"failure", "timeout"}:
+            self.state.update_study_status(self.study_id, "failed")
+            return result
         self._schedule_next(
             current_node=node_name,
             result=result,
