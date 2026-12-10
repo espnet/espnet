@@ -2,8 +2,8 @@
 #                    TRAINING SETTING                    #
 ##########################################################
 # Quick usage:
-#   python run.py --stages create_dataset --training_config conf/training.yaml
-#   python run.py --stages train          --training_config conf/training.yaml
+#   python run.py --stages create_dataset --training_config conf/train_with_lhotse.yaml
+#   python run.py --stages train          --training_config conf/train_with_lhotse.yaml
 #
 # Reference training environment:
 # - Number of GPUs: 2
@@ -28,9 +28,10 @@ task: espnet3.systems.asr.task.ASRTask
 ##########################################################
 #                    DATASET DEFINITION                  #
 ##########################################################
-# This recipe uses `${recipe_dir}/dataset/__init__.py` in the same way as
-# `mini_an4`, so `data_src` is omitted and only `data_src_args` is forwarded.
-lhotse_data_src: egs3.librispeech_100.asr.dataset.lhotse
+# `data_src` points straight at the Lhotse dataset module, rather than the
+# recipe's default `dataset/__init__.py` (the raw-directory dataset every
+# other training config here uses).
+lhotse_data_src: egs3.librispeech_100.asr.dataset.lhotse_dataset
 
 dataset:
   train:

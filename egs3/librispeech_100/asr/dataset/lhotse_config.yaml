@@ -1,17 +1,11 @@
-builder:
-  dataset_path:
-  dataset_dir:
-  required_splits:
-    - train-clean-100
-    - dev-clean
-    - dev-other
-    - test-clean
-    - test-other
+# Extends `config.yaml`: `required_splits`/`supported_splits`/`dataset_path`
+# stay single-sourced there, so the raw-directory and Lhotse builders can
+# never disagree about where the corpus lives or which splits are required.
+# `dataset_dir` is the only setting Lhotse itself needs: where its manifests
+# are written and read from.
+defaults:
+  - config
+  - _self_
 
-dataset:
-  supported_splits:
-    - train-clean-100
-    - dev-clean
-    - dev-other
-    - test-clean
-    - test-other
+builder:
+  dataset_dir: data/lhotse

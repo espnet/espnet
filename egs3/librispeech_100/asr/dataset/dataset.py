@@ -10,12 +10,12 @@ from typing import Any
 
 import numpy as np
 import soundfile as sf
-from torch.utils.data import Dataset as TorchDataset
-
 from egs3.librispeech_100.asr.dataset.builder import (
     LibriSpeech100Builder,
     resolve_source_root,
 )
+from torch.utils.data import Dataset as TorchDataset
+
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")

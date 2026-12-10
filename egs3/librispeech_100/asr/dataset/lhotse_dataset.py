@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-import os
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from lhotse import MonoCut
 from torch.utils.data import Dataset as TorchDataset
 
-from egs3.librispeech_100.asr.dataset.lhotse_builder import (
-    LibriSpeech100LhotseBuilder,
-    resolve_source_root,
-)
+try:
+    from lhotse import CutSet, MonoCut, RecordingSet, SupervisionSet
+except ImportError:
+    CutSet = MonoCut = RecordingSet = SupervisionSet = None
+
+from egs3.librispeech_100.asr.dataset.builder import resolve_source_root
+from egs3.librispeech_100.asr.dataset.data_utils import RECORDINGS, SUPERVISIONS
+from egs3.librispeech_100.asr.dataset.lhotse_builder import LibriSpeech100LhotseBuilder
+
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("lhotse_config.yaml")
@@ -26,20 +29,26 @@ _KNOWN_SPLITS = {str(split) for split in _DATASET_CFG["supported_splits"]}
 
 
 class LibriSpeech100LhotseDataset(TorchDataset):
-    """Torch dataset that reads LibriSpeech from the cuts built from lhotse manifests.
-        Here the assumption is that each cut has one supervision
+    """Torch dataset reading LibriSpeech from cuts built from Lhotse manifests.
+
+    Each cut is assumed to carry exactly one supervision.
 
     Args:
         split: LibriSpeech split directory name such as ``train-clean-100``.
         recipe_dir: Optional recipe root. When omitted, defaults to the current
             recipe directory inferred from this module.
-        source_dir: Optional LibriSpeech parent/root override.
+        source_dir: Optional LibriSpeech parent/root override, forwarded to
+            both source validation and manifest building.
+        dataset_dir: Optional override for where Lhotse manifests are written
+            to and read from.
+        is_stage_collect_stats: Add ``utt_id`` to each sample, for the
+            collect_stats stage.
 
     Raises:
         ValueError: If ``split`` is unknown.
         FileNotFoundError: If the resolved source root or split directory does
             not exist.
-        RuntimeError: If no transcript/audio pairs are found for the split.
+        RuntimeError: If ``lhotse`` is not installed.
 
     Examples:
         >>> dataset = LibriSpeech100LhotseDataset(split="train-clean-100")
@@ -69,22 +78,34 @@ class LibriSpeech100LhotseDataset(TorchDataset):
             else Path(__file__).resolve().parents[1]
         )
 
-        recipe_root = Path(recipe_dir).resolve()
-        self.librispeech_root = resolve_source_root(
-            recipe_root,
-            source_dir=source_dir,
-        )
+        self.librispeech_root = resolve_source_root(recipe_dir, source_dir=source_dir)
         split_dir = self.librispeech_root / self.split
         if not split_dir.is_dir():
             raise FileNotFoundError(f"Split directory not found: {split_dir}")
 
-        lhotse_builder = LibriSpeech100LhotseBuilder()
-        lhotse_builder.build(recipe_dir=recipe_dir, dataset_dir=dataset_dir)
+        builder = LibriSpeech100LhotseBuilder()
+        builder.build(
+            recipe_dir=recipe_dir,
+            source_dir=source_dir,
+            dataset_dir=dataset_dir,
+        )
 
-        self._cuts = lhotse_builder.load_cutsets(split=split, dataset_dir=dataset_dir)
+        resolved_dir = builder.dataset_dir(dataset_dir)
+        self._cuts = self._load_cutsets(self.split, resolved_dir, builder.file_format)
         self._cut_id_dict = {cut.id: cut for cut in self._cuts}
 
-    def _get_cut(self, idx: [int, str]) -> MonoCut:
+    @staticmethod
+    def _load_cutsets(split: str, dataset_dir: Path, file_format: str) -> "CutSet":
+        """Load one split's CutSet from its recording and supervision manifests."""
+        recordings = RecordingSet.from_file(
+            dataset_dir / f"{split}_{RECORDINGS}.{file_format}"
+        )
+        supervisions = SupervisionSet.from_file(
+            dataset_dir / f"{split}_{SUPERVISIONS}.{file_format}"
+        )
+        return CutSet.from_manifests(recordings=recordings, supervisions=supervisions)
+
+    def _get_cut(self, idx: int | str) -> "MonoCut":
         if isinstance(idx, int):
             return self._cuts[idx]
         elif idx.isdigit():
@@ -97,8 +118,7 @@ class LibriSpeech100LhotseDataset(TorchDataset):
     def __len__(self) -> int:
         return len(self._cuts)
 
-    def __getitem__(self, idx: [int, str]) -> dict[str, Any]:
-
+    def __getitem__(self, idx: int | str) -> dict[str, Any]:
         cut = self._get_cut(idx)
 
         sample = {
@@ -110,3 +130,9 @@ class LibriSpeech100LhotseDataset(TorchDataset):
             sample["utt_id"] = cut.id
 
         return sample
+
+
+# Lets `data_src` point straight at this module (as a module-path reference,
+# not a recipe tag) from a training config, per
+# `espnet3.components.data.dataset_module.load_dataset_module`.
+Dataset = LibriSpeech100LhotseDataset

@@ -1,6 +1,5 @@
-from enum import Enum
+"""Lhotse manifest element names shared by the builder and the dataset."""
 
-
-class LhotseElement(Enum):
-    RecordingSet = "recordings"
-    SupervisionSet = "supervisions"
+RECORDINGS = "recordings"
+SUPERVISIONS = "supervisions"
+LHOTSE_ELEMENTS = (RECORDINGS, SUPERVISIONS)

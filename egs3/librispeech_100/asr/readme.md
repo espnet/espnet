@@ -25,3 +25,16 @@ python run.py --stages measure \
 ## Pretrained Models
 
 - [`conf/tuning/training_e_branchformer.yaml`](https://huggingface.co/ms180/librispeech_100h_e_branchformer)
+
+## Lhotse-based training
+
+`conf/train_with_lhotse.yaml` is an alternative training config that reads
+LibriSpeech through [Lhotse](https://github.com/lhotse-speech/lhotse) cuts
+instead of this recipe's default raw-directory dataset. It points `data_src`
+directly at `egs3.librispeech_100.asr.dataset.lhotse_dataset`, so it has no
+effect on any other training config here:
+
+```bash
+python run.py --stages create_dataset train \
+    --training_config conf/train_with_lhotse.yaml
+```
