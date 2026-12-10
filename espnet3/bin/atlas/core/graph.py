@@ -68,10 +68,12 @@ def load_graph(path: Path, recipe_dir: Path | None = None) -> ResearchGraph:
     if not isinstance(raw, dict):
         raise AtlasError(f"Graph YAML must be a mapping: {path}")
     nodes_raw = raw.get("nodes")
-    if not nodes_raw:
-        raise AtlasError("Graph must define non-empty `nodes`.")
+    if not isinstance(nodes_raw, dict) or not nodes_raw:
+        raise AtlasError("Graph must define non-empty `nodes` mapping.")
     nodes: dict[str, NodeConfig] = {}
     for name, cfg in nodes_raw.items():
+        if not isinstance(cfg, dict):
+            raise AtlasError(f"Node '{name}' must be a mapping.")
         skill = str(cfg["skill"]) if cfg.get("skill") else None
         target = str(cfg.get("target") or "")
         if not target:
@@ -86,6 +88,8 @@ def load_graph(path: Path, recipe_dir: Path | None = None) -> ResearchGraph:
         resources_cfg = cfg.get("resources")
         resources = Resources.from_config(resources_cfg) if resources_cfg else None
         on = cfg.get("on", {})
+        if not isinstance(on, dict):
+            raise AtlasError(f"Node '{name}' routing must be a mapping.")
         terminal = bool(cfg.get("terminal", False))
         output_schema = dict(cfg.get("output_schema", {}) or {})
         for field_name, field_schema in output_schema.items():
@@ -128,6 +132,13 @@ def load_graph(path: Path, recipe_dir: Path | None = None) -> ResearchGraph:
             on=on,
             terminal=terminal,
         )
+    for name, node in nodes.items():
+        for status, destination in node.on.items():
+            if not isinstance(destination, str) or destination not in nodes:
+                raise AtlasError(
+                    f"Node '{name}' route '{status}' references "
+                    f"undefined node {destination!r}."
+                )
     start = raw.get("start")
     if start not in nodes:
         raise AtlasError(f"Graph start node '{start}' is not defined.")
