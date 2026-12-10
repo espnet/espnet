@@ -99,8 +99,11 @@ class StudySessionAgentClient:
         Overrides ``request.resume_thread_id`` with the study's shared
         session id (if any), replaces the request's objective with
         instructions to re-read study files fresh, and clears
-        ``knowledge``/``repo_context``/``trial_history_csv`` (the agent is
-        told to read those files itself instead). After the delegate call,
+        ``knowledge``/``trial_history_csv`` (the agent is told to read those
+        files itself instead). ``repo_context`` is left untouched: some
+        stages (e.g. ``WriteFilesStage``) put task-specific instructions and
+        required response format there that this override must not erase.
+        After the delegate call,
         persists a newly created session id, and raises
         :class:`InvalidAgentResponseError` (after writing ``STOP`` and
         marking the study stopped) if the response reports an invalid

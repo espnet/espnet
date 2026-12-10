@@ -387,6 +387,14 @@ async def _run_controller_worker(
     while True:
         if (runtime.study_dir / "STOP").exists():
             return
+        if handoff_after and time.monotonic() - started >= handoff_after:
+            # Check before starting another tick, not only after: a tick can
+            # make a synchronous agent call with no default timeout, and one
+            # started before the deadline could otherwise consume the whole
+            # handoff margin, letting this job's allocation expire with no
+            # successor submitted.
+            _ensure_tick_job(runtime, controller_resources, exclude_job_id=job_id)
+            return
         runtime.tick()
         runtime.logger.info(
             "tick done: study=%s running_trials=%d pending_node_runs=%d",

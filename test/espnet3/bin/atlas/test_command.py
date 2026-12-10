@@ -295,6 +295,40 @@ def test_controller_worker_hands_off_to_a_successor(tmp_path, no_sleep, monkeypa
 
     asyncio.run(command._run_controller_worker(runtime, "me", Resources(), 10, 0.0))
 
+    # Already past the deadline before the loop's first tick, so it hands
+    # off immediately rather than running one more (possibly long) tick.
+    assert runtime.ticks == 0 and handoffs == ["me"] and no_sleep == []
+
+
+def test_controller_worker_checks_deadline_before_each_tick(
+    tmp_path, no_sleep, monkeypatch
+):
+    """A tick that crosses the deadline must not be followed by another one."""
+    _write_config(tmp_path)
+    runtime = _FakeRuntime(tmp_path)
+    handoffs = []
+    monkeypatch.setattr(
+        command,
+        "_ensure_tick_job",
+        lambda rt, res, exclude_job_id=None: handoffs.append(exclude_job_id),
+    )
+    # A mutable clock, rather than a fixed call-count sequence: asyncio's own
+    # event loop also reads time.monotonic() internally once patched
+    # (it's the same global time module), so an exact per-call iterator is
+    # fragile. Advancing the clock only inside the faked tick() keeps this
+    # test independent of how many times anything else happens to call it.
+    now = [0.0]
+    monkeypatch.setattr(command.time, "monotonic", lambda: now[0])
+    original_tick = runtime.tick
+
+    def slow_tick():
+        original_tick()
+        now[0] = 1000.0  # as if this tick's synchronous agent call ran long
+
+    runtime.tick = slow_tick
+
+    asyncio.run(command._run_controller_worker(runtime, "me", Resources(), 10, 0.0))
+
     assert runtime.ticks == 1 and handoffs == ["me"] and no_sleep == []
 
 
