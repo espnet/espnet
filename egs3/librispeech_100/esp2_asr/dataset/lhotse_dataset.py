@@ -16,8 +16,9 @@ except ImportError:
 
 from egs3.librispeech_100.esp2_asr.dataset.builder import resolve_source_root
 from egs3.librispeech_100.esp2_asr.dataset.data_utils import RECORDINGS, SUPERVISIONS
-from egs3.librispeech_100.esp2_asr.dataset.lhotse_builder import LibriSpeech100LhotseBuilder
-
+from egs3.librispeech_100.esp2_asr.dataset.lhotse_builder import (
+    LibriSpeech100LhotseBuilder,
+)
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("lhotse_config.yaml")
@@ -65,6 +66,7 @@ class LibriSpeech100LhotseDataset(TorchDataset):
         dataset_dir: str | Path | None = None,
         is_stage_collect_stats: bool = False,
     ) -> None:
+        """Validate the source and build (if needed) the manifests for this split."""
         self.split = str(split)
         self.is_stage_collect_stats = is_stage_collect_stats
 
@@ -116,9 +118,11 @@ class LibriSpeech100LhotseDataset(TorchDataset):
             raise ValueError("getitem accepts either an int index or an utterance id")
 
     def __len__(self) -> int:
+        """Return the number of cuts in this split."""
         return len(self._cuts)
 
     def __getitem__(self, idx: int | str) -> dict[str, Any]:
+        """Return the sample at ``idx`` (a position or an utterance id)."""
         cut = self._get_cut(idx)
 
         sample = {

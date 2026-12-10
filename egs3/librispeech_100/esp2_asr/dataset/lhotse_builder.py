@@ -15,7 +15,6 @@ from egs3.librispeech_100.esp2_asr.dataset.builder import (
     resolve_source_root,
 )
 from egs3.librispeech_100.esp2_asr.dataset.data_utils import LHOTSE_ELEMENTS
-
 from espnet3.utils.config_utils import load_config_with_defaults
 
 

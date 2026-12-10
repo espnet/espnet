@@ -14,16 +14,21 @@
 
 from __future__ import annotations
 
+import pytest
+
 import egs3.librispeech_100.esp2_asr.dataset as dataset_module
 import egs3.librispeech_100.esp2_asr.dataset.builder as builder_module
 import egs3.librispeech_100.esp2_asr.dataset.lhotse_builder as lhotse_builder_module
 import egs3.librispeech_100.esp2_asr.dataset.lhotse_dataset as lhotse_dataset_module
-import pytest
 from egs3.librispeech_100.esp2_asr.dataset.builder import LibriSpeech100Builder
 from egs3.librispeech_100.esp2_asr.dataset.data_utils import LHOTSE_ELEMENTS
 from egs3.librispeech_100.esp2_asr.dataset.dataset import LibriSpeech100Dataset
-from egs3.librispeech_100.esp2_asr.dataset.lhotse_builder import LibriSpeech100LhotseBuilder
-from egs3.librispeech_100.esp2_asr.dataset.lhotse_dataset import LibriSpeech100LhotseDataset
+from egs3.librispeech_100.esp2_asr.dataset.lhotse_builder import (
+    LibriSpeech100LhotseBuilder,
+)
+from egs3.librispeech_100.esp2_asr.dataset.lhotse_dataset import (
+    LibriSpeech100LhotseDataset,
+)
 
 
 def test_default_dataset_module_exports_raw_directory_classes():
