@@ -16,3 +16,11 @@ def test_eer_computation(scores, labels, eer):
     p_trg, c_miss, c_fa = 0.05, 1, 1
     mindcf, _ = ComputeMinDcf(fnrs, fprs, thresholds, p_trg, c_miss, c_fa)
     assert eer_est == eer, (eer_est, eer)
+
+
+@pytest.mark.parametrize("bad_score", [float("nan"), float("inf"), float("-inf")])
+def test_compute_error_rates_rejects_non_finite_scores(bad_score):
+    scores = [0.5, bad_score, 0.2, 0.1]
+    labels = [1, 0, 1, 0]
+    with pytest.raises(ValueError, match=r"scores\[1\] is not finite"):
+        ComputeErrorRates(scores, labels)

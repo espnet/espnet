@@ -65,8 +65,9 @@ dependencies = [
     # it arrived only through huggingface_hub.
     "tqdm>=4.64",
     # 0.1.12 refuses meta.yaml paths that resolve outside the downloaded
-    # snapshot (GHSA-j592-q8xx-p24p).
-    "espnet_model_zoo>=0.1.12",
+    # snapshot (GHSA-j592-q8xx-p24p); 0.1.13 accepts the blob store that
+    # huggingface_hub 2 shares across the cache, which 0.1.12 refused.
+    "espnet_model_zoo>=0.1.13",
     # Configuration composition and model construction for ESPnet3 recipes.
     # Keep Hydra/OmegaConf within the versions exercised by training CI.
     "hydra-core>=1.3,<1.4",
@@ -125,7 +126,8 @@ readme = {file = ["README.md"], content-type = "text/markdown"}
 include = ["espnet*", "egs3*", "splet*"]
 
 [tool.setuptools.package-data]
-egs3 = ["egs3/TEMPLATE/**/*.yaml"]
+# Paths in this table are relative to the ``egs3`` package directory.
+egs3 = ["TEMPLATE/**/*.yaml", "bagpiper/**/*.yaml"]
 # Defaults of the `espnet3 snoar` command, read with importlib.resources.
 "espnet3.bin.snoar" = ["*.yaml"]
 # splet/egs/ is deliberately not shipped: it holds one example config to copy
@@ -294,6 +296,7 @@ speechlm = [
   "joblib",
   "polars",
   "duckdb",
+  "zstandard",
   # Keep Linux training dependencies off Windows/macOS installs.
   # SpeechLM uses ParallelDims(etp=...), which TorchTitan 0.3 removed.
   "torchtitan==0.2.2; sys_platform == 'linux'",
