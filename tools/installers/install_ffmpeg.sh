@@ -79,10 +79,15 @@ elif [[ ${unames} =~ Darwin ]]; then
     done
 elif [[ ${unames} =~ MINGW || ${unames} =~ CYGWIN || ${unames} =~ MSYS ]]; then
     # Windows
-    url=https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-    download_with_retry "${url}" "ffmpeg-release-essentials_build.zip" --no-check-certificate
+    ffmpeg_archive=ffmpeg-release-essentials_build.zip
+    primary_url=https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+    mirror_url=https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
+    if ! download_with_retry "${primary_url}" "${ffmpeg_archive}"; then
+        echo "Primary FFmpeg download failed, trying the GitHub mirror..."
+        download_with_retry "${mirror_url}" "${ffmpeg_archive}"
+    fi
     # The Makefile activates the ESPnet Python environment before this step.
-    python3 -m zipfile -e ffmpeg-release-essentials_build.zip .
+    python3 -m zipfile -e "${ffmpeg_archive}" .
     ffmpegdir="$(ls -d ffmpeg-*-essentials_build)"
     ln -sf "${ffmpegdir}"/bin "${dirname}"
 else
