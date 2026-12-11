@@ -83,7 +83,7 @@
 - crowdsourced
 - name: speaker_id
 - The WAXAL dataset is a large-scale multilingual speech corpus for African languages, introduced in the paper [WAXAL: A Large-Scale Multilingual African Language Speech Corpus](https://huggingface.co/papers/2602.02734).
-- [ASR v2 splits](#asr-v2-splits-speaker-disjoint)
+- [ASR v2 splits](https://huggingface.co/datasets/google/WaxalNLP/blob/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/README.md#asr-v2-splits-speaker-disjoint)
 - The Waxal project provides datasets for both Automated Speech Recognition (ASR)
 - and Text-to-Speech (TTS) for African languages.
 - fluency of speech and language technology for these underserved languages, and
