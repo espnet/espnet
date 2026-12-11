@@ -20,14 +20,20 @@
 #                  clips whose transcript appears in the validation split
 #                  (782 clips)
 
+# Directory of the pinned corpus files, as `source_dir` in the training
+# config (unset: $WAXAL_LUSOGA, else <recipe_dir>/download).
+source_dir:
+
 dataset:
   test:
     - name: test_official
       data_src_args:
         split: test_official
+        source_dir: ${source_dir}
     - name: test_clean
       data_src_args:
         split: test_clean
+        source_dir: ${source_dir}
 
 model:
   _target_: espnet2.bin.asr_inference.Speech2Text

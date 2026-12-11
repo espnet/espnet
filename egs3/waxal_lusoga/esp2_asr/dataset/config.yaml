@@ -6,7 +6,8 @@
 
 builder:
   # Where the pinned files are looked for, in this order:
-  #   1. `source_dir` given to the create_dataset stage (training config)
+  #   1. `source_dir` of the training and inference configs (passed to the
+  #      create_dataset stage and to every dataset entry)
   #   2. the environment variable named below
   #   3. <recipe_dir>/<dataset_path>
   # Missing files are downloaded into the first of these that is set.

@@ -16,11 +16,16 @@
 # model is ${exp_dir}/valid.acc.ave_10best.pth and the output goes to
 # ${exp_dir}/inference_valid_beam10_ctc02/.
 
+# Directory of the pinned corpus files, as `source_dir` in the training
+# config (unset: $WAXAL_LUSOGA, else <recipe_dir>/download).
+source_dir:
+
 dataset:
   test:
     - name: valid_clean
       data_src_args:
         split: valid_clean
+        source_dir: ${source_dir}
 
 model:
   _target_: espnet2.bin.asr_inference.Speech2Text
