@@ -54,12 +54,12 @@ import pyarrow.parquet as pq
 import soundfile as sf
 
 from egs3.waxal_lusoga.esp2_asr.dataset.filters import (
-    char_reasons,
-    id_number,
+    calculate_speaking_rate,
+    get_char_reasons,
+    get_rate_reason,
+    get_tag_reasons,
     normalize,
-    rate_reason,
-    speaking_rate,
-    tag_reasons,
+    parse_id_number,
 )
 from espnet3.components.data.dataset_builder import DatasetBuilder
 from espnet3.utils.config_utils import load_config_with_defaults
@@ -394,7 +394,7 @@ def _apply_filters(rows: dict[str, dict[str, Any]], split_map: Path) -> dict[str
     # Step 3 for every clip: official-v2 is "text normalized only".
     for r in clips:
         r["norm_text"] = normalize(r["raw_text"])
-        r["rate"] = speaking_rate(r["norm_text"], r["duration_s"])
+        r["rate"] = calculate_speaking_rate(r["norm_text"], r["duration_s"])
     official = {s: [r for r in clips if r["split"] == s] for s in V2_SPLITS}
 
     removed: dict[str, tuple[list[str], list[str]]] = {}
@@ -411,7 +411,7 @@ def _apply_filters(rows: dict[str, dict[str, Any]], split_map: Path) -> dict[str
     for r in clips:
         groups[r["audio_sha256"]].append(r)
     double_groups = [
-        sorted(g, key=lambda r: id_number(r["id"]))
+        sorted(g, key=lambda r: parse_id_number(r["id"]))
         for g in groups.values()
         if len(g) > 1
     ]
@@ -438,11 +438,11 @@ def _apply_filters(rows: dict[str, dict[str, Any]], split_map: Path) -> dict[str
     # Step 4 on the clips that survived step 2. Every reason is recorded, not
     # only the first, so removed.tsv shows all rules a clip fails.
     for r in after2:
-        for reason in tag_reasons(r["raw_text"]):
+        for reason in get_tag_reasons(r["raw_text"]):
             drop(r, "4a", reason)
-        for reason in char_reasons(r["norm_text"]):
+        for reason in get_char_reasons(r["norm_text"]):
             drop(r, "4b", reason)
-        reason = rate_reason(r["rate"], low, high)
+        reason = get_rate_reason(r["rate"], low, high)
         if reason is not None:
             drop(r, "4c", reason)
     kept = {s: [r for r in official[s] if r["id"] not in removed] for s in V2_SPLITS}
@@ -526,9 +526,9 @@ def _run_checks(result: dict[str, Any]) -> list[dict[str, Any]]:
         [
             r["id"]
             for r in all_clean
-            if tag_reasons(r["raw_text"])
-            or char_reasons(r["norm_text"])
-            or rate_reason(r["rate"], low, high)
+            if get_tag_reasons(r["raw_text"])
+            or get_char_reasons(r["norm_text"])
+            or get_rate_reason(r["rate"], low, high)
         ],
     )
     check(
@@ -607,7 +607,7 @@ def write_manifest(path: Path, records: list[dict[str, Any]]) -> None:
     a tab or newline (normalization collapses whitespace).
     """
     lines = ["\t".join(MANIFEST_COLUMNS)]
-    for r in sorted(records, key=lambda r: id_number(r["id"])):
+    for r in sorted(records, key=lambda r: parse_id_number(r["id"])):
         lines.append(
             "\t".join(
                 [
@@ -628,7 +628,7 @@ def write_manifest(path: Path, records: list[dict[str, Any]]) -> None:
 def _write_removed(path: Path, result: dict[str, Any]) -> None:
     """Write every removed clip with its v2 split, failed steps and reasons."""
     lines = ["id\tsplit\tstep\treason"]
-    for clip_id in sorted(result["removed"], key=id_number):
+    for clip_id in sorted(result["removed"], key=parse_id_number):
         steps, reasons = result["removed"][clip_id]
         lines.append(
             "\t".join(

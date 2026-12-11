@@ -6,15 +6,15 @@ to every split alike. ``builder.py`` applies them in this order:
 1. Assign the split from the v2 split map; drop anything else (unlabeled).
 2. Double transcripts: of clips with byte-identical audio (one recording
    transcribed twice), keep the one with the lowest numeric id
-   (:func:`id_number`).
+   (:func:`parse_id_number`).
 3. Normalize the text (:func:`normalize`).
 4. Drop the clip if any is true:
 
-   a. a tag or annotator note in the raw transcript (:func:`tag_reasons`);
+   a. a tag or annotator note in the raw transcript (:func:`get_tag_reasons`);
    b. a character outside ``a-z``, the apostrophe, the space and ``0-9``, or a
-      word that mixes digits and letters (:func:`char_reasons`);
+      word that mixes digits and letters (:func:`get_char_reasons`);
    c. a speaking rate outside a band around the train median
-      (:func:`rate_reason`).
+      (:func:`get_rate_reason`).
 
 Nothing here is learned from data: the only data-dependent value, the median
 speaking rate of step 4c, is computed by the builder from the train split.
@@ -83,7 +83,7 @@ NOTE_WORDS = re.compile(
 )
 
 
-def tag_reasons(raw: str) -> list[str]:
+def get_tag_reasons(raw: str) -> list[str]:
     """Return why a raw transcript carries a tag or annotator note (step 4a).
 
     Args:
@@ -94,9 +94,9 @@ def tag_reasons(raw: str) -> list[str]:
         multiplier, English note); empty when the clip passes.
 
     Examples:
-        >>> tag_reasons("omwana <laugh> ali")
+        >>> get_tag_reasons("omwana <laugh> ali")
         ['angle bracket: <laugh>', 'English note: laugh']
-        >>> tag_reasons("omwana ali")
+        >>> get_tag_reasons("omwana ali")
         []
     """
     out = []
@@ -123,7 +123,7 @@ ALLOWED_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz' 0123456789")
 _MIXED_WORD = re.compile(r"\b(?=[\w']*\d)(?=[\w']*[^\W\d_])[\w']+\b")
 
 
-def char_reasons(norm: str) -> list[str]:
+def get_char_reasons(norm: str) -> list[str]:
     """Return why a normalized transcript has invalid characters (step 4b).
 
     Real numbers (``1925``, ``covidi 19``) pass; a word mixing digits and
@@ -137,9 +137,9 @@ def char_reasons(norm: str) -> list[str]:
         Up to two reasons; empty when the clip passes.
 
     Examples:
-        >>> char_reasons("covidi 19")
+        >>> get_char_reasons("covidi 19")
         []
-        >>> for reason in char_reasons("0mwala è"):
+        >>> for reason in get_char_reasons("0mwala è"):
         ...     print(reason)
         character outside a-z ' space 0-9: è(U+00E8)
         word mixes digits and letters: 0mwala
@@ -160,18 +160,18 @@ def char_reasons(norm: str) -> list[str]:
 # ---------------------------------------------------------------- step 4c
 
 
-def speaking_rate(norm: str, duration_s: float) -> float:
+def calculate_speaking_rate(norm: str, duration_s: float) -> float:
     """Return normalized characters per second, spaces counted."""
     return len(norm) / duration_s
 
 
-def rate_reason(rate: float, low: float, high: float) -> str | None:
+def get_rate_reason(rate: float, low: float, high: float) -> str | None:
     """Return why a speaking rate is outside ``[low, high]`` (step 4c).
 
     Examples:
-        >>> rate_reason(8.0, 3.8, 15.3) is None
+        >>> get_rate_reason(8.0, 3.8, 15.3) is None
         True
-        >>> rate_reason(2.0, 3.8, 15.3)
+        >>> get_rate_reason(2.0, 3.8, 15.3)
         'speaking rate below band: 2.000 chars/s, band 3.8000-15.3000'
     """
     if low <= rate <= high:
@@ -183,6 +183,6 @@ def rate_reason(rate: float, low: float, high: float) -> str | None:
 # ---------------------------------------------------------------- ids
 
 
-def id_number(clip_id: str) -> int:
+def parse_id_number(clip_id: str) -> int:
     """Return the number in a clip id, so ``sog_9998`` sorts before ``sog_10000``."""
     return int(clip_id.rsplit("_", 1)[1])

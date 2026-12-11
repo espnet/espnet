@@ -21,7 +21,10 @@ import soundfile as sf
 
 from egs3.waxal_lusoga.esp2_asr.dataset import builder
 from egs3.waxal_lusoga.esp2_asr.dataset.dataset import WaxalLusogaDataset
-from egs3.waxal_lusoga.esp2_asr.dataset.filters import normalize, speaking_rate
+from egs3.waxal_lusoga.esp2_asr.dataset.filters import (
+    calculate_speaking_rate,
+    normalize,
+)
 
 RATE = 16000
 DURATION_S = 0.5
@@ -89,7 +92,7 @@ def corpus(tmp_path, monkeypatch):
         builder, "PINNED_SIZE", {rel: (src / rel).stat().st_size for rel in pins}
     )
     monkeypatch.setattr(builder, "PARQUET_FILES", list(FILES.values()))
-    rate = speaking_rate(normalize(CLIPS[0][2]), DURATION_S)
+    rate = calculate_speaking_rate(normalize(CLIPS[0][2]), DURATION_S)
     low, high = (float(f) * rate for f in builder._CFG["rate_band_factors"])
     monkeypatch.setitem(
         builder._CFG, "expected_rate_band", [round(low, 2), round(high, 2)]

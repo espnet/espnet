@@ -44,7 +44,7 @@ def test_normalize(raw, expected):
     ],
 )
 def test_tag_reasons(raw, kinds):
-    assert [r.split(":")[0] for r in filters.tag_reasons(raw)] == kinds
+    assert [r.split(":")[0] for r in filters.get_tag_reasons(raw)] == kinds
 
 
 @pytest.mark.parametrize(
@@ -58,16 +58,20 @@ def test_tag_reasons(raw, kinds):
     ],
 )
 def test_char_reasons(norm, kinds):
-    assert [r.split(":")[0] for r in filters.char_reasons(norm)] == kinds
+    assert [r.split(":")[0] for r in filters.get_char_reasons(norm)] == kinds
 
 
 def test_rate_reason_band_is_inclusive():
-    assert filters.rate_reason(3.83, 3.83, 15.34) is None
-    assert filters.rate_reason(15.34, 3.83, 15.34) is None
-    assert filters.rate_reason(3.82, 3.83, 15.34).startswith("speaking rate below")
-    assert filters.rate_reason(15.35, 3.83, 15.34).startswith("speaking rate above")
+    assert filters.get_rate_reason(3.83, 3.83, 15.34) is None
+    assert filters.get_rate_reason(15.34, 3.83, 15.34) is None
+    assert filters.get_rate_reason(3.82, 3.83, 15.34).startswith("speaking rate below")
+    assert filters.get_rate_reason(15.35, 3.83, 15.34).startswith("speaking rate above")
 
 
 def test_id_number_orders_numerically():
     ids = ["sog_10000", "sog_9998", "sog_3063"]
-    assert sorted(ids, key=filters.id_number) == ["sog_3063", "sog_9998", "sog_10000"]
+    assert sorted(ids, key=filters.parse_id_number) == [
+        "sog_3063",
+        "sog_9998",
+        "sog_10000",
+    ]

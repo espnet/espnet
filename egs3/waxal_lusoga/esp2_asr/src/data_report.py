@@ -54,9 +54,9 @@ from egs3.waxal_lusoga.esp2_asr.dataset.builder import (
     resolve_source_root,
 )
 from egs3.waxal_lusoga.esp2_asr.dataset.filters import (
-    id_number,
+    calculate_speaking_rate,
     normalize,
-    speaking_rate,
+    parse_id_number,
 )
 from espnet3.utils.config_utils import load_config_with_defaults
 
@@ -147,10 +147,10 @@ def rate_band(clips: dict[str, dict], v2: dict[str, str]) -> dict:
         r for r in clips.values() if v2.get(r["id"]) in ("train", "validation", "test")
     ]
     first = {}
-    for r in sorted(labeled, key=lambda r: id_number(r["id"])):
+    for r in sorted(labeled, key=lambda r: parse_id_number(r["id"])):
         first.setdefault(r["audio_sha256"], r["id"])
     median = statistics.median(
-        speaking_rate(r["norm_text"], r["duration_s"])
+        calculate_speaking_rate(r["norm_text"], r["duration_s"])
         for r in labeled
         if v2[r["id"]] == "train" and first[r["audio_sha256"]] == r["id"]
     )
