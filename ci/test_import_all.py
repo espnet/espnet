@@ -47,6 +47,7 @@ OPTIONAL_IMPORTS = {
     # RL: Ray, Miles and SGLang come from tools/installers/install_rl.sh.
     "espnet2.rl.miles.actor": {"ray", "miles"},
     "espnet2.rl.miles.components": {"ray", "miles"},
+    "espnet2.s2t.rl.vllm_export": {"vllm"},
     # The [test] extra only: legacy HDF5 readers and writers.
     "espnet2.legacy.transform.cmvn": {"h5py"},
     "espnet2.legacy.transform.perturb": {"h5py"},
