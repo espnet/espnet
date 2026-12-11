@@ -20,11 +20,16 @@
 # config (unset: $WAXAL_LUSOGA, else <recipe_dir>/download).
 source_dir:
 
+# Manifests are read from ${data_dir}/manifests, as in the training config;
+# data_dir defaults to <recipe_dir>/data (TEMPLATE inference config). If
+# training used another data_dir, set the same one here.
+
 dataset:
   test:
     - name: valid_clean
       data_src_args:
         split: valid_clean
+        manifest_dir: ${data_dir}/manifests
         source_dir: ${source_dir}
 
 model:
