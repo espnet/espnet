@@ -1,0 +1,41 @@
+##########################################################
+#                   Inference SETTING                    #
+##########################################################
+# Decodes both test sets once, with the setting chosen on validation
+# (conf/tuning/inference_valid_*.yaml: lowest valid_clean CER).
+#
+#   python run.py --stages infer measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Paths: run.py copies exp_tag and exp_dir from the training config, so the
+# model is ${exp_dir}/valid.acc.ave_10best.pth and the output goes to
+# ${exp_dir}/inference/.
+#
+# Test sets (dataset/dataset.py):
+#   test_official  the full v2 test split (793 clips)
+#   test_clean     test_official minus the clips removed by the cleaning
+#                  filters (steps 2-4 in dataset/config.yaml) and minus test
+#                  clips whose transcript appears in the validation split
+#                  (782 clips)
+
+dataset:
+  test:
+    - name: test_official
+      data_src_args:
+        split: test_official
+    - name: test_clean
+      data_src_args:
+        split: test_clean
+
+model:
+  _target_: espnet2.bin.asr_inference.Speech2Text
+  asr_train_config: ${exp_dir}/config.yaml
+  # Weight average of the 10 checkpoints with the best valid/acc.
+  asr_model_file: ${exp_dir}/valid.acc.ave_10best.pth
+  beam_size: 20
+  ctc_weight: 0.5
+
+# utterances per beam search
+batch_size: 4

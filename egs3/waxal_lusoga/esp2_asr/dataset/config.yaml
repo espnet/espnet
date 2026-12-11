@@ -1,0 +1,82 @@
+# Data settings for the WAXAL Lusoga (Soga, sog_asr) recipe.
+#
+# Everything that pins the data or changes which clips are kept lives here, so
+# a change to it is visible in review. `builder.py` and `dataset.py` read this
+# file; nothing here is passed through the training config.
+
+builder:
+  # Where the pinned files are looked for, in this order:
+  #   1. `source_dir` given to the create_dataset stage (training config)
+  #   2. the environment variable named below
+  #   3. <recipe_dir>/<dataset_path>
+  # Missing files are downloaded into the first of these that is set.
+  source_env_var: WAXAL_LUSOGA
+  dataset_path: download
+
+  # Hugging Face dataset repository and the commit every file is pinned to.
+  repo: google/WaxalNLP
+  revision: 5f4d8ca24f2b9d168b2ee545f1febaaff4b40580
+  # One URL per file: <url_prefix>/<repo>/resolve/<revision>/<path>
+  url_prefix: https://huggingface.co/datasets
+
+  # The 8 pinned files: the sog_asr audio and transcripts (v1 shards; v2
+  # re-assigns their splits) and the v2 split map. Every file is checked by
+  # sha256 before use, whether it was already present or just downloaded. The
+  # parquet hashes are the Hugging Face LFS sha256 at the revision; the split
+  # map is a small git file (git blob id 4ac6bf70f0c16bf163e06871bacc56bf93357673
+  # at the revision), and its sha256 is that of the same bytes.
+  pinned_sha256:
+    data/ASR/sog/sog-train-00000.parquet: eda2094d6e15fe2f6e96374f5c7fef7dd9884baea3b04448425da9af46c04e30
+    data/ASR/sog/sog-train-00001.parquet: 782a86e968c535a8b4bd97f6543cf9493bcb0869e52d01c944a36931f67ebb2f
+    data/ASR/sog/sog-train-00002.parquet: aa423897c394de536428aa8341419e3eb7efcdcae7ace5e04c389dd398c0200b
+    data/ASR/sog/sog-train-00003.parquet: db1e981722609a602deeba66eefd05cb06948d433379498b05d96086a611d4ae
+    data/ASR/sog/sog-train-00004.parquet: 16a84dbfba56f47ede9b2cb54741ab8d1028059bfd9165b1215eef835269cee4
+    data/ASR/sog/sog-validation-00000.parquet: 27a751593a2fba9705a682b719c3135fac7e8e047ecaaefae6bc7e53402caff6
+    data/ASR/sog/sog-test-00000.parquet: 81ae0288bb1fa1ea71e77ca5ba09e50206717754ff47a8d986f75d59eb52d3ec
+    data/ASR_v2/metadata/split_map/sog.csv: c08b4744dbdcfcf2460a25b36404cf06154202412970a590e5ba921454d71e58
+  split_map: data/ASR_v2/metadata/split_map/sog.csv
+
+  # Optional download gate, for sites that run a data-provenance tool
+  # (github.com/wavlab-speech/data-provenance-check). When the variable named
+  # by `provenance_check_env_var` is set, it must point to the tool's
+  # provenance_check.py, the variable named by `provenance_dir_env_var` must
+  # point to the directory of signed provenance sheets, and the tool must
+  # confirm that those sheets cover every URL before anything is downloaded.
+  # When it is not set, missing files are downloaded without that check;
+  # every file is still verified against `pinned_sha256`.
+  provenance_check_env_var: PROVENANCE_CHECK
+  provenance_dir_env_var: PROVENANCE_DIR
+
+  # Built manifests, relative to the recipe directory unless `manifest_dir`
+  # is given to the create_dataset stage.
+  manifest_dir: data/manifests
+
+  # Worker processes used to decode every clip once (durations and hashes).
+  num_workers: 8
+
+  # Filter step 4c: keep clips whose speaking rate (normalized characters per
+  # second, spaces counted) lies within [low, high] x the median of the
+  # official train split after step 2. The band recorded when the recipe was
+  # written is checked against the recomputed one (rounded to 2 decimals);
+  # the build stops if they differ.
+  rate_band_factors: [0.5, 2.0]
+  expected_rate_band: [3.83, 15.34]
+
+  # Audio format every clip must have (verified while decoding).
+  sample_rate: 16000
+  channels: 1
+
+dataset:
+  # Splits the builder writes, one manifest each.
+  #   test_official: all clips of the published v2 test split (text
+  #                  normalized only); test score 1.
+  #   train_clean, valid_clean: the only data for training, the tokenizer
+  #                  and tuning.
+  #   test_clean:    v2 test minus every clip removed by filter steps 2-4
+  #                  and minus test clips whose transcript appears in the
+  #                  validation split; test score 2.
+  supported_splits:
+    - train_clean
+    - valid_clean
+    - test_clean
+    - test_official

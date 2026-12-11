@@ -1,0 +1,34 @@
+##########################################################
+#           DECODING GRID ON VALIDATION                   #
+# Point: beam 10, ctc 0.3.
+##########################################################
+# One point of the decoding grid tuned on validation only:
+#   beam_size {10, 20} x ctc_weight {0.2, 0.3, 0.5}, joint CTC/attention,
+#   no language model. The setting with the lowest valid_clean CER is copied
+#   into conf/inference.yaml, which alone decodes the test sets.
+#
+#   python run.py --stages infer measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/tuning/inference_valid_beam10_ctc03.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Paths: run.py copies exp_tag and exp_dir from the training config, so the
+# model is ${exp_dir}/valid.acc.ave_10best.pth and the output goes to
+# ${exp_dir}/inference_valid_beam10_ctc03/.
+
+dataset:
+  test:
+    - name: valid_clean
+      data_src_args:
+        split: valid_clean
+
+model:
+  _target_: espnet2.bin.asr_inference.Speech2Text
+  asr_train_config: ${exp_dir}/config.yaml
+  # Weight average of the 10 checkpoints with the best valid/acc.
+  asr_model_file: ${exp_dir}/valid.acc.ave_10best.pth
+  beam_size: 10
+  ctc_weight: 0.3
+
+# utterances per beam search
+batch_size: 4
