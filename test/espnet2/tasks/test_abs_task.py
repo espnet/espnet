@@ -313,7 +313,8 @@ def test_build_iter_factory_valid_sequence_inherits_category_batch_type(tmp_path
     assert "valid_iterator_type='sequence'" in msg
     assert "inherited from --batch_type because --valid_batch_type is not set" in msg
     assert "unsorted" in msg
-    assert "--valid_iterator_type category" in msg
+    assert "--valid_iterator_type category" not in msg
+    assert "--iterator_type category" not in msg
 
 
 def test_build_iter_factory_valid_sequence_explicit_category_valid_batch_type(tmp_path):
@@ -340,7 +341,9 @@ def test_build_iter_factory_valid_sequence_explicit_category_valid_batch_type(tm
     assert "valid_batch_type='catpow'" in msg
     assert "valid_iterator_type='sequence'" in msg
     assert "inherited from --batch_type" not in msg
-    assert "--valid_iterator_type category" in msg
+    assert "unsorted" in msg
+    assert "--valid_iterator_type category" not in msg
+    assert "--iterator_type category" not in msg
 
 
 def test_build_iter_factory_valid_default_sequence_explicit_valid_batch_type(tmp_path):
@@ -365,7 +368,8 @@ def test_build_iter_factory_valid_default_sequence_explicit_valid_batch_type(tmp
     assert "valid_batch_type='catbel'" in msg
     assert "iterator_type='sequence'" in msg
     assert "inherited from --batch_type" not in msg
-    assert "--valid_iterator_type category" in msg
+    assert "unsorted" in msg
+    assert "--valid_iterator_type category" not in msg
     assert "--iterator_type category" not in msg
 
 
@@ -444,3 +448,52 @@ def test_build_category_iter_factory_unknown_batch_type_message(tmp_path):
     assert "is not supported when iterator_type=category. Please specify" in msg
     assert "catbel" in msg
     assert "dict_keys" not in msg
+
+
+def test_build_iter_factory_valid_sequence_unsorted_with_train_category_trial_keys(
+    tmp_path,
+):
+    train_dir = tmp_path / "train"
+    valid_dir = tmp_path / "valid"
+    train_dir.mkdir()
+    valid_dir.mkdir()
+    train_file = train_dir / "shape.txt"
+    valid_file = valid_dir / "shape.txt"
+    train_file.write_text("utt1 10,1\nutt2 12,1\nutt3 11,1\n", encoding="utf-8")
+    valid_file.write_text("utt1*utt2 10,1\nutt3*utt4 12,1\n", encoding="utf-8")
+    (train_dir / "category2utt").write_text(
+        "spk1 utt1 utt2\nspk2 utt3\n", encoding="utf-8"
+    )
+    (valid_dir / "category2utt").write_text(
+        "spk1 utt1 utt2\nspk2 utt3 utt4\n", encoding="utf-8"
+    )
+
+    parser = TestTask.get_parser()
+    args = parser.parse_args(
+        [
+            "--train_data_path_and_name_and_type",
+            f"{train_file},x,rand_float",
+            "--train_shape_file",
+            str(train_file),
+            "--valid_data_path_and_name_and_type",
+            f"{valid_file},x,rand_float",
+            "--valid_shape_file",
+            str(valid_file),
+            "--batch_size",
+            "1",
+            "--iterator_type",
+            "category",
+            "--batch_type",
+            "catbel",
+            "--valid_iterator_type",
+            "sequence",
+            "--valid_batch_type",
+            "unsorted",
+        ]
+    )
+
+    iter_factory = TestTask.build_iter_factory(
+        args, DistributedOption(distributed=False), mode="valid"
+    )
+    keys = [key for batch_keys, _ in iter_factory.build_iter(0) for key in batch_keys]
+    assert keys == ["utt1*utt2", "utt3*utt4"]

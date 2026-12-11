@@ -2073,9 +2073,6 @@ class AbsTask(ABC):
                 if mode == "valid" and valid_iterator_type is not None
                 else "iterator_type"
             )
-            suggest_iter_arg = (
-                "valid_iterator_type" if mode == "valid" else "iterator_type"
-            )
             inherited_from_train = (
                 mode == "valid"
                 and valid_batch_type is None
@@ -2116,8 +2113,8 @@ class AbsTask(ABC):
                     f"compatible with {iter_arg}='sequence'. "
                     f"Please specify batch_type in {valid_types}"
                 )
-            if iter_options.batch_type in CATEGORY_BATCH_TYPES:
-                msg += f", or set --{suggest_iter_arg} category"
+            if mode != "valid" and iter_options.batch_type in CATEGORY_BATCH_TYPES:
+                msg += ", or set --iterator_type category"
             raise ValueError(msg + ".")
 
         utt2category_file = (
