@@ -164,13 +164,13 @@ def test_build_with_other_preprocessing_is_not_reused(tmp_path, corpus, monkeypa
     lusoga.build(num_workers=1, **kwargs)
     assert lusoga.is_built(**kwargs)
     info = json.loads((out / builder.BUILD_INFO).read_text(encoding="utf-8"))
-    assert info["preprocessing_sha256"] == builder.preprocessing_fingerprint()
+    assert info["preprocessing_sha256"] == builder.compute_preprocessing_fingerprint()
 
     # A changed filter setting: the old manifests are stale, and the build
     # refuses to overwrite them.
     low, high = builder._CFG["expected_rate_band"]
     monkeypatch.setitem(builder._CFG, "expected_rate_band", [low, high + 1])
-    assert info["preprocessing_sha256"] != builder.preprocessing_fingerprint()
+    assert info["preprocessing_sha256"] != builder.compute_preprocessing_fingerprint()
     assert not lusoga.is_built(**kwargs)
     with pytest.raises(FileExistsError, match="current preprocessing"):
         lusoga.build(num_workers=1, **kwargs)

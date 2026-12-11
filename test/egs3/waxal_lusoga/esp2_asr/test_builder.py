@@ -87,34 +87,36 @@ def test_eight_files_are_pinned_by_sha256_at_the_revision():
     assert all(len(h) == 64 for h in builder.PINNED_SHA256.values())
     assert set(builder.PINNED_SIZE) == set(builder.PINNED_SHA256)
     assert all(size > 0 for size in builder.PINNED_SIZE.values())
-    urls = [builder.file_url(rel) for rel in builder.PINNED_FILES]
+    urls = [builder.build_file_url(rel) for rel in builder.PINNED_FILES]
     assert all(f"/resolve/{builder.REVISION}/" in url for url in urls)
 
 
 def test_file_problem_checks_sha256(tmp_path, pinned_split_map):
-    assert builder.file_problem(tmp_path, pinned_split_map) == "missing"
+    assert builder.get_file_problem(tmp_path, pinned_split_map) == "missing"
     path = tmp_path / pinned_split_map
     path.parent.mkdir(parents=True)
     path.write_bytes(GOOD)
-    assert builder.file_problem(tmp_path, pinned_split_map) is None
+    assert builder.get_file_problem(tmp_path, pinned_split_map) is None
     path.write_bytes(GOOD + b"sog_2,test\n")
-    assert builder.file_problem(tmp_path, pinned_split_map).startswith("sha256 ")
+    assert builder.get_file_problem(tmp_path, pinned_split_map).startswith("sha256 ")
 
 
 # ------------------------------------------------- without a provenance tool
 
 
 def test_no_tool_means_no_check(no_tool):
-    assert builder.check_provenance([builder.file_url(builder.SPLIT_MAP)]) is False
+    assert (
+        builder.check_provenance([builder.build_file_url(builder.SPLIT_MAP)]) is False
+    )
 
 
 def test_no_tool_downloads_and_verifies(
     tmp_path, no_tool, pinned_split_map, fake_download
 ):
     builder.download_pinned(tmp_path, [pinned_split_map])
-    assert fake_download.calls == [builder.file_url(pinned_split_map)]
+    assert fake_download.calls == [builder.build_file_url(pinned_split_map)]
     assert (tmp_path / pinned_split_map).read_bytes() == GOOD
-    assert builder.file_problem(tmp_path, pinned_split_map) is None
+    assert builder.get_file_problem(tmp_path, pinned_split_map) is None
 
 
 def test_no_tool_rejects_a_wrong_download(
@@ -142,10 +144,10 @@ def test_tool_must_cover_before_download(
     args_file, sheets = make_tool(tmp_path, monkeypatch, exit_code=0)
     root = tmp_path / "corpus"
     builder.download_pinned(root, [pinned_split_map])
-    url = builder.file_url(pinned_split_map)
+    url = builder.build_file_url(pinned_split_map)
     assert args_file.read_text().split("\n") == ["covers", url, "--dir", str(sheets)]
     assert fake_download.calls == [url]
-    assert builder.file_problem(root, pinned_split_map) is None
+    assert builder.get_file_problem(root, pinned_split_map) is None
 
 
 def test_tool_refusal_blocks_download(
@@ -161,13 +163,13 @@ def test_tool_set_without_sheet_dir_is_refused(tmp_path, monkeypatch, fake_downl
     make_tool(tmp_path, monkeypatch, exit_code=0)
     monkeypatch.delenv("PROVENANCE_DIR")
     with pytest.raises(RuntimeError, match="PROVENANCE_DIR must name"):
-        builder.check_provenance([builder.file_url(builder.SPLIT_MAP)])
+        builder.check_provenance([builder.build_file_url(builder.SPLIT_MAP)])
 
 
 def test_tool_set_to_a_missing_script_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv("PROVENANCE_CHECK", str(tmp_path / "absent.py"))
     with pytest.raises(RuntimeError, match="is not a file"):
-        builder.check_provenance([builder.file_url(builder.SPLIT_MAP)])
+        builder.check_provenance([builder.build_file_url(builder.SPLIT_MAP)])
 
 
 def test_escape_keeps_one_clip_per_line():

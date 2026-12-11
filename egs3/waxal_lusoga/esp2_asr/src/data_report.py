@@ -49,7 +49,7 @@ from egs3.waxal_lusoga.esp2_asr.dataset.builder import (
     PINNED_FILES,
     REVISION,
     SPLIT_MAP,
-    file_problem,
+    get_file_problem,
     read_clips,
     resolve_source_root,
 )
@@ -216,7 +216,7 @@ def main() -> None:
     a = ap.parse_args()
 
     root = resolve_source_root(RECIPE, a.source_dir)
-    problems = {rel: file_problem(root, rel) for rel in PINNED_FILES}
+    problems = {rel: get_file_problem(root, rel) for rel in PINNED_FILES}
     bad = {k: v for k, v in problems.items() if v}
     if bad:
         raise SystemExit(f"Pinned files missing or changed in {root}: {bad}")

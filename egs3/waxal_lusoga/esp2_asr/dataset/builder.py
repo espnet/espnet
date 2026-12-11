@@ -142,13 +142,13 @@ def resolve_source_root(
     return (recipe_root / str(_CFG["dataset_path"])).resolve()
 
 
-def file_url(rel_path: str) -> str:
+def build_file_url(rel_path: str) -> str:
     """Return the download URL of one pinned file at the pinned revision."""
     prefix = str(_CFG["url_prefix"]).rstrip("/")
     return f"{prefix}/{_CFG['repo']}/resolve/{REVISION}/{rel_path}"
 
 
-def _sha256_file(path: Path) -> str:
+def _compute_file_sha256(path: Path) -> str:
     """Return the sha256 hex digest of a file, read in 4 MiB chunks."""
     digest = hashlib.sha256()
     with path.open("rb") as fh:
@@ -157,7 +157,7 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def preprocessing_fingerprint() -> str:
+def compute_preprocessing_fingerprint() -> str:
     """Return the sha256 of the preprocessing settings and the build version.
 
     It covers the ``PREPROCESSING_SETTINGS`` of ``config.yaml`` (read at call
@@ -171,7 +171,7 @@ def preprocessing_fingerprint() -> str:
     ).hexdigest()
 
 
-def file_problem(root: Path, rel_path: str) -> str | None:
+def get_file_problem(root: Path, rel_path: str) -> str | None:
     """Return why one pinned file is unusable, or ``None`` when it is correct.
 
     Every pinned file is checked by its sha256 in ``config.yaml``.
@@ -179,7 +179,7 @@ def file_problem(root: Path, rel_path: str) -> str | None:
     path = root / rel_path
     if not path.is_file():
         return "missing"
-    got, want = _sha256_file(path), PINNED_SHA256[rel_path]
+    got, want = _compute_file_sha256(path), PINNED_SHA256[rel_path]
     if got != want:
         return f"sha256 {got} != pinned {want}"
     return None
@@ -259,7 +259,7 @@ def download_pinned(root: Path, rel_paths: list[str]) -> None:
     unknown = [rel for rel in rel_paths if rel not in PINNED_SHA256]
     if unknown:
         raise ValueError(f"Not pinned files: {unknown}")
-    urls = [file_url(rel) for rel in rel_paths]
+    urls = [build_file_url(rel) for rel in rel_paths]
     check_provenance(urls)
     for rel, url in zip(rel_paths, urls):
         target = root / rel
@@ -270,7 +270,7 @@ def download_pinned(root: Path, rel_paths: list[str]) -> None:
         except (OSError, ValueError) as e:
             partial.unlink(missing_ok=True)
             raise RuntimeError(f"Failed to download {url}: {e}") from e
-        got, want = _sha256_file(partial), PINNED_SHA256[rel]
+        got, want = _compute_file_sha256(partial), PINNED_SHA256[rel]
         if got != want:
             raise RuntimeError(
                 f"Downloaded {rel} but its sha256 {got} does not match the pin "
@@ -643,10 +643,12 @@ def _write_removed(path: Path, result: dict[str, Any]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _summary(result: dict[str, Any], checks: list[dict[str, Any]]) -> dict[str, Any]:
+def _build_summary(
+    result: dict[str, Any], checks: list[dict[str, Any]]
+) -> dict[str, Any]:
     """Return clip, hour and speaker counts, removals per step, and checks."""
 
-    def stats(records):
+    def calculate_split_stats(records):
         """Return clips, hours and speakers of one split."""
         return dict(
             clips=len(records),
@@ -658,8 +660,13 @@ def _summary(result: dict[str, Any], checks: list[dict[str, Any]]) -> dict[str, 
     for clip_id, (steps, _) in result["removed"].items():
         first_step[f"{steps[0]} {SHORT[result['split_of'][clip_id]]}"] += 1
     return dict(
-        splits={name: stats(records) for name, records in result["splits"].items()},
-        official={SHORT[s]: stats(r) for s, r in result["official"].items()},
+        splits={
+            name: calculate_split_stats(records)
+            for name, records in result["splits"].items()
+        },
+        official={
+            SHORT[s]: calculate_split_stats(r) for s, r in result["official"].items()
+        },
         removed=len(result["removed"]),
         removed_by_first_step=dict(sorted(first_step.items())),
         step1_dropped=result["step1_dropped"],
@@ -697,7 +704,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
         # prepare_source and build do not hash 2.4 GB twice.
         self._verified: set[tuple[str, int, int]] = set()
 
-    def _problems(self, root: Path) -> dict[str, str]:
+    def _get_file_problems(self, root: Path) -> dict[str, str]:
         """Return ``{rel_path: problem}`` for every pinned file that is unusable."""
         problems = {}
         for rel in PINNED_FILES:
@@ -708,7 +715,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
                 stamp = (str(path), st.st_size, st.st_mtime_ns)
                 if stamp in self._verified:
                     continue
-            problem = file_problem(root, rel)
+            problem = get_file_problem(root, rel)
             if problem is None and stamp is not None:
                 self._verified.add(stamp)
             elif problem is not None:
@@ -753,7 +760,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
                 overwritten), or if the provenance check or a download fails.
         """
         root = resolve_source_root(Path(recipe_dir).resolve(), source_dir)
-        problems = self._problems(root)
+        problems = self._get_file_problems(root)
         wrong = {rel: p for rel, p in problems.items() if p != "missing"}
         if wrong:
             raise RuntimeError(
@@ -772,7 +779,9 @@ class WaxalLusogaBuilder(DatasetBuilder):
             download_pinned(root, missing)
 
     @staticmethod
-    def _manifest_dir(recipe_dir: str | Path, manifest_dir: str | Path | None) -> Path:
+    def _resolve_manifest_dir(
+        recipe_dir: str | Path, manifest_dir: str | Path | None
+    ) -> Path:
         """Return the manifest directory: ``manifest_dir`` or the config default."""
         if manifest_dir:
             return Path(manifest_dir).resolve()
@@ -788,9 +797,9 @@ class WaxalLusogaBuilder(DatasetBuilder):
 
         A build counts only if its ``build_info.json`` names the pinned
         revision, the same sha256 for every pinned file and the current
-        :func:`preprocessing_fingerprint` (filter settings and build version).
+        :func:`compute_preprocessing_fingerprint` (filter settings and build version).
         """
-        out = self._manifest_dir(recipe_dir, manifest_dir)
+        out = self._resolve_manifest_dir(recipe_dir, manifest_dir)
         info_path = out / BUILD_INFO
         if not info_path.is_file():
             return False
@@ -799,7 +808,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
             return False
         if info.get("pinned_sha256") != PINNED_SHA256:
             return False
-        if info.get("preprocessing_sha256") != preprocessing_fingerprint():
+        if info.get("preprocessing_sha256") != compute_preprocessing_fingerprint():
             return False
         return (
             all((out / f"{s}.tsv").is_file() for s in OUTPUT_SPLITS)
@@ -831,12 +840,12 @@ class WaxalLusogaBuilder(DatasetBuilder):
         """
         recipe_root = Path(recipe_dir).resolve()
         root = resolve_source_root(recipe_root, source_dir)
-        problems = self._problems(root)
+        problems = self._get_file_problems(root)
         if problems:
             raise FileNotFoundError(
                 f"Source {root} is not prepared ({problems}); run prepare_source first."
             )
-        out = self._manifest_dir(recipe_root, manifest_dir)
+        out = self._resolve_manifest_dir(recipe_root, manifest_dir)
         if out.exists():
             raise FileExistsError(
                 f"{out} exists but is not a complete build from the pinned files "
@@ -849,7 +858,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
         rows = read_clips(root, workers)
         result = _apply_filters(rows, root / SPLIT_MAP)
         checks = _run_checks(result)
-        summary = _summary(result, checks)
+        summary = _build_summary(result, checks)
         for c in checks:
             logger.info("check %-60s found %d", c["check"], c["found"])
         if not summary["all_checks_pass"]:
@@ -870,9 +879,9 @@ class WaxalLusogaBuilder(DatasetBuilder):
             # The verified inputs, not their location: no local path is kept.
             pinned_sha256=PINNED_SHA256,
             built_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            builder_sha256=_sha256_file(Path(__file__)),
-            filters_sha256=_sha256_file(Path(__file__).with_name("filters.py")),
-            preprocessing_sha256=preprocessing_fingerprint(),
+            builder_sha256=_compute_file_sha256(Path(__file__)),
+            filters_sha256=_compute_file_sha256(Path(__file__).with_name("filters.py")),
+            preprocessing_sha256=compute_preprocessing_fingerprint(),
             python=platform.python_version(),
             soundfile=sf.__version__,
             libsndfile=sf.__libsndfile_version__,
