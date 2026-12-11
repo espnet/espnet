@@ -81,6 +81,9 @@ tokenizer:
   character_coverage: 1.0
   model_type: bpe
   save_path: ${data_dir}/${tokenizer.model_type}_${tokenizer.vocab_size}
+  # The training text goes next to its tokenizer, so another vocab_size or
+  # model_type gets its own text file instead of finding the first one.
+  train_file: ${tokenizer.save_path}/train.txt
   text_builder:
     func: egs3.waxal_lusoga.esp2_asr.dataset.text.gather_training_text
     manifest_dir: ${data_dir}/manifests
