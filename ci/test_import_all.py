@@ -43,6 +43,7 @@ OPTIONAL_IMPORTS = {
     "espnet2.legacy.nets.scorers.ngram": {"kenlm"},
     # In no extra.
     "espnet2.speechlm.trainer.deepspeed_trainer": {"deepspeed"},
+    "espnet3.systems.speechlm.src.trainer.deepspeed_trainer": {"deepspeed"},
     # The [test] extra only: legacy HDF5 readers and writers.
     "espnet2.legacy.transform.cmvn": {"h5py"},
     "espnet2.legacy.transform.perturb": {"h5py"},

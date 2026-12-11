@@ -25,6 +25,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """
     from espnet3.bin.clone.command import add_arguments as add_clone_arguments
     from espnet3.bin.snoar.command import add_arguments as add_snoar_arguments
+    from espnet3.bin.speechlm.command import add_arguments as add_speechlm_arguments
 
     parser = argparse.ArgumentParser(
         prog="espnet3", description="ESPnet3 command-line interface."
@@ -33,6 +34,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     subparsers.required = True
     add_clone_arguments(subparsers)
     add_snoar_arguments(subparsers)
+    add_speechlm_arguments(subparsers)
 
     args = parser.parse_args(argv)
     try:
