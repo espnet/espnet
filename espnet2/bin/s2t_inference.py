@@ -1880,7 +1880,10 @@ def inference(
                     lang_sym=lang_sym,
                     task_sym=task_sym,
                 )
-                text = join_segment_texts([t for _, _, t in segs])
+                text = join_segment_texts(
+                    [t for _, _, t in segs],
+                    lang_sym=lang_sym or speech2text.lang_sym,
+                )
                 hyp = Hypothesis(score=0.0, scores={}, states={}, yseq=[])
                 long_results[b] = [(text, [], [], text, hyp)]
             all_keys = keys

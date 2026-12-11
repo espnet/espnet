@@ -32,3 +32,39 @@ def test_join_segment_texts(segments, expected):
 )
 def test_join_segment_texts_punctuation(segments, expected):
     assert join_segment_texts(segments) == expected
+
+
+@pytest.mark.parametrize(
+    "segments, expected",
+    [
+        # A dot that opens a word or a number is part of that token.
+        (["This is a", ".NET application."], "This is a .NET application."),
+        (["about", ".5 seconds"], "about .5 seconds"),
+        (["wait", "...", "what"], "wait... what"),
+        # A dot on its own is still sentence punctuation.
+        (["hello world", "."], "hello world."),
+    ],
+)
+def test_join_segment_texts_leading_dot(segments, expected):
+    assert join_segment_texts(segments) == expected
+
+
+@pytest.mark.parametrize(
+    "segments, expected",
+    [
+        (["Remarque", ": ceci est important."], "Remarque : ceci est important."),
+        (["Vraiment", "? oui", "!"], "Vraiment ? oui !"),
+        (["un point", ";", "puis"], "un point ; puis"),
+        # French attaches the comma, and a leading dot is still a word dot.
+        (["virgule", ",", "puis"], "virgule, puis"),
+        (["This is a", ".NET application."], "This is a .NET application."),
+    ],
+)
+def test_join_segment_texts_french_punctuation(segments, expected):
+    assert join_segment_texts(segments, lang_sym="<fra>") == expected
+
+
+def test_join_segment_texts_english_punctuation_stays_attached():
+    # No language, or an English one, keeps ":" and "?" on the word.
+    assert join_segment_texts(["Remarque", ": ceci"]) == "Remarque: ceci"
+    assert join_segment_texts(["what", "? really"], lang_sym="<eng>") == "what? really"

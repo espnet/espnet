@@ -1,6 +1,6 @@
 """Text utility helpers for ESPnet2."""
 
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 
 def is_no_space_script(ch: str) -> bool:
@@ -25,10 +25,43 @@ def is_no_space_script(ch: str) -> bool:
 # space there produces "hello , world" / "( really)".
 _NO_SPACE_BEFORE = frozenset(".,!?;:%)]}")
 _NO_SPACE_AFTER = frozenset("([{")
+# Punctuation whose spacing depends on the language: English attaches it
+# to the preceding word, French puts a space before it ("Remarque : ...").
+_LANG_DEPENDENT_BEFORE = frozenset("!?;:")
+# Languages that space the punctuation above away from the preceding word.
+_SPACE_BEFORE_PUNCT_LANGS = frozenset({"fr", "fra", "fre", "fr-ca", "fr-be", "fr-ch"})
 
 
-def join_segment_texts(texts: Sequence[str]) -> str:
-    """Join segment texts, avoiding spaces inside CJK/no-space scripts."""
+def _normalize_lang(lang: Optional[str]) -> str:
+    """Return a bare lowercase language code, e.g. "<fra>" -> "fra"."""
+    if not lang:
+        return ""
+    return lang.strip().strip("<>").replace("_", "-").lower()
+
+
+def _attaches_to_previous(curr: str, space_before_punct: bool) -> bool:
+    """True if `curr` starts with punctuation that hugs the previous segment."""
+    ch = curr[0]
+    if ch not in _NO_SPACE_BEFORE:
+        return False
+    if space_before_punct and ch in _LANG_DEPENDENT_BEFORE:
+        return False
+    # A dot that opens a word or a number (".NET", ".5") is part of that
+    # token rather than sentence punctuation, so it keeps the space.
+    if ch == "." and len(curr) > 1 and curr[1].isalnum():
+        return False
+    return True
+
+
+def join_segment_texts(texts: Sequence[str], lang_sym: Optional[str] = None) -> str:
+    """Join segment texts, avoiding spaces inside CJK/no-space scripts.
+
+    `lang_sym` selects the punctuation spacing of the output language, in the
+    "<fra>" form used by OWSM models or as a plain code. Only languages whose
+    typography differs from English are listed; anything else, including None,
+    behaves as English.
+    """
+    space_before_punct = _normalize_lang(lang_sym) in _SPACE_BEFORE_PUNCT_LANGS
     out: List[str] = []
     for seg in texts:
         if not seg:
@@ -39,7 +72,7 @@ def join_segment_texts(texts: Sequence[str]) -> str:
             if not (
                 prev.isspace()
                 or curr.isspace()
-                or curr in _NO_SPACE_BEFORE
+                or _attaches_to_previous(seg, space_before_punct)
                 or prev in _NO_SPACE_AFTER
                 or is_no_space_script(prev)
                 or is_no_space_script(curr)
