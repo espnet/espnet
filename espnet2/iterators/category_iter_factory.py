@@ -1,6 +1,6 @@
 import random
 from functools import partial
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Mapping, Optional, Sequence, Union
 
 import numpy as np
 import torch
@@ -74,7 +74,7 @@ class CategoryIterFactory(AbsIterFactory):
         batches: Union[AbsSampler, Sequence[Sequence[Any]]],
         num_iters_per_epoch: Optional[int] = None,
         seed: int = 0,
-        sampler_args: dict = None,
+        sampler_args: Optional[Mapping[str, Any]] = None,
         batch_type: str = "catbel",  # or "catpow", "catpow_dataset"
         shuffle: bool = False,
         num_workers: int = 0,
@@ -89,7 +89,7 @@ class CategoryIterFactory(AbsIterFactory):
 
         self.dataset = dataset
         self.num_iters_per_epoch = num_iters_per_epoch
-        self.sampler_args = sampler_args
+        self.sampler_args = dict(sampler_args) if sampler_args is not None else None
         self.batch_type = batch_type
         self.shuffle = shuffle
         self.seed = seed
@@ -98,28 +98,36 @@ class CategoryIterFactory(AbsIterFactory):
         # https://discuss.pytorch.org/t/what-is-the-disadvantage-of-using-pin-memory/1702
         self.pin_memory = pin_memory
 
-    def build_iter(self, epoch: int, shuffle: bool = None) -> DataLoader:
+    def build_iter(self, epoch: int, shuffle: Optional[bool] = None) -> DataLoader:
         if shuffle is None:
             shuffle = self.shuffle
 
         # rebuild sampler
-        if epoch > 1:
-            self.sampler_args["epoch"] = epoch
+        if epoch > 1 and self.sampler_args is not None:
+            sampler_args = dict(self.sampler_args)
+            sampler_args["epoch"] = epoch
+            shape_files = sampler_args.get("shape_files")
+            if isinstance(shape_files, Sequence) and not isinstance(
+                shape_files, (str, bytes, list, tuple)
+            ):
+                sampler_args["shape_files"] = list(shape_files)
+
             if self.batch_type == "catbel":
-                batch_sampler = CategoryBalancedSampler(**self.sampler_args)
+                batch_sampler = CategoryBalancedSampler(**sampler_args)
             elif self.batch_type == "catpow":
-                batch_sampler = CategoryPowerSampler(**self.sampler_args)
+                batch_sampler = CategoryPowerSampler(**sampler_args)
             elif self.batch_type == "catpow_balance_dataset":
-                batch_sampler = CategoryDatasetPowerSampler(**self.sampler_args)
+                batch_sampler = CategoryDatasetPowerSampler(**sampler_args)
             else:
                 raise ValueError(f"Unsupported batch_type: {self.batch_type}")
 
             batches = list(batch_sampler)
 
-            if self.sampler_args["num_batches"] is not None:
-                batches = batches[: self.sampler_args.num_batches]
+            num_batches = sampler_args.get("num_batches")
+            if num_batches is not None:
+                batches = batches[:num_batches]
 
-            if self.sampler_args["distributed"]:
+            if sampler_args.get("distributed"):
                 world_size = torch.distributed.get_world_size()
                 rank = torch.distributed.get_rank()
                 for batch in batches:

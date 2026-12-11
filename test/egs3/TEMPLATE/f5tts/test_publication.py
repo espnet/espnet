@@ -126,10 +126,12 @@ def test_pack_model_writes_a_self_contained_bundle(recipe_dir, stub_vocoder):
     # Nothing the bundle loads points back into the recipe directory.
     for name in ("inference.yaml", "training.yaml"):
         assert str(recipe_dir) not in (bundle / "conf" / name).read_text()
+    # The example leaves the trust decision to the reader.
+    readme = (bundle / "README.md").read_text(encoding="utf-8")
     assert (
-        'InferenceModel.from_pretrained("espnet/minicorpus_f5tts_training", '
-        "trust_user_code=True)"
-    ) in (bundle / "README.md").read_text(encoding="utf-8")
+        'InferenceModel.from_pretrained("espnet/minicorpus_f5tts_training")' in readme
+    )
+    assert "trust_user_code" not in readme
 
 
 def test_packed_model_loads_and_synthesizes_after_moving(
