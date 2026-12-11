@@ -91,7 +91,7 @@ def test_eight_files_are_pinned_by_sha256_at_the_revision():
     assert all(f"/resolve/{builder.REVISION}/" in url for url in urls)
 
 
-def test_file_problem_checks_sha256(tmp_path, pinned_split_map):
+def test_get_file_problem_checks_sha256(tmp_path, pinned_split_map):
     assert builder.get_file_problem(tmp_path, pinned_split_map) == "missing"
     path = tmp_path / pinned_split_map
     path.parent.mkdir(parents=True)
