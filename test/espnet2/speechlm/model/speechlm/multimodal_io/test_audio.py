@@ -193,6 +193,25 @@ class TestDiscreteAudioIOInit:
         assert actual[1][0] == expected[1][0]
         torch.testing.assert_close(actual[1][1], expected[1][1])
 
+    def test_stays_in_eval_mode_under_train(self, ssl_codec_io):
+        io = ssl_codec_io
+        io.codec_model = torch.nn.Sequential(torch.nn.Dropout(0.1))
+        io.ssl_model = torch.nn.Dropout(0.1)
+        io.codec_model.train(True)
+        io.ssl_model.train(True)
+
+        parent = torch.nn.Module()
+        parent.io = io
+        parent.train(True)
+
+        assert not io.training
+        assert not io.codec_model.training
+        assert not io.codec_model[0].training
+        assert not io.ssl_model.training
+
+        with pytest.raises(ValueError, match="boolean"):
+            io.train("yes")
+
 
 # ---------------------------------------------------------------------------
 # DiscreteAudioIO — num_stream
