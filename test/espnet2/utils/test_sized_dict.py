@@ -83,3 +83,38 @@ def test_SizedDict_initial_data_size():
     # Deleting an initial item must not drive the size negative.
     del d["a"]
     assert d.size == get_size(y) + sys.getsizeof("b")
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_SizedDict_view_delete_size(shared):
+    # The Manager returns a serialized copy of the value, which can measure a
+    # different size than the value that was inserted, so the size charged on
+    # insertion is the one that has to be refunded on deletion.
+    view = np.arange(10)[::2]
+    d = SizedDict(shared=shared, data={"a": view})
+    assert d.size == sys.getsizeof("a") + get_size(view)
+
+    del d["a"]
+    assert d.size == 0
+    assert len(d) == 0
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_SizedDict_overwrite_size(shared):
+    d = SizedDict(shared=shared)
+    d["a"] = np.arange(10)[::2]
+    d["b"] = np.arange(4)
+
+    # Overwriting has to refund exactly what the key was charged, so replacing
+    # a view with a plain array leaves the size of the new value.
+    d["a"] = np.arange(3)
+
+    assert d.size == (
+        sys.getsizeof("a")
+        + get_size(np.arange(3))
+        + sys.getsizeof("b")
+        + get_size(np.arange(4))
+    )
+
+    del d["b"]
+    assert d.size == sys.getsizeof("a") + get_size(np.arange(3))
