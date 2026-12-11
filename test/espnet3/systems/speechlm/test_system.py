@@ -383,9 +383,13 @@ def test_pack_model_and_load_with_inference_model(
 
     assert (pack_dir / "meta.yaml").is_file()
     assert (pack_dir / "README.md").is_file()
+    # The example leaves the trust decision to the reader.
+    readme = (pack_dir / "README.md").read_text(encoding="utf-8")
     assert (
         'InferenceModel.from_pretrained("espnet/bagpiper_speechlm_training_lora")'
-    ) in (pack_dir / "README.md").read_text(encoding="utf-8")
+        in readme
+    )
+    assert "trust_user_code" not in readme
     assert (pack_dir / "exp" / "bagpiper_lora" / "model.pt").is_file()
     assert (pack_dir / "exp" / "bagpiper_lora" / "train.yaml").is_file()
     assert not (pack_dir / "exp" / "bagpiper_lora" / "train_stage.yaml").exists()
