@@ -3,7 +3,6 @@ import argparse
 import glob
 import os
 
-
 # Broken recording: 0.04 s (752 bytes) for a full sentence. ESPnet returns an
 # empty result for it, and the RTF step of asr.sh stage 12 then fails.
 SKIP_FILES = {"Urban-Low-Income-Workers/0603_12_1.3gp"}
