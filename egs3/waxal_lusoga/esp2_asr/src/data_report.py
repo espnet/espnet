@@ -20,6 +20,10 @@ Sections of the output (JSON, also printed):
   overlap    for each version, the share of test (and validation) clips that
              share a speaker, a normalized transcript or the audio (encoded
              bytes) with a train clip of the same version
+  speaking_rate
+             the median speaking rate of v2 train after step 2 and the
+             step 4c band (factors from dataset/config.yaml), recomputed
+             here and compared with the band recorded in that file
   cleaning   clips removed per filter step and split (manifests' removed.tsv)
   spelling   the n/nh finding in train_clean: word pairs written with both
              spellings, counts of example pairs, and speakers per spelling
@@ -49,7 +53,12 @@ from egs3.waxal_lusoga.esp2_asr.dataset.builder import (
     read_clips,
     resolve_source_root,
 )
-from egs3.waxal_lusoga.esp2_asr.dataset.filters import normalize
+from egs3.waxal_lusoga.esp2_asr.dataset.filters import (
+    id_number,
+    normalize,
+    speaking_rate,
+)
+from espnet3.utils.config_utils import load_config_with_defaults
 
 RECIPE = Path(__file__).resolve().parents[1]
 OUR_SPLITS = ("train_clean", "valid_clean", "test_clean", "test_official")
@@ -124,6 +133,39 @@ def overlap(evaluation: list[dict], train: list[dict]) -> dict:
         audio=share(sum(r["audio_sha256"] in aud for r in evaluation)),
         distinct_speakers_in_train=len({r["speaker_id"] for r in evaluation} & spk),
         distinct_speakers=len({r["speaker_id"] for r in evaluation}),
+    )
+
+
+def rate_band(clips: dict[str, dict], v2: dict[str, str]) -> dict:
+    """Recompute the speaking-rate median and the step 4c band of DATA.md.
+
+    The median is over v2 train clips after step 2 (of the v2 clips with the
+    same audio bytes, only the lowest id is kept); rates are normalized
+    characters per second, spaces counted.
+    """
+    labeled = [
+        r for r in clips.values() if v2.get(r["id"]) in ("train", "validation", "test")
+    ]
+    first = {}
+    for r in sorted(labeled, key=lambda r: id_number(r["id"])):
+        first.setdefault(r["audio_sha256"], r["id"])
+    median = statistics.median(
+        speaking_rate(r["norm_text"], r["duration_s"])
+        for r in labeled
+        if v2[r["id"]] == "train" and first[r["audio_sha256"]] == r["id"]
+    )
+    cfg = load_config_with_defaults(
+        str(RECIPE / "dataset" / "config.yaml"), resolve=False
+    )["builder"]
+    low_factor, high_factor = (float(f) for f in cfg["rate_band_factors"])
+    band = [round(low_factor * median, 2), round(high_factor * median, 2)]
+    recorded = [float(x) for x in cfg["expected_rate_band"]]
+    return dict(
+        train_median_after_step2=round(median, 4),
+        factors=[low_factor, high_factor],
+        band=band,
+        recorded_band=recorded,
+        band_matches_recorded=band == recorded,
     )
 
 
@@ -238,6 +280,7 @@ def main() -> None:
                 if sum(any(r["speaker_id"] == spk for r in v1[s]) for s in v1) > 1
             ),
         ),
+        speaking_rate=rate_band(clips, v2),
         cleaning=dict(
             removed=len(removed),
             by_first_step={f"{st} {sp}": n for (st, sp), n in sorted(by_step.items())},
