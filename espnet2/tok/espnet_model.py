@@ -13,16 +13,14 @@ from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
 
 
 class ESPnetGANSpeechTokenizerModel(AbsGANESPnetModel):
-    """Optimize a shared speech tokenizer with downstream losses.
+    """Optimize a shared speech tokenizer with jointly trained losses.
 
     The model combines ASR and speech reconstruction. GAN discriminator updates
     are exposed separately from the shared main loss.
 
     The discriminator step reuses the waveform cached by the generator step of
-    the same batch, so training must run generator-first
-    (``generator_first=true``, as enforced by ``SpeechTokenizerGANTrainer``).
-    With ``GANTrainer``'s default discriminator-first order, the second batch
-    finds the previous batch's cache and raises an error.
+    the same batch, so training must run generator-first. With discriminator-first
+    order, the second batch finds the previous batch's cache and raises an error.
     """
 
     def __init__(
@@ -33,7 +31,7 @@ class ESPnetGANSpeechTokenizerModel(AbsGANESPnetModel):
         reconstruction_weight: float = 0.1,
         extract_feats_in_collect_stats: bool = False,
     ) -> None:
-        """Initialize a shared tokenizer with weighted downstream losses.
+        """Initialize a shared tokenizer with weighted joint-training losses.
 
         Args:
             tokenizer: Shared SSL and differentiable-k-means tokenizer.
@@ -74,10 +72,13 @@ class ESPnetGANSpeechTokenizerModel(AbsGANESPnetModel):
         return self.losses["reconstruction"]
 
     def _tokenize(
-        self, speech: torch.Tensor, speech_lengths: torch.Tensor
+        self,
+        speech: torch.Tensor,
+        speech_lengths: torch.Tensor,
+        count_update: bool = True,
     ) -> SpeechTokenizerOutput:
         """Run the shared tokenizer once for all main losses."""
-        return self.tokenizer(speech, speech_lengths)
+        return self.tokenizer(speech, speech_lengths, count_update=count_update)
 
     def _forward_generator(
         self,
@@ -132,7 +133,9 @@ class ESPnetGANSpeechTokenizerModel(AbsGANESPnetModel):
         tokenizer_output = None
         if not self.reconstruction_loss.has_cached_generator_outputs:
             with torch.no_grad():
-                tokenizer_output = self._tokenize(speech, speech_lengths)
+                tokenizer_output = self._tokenize(
+                    speech, speech_lengths, count_update=False
+                )
         loss, loss_stats, weight = self.reconstruction_loss.forward_discriminator(
             tokenizer_output=tokenizer_output,
             speech=speech,
@@ -180,6 +183,10 @@ class ESPnetGANSpeechTokenizerModel(AbsGANESPnetModel):
             **kwargs,
         )
 
+    def clear_generator_cache(self) -> None:
+        """Discard cached generator outputs when the discriminator step is skipped."""
+        self.reconstruction_loss._cache = None
+
     def tokenize(
         self, speech: torch.Tensor, speech_lengths: torch.Tensor
     ) -> SpeechTokenizerOutput:
@@ -199,6 +206,23 @@ class ESPnetGANSpeechTokenizerModel(AbsGANESPnetModel):
         """Tokenize speech and reconstruct waveform with speaker conditioning."""
         tokenizer_output = self.tokenize(speech, speech_lengths)
         return self.reconstruction_loss.synthesize(tokenizer_output, spembs=spembs)
+
+    def encode_asr_from_tokens(
+        self, token_ids: torch.Tensor, token_lengths: torch.Tensor
+    ):
+        """Run the ASR encoder on saved hard token IDs."""
+        return self.asr_loss.encode_from_tokens(token_ids, token_lengths)
+
+    def synthesize_from_tokens(
+        self,
+        token_ids: torch.Tensor,
+        token_lengths: torch.Tensor,
+        spembs: torch.Tensor,
+    ):
+        """Reconstruct waveforms from saved hard token IDs."""
+        return self.reconstruction_loss.synthesize_from_tokens(
+            token_ids, token_lengths, spembs
+        )
 
     def collect_feats(self, **batch: torch.Tensor) -> Dict[str, torch.Tensor]:
         """Return no offline statistics; the SSL frontend runs inside the model."""

@@ -107,6 +107,7 @@ lm_test_text_textlm="dummy"    # Text file path of textlm evaluation set.
 lm_test_text_speechlm="dummy"    # Text file path of unitlm evaluation set.
 lm_inference_asr_config=    # Config for decoding asr.
 lm_inference_tts_config=    # Config for decoding tts.
+tts_decode_tag=             # Optional separate output directory for TTS experiments.
 lang=noinfo      # The language type of corpus.
 nlsyms_txt=none  # Non-linguistic symbol list if existing.
 cleaner=none     # Text cleaner.
@@ -115,6 +116,10 @@ lm_fold_length=150      # fold_length for LM training.
 # Language Model specific parameters
 use_speech=true
 use_text=true
+
+# Upload model related
+hf_repo=
+hf_license=
 
 help_message=$(cat << EOF
 Usage: $0 --train-set "<train_set_name>" --valid-set "<valid_set_name>" --test_sets "<test_set_names>"
@@ -128,6 +133,8 @@ Options:
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
     --nj                 # The number of parallel jobs (default="${nj}").
@@ -200,6 +207,7 @@ Options:
     --lm_test_text_speechlm    # Text file path of unitlm evaluation set.
     --lm_inference_asr_config    # Config for decoding asr.
     --lm_inference_tts_config    # Config for decoding tts.
+    --tts_decode_tag             # Optional subdirectory for independent TTS outputs.
     --nlsyms_txt    # Non-linguistic symbol list if existing (default="${nlsyms_txt}").
     --lang          # The language type of corpus (default=${lang}).
     --cleaner       # Text cleaner (default="${cleaner}").
@@ -969,6 +977,9 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
     if [ -f ${lm_test_text_tts} ]; then
         log "Stage 10: LM decoding for TTS: ${lm_test_text_tts}"
         _dir="${lm_exp}/decode_test_tts/$(basename ${lm_test_text_tts})"
+        if [ -n "${tts_decode_tag}" ]; then
+            _dir="${_dir}/${tts_decode_tag}"
+        fi
 
         _logdir="${_dir}/logdir"
         mkdir -p "${_logdir}"
@@ -1068,6 +1079,9 @@ fi
 if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ] && ! [[ " ${skip_stages} " =~ [[:space:]]12[[:space:]] ]]; then
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
     log "Stage 12: Upload model to HuggingFace: ${hf_repo}"
 

@@ -1,10 +1,9 @@
-from test.espnet2.tok.test_hifigan_loss import make_loss
-
 import pytest
 import torch
 
 from espnet2.tok.espnet_model import ESPnetGANSpeechTokenizerModel
 from espnet2.tok.output import SpeechTokenizerOutput
+from test.espnet2.tok.test_hifigan_loss import make_loss
 
 
 class DummyTokenizer(torch.nn.Module):
@@ -24,8 +23,10 @@ class DummyTokenizer(torch.nn.Module):
             lengths=speech_lengths,
         )
 
-    def forward(self, speech, speech_lengths):
+    def forward(self, speech, speech_lengths, count_update=True):
         self.forward_calls += 1
+        self.count_update = count_update
+        self.grad_enabled = torch.is_grad_enabled()
         return self._output(speech, speech_lengths)
 
     def encode(self, speech, speech_lengths):
@@ -45,6 +46,12 @@ class DummyASRLoss(torch.nn.Module):
 
     def encode(self, tokenizer_output):
         return tokenizer_output.assignment, tokenizer_output.lengths
+
+    def encode_from_tokens(self, token_ids, token_lengths):
+        return (
+            torch.nn.functional.one_hot(token_ids, num_classes=2).float(),
+            token_lengths,
+        )
 
 
 class DummyReconstructionLoss(torch.nn.Module):
@@ -69,6 +76,9 @@ class DummyReconstructionLoss(torch.nn.Module):
 
     def synthesize(self, tokenizer_output, spembs):
         return tokenizer_output.assignment[:, :1, :1], tokenizer_output.lengths
+
+    def synthesize_from_tokens(self, token_ids, token_lengths, spembs):
+        return token_ids[:, None, :1].float(), token_lengths
 
 
 def make_model(reconstruction_weight=0.25):
@@ -169,6 +179,8 @@ def test_discriminator_tokenizes_on_cache_miss():
     assert result["optim_idx"] == 1
     # A cache miss requires tokenization for waveform generation.
     assert model.tokenizer.forward_calls == 1
+    assert model.tokenizer.count_update is False
+    assert model.tokenizer.grad_enabled is False
     # The freshly computed tokenizer output is passed to the discriminator path.
     assert model.reconstruction_loss.last_discriminator_tokenizer_output is not None
 
@@ -205,6 +217,23 @@ def test_generator_first_reuses_cache_across_batches():
 
     # The discriminator step reused the cache instead of tokenizing again.
     assert model.tokenizer.forward_calls == 2
+
+
+def test_clear_generator_cache_allows_next_generator_forward():
+    model = make_model_with_hifigan_loss()
+    model.train()
+
+    model(forward_generator=True, **make_batch())
+    assert model.reconstruction_loss.has_cached_generator_outputs
+
+    model.clear_generator_cache()
+    assert not model.reconstruction_loss.has_cached_generator_outputs
+
+    model(forward_generator=True, **make_batch())
+    assert model.reconstruction_loss.has_cached_generator_outputs
+
+    with pytest.raises(RuntimeError, match="already cached"):
+        model(forward_generator=True, **make_batch())
 
 
 def test_discriminator_first_fails_on_stale_cache():
@@ -249,3 +278,20 @@ def test_inference_interfaces_use_deterministic_tokenizer():
     torch.testing.assert_close(waveform_lengths, lengths)
     # Each public inference interface independently calls tokenizer.encode().
     assert model.tokenizer.encode_calls == 3
+
+
+def test_branch_interfaces_use_saved_hard_tokens():
+    model = make_model()
+    token_ids = torch.tensor([[1, 0, 1]])
+    token_lengths = torch.tensor([3])
+
+    encoded, encoded_lengths = model.encode_asr_from_tokens(token_ids, token_lengths)
+    waveform, waveform_lengths = model.synthesize_from_tokens(
+        token_ids, token_lengths, spembs=torch.randn(1, 3)
+    )
+
+    assert encoded.shape == (1, 3, 2)
+    torch.testing.assert_close(encoded_lengths, token_lengths)
+    assert waveform.shape == (1, 1, 1)
+    torch.testing.assert_close(waveform_lengths, token_lengths)
+    assert model.tokenizer.encode_calls == 0

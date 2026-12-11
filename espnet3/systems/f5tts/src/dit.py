@@ -31,9 +31,9 @@ d - dimension
 # Ported verbatim from SWivid/F5-TTS ``src/f5_tts/model/backbones/dit.py``.
 # That project is MIT-licensed and the notice above is its own.
 #
-# Kept close to upstream, so flake8 is not enforced on this file
+# Kept close to upstream, so ruff is not enforced on this file
 # (einops-style shape annotations trip F722/F821).
-# flake8: noqa
+# ruff: noqa
 
 from __future__ import annotations
 

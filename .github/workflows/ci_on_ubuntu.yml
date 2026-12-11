@@ -6,8 +6,8 @@ on:
       - master
       - espnet3
   pull_request:
-    # ready_for_review is required: jobs are skipped on draft PRs, so the
-    # gate below must get a fresh run once the PR leaves draft.
+    # ready_for_review is required: jobs and the gate are skipped on draft
+    # PRs, so the gate below must get a fresh run once the PR leaves draft.
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - master
@@ -191,7 +191,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tasks=asr,asr_transducer,asr_misc,tts,asr2,enh,ssl,st,spk,lid,s2t,s2st,lm,codec,rst,aqa
+          tasks=asr,asr_transducer,asr_misc,tts,asr2,enh,ssl,st,spk,lid,diar,s2t,s2st,lm,codec,rst,aqa
           if [ "${{ github.event_name }}" != pull_request ]; then
             echo "matrix=$(python3 ci/image_variants.py matrix "config-task=${tasks}")" >> "$GITHUB_OUTPUT"
             echo "espnet3=$(python3 ci/image_variants.py matrix)" >> "$GITHUB_OUTPUT"
@@ -479,7 +479,7 @@ jobs:
         run: ./ci/test_shell_espnet2.sh
 
   test_integration_espnet2:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [process_labels, resolve_ci_image]
     if: |
       github.event.pull_request.draft == false
@@ -799,7 +799,7 @@ jobs:
           key: ${{ runner.os }}-pip-3.12-2.11.0-${{ hashFiles('**/pyproject.toml') }}-${{ hashFiles('**/Makefile') }}
 
   test_import:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: process_labels
     if: |
       github.event.pull_request.draft == false
@@ -814,12 +814,17 @@ jobs:
       with:
         persist-credentials: false
     - name: Set up Python
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
         python-version: ${{ matrix.python-version }}
+    # The shared action refreshes the apt index first; without it the runner
+    # image's stale index asks for a libsndfile1-dev build the mirror has
+    # dropped (404, exit code 100).
+    - uses: ./.github/actions/install-system-dependencies
+      with:
+        packages: libsndfile1-dev
     - name: Install dependencies
       run: |
-        sudo apt-get install -qq -y libsndfile1-dev
         python3 -m pip install --upgrade pip setuptools wheel
     - name: Install espnet with the least requirement
       env:
@@ -883,7 +888,10 @@ jobs:
   # Register THIS job as the required status check instead of the individual
   # matrix jobs, whose names change whenever the matrix changes.
   ci_gate_ubuntu:
-    if: always()
+    # Skipped on a draft PR, like the jobs it gates: failing there would send
+    # a "Run failed" notification on every push while nothing was tested. A
+    # draft cannot be merged, and ready_for_review runs the gate again.
+    if: always() && github.event.pull_request.draft == false
     needs:
       - process_labels
       - resolve_ci_image

@@ -34,8 +34,8 @@ def logmel2linear(
         fs: Sampling frequency.
         n_fft: The number of FFT points.
         n_mels: The number of mel basis.
-        f_min: Minimum frequency to analyze.
-        f_max: Maximum frequency to analyze.
+        fmin: Minimum frequency to analyze.
+        fmax: Maximum frequency to analyze.
 
     Returns:
         Linear spectrogram (T, n_fft // 2 + 1).
@@ -96,7 +96,7 @@ def griffin_lim(
             "if you want to use fast Griffin-Lim, please update librosa via "
             "`source ./path.sh && pip install librosa==0.7.0`."
         )
-        cspc = np.abs(spc).astype(np.complex).T
+        cspc = np.abs(spc).astype(complex).T
         angles = np.exp(2j * np.pi * np.random.rand(*cspc.shape))
         y = librosa.istft(cspc * angles, n_shift, win_length, window=window)
         for i in range(n_iter):
@@ -135,8 +135,8 @@ class Spectrogram2Waveform(object):
             n_mels: The number of mel basis.
             win_length: Window length in points.
             window: Window function type.
-            f_min: Minimum frequency to analyze.
-            f_max: Maximum frequency to analyze.
+            fmin: Minimum frequency to analyze.
+            fmax: Maximum frequency to analyze.
             griffin_lim_iters: The number of iterations.
 
         """
