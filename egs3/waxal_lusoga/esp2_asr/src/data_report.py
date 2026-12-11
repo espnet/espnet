@@ -73,12 +73,12 @@ EXAMPLE_PAIRS = (
 PHRASES = ("mu ibbanga", "mwibbanga")
 
 
-def v1_split(parquet_file: str) -> str:
+def get_v1_split(parquet_file: str) -> str:
     """v1 split of a clip: the split named in its parquet file name."""
     return Path(parquet_file).name.split("-")[1]  # sog-<split>-0000N.parquet
 
 
-def duration_stats(durations: list[float]) -> dict:
+def calculate_duration_stats(durations: list[float]) -> dict:
     """Mean, median, min, max (s) and counts in 5 s bins (lower edge inclusive)."""
     bins = collections.Counter(min(int(d // 5), 10) for d in durations)
     labels = [f"{5 * i}-{5 * i + 5}" for i in range(10)] + ["50+"]
@@ -110,33 +110,33 @@ def describe(records: list[dict]) -> dict:
             )
             for g in sorted(by_gender_spk)
         },
-        durations=duration_stats([r["duration_s"] for r in records]),
+        durations=calculate_duration_stats([r["duration_s"] for r in records]),
         words=len(words),
         unique_words=len(set(words)),
     )
 
 
-def overlap(evaluation: list[dict], train: list[dict]) -> dict:
+def calculate_overlap(evaluation: list[dict], train: list[dict]) -> dict:
     """Share of evaluation clips sharing speaker / transcript / audio with train."""
     spk = {r["speaker_id"] for r in train}
     txt = {r["norm_text"] for r in train if r["norm_text"]}
     aud = {r["audio_sha256"] for r in train}
     n = len(evaluation)
 
-    def share(hits):
+    def calculate_share(hits):
         """Return ``hits`` as a count, its denominator and a percentage."""
         return dict(clips=hits, of=n, pct=round(100 * hits / n, 2))
 
     return dict(
-        speaker=share(sum(r["speaker_id"] in spk for r in evaluation)),
-        transcript=share(sum(r["norm_text"] in txt for r in evaluation)),
-        audio=share(sum(r["audio_sha256"] in aud for r in evaluation)),
+        speaker=calculate_share(sum(r["speaker_id"] in spk for r in evaluation)),
+        transcript=calculate_share(sum(r["norm_text"] in txt for r in evaluation)),
+        audio=calculate_share(sum(r["audio_sha256"] in aud for r in evaluation)),
         distinct_speakers_in_train=len({r["speaker_id"] for r in evaluation} & spk),
         distinct_speakers=len({r["speaker_id"] for r in evaluation}),
     )
 
 
-def rate_band(clips: dict[str, dict], v2: dict[str, str]) -> dict:
+def calculate_rate_band(clips: dict[str, dict], v2: dict[str, str]) -> dict:
     """Recompute the speaking-rate median and the step 4c band of DATA.md.
 
     The median is over v2 train clips after step 2 (of the v2 clips with the
@@ -175,7 +175,7 @@ def read_manifest(path: Path) -> list[dict]:
         return list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
 
 
-def spelling(train: list[dict]) -> dict:
+def analyze_spelling(train: list[dict]) -> dict:
     """Count words written both with 'n' and with 'nh' in train_clean."""
     counts = collections.Counter(w for r in train for w in r["norm_text"].split())
     pairs = [
@@ -230,7 +230,7 @@ def main() -> None:
             clips[cid]["gender"] = gender
     for r in clips.values():
         r["norm_text"] = normalize(r["raw_text"])
-        r["v1"] = v1_split(r["parquet_file"])
+        r["v1"] = get_v1_split(r["parquet_file"])
     with (root / SPLIT_MAP).open(newline="", encoding="utf-8") as fh:
         v2 = {m["id"]: m["v2_split"] for m in csv.DictReader(fh)}
 
@@ -262,17 +262,19 @@ def main() -> None:
         ),
         overlap=dict(
             v1=dict(
-                test=overlap(v1["test"], v1["train"]),
-                validation=overlap(v1["validation"], v1["train"]),
+                test=calculate_overlap(v1["test"], v1["train"]),
+                validation=calculate_overlap(v1["validation"], v1["train"]),
             ),
             official_v2=dict(
-                test=overlap(off["test"], off["train"]),
-                validation=overlap(off["validation"], off["train"]),
+                test=calculate_overlap(off["test"], off["train"]),
+                validation=calculate_overlap(off["validation"], off["train"]),
             ),
             ours=dict(
-                test_clean=overlap(ours["test_clean"], ours["train_clean"]),
-                test_official=overlap(ours["test_official"], ours["train_clean"]),
-                valid_clean=overlap(ours["valid_clean"], ours["train_clean"]),
+                test_clean=calculate_overlap(ours["test_clean"], ours["train_clean"]),
+                test_official=calculate_overlap(
+                    ours["test_official"], ours["train_clean"]
+                ),
+                valid_clean=calculate_overlap(ours["valid_clean"], ours["train_clean"]),
             ),
             v1_speakers_in_two_or_more_splits=sum(
                 1
@@ -280,12 +282,12 @@ def main() -> None:
                 if sum(any(r["speaker_id"] == spk for r in v1[s]) for s in v1) > 1
             ),
         ),
-        speaking_rate=rate_band(clips, v2),
+        speaking_rate=calculate_rate_band(clips, v2),
         cleaning=dict(
             removed=len(removed),
             by_first_step={f"{st} {sp}": n for (st, sp), n in sorted(by_step.items())},
         ),
-        spelling=spelling(ours["train_clean"]),
+        spelling=analyze_spelling(ours["train_clean"]),
     )
     text = json.dumps(report, indent=1, ensure_ascii=False)
     if a.out_json:
