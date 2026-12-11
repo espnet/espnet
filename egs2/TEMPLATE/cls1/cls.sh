@@ -642,4 +642,12 @@ else
     log "Skip the upload stages"
 fi
 
+# Run recipe-specific scoring once after the requested stages complete.
+if [ -x local/score.sh ] && ! "${skip_eval}" && [ "${stage}" -le "${stop_stage}" ] \
+    && [ "${stage}" -le 8 ] && [ "${stop_stage}" -ge 7 ]; then
+    # shellcheck disable=SC2086
+    local/score.sh "${python}" "${expdir}" "${cls_exp}" \
+        "${output_all_probabilities}" "${valid_set}" ${test_sets}
+fi
+
 log "Successfully finished. [elapsed=${SECONDS}s]"

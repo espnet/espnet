@@ -1,7 +1,7 @@
 # ASVspoof5 official Track 1 scoring
 
-run.sh calls the unchanged ASVspoof5 evaluation.py after the shared CLS
-pipeline returns successfully, when the stage range includes 7 or 8.
+The shared CLS pipeline calls local/score.sh after the requested inference or
+native scoring stages. The hook invokes the unchanged ASVspoof5 evaluation.py.
 --skip_eval true skips both inference and scoring. Stage 8 alone scores
 existing predictions without training or inference.
 
@@ -40,14 +40,14 @@ and test splits are scored, with duplicates removed. Path overrides are honored.
 ./run.sh --stage 8 --stop_stage 8
 ~~~
 
-The shared cls.sh, its native stage-8 metrics, and all model/training code
-remain unchanged. Input conversion does not rerun inference.
+Stage 8 writes the native CLS metrics and then uses the saved predictions for
+official Track 1 scoring.
 
 ## Configuration and token order
 
-The scoring pass uses the same explicit recipe defaults, `--config` files and
-command-line overrides as the shared CLS pipeline. Configuration files are read
-first, then explicit options take precedence, following the official parser.
+The shared CLS pipeline resolves the recipe defaults, `--config` files and
+command-line overrides once. It passes its Python command, experiment root,
+model directory, probability-output setting and split names to the hook.
 
 The converter reads `token_list` from the inference model's `config.yaml`.
 A token-list filename is resolved from the working directory, matching CLSTask.
