@@ -103,9 +103,13 @@ MANIFEST_COLUMNS = (
     "norm_text",
 )
 BUILD_INFO = "build_info.json"
+#: Version of the build procedure (the filter rules in this module and
+#: ``filters.py``). Increase it with any change to them that can change the
+#: manifests, so that earlier builds are not reused.
+BUILD_VERSION = 1
 #: ``config.yaml`` settings that change which clips are kept or how they are
-#: read; with the code of this module and ``filters.py`` they make up the
-#: preprocessing fingerprint of a build.
+#: read; with ``BUILD_VERSION`` they make up the preprocessing fingerprint of
+#: a build.
 PREPROCESSING_SETTINGS = (
     "split_map",
     "rate_band_factors",
@@ -151,19 +155,17 @@ def _sha256_file(path: Path) -> str:
 
 
 def preprocessing_fingerprint() -> str:
-    """Return the sha256 of everything besides the data that shapes a build.
+    """Return the sha256 of the preprocessing settings and the build version.
 
     It covers the ``PREPROCESSING_SETTINGS`` of ``config.yaml`` (read at call
-    time) and the code of ``builder.py`` and ``filters.py``. A build made with
-    a different fingerprint is not reused.
+    time) and ``BUILD_VERSION``. A build made with a different fingerprint is
+    not reused.
     """
     settings = {key: _CFG[key] for key in PREPROCESSING_SETTINGS}
-    digest = hashlib.sha256(
+    settings["build_version"] = BUILD_VERSION
+    return hashlib.sha256(
         json.dumps(settings, sort_keys=True, default=list).encode("utf-8")
-    )
-    for code in (Path(__file__), Path(__file__).with_name("filters.py")):
-        digest.update(code.read_bytes())
-    return digest.hexdigest()
+    ).hexdigest()
 
 
 def file_problem(root: Path, rel_path: str) -> str | None:
@@ -779,7 +781,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
 
         A build counts only if its ``build_info.json`` names the pinned
         revision, the same sha256 for every pinned file and the current
-        :func:`preprocessing_fingerprint` (filter settings and code).
+        :func:`preprocessing_fingerprint` (filter settings and build version).
         """
         out = self._manifest_dir(recipe_dir, manifest_dir)
         info_path = out / BUILD_INFO
@@ -829,8 +831,8 @@ class WaxalLusogaBuilder(DatasetBuilder):
         if out.exists():
             raise FileExistsError(
                 f"{out} exists but is not a complete build from the pinned files "
-                "with the current preprocessing (dataset/config.yaml, builder.py, "
-                "filters.py); remove it to rebuild."
+                "with the current preprocessing (settings in dataset/config.yaml, "
+                "BUILD_VERSION in builder.py); remove it to rebuild."
             )
         workers = int(_CFG["num_workers"] if num_workers is None else num_workers)
 

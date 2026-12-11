@@ -168,3 +168,9 @@ def test_build_with_other_preprocessing_is_not_reused(tmp_path, corpus, monkeypa
     assert not lusoga.is_built(**kwargs)
     with pytest.raises(FileExistsError, match="current preprocessing"):
         lusoga.build(num_workers=1, **kwargs)
+
+    # A new build version (a changed rule) makes it stale as well.
+    monkeypatch.setitem(builder._CFG, "expected_rate_band", [low, high])
+    assert lusoga.is_built(**kwargs)
+    monkeypatch.setattr(builder, "BUILD_VERSION", builder.BUILD_VERSION + 1)
+    assert not lusoga.is_built(**kwargs)
