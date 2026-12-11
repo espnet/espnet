@@ -78,6 +78,9 @@ def _load_builder_config() -> dict:
 _CFG = _load_builder_config()
 REVISION = str(_CFG["revision"])
 PINNED_SHA256 = {str(k): str(v) for k, v in _CFG["pinned_sha256"].items()}
+PINNED_SIZE = {str(k): int(v) for k, v in _CFG["pinned_size"].items()}
+if set(PINNED_SIZE) != set(PINNED_SHA256):
+    raise RuntimeError("config.yaml: pinned_size and pinned_sha256 list other files")
 SPLIT_MAP = str(_CFG["split_map"])
 PINNED_FILES = list(PINNED_SHA256)
 PARQUET_FILES = [rel for rel in PINNED_FILES if rel != SPLIT_MAP]
@@ -718,20 +721,22 @@ class WaxalLusogaBuilder(DatasetBuilder):
         source_dir: str | Path | None = None,
         **_kwargs,
     ) -> bool:
-        """Return whether all 8 pinned files are present with the pinned hashes.
+        """Return whether all 8 pinned files exist with their pinned sizes.
 
-        This hashes about 2.4 GB (a few seconds); the result is cached for
-        the rest of the run.
+        A cheap check that reads no file content; the sha256 of every file is
+        checked by ``prepare_source`` and ``build`` before the file is used.
         """
         root = resolve_source_root(Path(recipe_dir).resolve(), source_dir)
-        problems = self._problems(root)
-        if not problems:
-            logger.info(
-                "Source %s: all %d pinned files present and hash-verified; reused",
-                root,
-                len(PINNED_FILES),
-            )
-        return not problems
+        for rel in PINNED_FILES:
+            path = root / rel
+            if not path.is_file() or path.stat().st_size != PINNED_SIZE[rel]:
+                return False
+        logger.info(
+            "Source %s: all %d pinned files present with the pinned sizes",
+            root,
+            len(PINNED_FILES),
+        )
+        return True
 
     def prepare_source(
         self,
@@ -740,6 +745,8 @@ class WaxalLusogaBuilder(DatasetBuilder):
         **_kwargs,
     ) -> None:
         """Download the pinned files that are missing; reuse the correct ones.
+
+        Every present file is checked against its pinned sha256.
 
         Raises:
             RuntimeError: If a present file has the wrong hash (it is never
@@ -809,12 +816,14 @@ class WaxalLusogaBuilder(DatasetBuilder):
     ) -> None:
         """Filter the pinned data and write the manifests.
 
-        Outputs go to a temporary directory next to ``manifest_dir`` and are
-        moved into place only when every check passes. ``build_info.json`` is
-        written last and marks the build complete.
+        Every pinned file is checked against its sha256 first. Outputs go to
+        a temporary directory next to ``manifest_dir`` and are moved into
+        place only when every check passes. ``build_info.json`` is written
+        last and marks the build complete.
 
         Raises:
-            FileNotFoundError: If the source is not prepared.
+            FileNotFoundError: If a pinned file is missing or does not match
+                its sha256.
             FileExistsError: If ``manifest_dir`` exists but is incomplete or
                 was built from other pins or preprocessing (built data is
                 never edited in place; remove it to rebuild).

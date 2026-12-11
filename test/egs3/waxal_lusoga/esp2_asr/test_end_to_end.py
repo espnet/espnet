@@ -85,6 +85,9 @@ def corpus(tmp_path, monkeypatch):
     }
     monkeypatch.setattr(builder, "PINNED_SHA256", pins)
     monkeypatch.setattr(builder, "PINNED_FILES", list(pins))
+    monkeypatch.setattr(
+        builder, "PINNED_SIZE", {rel: (src / rel).stat().st_size for rel in pins}
+    )
     monkeypatch.setattr(builder, "PARQUET_FILES", list(FILES.values()))
     rate = speaking_rate(normalize(CLIPS[0][2]), DURATION_S)
     low, high = (float(f) * rate for f in builder._CFG["rate_band_factors"])
@@ -174,3 +177,28 @@ def test_build_with_other_preprocessing_is_not_reused(tmp_path, corpus, monkeypa
     assert lusoga.is_built(**kwargs)
     monkeypatch.setattr(builder, "BUILD_VERSION", builder.BUILD_VERSION + 1)
     assert not lusoga.is_built(**kwargs)
+
+
+def test_source_check_is_cheap_and_hashes_are_checked_before_use(tmp_path, corpus):
+    lusoga = builder.WaxalLusogaBuilder()
+    kwargs = dict(
+        recipe_dir=tmp_path, source_dir=corpus, manifest_dir=tmp_path / "manifests"
+    )
+    split_map = corpus / builder.SPLIT_MAP
+    data = split_map.read_bytes()
+
+    # Wrong size: not prepared.
+    split_map.write_bytes(data + b"x")
+    assert not lusoga.is_source_prepared(**kwargs)
+
+    # Same size, other content: the cheap check passes, but prepare_source and
+    # build check the sha256, refuse the file and do not overwrite it.
+    changed = data[:-2] + (b"x" if data[-2:-1] != b"x" else b"y") + data[-1:]
+    split_map.write_bytes(changed)
+    assert lusoga.is_source_prepared(**kwargs)
+    with pytest.raises(RuntimeError, match="do not match the pin"):
+        lusoga.prepare_source(**kwargs)
+    with pytest.raises(FileNotFoundError, match="sha256"):
+        lusoga.build(num_workers=1, **kwargs)
+    assert split_map.read_bytes() == changed
+    assert not (tmp_path / "manifests").exists()

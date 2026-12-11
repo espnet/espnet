@@ -85,6 +85,8 @@ def test_eight_files_are_pinned_by_sha256_at_the_revision():
     assert builder.SPLIT_MAP in builder.PINNED_FILES
     assert len(builder.PARQUET_FILES) == 7
     assert all(len(h) == 64 for h in builder.PINNED_SHA256.values())
+    assert set(builder.PINNED_SIZE) == set(builder.PINNED_SHA256)
+    assert all(size > 0 for size in builder.PINNED_SIZE.values())
     urls = [builder.file_url(rel) for rel in builder.PINNED_FILES]
     assert all(f"/resolve/{builder.REVISION}/" in url for url in urls)
 

@@ -35,6 +35,18 @@ builder:
     data/ASR/sog/sog-validation-00000.parquet: 27a751593a2fba9705a682b719c3135fac7e8e047ecaaefae6bc7e53402caff6
     data/ASR/sog/sog-test-00000.parquet: 81ae0288bb1fa1ea71e77ca5ba09e50206717754ff47a8d986f75d59eb52d3ec
     data/ASR_v2/metadata/split_map/sog.csv: c08b4744dbdcfcf2460a25b36404cf06154202412970a590e5ba921454d71e58
+  # Size in bytes of each pinned file. is_source_prepared only checks that
+  # every file exists with this size (cheap); prepare_source and build check
+  # the sha256 above before any file is used.
+  pinned_size:
+    data/ASR/sog/sog-train-00000.parquet: 459777229
+    data/ASR/sog/sog-train-00001.parquet: 459933910
+    data/ASR/sog/sog-train-00002.parquet: 458904245
+    data/ASR/sog/sog-train-00003.parquet: 459765990
+    data/ASR/sog/sog-train-00004.parquet: 176527766
+    data/ASR/sog/sog-validation-00000.parquet: 269862060
+    data/ASR/sog/sog-test-00000.parquet: 264779202
+    data/ASR_v2/metadata/split_map/sog.csv: 211942
   split_map: data/ASR_v2/metadata/split_map/sog.csv
 
   # Optional download gate, for sites that run a data-provenance tool
