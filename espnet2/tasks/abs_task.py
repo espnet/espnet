@@ -4,6 +4,7 @@ import argparse
 import functools
 import itertools
 import logging
+import math
 import os
 import sys
 import tempfile
@@ -42,6 +43,7 @@ from espnet2.samplers.build_batch_sampler import (
     build_batch_sampler,
     build_category_batch_sampler,
 )
+from espnet2.samplers.category_power_chunk_sampler import CategoryPowerChunkSampler
 from espnet2.samplers.unsorted_batch_sampler import UnsortedBatchSampler
 from espnet2.schedulers.cosine_anneal_warmup_restart import (
     CosineAnnealingWarmupRestarts,
@@ -86,6 +88,7 @@ from espnet2.utils.build_dataclass import build_dataclass
 from espnet2.utils.get_default_kwargs import get_default_kwargs
 from espnet2.utils.nested_dict_action import NestedDictAction
 from espnet2.utils.types import (
+    float_or_none,
     humanfriendly_parse_size_or_none,
     int_or_none,
     str2bool,
@@ -93,6 +96,7 @@ from espnet2.utils.types import (
     str_or_int,
     str_or_none,
 )
+from espnet2.utils.untrusted_bundle import check_bundle_config, check_bundle_file
 from espnet2.utils.yaml_no_alias_safe_dump import yaml_no_alias_safe_dump
 
 try:
@@ -205,6 +209,24 @@ class IteratorOptions:
     num_batches: Optional[int]
     num_iters_per_epoch: Optional[int]
     train: bool
+
+
+def random_access_chunks(
+    uid: str, length: int, W: int, S: int, keep_short: bool
+) -> List[Tuple[str, int, int]]:
+    """The chunks (uid, start, end) of --chunk_random_access for one sequence.
+
+    [i*S, i*S + W) for i = 0 .. (length - W) // S, then [length - W, length)
+    when the grid does not end at the sequence's end, so that every sample is in
+    a chunk. A sequence shorter than W gives [0, length) with keep_short, and no
+    chunk without it; an empty sequence gives none.
+    """
+    if length < W:
+        return [(uid, 0, length)] if keep_short and length > 0 else []
+    chunks = [(uid, start, start + W) for start in range(0, length - W + 1, S)]
+    if chunks[-1][1] != length - W:
+        chunks.append((uid, length - W, length))
+    return chunks
 
 
 def _drop_init_this_version_removed(args: argparse.Namespace) -> None:
@@ -1093,17 +1115,44 @@ class AbsTask(ABC):
             "--chunk_random_access",
             type=str2bool,
             default=False,
-            help="With --iterator_type chunk: read each chunk on its own from the "
-            "data instead of splitting whole loaded sequences. A sequence of L "
-            "samples (first shape file) gives the chunks [i*S, i*S+W), W = "
-            "--chunk_length (a single length), S = int(W * --chunk_shift_ratio), "
-            "for i = 0 .. (L - W) // S. Loaders with read_span (Omni-IO, RTTM) "
-            "read only the chunk. The chunks, ordered by sequence id, form "
-            "mini-batches as --batch_type unsorted does, and the mini-batches are "
-            "shuffled each epoch as the sequence iterator shuffles them. "
-            "--chunk_left_context C: the chunks of --chunk_left_context_keys are "
-            "read as [i*S - C, i*S + W), zeros before the start of the sequence. "
-            "Chunks have one fixed length, so --chunk_default_fs is not supported.",
+            help="With --iterator_type chunk: read each chunk on its own from the data "
+            "instead of splitting whole loaded sequences. A sequence of L samples "
+            "(first shape file) gives the chunks [i*S, i*S+W), W = --chunk_length (a "
+            "single length), S = int(W * --chunk_shift_ratio), for i = 0 .. (L - W) //"
+            " S, and [L - W, L) when that grid does not end at L, so that the end of "
+            "every sequence is read. A sequence shorter than W gives the one chunk [0,"
+            " L), padded in its mini-batch and masked by its length, with "
+            "--chunk_discard_short_samples false; with true (the default) it gives "
+            "none. Loaders with read_span (Omni-IO, RTTM) read only the chunk. The "
+            "chunks, ordered by sequence id, form mini-batches as --batch_type "
+            "unsorted does, and the mini-batches are shuffled each epoch as the "
+            "sequence iterator shuffles them. --chunk_left_context C: the chunks of "
+            "--chunk_left_context_keys are read as [i*S - C, i*S + W), zeros before "
+            "the start of the sequence. Chunks have one fixed length, so "
+            "--chunk_default_fs is not supported.",
+        )
+        group.add_argument(
+            "--chunk_upsampling_factor",
+            type=float_or_none,
+            default=None,
+            help="With --chunk_random_access, training only: draw the chunks of "
+            "each epoch per category (utt2category next to the first data file, "
+            "one category per sequence). An epoch keeps the number of chunks N; "
+            "category c with n_c chunks gets about N * n_c^b / sum_c' n_c'^b of "
+            "them, b = this factor in [0, 1]: 1 keeps every chunk once, 0 gives "
+            "every category the same share. None: every chunk once.",
+        )
+        group.add_argument(
+            "--chunk_max_repeat",
+            type=float_or_none,
+            default=None,
+            help="With --chunk_upsampling_factor: each category draws at most "
+            "floor(this * its chunk count) chunks per pass of the sampler (>= 1; "
+            "with a fraction some chunks repeat once more); the quota above that "
+            "goes to the other categories by their shares. A pass is one epoch; "
+            "with --num_iters_per_epoch an epoch can be part of a pass or span "
+            "several passes, so a category can then be drawn more often in one "
+            "epoch. None: no cap.",
         )
         group.add_argument(
             "--chunk_discard_short_samples",
@@ -1354,7 +1403,7 @@ class AbsTask(ABC):
             p = Path(sys.argv[0]).name
             print(file=sys.stderr)
             print(
-                f"{p}: error: the following arguments are required: " f"{required}",
+                f"{p}: error: the following arguments are required: {required}",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -1457,7 +1506,6 @@ class AbsTask(ABC):
             processes = []
             mp = torch.multiprocessing.get_context("spawn")
             for i in range(args.ngpu):
-
                 # Each process is assigned a file to write tracebacks to.  We
                 # use the file being non-empty to indicate an exception
                 # occurred (vs an expected shutdown).  Note: this previously
@@ -1617,7 +1665,7 @@ class AbsTask(ABC):
             output_dir.mkdir(parents=True, exist_ok=True)
             with (output_dir / "config.yaml").open("w", encoding="utf-8") as f:
                 logging.info(
-                    f'Saving the configuration in {output_dir / "config.yaml"}'
+                    f"Saving the configuration in {output_dir / 'config.yaml'}"
                 )
                 yaml_no_alias_safe_dump(vars(args), f, indent=4, sort_keys=False)
 
@@ -1937,6 +1985,18 @@ class AbsTask(ABC):
         else:
             iterator_type = args.iterator_type
 
+        cls._check_chunk_max_repeat(args, iter_options)
+
+        if (
+            iter_options.train
+            and iterator_type != "chunk"
+            and getattr(args, "chunk_upsampling_factor", None) is not None
+        ):
+            raise ValueError(
+                "--chunk_upsampling_factor needs --iterator_type chunk and "
+                "--chunk_random_access true"
+            )
+
         if iterator_type == "sequence":
             return cls.build_sequence_iter_factory(
                 args=args,
@@ -2248,6 +2308,62 @@ class AbsTask(ABC):
                 pin_memory=args.ngpu > 0,
             )
 
+    @staticmethod
+    def _check_chunk_max_repeat(args, iter_options):
+        """Validate --chunk_max_repeat for a training iterator."""
+        max_repeat = getattr(args, "chunk_max_repeat", None)
+        if not iter_options.train or max_repeat is None:
+            return
+        if not (math.isfinite(max_repeat) and max_repeat >= 1):
+            raise ValueError(
+                f"--chunk_max_repeat must be a finite number >= 1: {max_repeat}"
+            )
+        if getattr(args, "chunk_upsampling_factor", None) is None:
+            raise ValueError("--chunk_max_repeat needs --chunk_upsampling_factor")
+
+    @staticmethod
+    def _category_power_chunk_sampler(
+        chunks,
+        upsampling_factor: float,
+        max_repeat: Optional[float],
+        seed: int,
+        iter_options,
+        mode: str,
+    ):
+        """CategoryPowerChunkSampler over the chunks (--chunk_upsampling_factor)."""
+        utt2category_file = (
+            Path(iter_options.data_path_and_name_and_type[0][0]).parent / "utt2category"
+        )
+        if not utt2category_file.exists():
+            raise RuntimeError(
+                f"--chunk_upsampling_factor needs {utt2category_file}: {mode}"
+            )
+        if iter_options.distributed:
+            rank = torch.distributed.get_rank()
+            world_size = torch.distributed.get_world_size()
+        else:
+            rank, world_size = 0, 1
+        sampler = CategoryPowerChunkSampler(
+            chunks=chunks,
+            utt2category=read_2columns_text(utt2category_file),
+            batch_size=iter_options.batch_size,
+            upsampling_factor=upsampling_factor,
+            num_batches=iter_options.num_batches,
+            seed=seed,
+            rank=rank,
+            world_size=world_size,
+            max_repeat=max_repeat,
+        )
+        for category, (n, m) in sampler.category_counts().items():
+            logging.info(f"[{mode}] category {category}: {n} chunks, {m} per epoch")
+        logging.info(
+            f"[{mode}] {len(chunks)} chunks drawn per epoch with upsampling factor "
+            f"{upsampling_factor}, "
+            f"max repeat {max_repeat}, "
+            f"{len(sampler)} mini-batches"
+        )
+        return sampler
+
     @classmethod
     @typechecked
     def build_random_access_chunk_iter_factory(
@@ -2286,34 +2402,43 @@ class AbsTask(ABC):
             k: int(v.split(",")[0])
             for k, v in read_2columns_text(iter_options.shape_files[0]).items()
         }
+        keep_short = not getattr(args, "chunk_discard_short_samples", True)
         chunks = [
-            (uid, start, start + W)
+            chunk
             for uid in sorted(lengths)
-            for start in range(0, lengths[uid] - W + 1, S)
+            for chunk in random_access_chunks(uid, lengths[uid], W, S, keep_short)
         ]
         if len(chunks) == 0:
             raise RuntimeError(f"no sequence is {W} samples or longer: {mode}")
-        # the split of UnsortedBatchSampler (drop_last=False)
-        N = max(len(chunks) // iter_options.batch_size, 1)
-        batches = [
-            chunks[i * len(chunks) // N : (i + 1) * len(chunks) // N] for i in range(N)
-        ]
-        if iter_options.num_batches is not None:
-            batches = batches[: iter_options.num_batches]
-        logging.info(
-            f"[{mode}] {len(chunks)} chunks of {W} samples (shift {S}) from "
-            f"{len(lengths)} sequences, {len(batches)} mini-batches"
-        )
-        if iter_options.distributed:
-            world_size = torch.distributed.get_world_size()
-            rank = torch.distributed.get_rank()
-            for batch in batches:
-                if len(batch) < world_size:
-                    raise RuntimeError(
-                        f"The batch-size must be equal or more than world_size: "
-                        f"{len(batch)} < {world_size}"
-                    )
-            batches = [batch[rank::world_size] for batch in batches]
+        beta = getattr(args, "chunk_upsampling_factor", None)
+        max_repeat = getattr(args, "chunk_max_repeat", None)
+        if beta is not None and iter_options.train:
+            batches = cls._category_power_chunk_sampler(
+                chunks, beta, max_repeat, args.seed, iter_options, mode
+            )
+        else:
+            # the split of UnsortedBatchSampler (drop_last=False)
+            N = max(len(chunks) // iter_options.batch_size, 1)
+            batches = [
+                chunks[i * len(chunks) // N : (i + 1) * len(chunks) // N]
+                for i in range(N)
+            ]
+            if iter_options.num_batches is not None:
+                batches = batches[: iter_options.num_batches]
+            if iter_options.distributed:
+                world_size = torch.distributed.get_world_size()
+                rank = torch.distributed.get_rank()
+                for batch in batches:
+                    if len(batch) < world_size:
+                        raise RuntimeError(
+                            f"The batch-size must be equal or more than world_size: "
+                            f"{len(batch)} < {world_size}"
+                        )
+                batches = [batch[rank::world_size] for batch in batches]
+            logging.info(
+                f"[{mode}] {len(chunks)} chunks of {W} samples (shift {S}) from "
+                f"{len(lengths)} sequences, {len(batches)} mini-batches"
+            )
 
         dataset = ESPnetDataset(
             iter_options.data_path_and_name_and_type,
@@ -2352,8 +2477,16 @@ class AbsTask(ABC):
         iter_options: IteratorOptions,
         mode: str,
     ) -> AbsIterFactory:
+        cls._check_chunk_max_repeat(args, iter_options)
         if getattr(args, "chunk_random_access", False):
             return cls.build_random_access_chunk_iter_factory(args, iter_options, mode)
+        if (
+            iter_options.train
+            and getattr(args, "chunk_upsampling_factor", None) is not None
+        ):
+            raise ValueError(
+                "--chunk_upsampling_factor needs --chunk_random_access true"
+            )
 
         dataset = ESPnetDataset(
             iter_options.data_path_and_name_and_type,
@@ -2730,8 +2863,14 @@ class AbsTask(ABC):
             config_file = Path(config_file)
 
         logging.info("config file: {}".format(config_file))
+        # Read the paths the untrusted-bundle check resolved, so the files
+        # checked are the files read.
+        config_file = check_bundle_file(config_file)
+        if model_file is not None:
+            model_file = check_bundle_file(model_file)
         with config_file.open("r", encoding="utf-8") as f:
             args = yaml.safe_load(f)
+        check_bundle_config(args, config_file)
         args = argparse.Namespace(**args)
         if model_file is not None:
             # only when a checkpoint is about to overwrite the parameters;

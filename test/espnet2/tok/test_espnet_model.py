@@ -1,10 +1,9 @@
-from test.espnet2.tok.test_hifigan_loss import make_loss
-
 import pytest
 import torch
 
 from espnet2.tok.espnet_model import ESPnetGANSpeechTokenizerModel
 from espnet2.tok.output import SpeechTokenizerOutput
+from test.espnet2.tok.test_hifigan_loss import make_loss
 
 
 class DummyTokenizer(torch.nn.Module):

@@ -19,13 +19,15 @@ recipe_dir: .
 # Face model tag, loaded through `espnet3.publication.InferenceModel`. The
 # packed inference config names only
 # `espnet3.systems.f5tts.src.inference.F5TTSInference` and declares its
-# contract
-# inline, so the bundle's own code is never imported and `trust_user_code`
-# stays false. The model takes no call-time arguments; sampling settings live
-# in the packed `conf/inference.yaml`.
+# contract inline, so no code shipped in the bundle is imported. The model
+# takes no call-time arguments; sampling settings live in the packed
+# `conf/inference.yaml`.
+# The demo loads this recipe's own bundle. Its backend is an ESPnet3 system
+# backend, which rebuilds the model from configs in the bundle, so it loads
+# only with `trust_user_code` (see espnet3.utils.untrusted_targets).
 model:
   dir_or_tag: exp/${exp_tag}/model_pack
-  trust_user_code: false
+  trust_user_code: true
 
 # The input and output widgets are built from the packed inference config's
 # `contract` (its fields, kinds and labels: the target text, the reference

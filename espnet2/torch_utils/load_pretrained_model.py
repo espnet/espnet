@@ -3,7 +3,6 @@ from typing import Any, Dict, Union
 
 import torch
 import torch.nn
-import torch.optim
 
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
 
@@ -74,6 +73,8 @@ def load_pretrained_model(
         src_key = None
     if dst_key == "":
         dst_key = None
+    if excludes == "":
+        excludes = None
 
     if dst_key is None:
         obj = model

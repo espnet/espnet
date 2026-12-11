@@ -10,10 +10,10 @@ import numpy as np
 import torch
 from typeguard import typechecked
 
-from espnet2.asr.encoder.contextual_block_conformer_encoder import (  # noqa: H301
+from espnet2.asr.encoder.contextual_block_conformer_encoder import (
     ContextualBlockConformerEncoder,
 )
-from espnet2.asr.encoder.contextual_block_transformer_encoder import (  # noqa: H301
+from espnet2.asr.encoder.contextual_block_transformer_encoder import (
     ContextualBlockTransformerEncoder,
 )
 from espnet2.fileio.datadir_writer import DatadirWriter

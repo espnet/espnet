@@ -73,7 +73,7 @@ def convert(jsonf, dic, refs, hyps, num_spkrs=1):
             # In the recognition hypothesis,
             # the <eos> symbol is usually attached in the last part of the sentence
             # and it is removed below.
-            hyp_file.write(" ".join(seq).replace("<eos>", "")),
+            hyp_file.write(" ".join(seq).replace("<eos>", ""))
             hyp_file.write(
                 " (" + j["utts"][x]["utt2spk"].replace("-", "_") + "-" + x + ")\n"
             )

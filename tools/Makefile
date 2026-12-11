@@ -326,11 +326,6 @@ k2.done: espnet.done
 	. ./activate_python.sh && ./installers/install_k2.sh
 	$(call end_timer_and_touch,k2.done)
 
-gtn.done: espnet.done
-	$(call start_timer,gtn.done)
-	. ./activate_python.sh && ./installers/install_gtn.sh
-	$(call end_timer_and_touch,gtn.done)
-
 transformers.done: espnet.done
 	$(call start_timer,transformers.done)
 	. ./activate_python.sh && ./installers/install_transformers.sh
