@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-# ASVSPOOF5: task-specific Track 1 TSV/FLAC parser, retained from our original recipe.
-# Not copied from MELD local/data_prep.py (which reads emotion CSV/video).
+# ASVSPOOF5: task-specific Track 1 TSV/FLAC parser.
 # Output contract follows official CLS: wav.scp, text, utt2spk and spk2utt.
 """Prepare ASVspoof 5 Track 1 data without copying audio."""
 
@@ -10,13 +9,12 @@ from pathlib import Path
 
 
 def main():
-    # INPUTS: roots, split names and optional per-class smoke limit.
+    # INPUTS: roots and split names.
     parser = argparse.ArgumentParser()
     parser.add_argument("--audio-root", type=Path, required=True)
     parser.add_argument("--protocol-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--splits", nargs="+", default=["train", "dev", "eval"])
-    parser.add_argument("--limit-per-class", type=int, default=0)
     args = parser.parse_args()
     # PROTOCOL MAPPING: ASVspoof5 train/dev/eval filenames and FLAC directories.
     all_ids = set()
@@ -40,9 +38,7 @@ def main():
             if label not in ("bonafide", "spoof") or uid in seen or uid in all_ids:
                 raise ValueError(f"Invalid label or duplicate ID: {uid}")
             seen.add(uid)
-            # OPTIONAL SUBSET AND AUDIO LOOKUP
-            if args.limit_per_class and counts[label] >= args.limit_per_class:
-                continue
+            # AUDIO LOOKUP
             audio = next(
                 (
                     p / f"{uid}.flac"

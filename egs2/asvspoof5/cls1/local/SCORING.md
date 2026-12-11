@@ -28,8 +28,7 @@ python /path/to/evaluation.py --m t1 --cm scores.tsv --cm_keys keys.tsv
 ~~~
 
 The official entry point writes track1_result.txt and prints minDCF, EER,
-CLLR and actDCF. We do not calculate metrics, set metric costs, or generate
-a custom metrics.json. EER/minDCF use the same official defaults as previously.
+CLLR and actDCF. Metric calculations and costs use the official defaults.
 CLLR/actDCF also depend on calibration; the converted scores are uncalibrated.
 
 Results: <expdir>/cls_<cls_tag>/cls_<split>/scoring_asvspoof5/track1_result.txt
