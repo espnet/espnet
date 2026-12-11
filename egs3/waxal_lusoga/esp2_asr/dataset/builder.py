@@ -131,7 +131,7 @@ def file_url(rel_path: str) -> str:
     return f"{prefix}/{_CFG['repo']}/resolve/{REVISION}/{rel_path}"
 
 
-def sha256_file(path: Path) -> str:
+def _sha256_file(path: Path) -> str:
     """Return the sha256 hex digest of a file, read in 4 MiB chunks."""
     digest = hashlib.sha256()
     with path.open("rb") as fh:
@@ -148,7 +148,7 @@ def file_problem(root: Path, rel_path: str) -> str | None:
     path = root / rel_path
     if not path.is_file():
         return "missing"
-    got, want = sha256_file(path), PINNED_SHA256[rel_path]
+    got, want = _sha256_file(path), PINNED_SHA256[rel_path]
     if got != want:
         return f"sha256 {got} != pinned {want}"
     return None
@@ -239,7 +239,7 @@ def download_pinned(root: Path, rel_paths: list[str]) -> None:
         except (OSError, ValueError) as e:
             partial.unlink(missing_ok=True)
             raise RuntimeError(f"Failed to download {url}: {e}") from e
-        got, want = sha256_file(partial), PINNED_SHA256[rel]
+        got, want = _sha256_file(partial), PINNED_SHA256[rel]
         if got != want:
             raise RuntimeError(
                 f"Downloaded {rel} but its sha256 {got} does not match the pin "
@@ -335,7 +335,7 @@ def read_clips(root: Path, num_workers: int) -> dict[str, dict[str, Any]]:
 # ---------------------------------------------------------------- filtering
 
 
-def apply_filters(rows: dict[str, dict[str, Any]], split_map: Path) -> dict[str, Any]:
+def _apply_filters(rows: dict[str, dict[str, Any]], split_map: Path) -> dict[str, Any]:
     """Apply filter steps 1-4 and build the four output splits.
 
     Args:
@@ -444,7 +444,7 @@ def apply_filters(rows: dict[str, dict[str, Any]], split_map: Path) -> dict[str,
     )
 
 
-def run_checks(result: dict[str, Any]) -> list[dict[str, Any]]:
+def _run_checks(result: dict[str, Any]) -> list[dict[str, Any]]:
     """Re-run the contamination and consistency checks on the clean splits.
 
     Checks, for every pair of clean splits: no shared speaker, no shared
@@ -594,7 +594,7 @@ def write_manifest(path: Path, records: list[dict[str, Any]]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_removed(path: Path, result: dict[str, Any]) -> None:
+def _write_removed(path: Path, result: dict[str, Any]) -> None:
     """Write every removed clip with its v2 split, failed steps and reasons."""
     lines = ["id\tsplit\tstep\treason"]
     for clip_id in sorted(result["removed"], key=id_number):
@@ -804,8 +804,8 @@ class WaxalLusogaBuilder(DatasetBuilder):
 
         logger.info("Reading and decoding %s with %d workers", root, workers)
         rows = read_clips(root, workers)
-        result = apply_filters(rows, root / SPLIT_MAP)
-        checks = run_checks(result)
+        result = _apply_filters(rows, root / SPLIT_MAP)
+        checks = _run_checks(result)
         summary = _summary(result, checks)
         for c in checks:
             logger.info("check %-60s found %d", c["check"], c["found"])
@@ -818,7 +818,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
         staging.mkdir(parents=True)
         for name, records in result["splits"].items():
             write_manifest(staging / f"{name}.tsv", records)
-        write_removed(staging / "removed.tsv", result)
+        _write_removed(staging / "removed.tsv", result)
         (staging / "summary.json").write_text(
             json.dumps(summary, indent=2) + "\n", encoding="utf-8"
         )
@@ -827,8 +827,8 @@ class WaxalLusogaBuilder(DatasetBuilder):
             # The verified inputs, not their location: no local path is kept.
             pinned_sha256=PINNED_SHA256,
             built_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            builder_sha256=sha256_file(Path(__file__)),
-            filters_sha256=sha256_file(Path(__file__).with_name("filters.py")),
+            builder_sha256=_sha256_file(Path(__file__)),
+            filters_sha256=_sha256_file(Path(__file__).with_name("filters.py")),
             python=platform.python_version(),
             soundfile=sf.__version__,
             libsndfile=sf.__libsndfile_version__,
