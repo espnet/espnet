@@ -163,3 +163,89 @@ def test_extract_targz_refuses_traversal(tmp_path: Path):
         download_utils.extract_targz(archive, dst, logger=None)
     assert not (tmp_path / "escaped.txt").exists()
     assert not (tmp_path / "deep" / "escaped.txt").exists()
+
+
+class _FakeServer:
+    """Serve ``body`` to urlopen, honouring Range only when ``ranges`` is set."""
+
+    def __init__(self, body: bytes, ranges: bool = True, short_by: int = 0):
+        self.body = body
+        self.ranges = ranges
+        self.short_by = short_by
+        self.requests = []
+
+    def urlopen(self, request, timeout=None):
+        self.requests.append(request)
+        server = self
+
+        class Response:
+            status = 200
+            headers = {"Content-Length": str(len(server.body))}
+
+            def __init__(self):
+                payload = server.body
+                start = request.get_header("Range")
+                if request.get_method() == "HEAD":
+                    payload = b""
+                elif start and server.ranges:
+                    payload = payload[int(start[len("bytes=") : -1]) :]
+                    self.status = 206
+                self._payload = payload[: len(payload) - server.short_by]
+
+            def read(self, size=-1):
+                block, self._payload = self._payload[:size], self._payload[size:]
+                return block
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        return Response()
+
+
+def test_download_url_resume_continues_a_partial_file(monkeypatch, tmp_path: Path):
+    server = _FakeServer(b"0123456789")
+    monkeypatch.setattr(download_utils.urllib.request, "urlopen", server.urlopen)
+    target = tmp_path / "file"
+    target.write_bytes(b"0123")
+
+    download_utils.download_url("http://example.com/file", target, resume=True)
+
+    assert target.read_bytes() == b"0123456789"
+    assert server.requests[-1].get_header("Range") == "bytes=4-"
+
+
+def test_download_url_resume_keeps_a_complete_file(monkeypatch, tmp_path: Path):
+    server = _FakeServer(b"0123456789")
+    monkeypatch.setattr(download_utils.urllib.request, "urlopen", server.urlopen)
+    target = tmp_path / "file"
+    target.write_bytes(b"0123456789")
+
+    download_utils.download_url("http://example.com/file", target, resume=True)
+
+    assert [request.get_method() for request in server.requests] == ["HEAD"]
+
+
+def test_download_url_resume_restarts_when_range_is_ignored(
+    monkeypatch, tmp_path: Path
+):
+    server = _FakeServer(b"0123456789", ranges=False)
+    monkeypatch.setattr(download_utils.urllib.request, "urlopen", server.urlopen)
+    target = tmp_path / "file"
+    target.write_bytes(b"0123")
+
+    download_utils.download_url("http://example.com/file", target, resume=True)
+
+    assert target.read_bytes() == b"0123456789"
+
+
+def test_download_url_resume_rejects_a_short_download(monkeypatch, tmp_path: Path):
+    server = _FakeServer(b"0123456789", short_by=3)
+    monkeypatch.setattr(download_utils.urllib.request, "urlopen", server.urlopen)
+
+    with pytest.raises(OSError, match="expected 10"):
+        download_utils.download_url(
+            "http://example.com/file", tmp_path / "file", resume=True
+        )
