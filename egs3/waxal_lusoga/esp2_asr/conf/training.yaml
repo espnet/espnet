@@ -6,8 +6,13 @@
 # (conf/tuning/training_e_branchformer.yaml, 100 h of English); the changes
 # for the smaller, agglutinative corpus are commented where they are made.
 #
-#   python run.py --stages create_dataset train_tokenizer collect_stats train \
+#   python run.py --stages create_dataset train_tokenizer collect_stats \
 #     --training_config conf/training.yaml
+#   python run.py --stages train --training_config conf/training.yaml
+#
+# Run train in its own invocation: collect_stats removes model.normalize from
+# the loaded config, so a train stage in the same invocation would use
+# utterance_mvn instead of global_mvn.
 #
 # Everything not set here is inherited from
 # egs3/TEMPLATE/esp2_asr/conf/training.yaml.
@@ -191,15 +196,17 @@ dataloader:
         batch_size: 16
         batch_bins: 4500000
 
-# 100 epochs (about 24.8k updates) instead of LibriSpeech's 200: the corpus
+# 66 epochs (about 16.4k updates) instead of LibriSpeech's 200: the corpus
 # is smaller and the 10-best average on valid_clean guards against
-# over-fitting.
+# over-fitting. The reported run was planned for 100 epochs and stopped after
+# epoch 66 because validation had plateaued since about epoch 35; WarmupLR
+# does not depend on max_epochs, so 66 reproduces the reported run.
 trainer:
   accumulate_grad_batches: 1
   check_val_every_n_epoch: 1
   gradient_clip_val: 5.0
   log_every_n_steps: 20
-  max_epochs: 100
+  max_epochs: 66
   precision: bf16-mixed
   logger:
     - _target_: lightning.pytorch.loggers.TensorBoardLogger

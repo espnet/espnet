@@ -89,9 +89,13 @@ Run from this directory after `. ./path.sh`.
 
 ```bash
 # 1) Manifests (see Data Preparation), BPE tokenizer (500 units, train_clean
-#    text only), feature statistics, training
-python run.py --stages create_dataset train_tokenizer collect_stats train \
+#    text only), feature statistics; then training in its own invocation:
+#    collect_stats removes the normalize layer from the loaded config, so a
+#    train stage in the same invocation would use utterance_mvn instead of
+#    the configured global_mvn
+python run.py --stages create_dataset train_tokenizer collect_stats \
     --training_config conf/training.yaml
+python run.py --stages train --training_config conf/training.yaml
 
 # 2) Decoding grid on validation: beam {10, 20} x CTC weight {0.2, 0.3, 0.5}
 for c in conf/tuning/inference_valid_beam{10,20}_ctc{02,03,05}.yaml; do
@@ -124,11 +128,11 @@ only with the credit the licence requires.
 - Metrics config: `conf/metrics.yaml`
 
 Checkpoints are ranked by validation accuracy (`valid/acc` on valid_clean)
-and the 10 best are averaged into `valid.acc.ave_10best.pth`. Training was
-stopped at epoch 66 of 100 because validation had plateaued since about
-epoch 35 (decided on validation only); the 10 best checkpoints are from
-epochs 33 to 46. Decoding: joint CTC/attention, no
-language model, batch 4.
+and the 10 best are averaged into `valid.acc.ave_10best.pth`. Training ran
+66 epochs (`trainer.max_epochs: 66`): the run was planned for 100 and stopped
+after epoch 66 because validation had plateaued since about epoch 35
+(decided on validation only); the 10 best checkpoints are from epochs 33 to
+46. Decoding: joint CTC/attention, no language model, batch 4.
 
 Decoding grid on valid_clean; the setting with the lowest CER is used for
 test:
