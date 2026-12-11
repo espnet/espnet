@@ -31,7 +31,11 @@ python run.py --stages create_dataset --training_config conf/training.yaml
 `create_dataset` downloads missing files from Hugging Face at the pinned
 commit, verifies them, decodes every clip once (about 2 minutes with 8 CPU
 workers) and writes one manifest per split to `data/manifests/`; no audio is
-copied. Sites that run the data-provenance tool
+copied. A finished build is reused only if it was made from the same pinned
+files and the same preprocessing (the filter settings in
+`dataset/config.yaml` and the code of `dataset/builder.py` and
+`dataset/filters.py`, fingerprinted in `build_info.json`); otherwise the
+stage stops and asks you to remove `data/manifests/` and rebuild. Sites that run the data-provenance tool
 (github.com/wavlab-speech/data-provenance-check) can make every download
 depend on it: set `PROVENANCE_CHECK` to its `provenance_check.py` and
 `PROVENANCE_DIR` to the directory of the site's provenance sheets.

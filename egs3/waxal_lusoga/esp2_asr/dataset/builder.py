@@ -103,6 +103,16 @@ MANIFEST_COLUMNS = (
     "norm_text",
 )
 BUILD_INFO = "build_info.json"
+#: ``config.yaml`` settings that change which clips are kept or how they are
+#: read; with the code of this module and ``filters.py`` they make up the
+#: preprocessing fingerprint of a build.
+PREPROCESSING_SETTINGS = (
+    "split_map",
+    "rate_band_factors",
+    "expected_rate_band",
+    "sample_rate",
+    "channels",
+)
 
 
 # ---------------------------------------------------------------- source files
@@ -137,6 +147,22 @@ def _sha256_file(path: Path) -> str:
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 22), b""):
             digest.update(chunk)
+    return digest.hexdigest()
+
+
+def preprocessing_fingerprint() -> str:
+    """Return the sha256 of everything besides the data that shapes a build.
+
+    It covers the ``PREPROCESSING_SETTINGS`` of ``config.yaml`` (read at call
+    time) and the code of ``builder.py`` and ``filters.py``. A build made with
+    a different fingerprint is not reused.
+    """
+    settings = {key: _CFG[key] for key in PREPROCESSING_SETTINGS}
+    digest = hashlib.sha256(
+        json.dumps(settings, sort_keys=True, default=list).encode("utf-8")
+    )
+    for code in (Path(__file__), Path(__file__).with_name("filters.py")):
+        digest.update(code.read_bytes())
     return digest.hexdigest()
 
 
@@ -752,7 +778,8 @@ class WaxalLusogaBuilder(DatasetBuilder):
         """Return whether every manifest exists and was built from the pinned files.
 
         A build counts only if its ``build_info.json`` names the pinned
-        revision and the same sha256 for every pinned file.
+        revision, the same sha256 for every pinned file and the current
+        :func:`preprocessing_fingerprint` (filter settings and code).
         """
         out = self._manifest_dir(recipe_dir, manifest_dir)
         info_path = out / BUILD_INFO
@@ -762,6 +789,8 @@ class WaxalLusogaBuilder(DatasetBuilder):
         if info.get("revision") != REVISION:
             return False
         if info.get("pinned_sha256") != PINNED_SHA256:
+            return False
+        if info.get("preprocessing_sha256") != preprocessing_fingerprint():
             return False
         return (
             all((out / f"{s}.tsv").is_file() for s in OUTPUT_SPLITS)
@@ -784,8 +813,9 @@ class WaxalLusogaBuilder(DatasetBuilder):
 
         Raises:
             FileNotFoundError: If the source is not prepared.
-            FileExistsError: If an incomplete ``manifest_dir`` exists (built
-                data is never edited in place; remove it to rebuild).
+            FileExistsError: If ``manifest_dir`` exists but is incomplete or
+                was built from other pins or preprocessing (built data is
+                never edited in place; remove it to rebuild).
             RuntimeError: If a check fails or the rate band differs.
         """
         recipe_root = Path(recipe_dir).resolve()
@@ -798,7 +828,9 @@ class WaxalLusogaBuilder(DatasetBuilder):
         out = self._manifest_dir(recipe_root, manifest_dir)
         if out.exists():
             raise FileExistsError(
-                f"{out} exists but is not a complete build; remove it to rebuild."
+                f"{out} exists but is not a complete build from the pinned files "
+                "with the current preprocessing (dataset/config.yaml, builder.py, "
+                "filters.py); remove it to rebuild."
             )
         workers = int(_CFG["num_workers"] if num_workers is None else num_workers)
 
@@ -829,6 +861,7 @@ class WaxalLusogaBuilder(DatasetBuilder):
             built_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             builder_sha256=_sha256_file(Path(__file__)),
             filters_sha256=_sha256_file(Path(__file__).with_name("filters.py")),
+            preprocessing_sha256=preprocessing_fingerprint(),
             python=platform.python_version(),
             soundfile=sf.__version__,
             libsndfile=sf.__libsndfile_version__,
