@@ -1,0 +1,54 @@
+# inference.yaml with the test set read from the omniio dump.
+#
+#   python run.py --stages infer \
+#       --training_config conf/training_omniio.yaml \
+#       --inference_config conf/inference_omniio.yaml
+recipe_dir: .
+exp_tag: null
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir: ${exp_dir}/${self_name:}
+
+# The omniio dump: $OMNIIO_DUMP_ROOT, else ${recipe_dir}/dump/omniio.
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  recipe_dir: ${recipe_dir}
+  test:
+    - name: test
+      data_src: egs3.esc50.esp2_cls.dataset.omniio
+      data_src_args:
+        split: test
+        dump_root: ${omniio_dump_root}
+  preprocessor: null
+
+parallel:
+  env: local
+  n_workers: 1
+
+model:
+  _target_: espnet2.bin.cls_inference.Classification
+  classification_train_config: ${exp_dir}/config.yaml
+  classification_model_file: ${exp_dir}/valid.acc.ave_1best.pth
+
+input_key: speech
+
+contract:
+  inputs:
+    speech:
+      kind: audio
+      sample_rate: 16000
+      channels: 1
+      normalize:
+        - mean_channels
+  outputs:
+    hyp:
+      kind: text
+    score:
+      kind: text
+
+provider:
+  _target_: espnet3.systems.base.inference_provider.InferenceProvider
+runner:
+  _target_: espnet3.systems.esp2_cls.src.inference_runner.ESP2CLSInferenceRunner
