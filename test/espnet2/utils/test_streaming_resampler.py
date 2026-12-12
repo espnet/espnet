@@ -52,3 +52,26 @@ def test_downsampling_preserves_speech_band_and_rejects_alias():
     spectrum = 2 * np.abs(np.fft.rfft(result[4000:12000])) / 8000
     assert spectrum[500] == pytest.approx(1.0, abs=0.002)
     assert spectrum[3200] < 0.001
+
+
+@pytest.mark.parametrize("rate,target", [(6001, 2000), (1999, 4000)])
+def test_coprime_rates_keep_only_filter_history(rate, target):
+    from espnet2.utils.streaming_resampler import StreamingResampler
+
+    rng = np.random.default_rng(7071)
+    audio = rng.uniform(-1, 1, rate + 13).astype(np.float32)
+    resampler = StreamingResampler(rate, target)
+    parts = []
+    sent = 0
+    while sent < len(audio):
+        chunk = audio[sent : sent + rng.integers(1, 200)]
+        parts.append(resampler.resample_chunk(chunk))
+        sent += len(chunk)
+        # The centred filter spans twice the look-ahead, independent of the GCD.
+        assert len(resampler.buffer) <= 2 * np.ceil(resampler.delay_s * rate) + 1
+    parts.append(resampler.resample_chunk(audio[:0], last=True))
+    result = np.concatenate(parts)
+    one_chunk = StreamingResampler(rate, target).resample_chunk(audio, last=True)
+    np.testing.assert_array_equal(result, one_chunk)
+    expected = resample_whole(audio, target, rate)
+    np.testing.assert_allclose(result, expected, rtol=0, atol=2e-5)
