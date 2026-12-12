@@ -26,6 +26,10 @@ class _FakeXcodec(torch.nn.Module):
         target_bandwidths=[0.8, 1.6],
     )
 
+    def __init__(self):
+        super().__init__()
+        self.semantic_model = torch.nn.Dropout(0.1)
+
     @classmethod
     def from_pretrained(cls, tag):
         assert tag == "test/xcodec"
@@ -126,6 +130,25 @@ def test_stream_weights_rejects_invalid(monkeypatch, bad_weights):
     """Reject NaN, Inf, zero, negative, or mismatched stream weights."""
     with pytest.raises(ValueError):
         _make_xcodec_io(monkeypatch, stream_weights=bad_weights)
+
+
+def test_discrete_audio_io_stays_in_eval_mode(monkeypatch):
+    """DiscreteAudioIO and its codec submodules stay in eval mode under train()."""
+    io = _make_xcodec_io(monkeypatch)
+    assert not io.training
+    assert not io.codec_model.training
+    assert not io.codec_model.semantic_model.training
+
+    parent = torch.nn.Module()
+    parent.io = io
+    parent.train(True)
+
+    assert not io.training
+    assert not io.codec_model.training
+    assert not io.codec_model.semantic_model.training
+
+    with pytest.raises(ValueError, match="boolean"):
+        io.train("yes")
 
 
 # --- ContinuousAudioIO ---
