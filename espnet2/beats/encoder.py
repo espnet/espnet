@@ -19,7 +19,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torchaudio.compliance.kaldi as ta_kaldi
 from packaging.version import parse as V
 from torch.amp import autocast
 from torch.nn import LayerNorm, Parameter
@@ -41,6 +40,7 @@ from espnet2.asr.specaug.specaug import SpecAug
 from espnet2.beats.utils import (
     DEFAULT_FBANK_MEAN,
     DEFAULT_FBANK_STD,
+    compute_kaldi_fbank,
     forward_padding_mask_conv,
     freeze_conv_module,
     make_pad_mask,
@@ -372,18 +372,7 @@ class BeatsEncoder(AbsEncoder):
         source: torch.Tensor,
     ) -> torch.Tensor:
         """Preprocess raw audio."""
-        fbanks = []
-        for waveform in source:
-            waveform = waveform.unsqueeze(0) * 2**15  # float32 to int16
-            fbank = ta_kaldi.fbank(
-                waveform,
-                num_mel_bins=128,
-                sample_frequency=16000,
-                frame_length=25,
-                frame_shift=10,
-            )
-            fbanks.append(fbank)
-        fbank = torch.stack(fbanks, dim=0)
+        fbank = compute_kaldi_fbank(source * 2**15)  # float32 to int16 range
         fbank = (fbank - self.fbank_mean) / (2 * self.fbank_std)
         return fbank
 
