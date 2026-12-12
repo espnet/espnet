@@ -2,6 +2,7 @@
 
 import argparse
 import itertools
+import logging
 
 import numpy as np
 import pytest
@@ -370,11 +371,16 @@ def test_chunks_at_any_rate_and_length(
     assert starts == grid + ([L - W] if grid[-1] != L - W else [])
 
 
-def _with_categories(d, beta, train=True, batch_size=2, max_repeat=None):
+def _with_categories(
+    d, beta, train=True, batch_size=2, max_repeat=None, dataset_beta=None
+):
     (d / "utt2category").write_text("recA big\nrecB small\nrecC small\n")
     extra = []
     if max_repeat is not None:
         extra += ["--chunk_max_repeat", str(max_repeat)]
+    if dataset_beta is not None:
+        (d / "utt2dataset").write_text("recA d1\nrecB d1\nrecC d2\n")
+        extra += ["--chunk_dataset_upsampling_factor", str(dataset_beta)]
     args = DiarizationTask.get_parser().parse_args(
         [
             "--iterator_type",
@@ -387,6 +393,8 @@ def _with_categories(d, beta, train=True, batch_size=2, max_repeat=None):
             "1.0",
             "--num_spk",
             "2",
+            "--num_workers",
+            "0",
             "--chunk_upsampling_factor",
             str(beta),
         ]
@@ -444,12 +452,25 @@ def test_upsampling_max_repeat_caps_small_category(data):
     assert len(small) == 6 and set(small) == set(ALL_SMALL)
 
 
-def test_upsampling_factor_one_and_validation_keep_every_chunk(data):
+def test_two_level_upsampling_cli_builds_sampler(data, caplog):
     d, _ = data
+    caplog.set_level(logging.INFO)
+    factory = _with_categories(d, 0.0, dataset_beta=0.0)
+    ids = [i for batch_ids, _ in factory.build_iter(1) for i in batch_ids]
+    assert len(ids) == 17
+    assert sum(uid.startswith(("recA-", "recB-")) for uid in ids) == 9
+    assert sum(uid.startswith("recC-") for uid in ids) == 8
+    assert "dataset upsampling factor 0.0" in caplog.text
+
+
+def test_upsampling_factor_one_and_validation_keep_every_chunk(data, caplog):
+    d, _ = data
+    caplog.set_level(logging.INFO)
     want = sorted(ALL_BIG + ALL_SMALL)
     for factory in (_with_categories(d, 1.0), _with_categories(d, 0.0, train=False)):
         ids = [i for ids, _ in factory.build_iter(1) for i in ids]
         assert sorted(ids) == want
+    assert "dataset upsampling factor" not in caplog.text
 
 
 def test_upsampling_needs_utt2category(data):
@@ -689,4 +710,95 @@ def test_chunk_max_repeat_rejected_below_one(data):
     with pytest.raises(
         ValueError, match=r"--chunk_max_repeat must be a finite number >= 1: 0\.5"
     ):
+        DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")
+
+
+def test_chunk_dataset_factor_rejected_without_upsampling_factor(data):
+    from espnet2.train.distributed_utils import DistributedOption
+
+    d, _ = data
+    args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "chunk",
+            "--chunk_random_access",
+            "true",
+            "--chunk_length",
+            "1000",
+            "--num_spk",
+            "2",
+            "--chunk_dataset_upsampling_factor",
+            "0.5",
+        ]
+    )
+    with pytest.raises(ValueError, match="needs --chunk_upsampling_factor"):
+        DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")
+
+    seq_args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "sequence",
+            "--num_spk",
+            "2",
+            "--chunk_dataset_upsampling_factor",
+            "0.5",
+            "--train_data_path_and_name_and_type",
+            f"{d / 'wav.scp'},speech,omniio",
+            "--train_data_path_and_name_and_type",
+            f"{d / 'espnet_rttm'},spk_labels,rttm",
+            "--train_shape_file",
+            str(d / "speech_shape"),
+            "--batch_type",
+            "unsorted",
+            "--batch_size",
+            "2",
+        ]
+    )
+    with pytest.raises(ValueError, match="needs --chunk_upsampling_factor"):
+        DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "train")
+
+
+@pytest.mark.parametrize("beta", ["-0.1", "1.1", "nan"])
+def test_chunk_dataset_factor_rejected_outside_unit_interval(data, beta):
+    d, _ = data
+    args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "chunk",
+            "--chunk_random_access",
+            "true",
+            "--chunk_length",
+            "1000",
+            "--num_spk",
+            "2",
+            "--chunk_upsampling_factor",
+            "0.5",
+            "--chunk_dataset_upsampling_factor",
+            beta,
+        ]
+    )
+    with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
+        DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")
+
+
+def test_chunk_dataset_factor_needs_utt2dataset(data):
+    d, _ = data
+    (d / "utt2category").write_text("recA a\nrecB b\nrecC c\n")
+    args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "chunk",
+            "--chunk_random_access",
+            "true",
+            "--chunk_length",
+            "1000",
+            "--num_spk",
+            "2",
+            "--chunk_upsampling_factor",
+            "0.5",
+            "--chunk_dataset_upsampling_factor",
+            "0.5",
+        ]
+    )
+    with pytest.raises(RuntimeError, match="needs .*utt2dataset"):
         DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")
