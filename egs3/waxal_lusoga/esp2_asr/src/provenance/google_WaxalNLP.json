@@ -1,0 +1,290 @@
+{
+ "checked": "2026-12-08",
+ "input": "https://huggingface.co/datasets/google/WaxalNLP",
+ "host": "huggingface",
+ "record": "https://huggingface.co/datasets/google/WaxalNLP",
+ "doi": "",
+ "title": "google/WaxalNLP",
+ "creators": [
+  "google"
+ ],
+ "date": "2026-09-01T16:15:42.000Z",
+ "access": "open",
+ "licence_statements": [
+  {
+   "where": "dataset card metadata",
+   "text": "['cc-by-sa-4.0', 'cc-by-4.0']",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "license:",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "cc-by-sa-4.0",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "cc-by-4.0",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "Provider            | Languages                                | License",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "Makerere University | Acholi, Luganda, Masaaba, Nyankole, Soga                                  | `CC-BY-SA-4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "University of Ghana | Akan, Ewe, Dagbani, Dagaare, Ikposo                                       | `CC-BY-4.0`",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "Digital Umuganda    | Fula, Lingala, Shona, Malagasy, Amharic, Oromo, Sidama, Tigrinya, Wolaytta | `CC-BY-SA-4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Provider            | Languages                            | License",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "Makerere University | Acholi, Luganda, Kiswahili, Nyankole                            | `CC-BY-SA-4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "University of Ghana | Akan (Fante, Twi), Baoule, Ewe                                  | `CC-BY-4.0`",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "Media Trust         | Fula, Igbo, Hausa, Yoruba, Nigerian Pidgin                      | `CC-BY-SA-4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Loud and Clear      | Kikuyu, Luganda, Luo, Swahili                                   | `CC-BY-SA-4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "AIMS Senegal        | Bambara, Pular, Wolof                                           | `CC-BY-SA-4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Provider            | Dataset                                                  | License",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "University of Ghana | [UGSpeechData](https://doi.org/10.57760/sciencedb.22298) | `CC BY 4.0`",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "Digital Umuganda    | [AfriVoice](DigitalUmuganda/AfriVoice)                   | `CC-BY-SA 4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Makerere University | [Yogera Dataset](https://doi.org/10.7910/DVN/BEROE0)     | `CC-BY-SA 4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Media Trust         |                                                          | `CC-BY-SA 4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Loud and Clear      |                                                          | `CC-BY-SA 4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "AIMS Senegal        |                                                          | `CC-BY-SA 4.0`",
+   "cls": "SA"
+  },
+  {
+   "where": "file README.md",
+   "text": "Please check the license for the specific languages you are using, as they may",
+   "cls": "unknown"
+  }
+ ],
+ "licence_classes": [
+  "SA",
+  "permissive"
+ ],
+ "conflict": true,
+ "no_licence": false,
+ "upstream_mentions": [
+  "path: data/TTS/ach/ach-train",
+  "path: data/TTS/ach/ach-validation",
+  "path: data/TTS/ach/ach-test",
+  "path: data/TTS/bam/bam-train",
+  "path: data/TTS/bam/bam-validation",
+  "path: data/TTS/bam/bam-test",
+  "path: data/TTS/bau/bau-train",
+  "path: data/TTS/bau/bau-validation",
+  "path: data/TTS/bau/bau-test",
+  "path: data/TTS/ewe/ewe-train",
+  "path: data/TTS/ewe/ewe-validation",
+  "path: data/TTS/ewe/ewe-test",
+  "path: data/TTS/fat/fat-train",
+  "path: data/TTS/fat/fat-validation",
+  "path: data/TTS/fat/fat-test",
+  "path: data/TTS/fuf/fuf-train",
+  "path: data/TTS/fuf/fuf-validation",
+  "path: data/TTS/fuf/fuf-test",
+  "path: data/TTS/ful/ful-train",
+  "path: data/TTS/ful/ful-validation",
+  "path: data/TTS/ful/ful-test",
+  "path: data/TTS/hau/hau-train",
+  "path: data/TTS/hau/hau-validation",
+  "path: data/TTS/hau/hau-test",
+  "path: data/TTS/ibo/ibo-train",
+  "path: data/TTS/ibo/ibo-validation",
+  "path: data/TTS/ibo/ibo-test",
+  "path: data/TTS/kik/kik-train",
+  "path: data/TTS/kik/kik-validation",
+  "path: data/TTS/kik/kik-test",
+  "path: data/TTS/lug/lug-train",
+  "path: data/TTS/lug/lug-validation",
+  "path: data/TTS/lug/lug-test",
+  "path: data/TTS/luo/luo-train",
+  "path: data/TTS/luo/luo-validation",
+  "path: data/TTS/luo/luo-test",
+  "path: data/TTS/nyn/nyn-train",
+  "path: data/TTS/nyn/nyn-validation",
+  "path: data/TTS/nyn/nyn-test",
+  "path: data/TTS/pcm/train",
+  "path: data/TTS/pcm/validation",
+  "path: data/TTS/pcm/test",
+  "path: data/TTS/swa/swa-train",
+  "path: data/TTS/swa/swa-validation",
+  "path: data/TTS/swa/swa-test",
+  "path: data/TTS/twi/twi-train",
+  "path: data/TTS/twi/twi-validation",
+  "path: data/TTS/twi/twi-test",
+  "path: data/TTS/yor/yor-train",
+  "path: data/TTS/yor/yor-validation",
+  "path: data/TTS/yor/yor-test",
+  "path: data/TTS/wol/wol-train",
+  "path: data/TTS/wol/wol-validation",
+  "path: data/TTS/wol/wol-test",
+  "[TTS Dataset](#tts-dataset)",
+  "[TTS Data Fields](#tts-data-fields)",
+  "and Text-to-Speech (TTS) for African languages.",
+  "TTS Dataset",
+  "The Waxal TTS dataset is a collection of text-to-speech data in 17 African",
+  "Loading TTS Data",
+  "To load TTS data for a specific language, specify the configuration name, e.g.",
+  "`swa_tts` for Swahili TTS data.",
+  "Load Swahili (swa) TTS dataset",
+  "TTS Data Fields",
+  "The **TTS Dataset** follows a similar structure, with data split into `train`,"
+ ],
+ "content_mentions": [
+  "UGSpeechData",
+  "DigitalUmuganda/AfriVoice",
+  "automatic-speech-recognition",
+  "text-to-speech",
+  "crowdsourced",
+  "name: speaker_id",
+  "The WAXAL dataset is a large-scale multilingual speech corpus for African languages, introduced in the paper [WAXAL: A Large-Scale Multilingual African Language Speech Corpus](https://huggingface.co/papers/2602.02734).",
+  "[ASR v2 splits](#asr-v2-splits-speaker-disjoint)",
+  "The Waxal project provides datasets for both Automated Speech Recognition (ASR)",
+  "and Text-to-Speech (TTS) for African languages.",
+  "fluency of speech and language technology for these underserved languages, and",
+  "consists of approximately 1,250 hours of transcribed natural speech from a wide",
+  "variety of voices.",
+  "speakers across 40 Sub-Saharan African countries.",
+  "The Waxal TTS dataset is a collection of text-to-speech data in 17 African",
+  "It consists of over 180 hours of high-quality, single-speaker recordings reading phonetically balanced scripts.",
+  "'speaker_id': '...',",
+  "speaker_id**: Unique identifier for the speaker.",
+  "gender**: Speaker gender ('Male', 'Female', or empty).",
+  "gender**: Speaker gender.",
+  "ASR v2 splits (speaker-disjoint)",
+  "They re-partition the same utterances so that **no speaker",
+  "appears in more than one split**, meaning a model is always evaluated on voices",
+  "Eval speakers also present in train | up to 100 % | **0 %",
+  "Already speaker-disjoint languages (Akan, Amharic, Oromo, Sidama, Tigrinya, Wolaytta)",
+  "Six languages were **already speaker-disjoint in the original (v1) datasets** and did not require a re-split:",
+  "Amharic (`amh`)**, **Oromo (`orm`)**, **Sidama (`sid`)**, **Tigrinya (`tir`)**, and **Wolaytta (`wal`)** (Digital Umuganda) already had 0.00% speaker leakage between `train` and `validation`/`test`.",
+  "Akan (`aka`)** (University of Ghana) already had 0.00% speaker leakage in its `test` split.",
+  "Direct loading for already speaker-disjoint languages (e.g.",
+  "Two utterances are unmapped** -- `kpo_149159` has no `speaker_id` and",
+  "University of Ghana | [UGSpeechData](https://doi.org/10.57760/sciencedb.22298) | `CC BY 4.0`",
+  "Digital Umuganda    | [AfriVoice](DigitalUmuganda/AfriVoice)                   | `CC-BY-SA 4.0`",
+  "title={WAXAL: A Large-Scale Multilingual African Language Speech Corpus},"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [
+  "UGSpeechData",
+  "DigitalUmuganda/AfriVoice",
+  "original"
+ ],
+ "text_files_read": [
+  "README.md"
+ ],
+ "keys": [],
+ "file_urls": [
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-test-00000.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-train-00000.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-train-00001.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-train-00002.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-train-00003.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-train-00004.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR/sog/sog-validation-00000.parquet",
+  "https://huggingface.co/datasets/google/WaxalNLP/resolve/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/data/ASR_v2/metadata/split_map/sog.csv"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "WAXAL Lusoga (sog_asr) ASR, pinned to 8 files at commit 5f4d8ca24f2b9d168b2ee545f1febaaff4b40580. Public copy of the project's internal provenance sheet, re-recorded on 2026-12-09 with the same evidence and verdict; split-map note updated the same day (file fetched 2026-12-08, hash-verified and read). Dataset approved by Shinji Watanabe on 2026-12-08. Licence: CC BY-SA 4.0 (stricter of card BY-SA vs paper/blog BY); the project accepts share-alike, so any published model trained on it is CC BY-SA 4.0 with attribution to Makerere University / WAXAL. Accepted documentation gaps (flags): (1) consent stated only in the WAXAL paper s5.2 ('for research release under a permissive license'); no form, ethics approval or scope for commercial use published; (2) whether transcribers worked from an ASR draft is unknown; (3) the source and licence of the images shown to speakers are unknown (images not distributed); (4) the upstream DOI on the card (10.7910/DVN/BEROE0) is wrong: it resolves to an unrelated text corpus, so the Yogera upstream is unverified; (5) speaker ages: Google states on Hugging Face discussion #3 that all voices are adult (18+), with no specific ages; the card has no age field. Conditions: v2 split map only; unlabeled split excluded; clean test subset built and verified by the recipe; test transcripts are public in third-party copies (waxalnet-asr-results, Professor/lusoga-speech-data, mirrors, Yogera CSVs), none used for any text model. Makerere asked about consent and transcription.",
+ "decided_by": "Amir-Ivry",
+ "redistribution": "",
+ "redistribution_reason": "",
+ "redistribution_conditions": [],
+ "redistribution_by": "",
+ "traced_upstream": [
+  "WaxalNLP sog (Makerere University) -> card names 'Yogera Dataset' https://doi.org/10.7910/DVN/BEROE0: CC-BY-SA 4.0 per card. BUT that DOI resolves to 'Multilingual Parallel Text Corpora for East African Languages' (Babirye et al., 2023, CC BY 4.0, text-only xlsx, no Lusoga). The card's upstream link is wrong; Yogera upstream is unverified by DOI.",
+  "WaxalNLP sog -> (inferred, not stated by card/paper) AI-Lab-Makerere/Yogera-Dataset-Metadata (xog folder): LICENSE CC BY-SA 4.0, https://github.com/AI-Lab-Makerere/Yogera-Dataset-Metadata",
+  "Yogera -> 'users of the yogera mobile app' (README); consent/ethics/ages not stated: UNKNOWN",
+  "ASR prompts -> images on >=50 culturally grounded topics (paper s3.1, method after VAANI [17]); image source and licence NOT STATED: UNKNOWN",
+  "Licence conflict resolved: card YAML/ASR table/Yogera LICENSE say CC BY-SA 4.0, paper s6 and Google Research blog say CC BY 4.0; the stricter CC BY-SA 4.0 applies, and the project's share-alike policy (decided 2026-12-08) accepts it: outputs built from the data are released under CC BY-SA 4.0."
+ ],
+ "pages_opened": [
+  "https://arxiv.org/abs/2602.02734",
+  "https://arxiv.org/html/2602.02734 (v4)",
+  "https://blog.google/intl/en-africa/company-news/outreach-and-initiatives/introducing-waxal-a-new-open-dataset-for-african-speech-technology/",
+  "https://dataverse.harvard.edu/api/datasets/:persistentId/?persistentId=doi:10.7910/DVN/BEROE0",
+  "https://huggingface.co/api/datasets/google/WaxalNLP (sha, lastModified 2026-09-01, file list)",
+  "https://huggingface.co/datasets/google/WaxalNLP/blob/5f4d8ca24f2b9d168b2ee545f1febaaff4b40580/README.md",
+  "https://huggingface.co/datasets/google/WaxalNLP/discussions/3 (via /api/.../discussions/3, read 2026-12-08)",
+  "https://research.google/blog/waxal-a-large-scale-open-resource-for-african-language-speech-technology/",
+  "project working record (internal, not public): Shinji Watanabe's dataset approval and the share-alike policy"
+ ],
+ "pinned_commit": "5f4d8ca24f2b9d168b2ee545f1febaaff4b40580",
+ "config": "sog_asr",
+ "split_map": "data/ASR_v2/metadata/split_map/sog.csv @ 5f4d8ca24f2b9d168b2ee545f1febaaff4b40580: fetched 2026-12-08 and verified. Git blob id 4ac6bf70f0c16bf163e06871bacc56bf93357673 matches the Hugging Face file at that commit; sha256 c08b4744dbdcfcf2460a25b36404cf06154202412970a590e5ba921454d71e58 (pinned in the recipe's dataset/config.yaml). Contents read: columns language, id, v1_split, v2_split; 7,877 rows; v2_split train 6,298 / validation 786 / test 793.",
+ "findings": {
+  "licence": "Card YAML: cc-by-sa-4.0 + cc-by-4.0; card ASR table: Makerere (Acholi, Luganda, Masaaba, Nyankole, Soga) CC-BY-SA-4.0; Curation table: Yogera Dataset CC-BY-SA 4.0. Paper s6: 'released publicly under the CC-BY-4.0 license'. Most restrictive applies: CC BY-SA 4.0.",
+  "consent": "Card: not stated. Paper s5.2: 'Informed Consent was obtained from all participants and voice actors for research release under a permissive license.' Who: participants themselves (no mention of guardians). Public/commercial release: not explicit ('research release'). Ethics/IRB: not stated. Ages: 'age bracket' collected (s3.1), ranges/minors not stated.",
+  "transcripts": "Paper s3.1: 'performed by paid, local linguistic experts using standard local orthographies'; >30% double-annotated, inter-annotator CER 4.8%. From scratch vs ASR draft: NOT STATED. Card YAML annotation_creators: human-annotated, crowdsourced (not per language).",
+  "images": "Paper s3.1: participants shown images (Fig.1 examples). Source/licence not stated. Card ASR schema (id, speaker_id, transcription, language, gender, audio) has no image field; image distribution in the dataset: not observed in schema; paper Fig.1 reproduces examples.",
+  "splits": "Card: sog_asr v1 80/10/10 random; sog absent from 'already speaker-disjoint' list, so v1 sog splits had speaker leakage (card: 'up to 100%' across languages). Paper Table 3: Soga uses v2 re-split, 168 speakers, 6219/841/817 utt, 50.3 h. No sog_asr_v2 config; v2 is a split_map CSV over the v1 parquet ('Utterances move between them')."
+ },
+ "file_urls_unpinned_count": 2619,
+ "pin": "Limited 2026-12-08 to 8 Lusoga files at commit 5f4d8ca24f2b9d168b2ee545f1febaaff4b40580: v1 sog train/validation/test parquet (audio+text; splits re-assigned by the v2 map) and the v2 split map. Unlabeled split, other languages, TTS and other revisions are not covered."
+}
