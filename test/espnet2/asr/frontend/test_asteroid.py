@@ -15,6 +15,16 @@ def test_frontend_output_size():
     assert frontend.output_size() == 16
 
 
+def test_frontend_keeps_filterbank_precision_under_autocast():
+    frontend = AsteroidFrontend(sinc_filters=16)
+    speech = torch.randn(1, 1000)
+    lengths = torch.tensor([1000])
+    expected, _ = frontend(speech, lengths)
+    with torch.autocast("cpu", dtype=torch.float16):
+        actual, _ = frontend(speech, lengths)
+    torch.testing.assert_close(actual, expected)
+
+
 @pytest.mark.parametrize("train", [True, False])
 def test_frontend_backward(train):
     frontend = AsteroidFrontend(

@@ -43,7 +43,10 @@ class Speech2Embedding:
         spk_model, spk_train_args = SpeakerTask.build_model_from_file(
             train_config, model_file, device
         )
-        self.spk_model = spk_model.eval()
+        # Keep waveforms and filterbank parameters in full precision for
+        # float16 inference. The frontend can opt out of autocast.
+        self.input_dtype = "float32" if dtype == "float16" else dtype
+        self.spk_model = spk_model.to(dtype=getattr(torch, self.input_dtype)).eval()
         self.spk_train_args = spk_train_args
         self.device = device
         self.dtype = dtype
@@ -67,7 +70,7 @@ class Speech2Embedding:
             speech = torch.tensor(speech)
 
         # data: (Nsamples,) -> (1, Nsamples)
-        speech = speech.unsqueeze(0).to(getattr(torch, self.dtype))
+        speech = speech.unsqueeze(0).to(getattr(torch, self.input_dtype))
         logging.info("speech length: " + str(speech.size(1)))
         batch = {"speech": speech, "extract_embd": True}
 
@@ -75,9 +78,10 @@ class Speech2Embedding:
         batch = to_device(batch, device=self.device)
 
         # b. Forward the model embedding extraction
-        output = self.spk_model(**batch)
-
-        return output
+        if self.dtype == "float16":
+            with torch.autocast(batch["speech"].device.type, dtype=torch.float16):
+                return self.spk_model(**batch).half()
+        return self.spk_model(**batch)
 
     @staticmethod
     def from_pretrained(
@@ -125,10 +129,7 @@ def inference(
         format="%(asctime)s (%(module)s:%(lineno)d) %(levelname)s: %(message)s",
     )
 
-    # if ngpu >= 1:
-    #     device = "cuda"
-    # else:
-    #     device = "cpu"
+    device = "cuda" if ngpu >= 1 else "cpu"
 
     # 1. Set random-seed
     set_all_random_seed(seed)
@@ -136,6 +137,7 @@ def inference(
     # 2. Build speech2embedding
     speech2embedding_kwargs = dict(
         batch_size=batch_size,
+        device=device,
         dtype=dtype,
         train_config=train_config,
         model_file=model_file,
@@ -158,7 +160,7 @@ def inference(
     # 3. Build data-iterator
     loader = SpeakerTask.build_streaming_iterator(
         data_path_and_name_and_type,
-        dtype=dtype,
+        dtype=speech2embedding.input_dtype,
         batch_size=batch_size,
         key_file=key_file,
         num_workers=num_workers,
@@ -212,7 +214,7 @@ def get_parser():
         "--dtype",
         default="float32",
         choices=["float16", "float32", "float64"],
-        help="Data type",
+        help="Embedding data type. float16 uses mixed precision for inference.",
     )
     parser.add_argument(
         "--num_workers",
