@@ -44,7 +44,7 @@ class Speech2Embedding:
             train_config, model_file, device
         )
         # Keep waveforms and filterbank parameters in full precision for
-        # float16 inference. The frontend can opt out of autocast.
+        # float16 inference. The speaker model disables autocast for features.
         self.input_dtype = "float32" if dtype == "float16" else dtype
         self.spk_model = spk_model.to(dtype=getattr(torch, self.input_dtype)).eval()
         self.spk_train_args = spk_train_args
