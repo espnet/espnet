@@ -1,0 +1,91 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
+#
+# Shared default merged under every knnvc recipe's metrics config. The
+# `infer` stage writes `wav.scp` (the converted audio) per test set; the
+# source transcript a metric scores against is the test set's own `text`
+# column, read from the data as `dataset:text` and written to
+# `<test_name>/dataset/text.scp` on first use. Test sets are discovered from
+# the `infer` output directory, so the same conversion pairs are scored.
+#
+# One `VersaMetric` scores the converted audio with VERSA, which is not on
+# PyPI (`tools/installers/install_versa.sh`):
+#
+# - `whisper_wer` / `whisper_cer`: intelligibility, the protocol behind the
+#   kNN-VC authors' WER/CER. The converted audio is transcribed with OpenAI
+#   Whisper `base` (the authors' ASR; needs `openai-whisper`) and compared with
+#   the source transcript. Scores are only comparable across systems scored by
+#   the same ASR. `beam_size: 5` is VERSA's default decoding; `use_gpu: true`
+#   runs it on a GPU.
+# - `utmos`: the UTMOS predicted MOS. It is reference-free and says nothing
+#   about whether the voice moved to the target speaker, so read it next to
+#   the WER.
+# - `spk_similarity`: cosine similarity between the speaker embeddings
+#   (ESPnet-SPK RawNet3 by default) of the converted audio and of one
+#   utterance of the target speaker, the `ref` input, bound to the conversion
+#   item's `target_reference`. WER and UTMOS are best for an unconverted
+#   output, so this is the score that says the voice moved. The reference is
+#   the first utterance of the matching set, so the score is a similarity to
+#   speech the conversion drew on; read it against the unconverted source
+#   (see the recipe's `metrics_source_baseline.yaml`).
+# - `EER` (second metric): the kNN-VC paper's speaker-similarity EER, see
+#   `espnet3/systems/knnvc/metrics/speaker_eer.py`. Higher is better, up to 50.
+#
+# A recipe whose conversion items carry no `text` or `target_reference` must
+# set its own `metrics:` list (OmegaConf replaces the list wholesale).
+
+recipe_dir: .
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+
+dataset:
+
+# A `dataset:` audio column is written as a 16 kHz WAV beside the test set's
+# SCPs (an array would otherwise become `.npy`, which VERSA cannot read).
+dataset_artifacts:
+  target_reference:
+    type: wav
+    sample_rate: 16000
+  target_probe:
+    type: wav
+    sample_rate: 16000
+
+metrics:
+  - metric:
+      _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: whisper_wer
+          model_tag: base
+          beam_size: 5
+          text_cleaner: whisper_en
+        - name: speaker
+        - name: pseudo_mos
+          predictor_types: [utmos]
+          predictor_args:
+            utmos:
+              fs: 16000
+      # The scores promised above; `measure` fails if VERSA drops one.
+      outputs: [whisper_wer, whisper_cer, utmos, spk_similarity]
+      wav_key: wav
+      ref_key: ref
+      text_key: text
+      use_gpu: false
+    inputs:
+      wav: wav            # <test_name>/wav.scp, the converted audio
+      ref: dataset:target_reference  # an utterance of the target speaker
+      text: dataset:text  # the source utterance's transcript
+
+  # The paper's speaker-similarity EER: no VERSA metric computes one, since it
+  # needs the score distribution of many trials rather than one score per pair.
+  # See `SpeakerEER` for the trials.
+  - metric:
+      _target_: espnet3.systems.knnvc.metrics.speaker_eer.SpeakerEER
+    inputs:
+      wav: wav
+      enroll: dataset:target_reference
+      probe: dataset:target_probe

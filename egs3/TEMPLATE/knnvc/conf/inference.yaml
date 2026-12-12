@@ -1,0 +1,116 @@
+##########################################################
+#                   Inference SETTING                    #
+##########################################################
+# Quick usage:
+#   python run.py --stages infer \
+#       --training_config conf/training.yaml --inference_config conf/inference.yaml
+#
+# Shared default merged under every knnvc recipe's inference config. Each
+# test entry yields conversion pairs (the recipe dataset's `kind: conversion`
+# view). `KNNVCInferenceRunner` hands the checked item fields to the model and
+# names its converted waveform `wav`; the contract below checks it and the
+# runner writes `${inference_dir}/<test_name>/wav.scp` plus one WAV per pair.
+# Nothing else is written: the source transcript a metric scores against is
+# the test set's own `text` column, which `measure` reads from the data.
+
+recipe_dir: .
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir: ${exp_dir}/${self_name:}
+
+# Frozen encoder settings (see training.yaml); must match the features the
+# vocoder was trained on.
+wavlm_checkpoint: https://github.com/bshall/knn-vc/releases/download/v0.1/WavLM-Large.pt
+wavlm_layer: 6
+
+dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  test:
+
+parallel:
+  env: local
+  n_workers: 1
+
+# The inference model. knnvc builds its frozen encoder from
+# `wavlm_checkpoint`/`wavlm_layer` above; add an `encoder:` block with a
+# `_target_` to run on a different self-supervised encoder, which must be the
+# same one the vocoder was trained on. A recipe adds `vocoder_checkpoint` and
+# the other `KNNVCModel` arguments it wants to set.
+model:
+  _target_: espnet3.systems.knnvc.src.model.KNNVCModel
+  # Must match `model.generator` of the training config the vocoder was
+  # trained with (`launch()` does not carry it over between the two configs).
+  # HiFi-GAN "V1" generator adapted to 1024-dim WavLM features at a 320-sample
+  # hop (16 kHz): `hifigan/config_v1_wavlm.json` of the official kNN-VC
+  # repository, with `KNNVCGenerator` argument names (`in_channels` is
+  # `hubert_dim`, `projection_channels` is `hifi_dim`).
+  generator:
+    in_channels: 1024
+    projection_channels: 512
+    out_channels: 1
+    channels: 512
+    kernel_size: 7
+    upsample_scales: [10, 8, 2, 2]
+    upsample_kernel_sizes: [20, 16, 4, 4]
+    resblock_kernel_sizes: [3, 7, 11]
+    resblock_dilations: [[1, 3, 5], [1, 3, 5], [1, 3, 5]]
+    use_additional_convs: true
+    bias: true
+    nonlinear_activation: LeakyReLU
+    nonlinear_activation_params:
+      negative_slope: 0.1
+    use_weight_norm: true
+
+# The conversion item's fields passed to the model, in this order; they must
+# match `contract.inputs`.
+input_key:
+  - speech
+  - reference_speech
+  - target_speaker
+# The item field naming each conversion, `<source_utt>_to_<target_speaker>`.
+# It heads every wav.scp line, names the WAV file, and is what `measure`
+# matches the dataset's `text` column on.
+idx_key: pair_id
+# Conversions run one pair per call: reference sets differ in size, so the
+# runner refuses a batch. Leave this unset.
+batch_size:
+
+# The same contract wraps the runner for infer, publication and the demo.
+# `speech` is one 16 kHz mono utterance: a known rate is resampled, a bare
+# array is taken to be at 16 kHz, stereo is refused. `reference_speech` is a
+# non-empty *list* of such utterances (the `reference_audio` kind, registered by
+# `espnet3/systems/knnvc/contracts.py`): knnvc trims and encodes each one on its
+# own, so they are not concatenated into one `audio` field. The model
+# returns a bare array, which `wav` turns into 16 kHz mono audio.
+contract:
+  inputs:
+    speech:
+      kind: audio
+      label: Source utterance
+      sample_rate: 16000
+      channels: 1
+    reference_speech:
+      kind: reference_audio
+      label: Target speaker references
+      sample_rate: 16000
+      channels: 1
+    target_speaker:
+      kind: text
+      label: Target speaker id
+      # Only a cache key for the reference features: leave it out and the
+      # references are encoded on every call.
+      optional: true
+  outputs:
+    wav:
+      kind: audio
+      label: Converted waveform
+      sample_rate: 16000
+      channels: 1
+
+provider:
+  _target_: espnet3.systems.base.inference_provider.InferenceProvider
+runner:
+  _target_: espnet3.systems.knnvc.src.inference_runner.KNNVCInferenceRunner

@@ -1,0 +1,239 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# Quick usage:
+#   python run.py --stages create_dataset   --training_config conf/training.yaml
+#   python run.py --stages prepare_features --training_config conf/training.yaml
+#   python run.py --stages train            --training_config conf/training.yaml
+#
+# Shared default merged under every VC recipe's training config (see
+# `load_and_merge_config` in `run.py`). Only task-family scaffolding lives
+# here; the encoder checkpoint, dataset entries and model block are left for
+# the recipe config to fill in.
+#
+# Main stages and what this config is used for:
+# - `create_dataset`:    uses `dataset` (dataset references -> DatasetBuilder)
+# - `prepare_features`:  uses `prepare_features` and `parallel`
+# - `train`:             uses `dataset`, `dataloader`, `model`, `optimizers`,
+#                        `schedulers`, `trainer`
+
+##########################################################
+#                  SYSTEM AND PATH SETTING               #
+##########################################################
+num_device: 1
+num_nodes: 1
+
+# VC models are plain Hydra targets; no espnet2 task bridge is used.
+task:
+
+recipe_dir: .
+data_dir: ${recipe_dir}/data
+exp_tag: ${self_name:}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+# No `stats_dir`: VC has no `collect_stats` stage, and the dataloader batches
+# fixed-length segments instead of using espnet2 shape files. No
+# `inference_dir` either: that key belongs to the inference config, which is
+# where `run.py` reads it from.
+
+# Frozen encoder checkpoint shared by `prepare_features` (training config) and
+# the `infer` model. The same two keys are repeated in `inference.yaml`:
+# `run.py` only propagates `exp_tag`/`exp_dir` out of the training config, so
+# an inference run cannot read them from here. Set `wavlm_checkpoint` to a
+# local copy to avoid the download.
+wavlm_checkpoint: https://github.com/bshall/knn-vc/releases/download/v0.1/WavLM-Large.pt
+wavlm_layer: 6
+
+##########################################################
+#                 DATASET CREATION SETTING               #
+##########################################################
+# Keyword arguments forwarded to every `DatasetBuilder` method by the
+# `create_dataset` stage. `source_dir` optionally points at a corpus root
+# outside the recipe (`<recipe_dir>/download` and $LIBRISPEECH are checked
+# too).
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  source_dir:
+
+##########################################################
+#                FEATURE PREPARATION SETTING             #
+##########################################################
+# Consumed by `KNNVCSystem.prepare_features` (the knnvc "prematching" step).
+# - `features_dir`: where `<feature_name>.npy` files and `feats.<name>.scp`
+#   manifests are written; point the vocoder dataset entries at the same path.
+# - `dataset`: list of dataset reference entries producing audio items. The
+#   recipe `Dataset` must implement `get_pool_key(idx)` (whose utterances
+#   prematch against each other) and `get_feature_name(idx)`.
+# - `encoder`: Hydra config of the frozen feature encoder.
+# - `prematch` / `topk`: kNN prematching of every utterance against the other
+#   utterances of its own pool (`Dataset.get_pool_key`).
+# - `device`: encoder device (null = CUDA when available).
+prepare_features:
+  features_dir: ${data_dir}/features
+  dataset:
+  encoder:
+  prematch: true
+  topk: 4
+  device:
+  batch_size:
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  train:
+  valid:
+  test:
+  preprocessor:
+
+##########################################################
+#                      MODEL SETTING                     #
+##########################################################
+model:
+  _target_: espnet3.systems.knnvc.src.vocoder.KNNVCVocoderModel
+  # HiFi-GAN "V1" generator adapted to 1024-dim WavLM features at a 320-sample
+  # hop (16 kHz): `hifigan/config_v1_wavlm.json` of the official kNN-VC
+  # repository, with `KNNVCGenerator` argument names (`in_channels` is
+  # `hubert_dim`, `projection_channels` is `hifi_dim`).
+  generator:
+    in_channels: 1024
+    projection_channels: 512
+    out_channels: 1
+    channels: 512
+    kernel_size: 7
+    upsample_scales: [10, 8, 2, 2]
+    upsample_kernel_sizes: [20, 16, 4, 4]
+    resblock_kernel_sizes: [3, 7, 11]
+    resblock_dilations: [[1, 3, 5], [1, 3, 5], [1, 3, 5]]
+    use_additional_convs: true
+    bias: true
+    nonlinear_activation: LeakyReLU
+    nonlinear_activation_params:
+      negative_slope: 0.1
+    use_weight_norm: true
+  # The discriminator is left to `espnet2.gan_tts.hifigan`, whose defaults are
+  # the official HiFi-GAN MSD + MPD.
+  # Log-mel front end of `config_v1_wavlm.json`.
+  mel:
+    fs: 16000
+    n_fft: 1024
+    hop_length: 320
+    win_length: 1024
+    n_mels: 80
+    fmin: 0
+    fmax: 8000
+  # The official loss weights.
+  lambda_adv: 1.0
+  lambda_feat_match: 2.0
+  lambda_mel: 45.0
+  # Rebuild the period discriminators' output convolution with the official
+  # `(3, 1)` kernel; `false` keeps the stock `espnet2` `(2, 1)`.
+  official_period_output_kernel: true
+
+##########################################################
+#            OPTIMIZER & SCHEDULER SETTING               #
+##########################################################
+# Vocoders are GANs: use the named multi-optimizer path. Names must match the
+# `OptimizationStep` names returned by the model (`generator`,
+# `discriminator`). Single-optimizer keys are left null on purpose.
+optimizer:
+scheduler:
+scheduler_interval:
+scheduler_monitor:
+
+optimizers:
+schedulers:
+
+##########################################################
+#                OTHER TRAINING SETTING                  #
+##########################################################
+# Checkpoints are ranked by validation mel loss. To rank them by UTMOS instead,
+# which tracks perceived quality better than mel loss does, add the callback
+# below under `trainer:` and name `valid/utmos` here:
+#
+#   trainer:
+#     callbacks:
+#       - _target_: espnet3.systems.knnvc.src.utmos_callback.UTMOSValidationCallback
+#     check_val_every_n_epoch: 100
+#   best_model_criterion:
+#     - - valid/utmos
+#       - 3
+#       - max
+#     - - valid/mel_loss   # keep: inference loads valid.mel_loss.ave_3best.pth
+#       - 3
+#       - min
+#
+# The callback scores the waveforms that validation already generates for the
+# mel loss, so nothing is synthesized twice, but scoring takes tens of seconds
+# per validation epoch: validate every 50 to 100 epochs
+# (`trainer.check_val_every_n_epoch`), not every epoch. It needs VERSA
+# (tools/installers/install_versa.sh) and `dataloader.valid.batch_size: 1`.
+# ESPnet3 then keeps the top-K checkpoints by UTMOS and averages them into
+# `valid.utmos.ave_<K>best.pth`.
+best_model_criterion:
+  - - valid/mel_loss
+    - 3
+    - min
+
+seed: 1234
+init:
+
+##########################################################
+#                   PARALLELIZATION SETTING              #
+##########################################################
+# Used by `prepare_features`. `env: local` runs one shard on the driver.
+parallel:
+  env: local
+  n_workers: 1
+
+##########################################################
+#                   DATALOADER SETTING                   #
+##########################################################
+# Standard PyTorch DataLoaders (no espnet2 iter_factory): the recipe dataset
+# crops every training item to a fixed segment, so plain batching is enough.
+dataloader:
+  collate_fn:
+    _target_: espnet2.train.collate_fn.CommonCollateFn
+    int_pad_value: -1
+  train:
+    iter_factory:
+    batch_size: 16
+    shuffle: true
+    num_workers: 4
+    drop_last: true
+    pin_memory: true
+  valid:
+    iter_factory:
+    # Whole utterances, one per batch, as in the official validation loop. The
+    # model ignores sequence lengths, so a padded batch would change the mel
+    # loss, and `UTMOSValidationCallback` writes each waveform unpadded.
+    batch_size: 1
+    shuffle: false
+    num_workers: 1
+    drop_last: false
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+# These settings map to `lightning.Trainer(...)`. Do not set
+# `gradient_clip_val` here: clipping is per optimizer in the multi-optimizer
+# path.
+trainer:
+  accelerator: auto
+  devices: ${num_device}
+  num_nodes: ${num_nodes}
+  strategy: auto
+  max_epochs: 100
+  check_val_every_n_epoch: 1   # 50-100 when `valid/utmos` is scored, see best_model_criterion
+  log_every_n_steps: 100
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger
+
+##########################################################
+#                      FIT SETTING                       #
+##########################################################
+fit:

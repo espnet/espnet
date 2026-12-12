@@ -1,0 +1,23 @@
+##########################################################
+#   test pairs for the unconverted-source baseline       #
+##########################################################
+# Only `measure` uses this config, with `conf/metrics_source_baseline.yaml`: it
+# names the 200 test-clean pairs of `inference.yaml` and, through its file name,
+# the directory `exp/<tag>/inference_source` that the baseline's scores go
+# to, so they do not overwrite the scores of a vocoder. No model runs.
+#
+#   mkdir -p exp/training/inference_source/test-clean
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference_source.yaml \
+#       --metrics_config conf/metrics_source_baseline.yaml
+
+dataset:
+  test:
+    - name: test-clean
+      data_src_args:
+        split: test-clean
+        kind: conversion
+        num_pairs: 200
+        seed: 1234
+        max_reference_seconds: 300
