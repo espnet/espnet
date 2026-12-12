@@ -83,6 +83,19 @@ def ComputeErrorRates(scores, labels):
     # true positive rate.  Subtract these quantities from 1 to
     # get the false positive rates.
     fprs = [1 - x / float(fprs_norm) for x in fprs]
+
+    # Tied scores cannot be separated by any threshold, so only the last
+    # position of each run of equal scores is an achievable operating point.
+    # Keeping the positions inside a run would let the minDCF depend on the
+    # order of the trials.
+    keep = [
+        i
+        for i in range(len(thresholds))
+        if i == len(thresholds) - 1 or thresholds[i + 1] != thresholds[i]
+    ]
+    fnrs = [fnrs[i] for i in keep]
+    fprs = [fprs[i] for i in keep]
+    thresholds = tuple(thresholds[i] for i in keep)
     return fnrs, fprs, thresholds
 
 
