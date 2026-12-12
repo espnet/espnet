@@ -4,7 +4,8 @@ set -euo pipefail
 . "$(dirname "$0")"/download_with_retry.sh
 
 SCTK_ARCHIVE=sctk-master.zip
-SCTK_URL=https://github.com/usnistgov/SCTK/archive/refs/heads/master.zip
+# Use the official archive endpoint directly to avoid an initial HTTP redirect.
+SCTK_URL=https://codeload.github.com/usnistgov/SCTK/zip/refs/heads/master
 SCTK_DIR=sctk-master
 
 if [ $# != 0 ]; then
@@ -20,7 +21,7 @@ if [[ ${unames} =~ MINGW || ${unames} =~ MSYS ]]; then
 fi
 
 if [ ! -e "${SCTK_ARCHIVE}" ]; then
-    download_with_retry "${SCTK_URL}" "${SCTK_ARCHIVE}" -nv -T 10
+    download_with_retry "${SCTK_URL}" "${SCTK_ARCHIVE}" -nv -T 30
 fi
 
 if [ ! -e sctk ]; then

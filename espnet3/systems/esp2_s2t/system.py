@@ -36,9 +36,15 @@ class ESP2S2TSystem(BaseSystem):
         StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
-        StageSpec(name="upload_model", config="publication"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+        StageSpec(
+            name="pack_model",
+            config=("training", "publication"),
+            log_dir="pack_model.meta_dir",
+        ),
+        StageSpec(
+            name="upload_model", config="publication", log_dir="pack_model.meta_dir"
+        ),
     )
 
     def collect_stats(self, *args, **kwargs):
@@ -71,7 +77,7 @@ class ESP2S2TSystem(BaseSystem):
         """
         self._reject_stage_args("collect_stats", args, kwargs)
         start = time.perf_counter()
-        config = self.training_config
+        config = self.stage_configs["collect_stats"]
         _ensure_directories(config)
 
         if config.get("parallel"):

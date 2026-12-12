@@ -13,12 +13,10 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
+# recipe_dir/data_dir are available even for pretrained/zero-shot standalone
+# inference. exp_dir is inherited from a selected training node, or must be
+# supplied explicitly by the standalone recipe/CLI.
 recipe_dir: .
-# Leave `exp_tag` empty in a recipe and also pass `--training_config`. `run.py`
-# then copies `exp_tag` and `exp_dir` from the training config, so the decoding
-# output goes to the experiment directory of that training run.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 

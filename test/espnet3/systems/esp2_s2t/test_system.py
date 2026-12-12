@@ -22,7 +22,12 @@ def _collect_stats_system(tmp_path, monkeypatch):
     config = OmegaConf.create(
         {
             "exp_dir": str(tmp_path / "exp"),
-            "model": {"normalize": None, "normalize_conf": None},
+            "token_list_path": str(tmp_path / "tokens.txt"),
+            "model": {
+                "normalize": None,
+                "normalize_conf": None,
+                "token_list": "${token_list_path}",
+            },
         }
     )
     system = ESP2S2TSystem(training_config=config)
@@ -43,7 +48,9 @@ def test_collect_stats_delegates_to_the_trainer(tmp_path, monkeypatch):
     system.collect_stats()
 
     assert trainer.collect_stats_calls == 1
-    assert seen == [system.training_config]
+    # The trainer detaches the model subtree before instantiating it.
+    assert OmegaConf.create(seen[0].model).token_list == str(tmp_path / "tokens.txt")
+    assert seen == [system.stage_configs["collect_stats"]]
 
 
 def test_collect_stats_preserves_a_null_normalize(tmp_path, monkeypatch):

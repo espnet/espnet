@@ -137,6 +137,7 @@ def test_average_checkpoint_name_matches_the_inference_config() -> None:
     """
     training = load_default_config("training.yaml", "egs3.TEMPLATE.esp2_spk")
     inference = load_default_config("inference.yaml", "egs3.TEMPLATE.esp2_spk")
+    inference.exp_dir = training.exp_dir
 
     monitor, nbest, _mode = training.best_model_criterion[0]
     expected = f"{monitor.replace('/', '.')}.ave_{nbest}best.pth"

@@ -24,7 +24,7 @@ num_nodes: 1
 # pooling, projector, and loss choices consumed by the `model` block below.
 task: espnet3.systems.esp2_spk.task.SpeakerTask
 
-# Path scaffold relative to the recipe root.
+# Dataset outputs and training runs use separate directories under recipe_dir.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}

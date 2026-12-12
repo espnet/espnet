@@ -206,7 +206,7 @@ def test_speed_variants_preserve_labels_and_collect_perturbed_shapes(tmp_path):
     np.testing.assert_array_equal(dev[0]["speech"], train[1]["speech"])
 
     collect_speech_shapes(config)
-    stats = tmp_path / "exp/stats"
+    stats = Path(config.stats_dir)
     assert (stats / "train/speech_shape").read_text() == "0 17778\n1 16000\n2 14546\n"
     assert (stats / "train/category2utt").read_text() == "eng 0 1 2\n"
     assert (stats / "valid/speech_shape").read_text() == "0 16000\n"

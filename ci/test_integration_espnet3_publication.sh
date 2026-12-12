@@ -76,10 +76,14 @@ fi
 
 ${python} run.py \
     --stages "${stages[@]}" \
+    --data-dir data/data_v1 \
     --training_config "${training_config}" \
     --inference_config "${inference_config}" \
     --metrics_config conf/metrics.yaml \
     --publication_config "${publication_config_path}"
+
+test -f data/data_v1/create_dataset.yaml
+test -f data/data_v1/manifest/train.tsv
 
 pack_dir=$(find exp -mindepth 2 -maxdepth 2 -type d -name model_pack | sort | head -n 1)
 if [ -z "${pack_dir}" ]; then

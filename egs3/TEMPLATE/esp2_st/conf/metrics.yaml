@@ -9,9 +9,9 @@
 # exp_tag / exp_dir / inference_dir are omitted on purpose: run.py copies
 # exp_tag and exp_dir from the training config and inference_dir from the
 # inference config, so `measure` scores exactly what `infer` wrote.
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
 
 ##########################################################
 #                    METRIC DEFINITION                   #

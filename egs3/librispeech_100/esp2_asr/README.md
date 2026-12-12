@@ -105,14 +105,10 @@ python run.py --stages infer measure --training_config $train_config \
     --inference_config $inference_config --metrics_config conf/metrics.yaml
 ```
 
-Run `collect_stats` and `train` as separate commands: `collect_stats` removes
-`model.normalize` from the training config it was given, so a `train` stage
-in the same command builds the model without global mean/variance
-normalization.
-
-Both models use the same data, BPE-5000 tokenizer and frontend, so `data/`
-and `exp/stats` are shared: once one model has run `collect_stats`, the other
-can start from `train`.
+Both models use the same data, BPE-5000 tokenizer and frontend, so they share
+`exp/stats/`. Run `collect_stats` once, then run `train` for each model.
+For a different feature or preprocessing setup, set a separate `stats_dir`
+in the training config.
 
 To read the data from the omniio dump, use the omniio configs listed under
 Results and, optionally, set where the dump lives first:

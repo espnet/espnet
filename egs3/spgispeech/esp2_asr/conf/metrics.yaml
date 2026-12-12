@@ -6,11 +6,8 @@
 #       --inference_config conf/inference_dev4k.yaml \
 #       --metrics_config conf/metrics.yaml
 #
-# exp_tag / exp_dir / inference_dir are omitted on purpose: run.py copies
-# exp_tag and exp_dir from the training config and inference_dir from the
-# inference config, so `measure` scores exactly the directory `infer` wrote.
-# Every subdirectory of inference_dir is discovered and scored as one test set,
-# and results land in ${inference_dir}/metrics.json.
+# Select the run to score with --inference-dir or the inference config.
+# Results are saved in ${metrics_dir}/metrics.json.
 
 ##########################################################
 #                    METRIC DEFINITION                   #

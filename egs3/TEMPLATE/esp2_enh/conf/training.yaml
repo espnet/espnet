@@ -23,12 +23,12 @@ num_nodes: 1
 # If unset, `model` is instantiated directly via Hydra.
 task: espnet3.systems.esp2_enh.task.EnhancementTask
 
-# Path scaffold relative to the recipe root.
+# Dataset outputs and training runs use separate directories under recipe_dir.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
 exp_dir: ${recipe_dir}/exp/${exp_tag}
-stats_dir: ${recipe_dir}/exp/stats
+stats_dir: ${exp_dir}/stats
 
 # Directory where this recipe stores prepared manifests and any recipe-local
 # dataset artifacts, or the external corpus root for datasets that read wavs

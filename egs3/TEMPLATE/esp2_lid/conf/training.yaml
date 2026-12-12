@@ -21,12 +21,12 @@ num_nodes: 1
 # If unset, `model` is instantiated directly via Hydra.
 task:
 
-# Path scaffold relative to the recipe root.
+# Dataset outputs and training runs use separate directories under recipe_dir.
 recipe_dir: .
 data_dir: ${recipe_dir}/data
 exp_tag: ${self_name:}
 exp_dir: ${recipe_dir}/exp/${exp_tag}
-stats_dir: ${recipe_dir}/exp/stats
+stats_dir: ${exp_dir}/stats
 
 # Source corpus location. Keep generated manifests under `${data_dir}`,
 # independently of the original audio directory.

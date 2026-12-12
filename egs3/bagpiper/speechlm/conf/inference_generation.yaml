@@ -13,11 +13,10 @@
 ##########################################################
 #                    PATHS AND MODEL                     #
 ##########################################################
-exp_dir: exp/bagpiper_sft
-inference_dir: ${exp_dir}/generation
+inference_dir: ${oc.select:exp_dir,exp/bagpiper_sft}/generation
 model:
   mode: generate
-  tag_or_dir: ${oc.env:BAGPIPER_MODEL,espnet/bagpiper-sft}
+  tag_or_dir: ${oc.env:BAGPIPER_MODEL,${oc.select:exp_dir,espnet/bagpiper-sft}}
 
 ##########################################################
 #               INPUTS, OUTPUTS, AND DATASET             #
@@ -37,5 +36,5 @@ dataset:
     - name: valid
       data_src: egs3.bagpiper.speechlm.dataset
       data_src_args:
-        manifest: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}/generation/valid_requests.jsonl
+        manifest: ${oc.select:prepared_dir,${oc.env:BAGPIPER_PREPARED,data/sft/prepared}}/generation/valid_requests.jsonl
         mode: generate

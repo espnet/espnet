@@ -93,8 +93,8 @@ python run.py --stages pack_model \
 The `infer` stage writes the hypotheses to `exp/<tag>/inference/test/hyp.scp`,
 with one line for each utterance group. Each hypothesis keeps its Whisper
 timestamps and speaker-change symbols. The `measure` stage reads the references
-from the test set (`dataset:text`) and writes `metrics.json` to the same
-directory. To decode another checkpoint, set `AMI_SOT_TRAIN_CONFIG` and
+from the test set (`dataset:text`) and writes
+`exp/<tag>/inference/metrics/metrics.json`. To decode another checkpoint, set `AMI_SOT_TRAIN_CONFIG` and
 `AMI_SOT_MODEL_FILE` to its `config.yaml` and model file before step 4.
 
 ## Results
