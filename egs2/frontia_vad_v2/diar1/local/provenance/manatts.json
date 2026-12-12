@@ -1,0 +1,201 @@
+{
+ "checked": "2026-12-04",
+ "input": "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS",
+ "host": "huggingface",
+ "record": "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS",
+ "doi": "",
+ "title": "MahtaFetrat/Mana-TTS",
+ "creators": [
+  "MahtaFetrat"
+ ],
+ "date": "2025-07-12T12:32:59.000Z",
+ "access": "open",
+ "licence_statements": [
+  {
+   "where": "dataset card metadata",
+   "text": "cc0-1.0",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "license: cc0-1.0",
+   "cls": "permissive"
+  },
+  {
+   "where": "file README.md",
+   "text": "Released under the permissive **CC-0 license**, this dataset is freely usable for both educational and commercial purposes.",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "License",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "This dataset is released under the **[CC-0 1.0 license](https://creativecommons.org/publicdomain/zero/1.0/)**.",
+   "cls": "unknown"
+  },
+  {
+   "where": "file README.md",
+   "text": "We extend our deepest gratitude to **[Nasl-e-Mana](https://naslemana.com/)**, the monthly magazine of Iran’s blind community, for their generosity in releasing this data under **CC-0**.",
+   "cls": "unknown"
+  },
+  {
+   "where": "NAACL 2025 paper / arXiv 2409.07259 sec. 3",
+   "text": "published under the CC-0 1.0 license with the consent of its owners",
+   "cls": "unknown"
+  },
+  {
+   "where": "naslemana.com footer (upstream site)",
+   "text": "© All Rights Reserved.",
+   "cls": "restricted"
+  }
+ ],
+ "licence_classes": [
+  "permissive",
+  "restricted",
+  "unknown"
+ ],
+ "conflict": true,
+ "no_licence": false,
+ "upstream_mentions": [
+  "tts",
+  "tts-dataset",
+  "mana-tts",
+  "Collected from **[Nasl-e-Mana](https://naslemana.com/)** magazine, the dataset covers a diverse range of topics, making it ideal for training robust **text-to-speech (TTS) models**.",
+  "dataset = load_dataset(\"MahtaFetrat/Mana-TTS\",",
+  "wget https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_001.parquet",
+  "Trained TTS Model",
+  "A **Tacotron2-based TTS model** trained on ManaTTS is available on Hugging Face.",
+  "title = \"{M}ana{TTS} {P}ersian: A Recipe for Creating {TTS} Datasets for Lower-Resource Languages\",",
+  "arXiv 2409.07259: transcripts = magazine text matched to audio with five open-access Persian ASR models (Table 11, not read) and Spleeter/Hazm/parsi-io/Pydub",
+  "narration: a single female speaker of the magazine; other speakers' files removed manually"
+ ],
+ "content_mentions": [
+  "text-to-speech",
+  "speech-synthesis",
+  "speech-processing",
+  "speech-dataset",
+  "speech-corpus",
+  "persian-speech",
+  "text-to-speech-dataset",
+  "speech-data-collection",
+  "ManaTTS-Persian-Speech-Dataset",
+  "ManaTTS** is the largest publicly available single-speaker Persian corpus, comprising over **114 hours** of high-quality audio (sampled at **44.1 kHz**).",
+  "Collected from **[Nasl-e-Mana](https://naslemana.com/)** magazine, the dataset covers a diverse range of topics, making it ideal for training robust **text-to-speech (TTS) models**.",
+  "For the full codebase, visit the **[ManaTTS GitHub repository](https://github.com/MahtaFetrat/ManaTTS-Persian-Speech-Dataset)**.",
+  "Misuse—including voice impersonation, identity theft, or fraudulent activities—is strictly prohibited.",
+  "Their commitment to open collaboration has been pivotal in advancing Persian speech synthesis.",
+  "[ManaTTS Github Repository](https://github.com/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/tree/main)"
+ ],
+ "access_mentions": [
+  "By using this dataset, you agree to uphold **integrity and privacy standards**.",
+  "For questions, contact the maintainers."
+ ],
+ "related_identifiers": [],
+ "text_files_read": [
+  "README.md"
+ ],
+ "keys": [
+  "hf:mahtafetrat/mana-tts"
+ ],
+ "file_urls": [
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/.gitattributes",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/README.md",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_001.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_002.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_003.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_004.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_005.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_006.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_007.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_008.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_009.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_010.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_011.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_012.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_013.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_014.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_015.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_016.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_017.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_018.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_019.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_020.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_021.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_022.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_023.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_024.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_025.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_026.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_027.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_028.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_029.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_030.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_031.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_032.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_033.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_034.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_035.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_036.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_037.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_038.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_039.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_040.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_041.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_042.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_043.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_044.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_045.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_046.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_047.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_048.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_049.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_050.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_051.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_052.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_053.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_054.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_055.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_056.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_057.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_058.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_059.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_060.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_061.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_062.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_063.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_064.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_065.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_066.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_067.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_068.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_069.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_070.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_071.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_072.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_073.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_074.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_075.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_076.parquet",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS/resolve/main/dataset/dataset_part_077.parquet"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "CC0 1.0 in HF card metadata and prose, GitHub README, and the NAACL 2025 paper ('published under the CC-0 1.0 license with the consent of its owners'). Conflict to report: naslemana.com footer says '© All Rights Reserved'; the magazine's grant is documented only by the dataset authors (paper, card), no statement from Nasl-e-Mana seen. Card adds an ethical-use notice (no impersonation/fraud), satisfiable. Not gated (HF API gated=false, rev 698f7f7).",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "redistribution": "",
+ "redistribution_reason": "",
+ "redistribution_conditions": [],
+ "redistribution_by": "",
+ "traced_upstream": [
+  "Nasl-e-Mana magazine audio (single female narrator) -> magazine owners consented to CC0 per NAACL 2025 paper sec. 3 / acknowledgements -> ManaTTS CC0; site footer '© All Rights Reserved' (generic notice) unresolved",
+  "transcripts: magazine text aligned with five open Persian ASR models (paper Table 11 not read); VAD uses timings only"
+ ],
+ "pages_opened": [
+  "https://arxiv.org/html/2409.07259v1",
+  "https://huggingface.co/datasets/MahtaFetrat/Mana-TTS",
+  "https://naslemana.com/",
+  "https://raw.githubusercontent.com/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/main/README.md"
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "checked": "2026-12-04",
+ "input": "http://hdl.handle.net/20.500.12537/403",
+ "host": "manual",
+ "doi": "",
+ "access": "open",
+ "upstream_mentions": [
+  "54 conversational recordings collected over a browser-based WebRTC platform, each speaker on a separate client-side channel (record description)",
+  "word-level forced-aligned transcripts; deposit also carries the corpus's manual transcriptions (spjallromur-mix README)"
+ ],
+ "content_mentions": [
+  "47 dual-channel sessions, 18.6 h, plus 6 single-channel half-conversations",
+  "bitstream 1703 belongs to handle 20.500.12537/403 (spjallromur_2026-10.zip, 5,251,583,064 bytes); corpora README cited 20.500.12537/379 (26.03, 2.27 GB zip), a different item"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [
+  "dc.source.uri: https://github.com/icelandic-lt/spjallromur-mix"
+ ],
+ "text_files_read": [
+  "spjallromur-mix README.md"
+ ],
+ "file_urls": [
+  "https://repository.clarin.is/repository/rest/bitstreams/1701/retrieve",
+  "https://repository.clarin.is/repository/rest/bitstreams/1703/retrieve"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "CC BY 4.0 in record dc.rights and in the spjallromur-mix README. Own crowd recordings by Reykjavik University over a WebRTC platform; transcripts manual + forced alignment. Note: bitstream 1703 (and the downloaded spjallromur_2026-10.zip, 1701) belong to handle 20.500.12537/403, not 20.500.12537/379 as the corpora README says; update the README. Participant consent terms not read. Credit authors, title, handle, CC BY 4.0.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "traced_upstream": [
+  "RU WebRTC recordings 2020-21 (own collection) -> CC BY 4.0, hdl 20.500.12537/403"
+ ],
+ "pages_opened": [
+  "http://hdl.handle.net/20.500.12537/403",
+  "https://raw.githubusercontent.com/icelandic-lt/spjallromur-mix/main/README.md",
+  "https://repository.clarin.is/repository/rest/bitstreams/1703?expand=parent",
+  "https://repository.clarin.is/repository/rest/items/501?expand=metadata,bitstreams"
+ ],
+ "record": "http://hdl.handle.net/20.500.12537/403",
+ "title": "Spjallrómur: A Dual-Channel Corpus of Conversational Icelandic with Mixing Pipeline and ASR Baselines, CLARIN-IS 20.500.12537/403",
+ "creators": [
+  "Guðnason, Jón",
+  "Rúnarsson, Páll",
+  "Borský, Michal",
+  "Magnúsdóttir, Eydís",
+  "Kjaran, Róbert"
+ ],
+ "date": "2026",
+ "licence_statements": [
+  {
+   "where": "record dc.rights",
+   "text": "Creative Commons - Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/",
+   "cls": "permissive"
+  },
+  {
+   "where": "file license.txt (bitstream 1703)",
+   "text": "license.txt bitstream 1703: CLARIN.IS NON-EXCLUSIVE DISTRIBUTION LICENSE (depositor to repository; depositor represents it holds or obtained unrestricted permission for third-party material). Not a user licence.",
+   "cls": "unknown"
+  },
+  {
+   "where": "GitHub icelandic-lt/spjallromur-mix README",
+   "text": "The Spjallrómur corpus data (available separately via CLARIN) is licensed under CC BY 4.0. Pipeline code Apache-2.0.",
+   "cls": "permissive"
+  }
+ ],
+ "keys": [
+  "hdl:20.500.12537/403",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/1701/",
+  "prefix:https://repository.clarin.is/repository/rest/bitstreams/1703/"
+ ],
+ "licence_classes": [
+  "permissive",
+  "unknown"
+ ],
+ "conflict": false,
+ "no_licence": false
+}
