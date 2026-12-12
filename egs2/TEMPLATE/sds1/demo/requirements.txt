@@ -1,0 +1,5 @@
+espnet[tts]>=202612
+espnet_model_zoo>=0.1.11
+librosa
+transformers>=4.56
+webrtcvad-wheels
