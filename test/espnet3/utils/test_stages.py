@@ -1,9 +1,12 @@
+"""Tests for ESPnet3 stage machinery."""
+
 import argparse
 import contextlib
 import logging
 from typing import ClassVar
 
 import pytest
+from omegaconf import OmegaConf
 
 from espnet3.contract.stages import StageSpec
 from espnet3.systems.base.system import BaseSystem
@@ -12,33 +15,43 @@ from espnet3.utils.stages_utils import _RANK_ENV_KEYS, resolve_stages, run_stage
 
 
 class DummySystem:
+    """A dummy system for testing stage execution."""
+
     stages: ClassVar[tuple[StageSpec, ...]] = (
         StageSpec(name="stage_a", config="training"),
         StageSpec(name="stage_b", config="training"),
     )
-    _default_log_dir = None
+    exp_dir = None
+    stage_configs = {"stage_a": OmegaConf.create({}), "stage_b": OmegaConf.create({})}
+    own_keys = {"stage_a": (), "stage_b": ()}
 
     def __init__(self):
+        """Initialize the dummy system."""
         self.calls = []
 
     def stage_a(self):
+        """Run stage a."""
         self.calls.append("a")
 
     def stage_b(self):
+        """Run stage b."""
         self.calls.append("b")
 
 
 def test_resolve_stages_all():
+    """Test that resolve_stages works for all stages."""
     stages = ["stage_a", "stage_b"]
     assert resolve_stages(["all"], stages) == stages
 
 
 def test_resolve_stages_subset_preserves_stage_order():
+    """Test that resolve_stages preserves the order of a subset."""
     stages = ["stage_a", "stage_b", "stage_c"]
     assert resolve_stages(["stage_b", "stage_a"], stages) == ["stage_a", "stage_b"]
 
 
 def test_get_process_rank_reads_rank_from_environment(monkeypatch):
+    """Test that the process rank is correctly read from environment variables."""
     for key in _RANK_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("RANK", "7")
@@ -47,6 +60,7 @@ def test_get_process_rank_reads_rank_from_environment(monkeypatch):
 
 
 def test_run_stages_dry_run_skips_execution(caplog):
+    """Test that a dry run skips actual stage execution."""
     system = DummySystem()
     with caplog.at_level(logging.INFO):
         run_stages(
@@ -61,12 +75,12 @@ def test_run_stages_dry_run_skips_execution(caplog):
 
 
 def test_run_stages_missing_method_raises():
-    system = DummySystem()
+    """Test that a missing stage method raises an AttributeError."""
     with pytest.raises(AttributeError, match="System has no stage method: stage_c"):
-        run_stages(system, ["stage_c"])
+        run_stages(DummySystem(), ["stage_c"])
 
 
-def test_run_stages_reraises_typeerror():
+def test_run_stages_reraises_typeerror(tmp_path):
     """Internal TypeErrors must surface as-is, not as a CLI-arguments message.
 
     collect_stats can raise TypeError (e.g. unhashable dict in collation). The
@@ -82,21 +96,26 @@ def test_run_stages_reraises_typeerror():
         def stage_a(self):
             raise TypeError("unhashable type: 'dict'")
 
-    system = BadSystem()
+    system = BadSystem(configs={"training": OmegaConf.create({})}, exp_dir=tmp_path)
     with pytest.raises(TypeError, match="unhashable type: 'dict'"):
         run_stages(system, ["stage_a"])
 
 
-def test_run_stages_reraises_exception(monkeypatch):
+def test_run_stages_reraises_exception(monkeypatch, tmp_path):
+    """Test that exceptions in stages are re-raised."""
+
     class CrashSystem(BaseSystem):
         stages: ClassVar[tuple[StageSpec, ...]] = (
             StageSpec(name="stage_a", config="training"),
         )
 
+        def __init__(self, configs=None, exp_dir=None):
+            super().__init__(configs=configs, exp_dir=exp_dir)
+
         def stage_a(self):
             raise ValueError("boom")
 
-    system = CrashSystem()
+    system = CrashSystem(configs={"training": OmegaConf.create({})}, exp_dir=tmp_path)
     monkeypatch.setattr(stages_utils, "log_stage", lambda _: contextlib.nullcontext())
     monkeypatch.setattr(stages_utils, "log_stage_metadata", lambda *_, **__: None)
     monkeypatch.setattr(stages_utils, "set_stage_log_handler", lambda *_, **__: None)
@@ -105,6 +124,8 @@ def test_run_stages_reraises_exception(monkeypatch):
 
 
 def test_run_stages_writes_stage_logs(tmp_path):
+    """Test that stage logs are correctly written."""
+
     class LoggingSystem:
         stages: ClassVar[tuple[StageSpec, ...]] = (
             StageSpec(name="stage_a", config="training"),
@@ -112,8 +133,12 @@ def test_run_stages_writes_stage_logs(tmp_path):
         )
 
         def __init__(self, log_dir):
-            self.log_dir = log_dir
-            self._default_log_dir = log_dir
+            self.exp_dir = log_dir
+            self.stage_configs = {
+                "stage_a": OmegaConf.create({}),
+                "stage_b": OmegaConf.create({}),
+            }
+            self.own_keys = {"stage_a": (), "stage_b": ()}
 
         def stage_a(self):
             pass
@@ -145,6 +170,7 @@ def test_run_stages_writes_stage_logs(tmp_path):
 
 
 def test_run_stages_train_uses_per_rank_log_filename(monkeypatch, tmp_path):
+    """Test that training stages use rank-specific log filenames."""
     seen = {}
 
     class TrainingSystem:
@@ -152,9 +178,10 @@ def test_run_stages_train_uses_per_rank_log_filename(monkeypatch, tmp_path):
             StageSpec(name="train", config="training"),
         )
 
-        def __init__(self):
-            self._default_log_dir = tmp_path
-            self.training_config = argparse.Namespace(stage_log_mode="per_rank")
+        def __init__(self, exp_dir=None, stage_configs=None, own_keys=None):
+            self.exp_dir = exp_dir
+            self.stage_configs = stage_configs
+            self.own_keys = own_keys
 
         def train(self):
             seen["called"] = True
@@ -171,16 +198,61 @@ def test_run_stages_train_uses_per_rank_log_filename(monkeypatch, tmp_path):
         stages_utils, "set_stage_log_handler", fake_set_stage_log_handler
     )
 
-    run_stages(TrainingSystem(), ["train"])
+    system = TrainingSystem(
+        exp_dir=tmp_path,
+        stage_configs={"train": OmegaConf.create({"stage_log_mode": "per_rank"})},
+        own_keys={"train": ()},
+    )
+    run_stages(system, ["train"])
 
     assert seen["called"] is True
     assert seen["log_dir"] == tmp_path
     assert seen["filename"] == "train_rank3.log"
 
 
+def test_run_stages_writes_full_config_snapshot(tmp_path, monkeypatch):
+    """Integration: run_stages() actually persists <log_dir>/<stage>.yaml
+
+    via snapshot_config - not just the unit-tested function in isolation.
+    """
+
+    class TrainingSystem:
+        stages: ClassVar[tuple[StageSpec, ...]] = (
+            StageSpec(name="train", config="training", log_dir="exp_dir"),
+        )
+
+        def __init__(self, exp_dir=None, stage_configs=None, own_keys=None):
+            self.exp_dir = exp_dir
+            self.stage_configs = stage_configs
+            self.own_keys = own_keys
+
+        def train(self):
+            pass
+
+    monkeypatch.setattr(stages_utils, "_get_process_rank", lambda: 0)
+
+    system = TrainingSystem(
+        exp_dir=tmp_path,
+        stage_configs={
+            "train": OmegaConf.create(
+                {"exp_dir": str(tmp_path), "seed": 42, "model": "dummy"}
+            )
+        },
+        own_keys={"train": ()},
+    )
+    run_stages(system, ["train"])
+
+    snapshot_path = tmp_path / "train_resolved.yaml"
+    assert snapshot_path.is_file()
+    content = snapshot_path.read_text(encoding="utf-8")
+    assert "seed: 42" in content
+    assert "model: dummy" in content
+
+
 def test_run_stages_train_unknown_log_mode_falls_back_to_rank0(
     monkeypatch, tmp_path, caplog
 ):
+    """Test that unknown log mode falls back to rank 0 logging."""
     seen = {}
 
     class TrainingSystem:
@@ -188,9 +260,10 @@ def test_run_stages_train_unknown_log_mode_falls_back_to_rank0(
             StageSpec(name="train", config="training"),
         )
 
-        def __init__(self):
-            self._default_log_dir = tmp_path
-            self.training_config = argparse.Namespace(stage_log_mode="unknown")
+        def __init__(self, exp_dir=None, stage_configs=None, own_keys=None):
+            self.exp_dir = exp_dir
+            self.stage_configs = stage_configs
+            self.own_keys = own_keys
 
         def train(self):
             seen["called"] = True
@@ -207,8 +280,13 @@ def test_run_stages_train_unknown_log_mode_falls_back_to_rank0(
         stages_utils, "set_stage_log_handler", fake_set_stage_log_handler
     )
 
+    system = TrainingSystem(
+        exp_dir=tmp_path,
+        stage_configs={"train": OmegaConf.create({"stage_log_mode": "unknown"})},
+        own_keys={"train": ()},
+    )
     with caplog.at_level(logging.ERROR):
-        run_stages(TrainingSystem(), ["train"])
+        run_stages(system, ["train"])
 
     assert seen["called"] is True
     assert seen["log_dir"] == tmp_path
@@ -230,8 +308,11 @@ def test_run_stages_non_train_stage_follows_rank0_log_mode(
         )
 
         def __init__(self):
-            self._default_log_dir = tmp_path
-            self.training_config = argparse.Namespace(stage_log_mode="rank0")
+            self.exp_dir = tmp_path
+            self.stage_configs = {
+                "create_dataset": OmegaConf.create({"stage_log_mode": "rank0"}),
+                "train": OmegaConf.create({"stage_log_mode": "rank0"}),
+            }
 
         def create_dataset(self):
             seen["called"] = True

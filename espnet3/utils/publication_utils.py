@@ -223,19 +223,19 @@ def _resolve_results(
     metrics_config: DictConfig | None,
     inference_config: DictConfig | None,
 ) -> Path | None:
-    """Return metrics.json under inference_dir.
+    """Return metrics.json under metrics_dir.
 
     Called by ``pack_model`` to locate evaluation results before writing the
-    README. Checks ``inference_dir / "metrics.json"`` on each provided config
+    README. Checks ``metrics_dir / "metrics.json"`` on each provided config
     in priority order (publication → metrics → inference) and returns the
     first existing file.
 
     """
     for cfg in (publication_config, metrics_config, inference_config):
-        inference_dir = getattr(cfg, "inference_dir", None) if cfg else None
-        if not inference_dir:
+        metrics_dir = getattr(cfg, "metrics_dir", None) if cfg else None
+        if not metrics_dir:
             continue
-        metrics_path = Path(inference_dir) / "metrics.json"
+        metrics_path = Path(metrics_dir) / "metrics.json"
         if metrics_path.exists():
             return metrics_path
     return None
@@ -610,8 +610,12 @@ def pack_model(
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
-    # Build the ignore filter from config excludes
-    excludes = [out_dir.name, "__pycache__"]
+    # Build the ignore filter from config excludes. A <stage>_resolved.yaml
+    # records what one run resolved on the machine that made it, every path
+    # included, so it belongs to that checkout rather than to a bundle: the
+    # configs written into conf/ below are what a reader needs, and those are
+    # rewritten to bundle-relative paths on the way in.
+    excludes = [out_dir.name, "__pycache__", "*_resolved.yaml"]
     exclude_cfg = getattr(pack_cfg, "exclude", None)
     if exclude_cfg:
         excludes += (
@@ -693,7 +697,7 @@ def pack_model(
         _write_bundle_config(config, dest, recipe_root, copied_sources, out_dir)
         yaml_files[meta_key] = dest.relative_to(out_dir).as_posix()
 
-    # Copy metrics.json if found under inference_dir
+    # Copy metrics.json from the selected metrics directory
     results_path = _resolve_results(
         publication_config, metrics_config, inference_config
     )
@@ -731,7 +735,7 @@ def upload_model(system) -> None:
     """Upload packed model artifacts to a Hugging Face model repo.
 
     Args:
-        system: ESPnet3 system instance with ``publication_config``.
+        system: ESPnet3 system instance with ``stage_configs["upload_model"]``.
 
     Raises:
         RuntimeError: If required config values are missing or upload fails.
@@ -739,15 +743,16 @@ def upload_model(system) -> None:
     Examples:
         >>> upload_model(system)  # doctest: +SKIP
     """
-    publication_cfg = system.publication_config
+    publication_cfg = system.stage_configs["upload_model"]
     upload_cfg = publication_cfg.upload_model
     repo = upload_cfg.hf_repo
     private = bool(getattr(upload_cfg, "private", False))
 
-    # Resolve the pack directory from config
+    # Resolve the pack directory the same way pack_model does: relative
+    # paths are resolved against recipe_dir, not the current directory.
     pack_cfg = getattr(publication_cfg, "pack_model", None) or OmegaConf.create({})
-    recipe_root = Path(system.training_config.recipe_dir).resolve()
-    exp_dir = Path(system.training_config.exp_dir)
+    recipe_root = Path(publication_cfg.recipe_dir).resolve()
+    exp_dir = Path(publication_cfg.exp_dir)
     if not exp_dir.is_absolute():
         exp_dir = recipe_root / exp_dir
     exp_dir = exp_dir.resolve()

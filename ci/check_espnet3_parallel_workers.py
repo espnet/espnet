@@ -84,6 +84,19 @@ def _test_sets(directory: Path) -> list[str]:
     )
 
 
+def _metrics_json(inference_dir: Path) -> Path | None:
+    """Return measure's metrics.json under inference_dir, wherever metrics_dir put it.
+
+    metrics_dir defaults to ``${inference_dir}/${self_name:}`` (the metrics
+    config's own filename stem), so the subdirectory name depends on the
+    config used rather than being fixed; find it instead of assuming it.
+    """
+    if not inference_dir.is_dir():
+        return None
+    candidates = sorted(inference_dir.glob("*/metrics.json"))
+    return candidates[0] if candidates else None
+
+
 def check_inference(serial: Path, parallel: Path) -> list[str]:
     """Compare two inference directories; return the failures."""
     sets = _test_sets(serial)
@@ -117,8 +130,8 @@ def check_inference(serial: Path, parallel: Path) -> list[str]:
             f"{parallel}: no test set was split into two or more shards, so the "
             "parallel path was not exercised"
         )
-    metrics_a, metrics_b = serial / "metrics.json", parallel / "metrics.json"
-    if not (metrics_a.is_file() and metrics_b.is_file()):
+    metrics_a, metrics_b = _metrics_json(serial), _metrics_json(parallel)
+    if not (metrics_a and metrics_b and metrics_a.is_file() and metrics_b.is_file()):
         failures.append("metrics.json missing from one of the runs")
     elif json.loads(metrics_a.read_text()) != json.loads(metrics_b.read_text()):
         failures.append("metrics.json differs between one and two workers")

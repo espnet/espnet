@@ -6,23 +6,15 @@ import argparse
 from pathlib import Path
 from typing import Sequence
 
-from espnet3.contract.stages import (
-    check_requested_stages,
-    roles,
-    stage_names,
-)
+from espnet3.contract.stages import generate_stage_flag_mapping, roles, stage_names
 from espnet3.utils.config_utils import load_and_merge_config
 from espnet3.utils.logging_utils import configure_logging
-from espnet3.utils.run_utils import (
-    apply_training_experiment_context,
-    resolve_loaded_configs,
-    validate_experiment_context,
-)
+from espnet3.utils.stage_configs import ConfigError, resolve_stage_configs
 from espnet3.utils.stages_utils import resolve_stages, run_stages
 
 
 def build_parser(system_cls: type) -> argparse.ArgumentParser:
-    """Build the CLI parser for ``system_cls``: stages and per-role configs.
+    """Build stage, config-role and directory CLI flags for ``system_cls``.
 
     Args:
         system_cls: The system class whose declared stages set the
@@ -31,7 +23,8 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
     Returns:
         A parser with ``--stages``, one ``--<role>_config`` per
         :func:`~espnet3.contract.stages.roles` of
-        ``system_cls``, ``--dry_run``, and ``--write_requirements``.
+        ``system_cls``, ``--exp_dir``, ``--dry_run``, ``--write_requirements``,
+        and per-stage directory flags derived from each stage's ``log_dir`` key.
 
     Examples:
         >>> from espnet3.systems.esp2_asr.system import ASRSystem
@@ -40,6 +33,8 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
         >>> args.stages
         ['train']
     """
+    from espnet3.utils.stage_cli import add_stage_flags
+
     names = stage_names(system_cls)
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -57,6 +52,12 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
             help=f"Hydra config for the {role} role's stages.",
         )
     parser.add_argument(
+        "--exp_dir",
+        default=None,
+        type=str,
+        help="Experiment directory used to locate saved stage snapshots.",
+    )
+    parser.add_argument(
         "--dry_run",
         action="store_true",
         help="Print what would be executed without actually running stages.",
@@ -66,6 +67,10 @@ def build_parser(system_cls: type) -> argparse.ArgumentParser:
         action="store_true",
         help="Write requirements.txt alongside each stage log.",
     )
+
+    # Add per-stage directory flags from StageSpec.log_dir keys
+    parser = add_stage_flags(parser, system_cls.stages)
+
     return parser
 
 
@@ -93,6 +98,18 @@ def launch(
 ) -> None:
     """Parse CLI args, build ``system_cls``, and run its requested stages.
 
+    Loads each config role's defaults and supplied settings without resolving
+    them in isolation. The shared snapshot resolver then builds the requested
+    stages and their preceding configs, retaining the persistence metadata from
+    that same pass. Systems supporting pre-resolved configs receive that result
+    directly; custom constructors using the existing arguments remain supported.
+
+    Only requested stages are run or persisted. Earlier stages are available
+    for cross-stage references but are never executed or saved just because
+    their settings were loaded. A directory CLI flag can locate a saved config
+    without requiring a role config file; all flag names and dotted keys come
+    from the system's StageSpec declarations.
+
     Args:
         system_cls: The system class to instantiate and run.
         conf_package: Package holding the default configs; defaults to
@@ -102,8 +119,12 @@ def launch(
             for a recipe that needs its own extra arguments.
 
     Raises:
-        espnet3.contract.stages.StageContractError: A requested
-            stage is not declared, or its config role was not given.
+        espnet3.contract.stages.StageContractError: The stage directory
+            declarations generate conflicting CLI flags.
+        espnet3.utils.stage_configs.ConfigError: No supplied or saved settings can
+            be found; a requested config cannot resolve; a required directory
+            dependency is missing; or the system cannot determine its
+            experiment directory from supplied or restored settings.
 
     Examples:
         ```python
@@ -124,45 +145,65 @@ def launch(
     names = stage_names(system_cls)
     stages_to_run = resolve_stages(args.stages, names)
     system_roles = roles(system_cls)
-    check_requested_stages(
-        system_cls,
-        stages_to_run,
-        provided={role: getattr(args, f"{role}_config") for role in system_roles},
-    )
+    cli_paths = {role: getattr(args, f"{role}_config") for role in system_roles}
 
     package = conf_package or default_conf_package(system_cls)
+
+    # Load role configs (not yet resolved)
     configs = {
-        role: load_and_merge_config(
-            getattr(args, f"{role}_config"),
-            config_name=f"{role}.yaml",
-            default_package=package,
-            resolve=False,
+        role: (
+            load_and_merge_config(
+                cli_paths[role],
+                config_name=f"{role}.yaml",
+                default_package=package,
+                resolve=False,
+            )
+            if cli_paths[role] is not None
+            else None
         )
         for role in system_roles
     }
 
-    logger = configure_logging()
-    # TODO(config_fix): removed by the upcoming config fix PR
-    apply_training_experiment_context(
-        training_config=configs.get("training"),
-        inference_config=configs.get("inference"),
-        metrics_config=configs.get("metrics"),
-        publication_config=configs.get("publication"),
-        demo_config=configs.get("demo"),
-        log=logger,
-    )
-    # TODO(config_fix): removed by the upcoming config fix PR
-    validate_experiment_context(
-        training_config=configs.get("training"),
-        inference_config=configs.get("inference"),
-        metrics_config=configs.get("metrics"),
-        stages_to_run=stages_to_run,
-    )
-    resolve_loaded_configs(*configs.values())
+    # Build per-stage directory CLI overrides from the ACTUAL canonical
+    # log_dir keys the stages declare (generate_stage_flag_mapping), not
+    # from config role names - a role name (e.g. "training") does not
+    # generally match its stage's log_dir key (e.g. "exp_dir").
+    cli_dir_overrides = {}
+    # --exp_dir is always present on the parser (added directly in
+    # build_parser, independent of any stage's log_dir) and is the
+    # fallback directory resolve_stage_configs uses for a
+    # stage with no log_dir of its own - always forward it when given.
+    if args.exp_dir is not None:
+        cli_dir_overrides["exp_dir"] = str(args.exp_dir)
+    for canonical_key in set(generate_stage_flag_mapping(system_cls.stages).values()):
+        value = getattr(args, canonical_key.replace(".", "_"), None)
+        if value is not None:
+            cli_dir_overrides[canonical_key] = str(value)
 
-    system = system_cls(**{f"{role}_config": cfg for role, cfg in configs.items()})
+    logger = configure_logging()
+    stage_configs, available, own_keys = resolve_stage_configs(
+        system_cls, stages_to_run, configs, cli_dir_overrides
+    )
+    if not available:
+        flags = ", ".join(f"--{role}_config" for role in system_roles)
+        raise ConfigError(
+            f"No saved or supplied config for stages {stages_to_run}; "
+            f"provide a role config ({flags}) or a directory containing "
+            "a saved stage config."
+        )
+    system = system_cls(
+        configs=configs,
+        exp_dir=args.exp_dir,
+        stages_to_run=stages_to_run,
+        resolved_configs=stage_configs,
+        resolved_own_keys=own_keys,
+    )
+    # Also expose the same result to custom system constructors.
+    system.stage_configs = stage_configs
+    system.own_keys = own_keys
 
     logger.info("System: %s", system_cls.__name__)
     logger.info("Requested stages: %s", args.stages)
     logger.info("Resolved stages: %s", stages_to_run)
+
     run_stages(system=system, stages_to_run=stages_to_run, args=args, log=logger)

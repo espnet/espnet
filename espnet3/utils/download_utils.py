@@ -10,56 +10,6 @@ from pathlib import Path
 from typing import Optional
 
 
-def setup_logger(
-    name: str,
-    log_dir: Path | None = None,
-    level: int = logging.INFO,
-) -> logging.Logger:
-    """Set up a logger with console and optional file handlers.
-
-    This helper configures a named logger with a standard formatter and:
-      - A stream handler for console output (added once per logger).
-      - A file handler that writes to `download.log` in `log_dir`, if provided.
-
-    Args:
-        name (str): Logger name (e.g., "espnet3.download").
-        log_dir (Path | None): Directory for the optional log file.
-            When provided, `download.log` is created under this directory.
-        level (int): Logging level (e.g., logging.INFO).
-
-    Returns:
-        logging.Logger: Configured logger instance.
-    """
-    logger = logging.getLogger(name)
-    logger.setLevel(level)
-    logger.propagate = False
-
-    formatter = logging.Formatter(
-        fmt="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-
-    if not any(isinstance(h, logging.StreamHandler) for h in logger.handlers):
-        sh = logging.StreamHandler()
-        sh.setFormatter(formatter)
-        logger.addHandler(sh)
-
-    if log_dir is not None:
-        log_dir.mkdir(parents=True, exist_ok=True)
-        target = (log_dir / "download.log").resolve()
-        existing_files = [
-            Path(h.baseFilename).resolve()
-            for h in logger.handlers
-            if isinstance(h, logging.FileHandler) and getattr(h, "baseFilename", None)
-        ]
-        if target not in existing_files:
-            fh = logging.FileHandler(target)
-            fh.setFormatter(formatter)
-            logger.addHandler(fh)
-
-    return logger
-
-
 def _log(logger: Optional[logging.Logger], message: str) -> None:
     """Log a message using the logger if provided; otherwise use module logging."""
     if logger is None:
