@@ -856,7 +856,7 @@ class AbsTask(ABC):
             default="all",
             help="The strategy to save parameters. Default: 'all' \n"
             "'all': save all parameters\n"
-            "'adapter_only': save only adapter parameters,"
+            "'adapter_only': save only adapter parameters (houlsby only),"
             " without other parameters like downstream model\n"
             "'required_grad_only': save only parameters with requires_grad=True\n",
             choices=["all", "adapter_only", "required_grad_only"],
