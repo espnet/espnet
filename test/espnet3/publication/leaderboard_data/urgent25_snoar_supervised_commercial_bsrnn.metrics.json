@@ -1,0 +1,17 @@
+{
+  "espnet3.systems.snoar.metrics.sisdr.SISDR": {
+    "dev": {
+      "si_sdr": 8.681
+    }
+  },
+  "espnet3.systems.snoar.metrics.pesq.PESQ": {
+    "dev": {
+      "pesq_wb": 1.638
+    }
+  },
+  "espnet3.systems.snoar.metrics.stoi.STOI": {
+    "dev": {
+      "stoi": 0.819
+    }
+  }
+}
