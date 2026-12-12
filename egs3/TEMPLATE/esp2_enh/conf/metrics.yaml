@@ -13,8 +13,31 @@
 #   writes it once as `<test_name>/dataset/speech_ref1.scp` plus wavs.
 # - If `dataset.test` is omitted, test sets are discovered from
 #   `${inference_dir}` subdirectories.
+# - Scores are computed with VERSA (https://github.com/wavlab-speech/versa),
+#   which must be installed in the evaluation environment
+#   (`VERSA_REF=9b1950979356661f2038e83c3b6e497812c63b40 ./installers/install_versa.sh`
+#   from `tools/`) together with `pesq` and `pystoi`.
 #
-# Common speech enhancement metrics: SI-SNR, PESQ, STOI.
+# Common speech enhancement metrics:
+# - si_snr: SI-SNR in dB (VERSA's `signal_metric`; it also writes sdr, sar,
+#   ci_sdr to `scoring/versa_eval/avg_result.json`)
+# - pesq: wide-band PESQ at 16 kHz
+# - stoi: STOI
+#
+# WARNING: VERSA's `signal_metric` calls `calculate_si_snr` without exposing
+# `zero_mean` (not a `score_config` option at any VERSA version to date,
+# including the pinned ref above; see `versa/sequence_metrics/signal_metric.py`,
+# which hardcodes the call and literally has `# TODO(jiatong): pass zero_mean
+# ... to the function`). `espnet2.enh.loss.criterions.time_domain.SISNRLoss`
+# (what esp2_enh's bespoke SISNR metric used before this system switched to
+# VersaMetric) always used `zero_mean=True`. The two are NOT the same number:
+# on a deliberately mean-shifted 1 s waveform pair, VERSA's default gave
+# 6.0938 dB against 19.9890 dB with `zero_mean=True` forced. Do not compare an
+# `si_snr` value from this metric against a pre-VersaMetric esp2_enh number,
+# or against any other recipe's SI-SNR that assumes zero-mean inputs, without
+# accounting for this. Standardizing every System on the one shared VersaMetric
+# implementation is intentional (see `.agents/espnet3/components/AGENTS.md`);
+# this gap is tracked upstream in VERSA, not papered over locally.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
@@ -33,24 +56,21 @@ dataset_artifacts:
 ##########################################################
 #                    METRIC DEFINITION                   #
 ##########################################################
-# Each metric reads `ref` (the clean speech) and `hyp` (the enhanced speech).
+# VERSA reads `wav` (the enhanced speech) and `ref` (the clean speech).
 metrics:
   - metric:
-      _target_: espnet3.systems.esp2_enh.metrics.sisnr.SISNR
+      _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: signal_metric
+        - name: pesq
+        - name: stoi
+      outputs:
+        - si_snr
+        - pesq
+        - stoi
+      wav_key: wav
+      ref_key: ref
+      use_gpu: false
     inputs:
+      wav: enhanced
       ref: dataset:speech_ref1
-      hyp: enhanced
-
-  - metric:
-      _target_: espnet3.systems.esp2_enh.metrics.pesq.PESQ
-      fs: 16000
-    inputs:
-      ref: dataset:speech_ref1
-      hyp: enhanced
-
-  - metric:
-      _target_: espnet3.systems.esp2_enh.metrics.stoi.STOI
-      fs: 16000
-    inputs:
-      ref: dataset:speech_ref1
-      hyp: enhanced

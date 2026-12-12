@@ -47,7 +47,13 @@ class FakePopen:
         """Record the command, write the result file and expose the output."""
         self.calls.append(cmd)
         output_file = cmd[cmd.index("--output_file") + 1]
-        _write_jsonl(pathlib.Path(output_file), self._records)
+        scp_file = pathlib.Path(cmd[cmd.index("--pred") + 1])
+        ids = [line.split(maxsplit=1)[0] for line in scp_file.read_text().splitlines()]
+        records = [
+            {"key": ids[i % len(ids)], **record} if "key" not in record else record
+            for i, record in enumerate(self._records)
+        ]
+        _write_jsonl(pathlib.Path(output_file), records)
         self.stdout = io.StringIO("".join(line + "\n" for line in self._lines))
         return self
 
@@ -300,6 +306,15 @@ class TestUpdateCompute:
                 },
             ]
         }
+
+    def test_missing_utterance_result_raises(self, monkeypatch):
+        """Incomplete scorer output cannot produce a successful average."""
+        scorer = FakePopen(records=[{"mcd": 3.0}])
+        monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
+        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric.update(wav=["a.wav", "b.wav"], ref=["a.ref", "b.ref"])
+        with pytest.raises(RuntimeError, match="utt00000002"):
+            metric.compute()
 
     def test_compute_with_nothing_added_raises(self):
         """An empty state is refused rather than scored as nothing."""

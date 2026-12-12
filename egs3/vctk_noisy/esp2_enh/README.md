@@ -58,6 +58,13 @@ the publication template excludes `last.ckpt` and `**/step*.ckpt`.
 - Metrics config: `conf/metrics.yaml`
 - Test set: 824 utterances
 
+SI-SNR below predates this System's switch to the shared `VersaMetric`
+(previously a bespoke `espnet2.enh.loss.criterions.time_domain.SISNRLoss`-based
+metric, `zero_mean=True`). VERSA's SI-SNR does not expose `zero_mean` and is
+not guaranteed to match (see the warning in
+`egs3/TEMPLATE/esp2_enh/conf/metrics.yaml`); re-score before trusting this
+number against a VersaMetric run.
+
 | Model | SI-SNR (dB) | PESQ | STOI |
 | --- | ---: | ---: | ---: |
 | Conv-TasNet | 19.61 | 2.58 | 0.940 |

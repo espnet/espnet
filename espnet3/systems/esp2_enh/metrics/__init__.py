@@ -1,13 +1,7 @@
-"""Speech enhancement metrics aligned with ESPnet2 scoring.
+"""Metrics of the ESPnet2-backed speech enhancement system.
 
-SISNR uses ESPnet2's SISNRLoss directly to match the training criterion.
-PESQ and STOI follow the ESPnet2 scoring implementations. ESPnet3 reports
-STOI and ESTOI as raw scores (for example, 0.937). ESPnet2's enh_scoring.py
-multiplies both by 100 (for example, 93.7).
+``esp2_enh`` scores its outputs with the shared
+:class:`~espnet3.components.metrics.versa.VersaMetric` (SI-SNR, PESQ, STOI;
+see ``egs3/TEMPLATE/esp2_enh/conf/metrics.yaml``), so it defines no metric of
+its own.
 """
-
-from espnet3.systems.esp2_enh.metrics.pesq import PESQ
-from espnet3.systems.esp2_enh.metrics.sisnr import SISNR
-from espnet3.systems.esp2_enh.metrics.stoi import STOI
-
-__all__ = ["PESQ", "SISNR", "STOI"]

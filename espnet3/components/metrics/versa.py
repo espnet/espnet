@@ -311,6 +311,15 @@ class VersaMetric(BaseMetric):
         logger.info("Running VERSA: %s", " ".join(cmd))
         failures = self._run_scorer(cmd)
 
+        expected_ids = {row["utt_id"] for row in self.rows}
+        actual_ids = {record.get("key") for record in self._iter_records(result_file)}
+        missing_ids = expected_ids - actual_ids
+        if missing_ids:
+            raise RuntimeError(
+                "VERSA omitted results for utterances: "
+                + ", ".join(sorted(missing_ids))
+            )
+
         averages = self._aggregate(result_file)
         self._reject_partial_results(averages, result_file, failures)
         average_path = eval_dir / "avg_result.json"
