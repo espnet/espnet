@@ -1,0 +1,62 @@
+##########################################################
+#         SPEECHLM SYSTEM: PUBLICATION DEFAULTS          #
+##########################################################
+# Quick usage (after exporting `model.pt` into `${exp_dir}`):
+#   espnet3 speechlm export-checkpoint \
+#     --checkpoint-dir exp/<exp_tag>/checkpoints/step_<N> \
+#     --output exp/<exp_tag>/model.pt
+#   python run.py --stages pack_model upload_model \
+#     --training_config conf/<training>.yaml \
+#     --inference_config conf/inference.yaml \
+#     --publication_config conf/publication.yaml
+#
+# The packed bundle keeps the exported checkpoint (`model.pt`), saved native
+# config (`train.yaml`), any decoding configs under `${exp_dir}`, and the
+# rewritten ESPnet3 configs under `conf/`. Raw distributed training shards,
+# loader state, logs, and inference outputs are excluded.
+#
+# `BagpiperInference` rebuilds the model from the bundled `train.yaml` and
+# checkpoint, so the packed bundle loads with `trust_user_code=True`:
+#   from espnet3.publication import InferenceModel
+#   model = InferenceModel.from_packed(
+#       "exp/<exp_tag>/model_pack", trust_user_code=True
+#   )
+
+##########################################################
+#                    PATHS AND OUTPUTS                   #
+##########################################################
+recipe_dir: .
+exp_tag: ${self_name:}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+inference_dir: ${exp_dir}/inference
+data_dir: ${recipe_dir}/data
+
+##########################################################
+#                    PACKING SETTINGS                    #
+##########################################################
+pack_model:
+  out_dir: ${exp_dir}/model_pack
+  allow_overwrite: false
+  inference_dir: ${inference_dir}
+  include_model_detail: false
+  readme: ${config_path:../src/hf_model_readme.md}
+  # Exclude raw DCP training shards, loader states, logs, and inference runs.
+  exclude:
+    - checkpoints
+    - loader_state
+    - wandb
+    - inference
+    - inference_*
+    - understanding
+    - generation
+    - "**/*.log"
+
+##########################################################
+#                    UPLOAD SETTINGS                     #
+##########################################################
+upload_model:
+  hf_repo: espnet/${set_corpus_and_system:}_${exp_tag}
+  private: false
+  update: false
+  delete_patterns:
+    - "*"

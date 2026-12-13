@@ -55,3 +55,32 @@ def test_lengths_from_utt2num_samples(tmp_path, convert_rttm_text):
     assert (tmp_path / "espnet_rttm").read_text().splitlines()[-1] == (
         "END rec1 <NA> <NA> 32000 <NA> <NA> <NA> <NA>"
     )
+
+
+def test_pyannote_speaker_turns(tmp_path, convert_rttm_text):
+    # Annotation.write_rttm includes a tenth field for signal lookahead.
+    (tmp_path / "rttm").write_text(
+        "SPEAKER meeting 1 0.500 1.000 <NA> <NA> alice <NA> <NA>\n"
+        "SPEAKER meeting 1 1.000 0.750 <NA> <NA> bob <NA> <NA>\n"
+    )
+    (tmp_path / "wav.scp").write_text("meeting meeting.wav\n")
+    (tmp_path / "utt2num_samples").write_text("meeting 32000\n")
+    convert_rttm_text(
+        tmp_path / "rttm",
+        tmp_path / "wav.scp",
+        16000,
+        tmp_path,
+        utt2num_samples_path=tmp_path / "utt2num_samples",
+    )
+    assert (tmp_path / "espnet_rttm").read_text().splitlines() == [
+        "SPEAKER meeting 1 8000 24000 <NA> <NA> alice <NA>",
+        "SPEAKER meeting 1 16000 28000 <NA> <NA> bob <NA>",
+        "END meeting <NA> <NA> 32000 <NA> <NA> <NA> <NA>",
+    ]
+
+
+@pytest.mark.parametrize("suffix", ["", " <NA> <NA> <NA>"])
+def test_rejects_malformed_turn(tmp_path, convert_rttm_text, suffix):
+    (tmp_path / "rttm").write_text(f"SPEAKER rec1 1 0 1 <NA> <NA> spk1{suffix}\n")
+    with pytest.raises(ValueError, match="expected 9 or 10 RTTM fields"):
+        convert_rttm_text(tmp_path / "rttm", tmp_path / "wav.scp", 16000, tmp_path)
