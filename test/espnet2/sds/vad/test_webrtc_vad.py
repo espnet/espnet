@@ -103,8 +103,10 @@ def test_reset_forgets_the_turn_in_progress(monkeypatch):
 
 def test_audio_at_another_rate_is_resampled_for_webrtc(monkeypatch):
     vad = _vad(monkeypatch)
+    native_delay = vad.endpoint_delay_s
     rate = 22050
     turns = _feed(vad, _speech_then_silence(1.0, 1.5, rate), 0.1, rate)
+    assert vad.endpoint_delay_s == pytest.approx(native_delay + 32 / 16000)
     assert len(turns) == 1
     assert turns[0][1]["endpoint_s"] == pytest.approx(1.5, abs=0.03)
 
