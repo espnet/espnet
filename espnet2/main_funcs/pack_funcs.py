@@ -134,6 +134,17 @@ class Archiver:
         else:
             raise ValueError(f"Not supported: type={self.type}")
 
+    def extracted_mode(self, info, path):
+        """Return the mode extract() gives the file, or None for the umask default."""
+        if self.type == "tar":
+            # extract() sets the mode of the member as filter="data" changes it,
+            # whatever the umask is
+            return tarfile.data_filter(info, str(path)).mode
+        elif self.type == "zip":
+            return None
+        else:
+            raise ValueError(f"Not supported: type={self.type}")
+
     def extractfile(self, info, mode="r"):
         if self.type == "tar":
             f = self.fopen.extractfile(info)
@@ -241,17 +252,19 @@ def get_dict_from_cache(
     return retval
 
 
-def _publish_meta(meta_path: Path, meta: dict):
+def _publish_meta(meta_path: Path, meta: dict, mode: Optional[int] = None):
     """Write meta.yaml with the completion key, so that it is whole or absent.
 
     It is written to a temporary file in the same directory and then renamed, so
-    a failure while writing it never leaves a meta.yaml behind.
+    a failure while writing it never leaves a meta.yaml behind. ``mode`` is the
+    mode that extracting meta.yaml from the archive would give it, if not None.
     """
     meta = dict(meta, **{UNPACK_COMPLETE_KEY: UNPACK_COMPLETE_VERSION})
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     # Not tempfile.mkstemp(): its mode 0600 would carry over to meta.yaml through
     # os.replace(), and other users of a shared cache could not read it. The file
-    # is created as open() creates one, with mode 0666 less the umask.
+    # is created as open() creates one, with mode 0666 less the umask, as zipfile
+    # extracts; a tar member's own mode is set below, as tarfile extracts.
     tmp = meta_path.with_name(f".{meta_path.name}.{uuid.uuid4().hex}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
@@ -259,6 +272,8 @@ def _publish_meta(meta_path: Path, meta: dict):
             yaml.safe_dump(meta, f)
             f.flush()
             os.fsync(f.fileno())
+        if mode is not None:
+            os.chmod(tmp, mode)
         os.replace(tmp, meta_path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -328,7 +343,7 @@ def unpack(
                     yaml.safe_dump(d, f)
             else:
                 archive.extract(info, path=outpath)
-        _publish_meta(meta_path, meta)
+        _publish_meta(meta_path, meta, archive.extracted_mode(meta_info, outpath))
 
         retval = {}
         for key, value in list(yaml_files.items()) + list(files.items()):

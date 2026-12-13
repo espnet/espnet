@@ -275,10 +275,34 @@ def test_unpack_publishes_meta_with_umask_mode(
     finally:
         os.umask(old_umask)
 
-    # Created as open() creates a file, so whoever can read the model can read it
+    # The mode extraction gives it, as the model: zipfile uses the umask, tarfile
+    # the member's mode (0644 for the members pack() writes)
     mode = stat.S_IMODE(Path("cache/meta.yaml").stat().st_mode)
-    assert mode == 0o666 & ~umask
-    assert mode & 0o444 == stat.S_IMODE(model.stat().st_mode) & 0o444
+    assert mode == (0o666 & ~umask if type == "zip" else 0o644)
+    assert mode == stat.S_IMODE(model.stat().st_mode)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+@pytest.mark.parametrize("member_mode", [0o600, 0o640, 0o644])
+def test_unpack_keeps_tar_meta_mode(tmp_path: Path, monkeypatch, member_mode):
+    monkeypatch.chdir(tmp_path)
+    meta = {"files": {"model_file": "model.pth"}, "yaml_files": {}}
+    members = {"meta.yaml": yaml.safe_dump(meta).encode(), "model.pth": b"model"}
+    with tarfile.open("out.tgz", "w:gz") as tf:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = member_mode
+            tf.addfile(info, BytesIO(data))
+    old_umask = os.umask(0o022)
+    try:
+        unpack("out.tgz", "cache")
+    finally:
+        os.umask(old_umask)
+
+    # A meta.yaml kept private in the archive stays private, as the model does
+    assert stat.S_IMODE(Path("cache/meta.yaml").stat().st_mode) == member_mode
+    assert stat.S_IMODE(Path("cache/model.pth").stat().st_mode) == member_mode
 
 
 @pytest.mark.parametrize("content", ["", "files:\n", "- a list\n"])
