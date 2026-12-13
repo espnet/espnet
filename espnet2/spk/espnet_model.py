@@ -1,6 +1,7 @@
 # Copyright 2023 Jee-weon Jung
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
+from contextlib import nullcontext
 from typing import Dict, Optional, Tuple, Union
 
 import torch
@@ -101,7 +102,14 @@ class ESPnetSpeakerModel(AbsESPnetModel):
 
         # 1. extract low-level feats (e.g., mel-spectrogram or MFCC)
         # Will do nothing for raw waveform-based models (e.g., RawNets)
-        feats, feat_lengths = self.extract_feats(speech, speech_lengths)
+        # Keep the filterbank and normalization in full precision during
+        # embedding extraction. The log-mel floor (1e-10) is zero in float16.
+        with (
+            torch.autocast(speech.device.type, enabled=False)
+            if extract_embd
+            else nullcontext()
+        ):
+            feats, feat_lengths = self.extract_feats(speech, speech_lengths)
 
         if feat_lengths is None:
             frame_level_feats, frame_lengths = self.encode_frame(feats), None
