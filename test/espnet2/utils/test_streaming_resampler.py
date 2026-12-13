@@ -75,3 +75,33 @@ def test_coprime_rates_keep_only_filter_history(rate, target):
     np.testing.assert_array_equal(result, one_chunk)
     expected = resample_whole(audio, target, rate)
     np.testing.assert_allclose(result, expected, rtol=0, atol=2e-5)
+
+
+@pytest.mark.parametrize(
+    "rate", [7350, 8000, 22050, 44100, 48000, 48001, 96001, 192001]
+)
+def test_shared_passband_matches_soxr_hq(rate):
+    import soxr
+
+    from espnet2.utils.streaming_resampler import StreamingResampler
+
+    target = 16000
+    time = np.arange(rate) / rate
+    audio = sum(0.12 * np.sin(2 * np.pi * f * time) for f in (200, 1000, 2800))
+    audio = audio.astype(np.float32)
+    resampler = StreamingResampler(rate, target)
+    boundaries = (np.arange(51) * rate + 25) // 50
+    chunks = [
+        resampler.resample_chunk(audio[start:end])
+        for start, end in zip(boundaries[:-1], boundaries[1:])
+    ]
+    chunks.append(resampler.resample_chunk(audio[:0], last=True))
+    actual = np.concatenate(chunks)
+    expected = soxr.resample(audio, rate, target, quality="HQ")
+
+    assert len(actual) == len(expected) == target
+    # Compare their shared passband, away from start and flush transients.
+    edge = target // 20
+    np.testing.assert_allclose(
+        actual[edge:-edge], expected[edge:-edge], rtol=0, atol=2e-5
+    )
