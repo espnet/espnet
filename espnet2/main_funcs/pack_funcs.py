@@ -261,12 +261,11 @@ def _publish_meta(meta_path: Path, meta: dict, mode: Optional[int] = None):
     """
     meta = dict(meta, **{UNPACK_COMPLETE_KEY: UNPACK_COMPLETE_VERSION})
     meta_path.parent.mkdir(parents=True, exist_ok=True)
-    # Not tempfile.mkstemp(): its mode 0600 would carry over to meta.yaml through
-    # os.replace(), and other users of a shared cache could not read it. The file
-    # is created as open() creates one, with mode 0666 less the umask, as zipfile
-    # extracts; a tar member's own mode is set below, as tarfile extracts.
+    # Keep tar metadata private until it is complete, then apply the member's
+    # filtered mode. ZIP uses the process umask like ordinary ZIP extraction.
     tmp = meta_path.with_name(f".{meta_path.name}.{uuid.uuid4().hex}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    creation_mode = 0o666 if mode is None else 0o600
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, creation_mode)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             yaml.safe_dump(meta, f)

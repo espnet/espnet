@@ -294,6 +294,14 @@ def test_unpack_keeps_tar_meta_mode(tmp_path: Path, monkeypatch, member_mode):
             info.size = len(data)
             info.mode = member_mode
             tf.addfile(info, BytesIO(data))
+
+    safe_dump = yaml.safe_dump
+
+    def dump_private_meta(data, stream):
+        assert stat.S_IMODE(os.fstat(stream.fileno()).st_mode) == 0o600
+        return safe_dump(data, stream)
+
+    monkeypatch.setattr(yaml, "safe_dump", dump_private_meta)
     old_umask = os.umask(0o022)
     try:
         unpack("out.tgz", "cache")
