@@ -3,7 +3,7 @@
 # environment: SGLang (espnet/sglang), Ray, and a pinned Miles checkout.
 set -euo pipefail
 prefix=${1:?usage: install_rl.sh SOURCE_DIR}
-sglang_commit=c5db4e8ed15a5633bd4a766448bb8a055a2c8057
+sglang_commit=b993cbc32b4219276bfee7a152e30a0a54d3d798
 miles_commit=a22fd824191c64ba7c5d6c531f125406e4ce9cc6
 
 mkdir -p "${prefix}"
