@@ -73,10 +73,14 @@ def validate_qa_protocol(sources, qa_protocol):
         raise ValueError(
             "A native Bagpiper manifest requires --qa-protocol bagpiper_native"
         )
+    # Bind the ordered prompts and the content of their audio, not only paths.
     payload = [
         {
-            key: source.get(key)
-            for key in ("id", "qa_template", "prompt", "system_prompt")
+            **{
+                key: source.get(key)
+                for key in ("id", "qa_template", "prompt", "system_prompt")
+            },
+            "audio_sha256": sha256(source["audio"]) if source.get("audio") else None,
         }
         for source in sources
     ]
@@ -86,14 +90,20 @@ def validate_qa_protocol(sources, qa_protocol):
 
 
 def validate_saved_qa_protocol(result, qa_protocol, prompt_contract_sha256):
-    """Legacy WEST results remain readable; native generations need evidence."""
+    """Check saved responses against the prompts and audio of this evaluation.
+
+    Legacy WEST results without a contract remain readable, and their audio
+    provenance is reported as unverified. Return "verified" or "unverified".
+    """
     saved_protocol = result.get("qa_protocol", "west")
     if saved_protocol != qa_protocol:
         raise ValueError("Saved response QA protocol differs from the evaluation")
-    if qa_protocol == "bagpiper_native" and (
-        result.get("prompt_contract_sha256") != prompt_contract_sha256
-    ):
-        raise ValueError("Saved native responses lack the matching prompt contract")
+    saved = result.get("prompt_contract_sha256")
+    if saved is None and qa_protocol == "west":
+        return "unverified"
+    if saved != prompt_contract_sha256:
+        raise ValueError("Saved responses lack the matching prompt and audio contract")
+    return "verified"
 
 
 def validate_manifests(training, heldout):
@@ -523,7 +533,9 @@ def run(args):
     try:
         if args.responses:
             result = read_json(args.responses)
-            validate_saved_qa_protocol(result, qa_protocol, prompt_contract)
+            protocol["audio_provenance"] = validate_saved_qa_protocol(
+                result, qa_protocol, prompt_contract
+            )
             # The decoding is the saved responses', which may not record it.
             for name in ("sampling", "audio_seconds"):
                 saved = result.get(name)
