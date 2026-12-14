@@ -594,7 +594,9 @@ def _build_current_native_model(recipe, options):
         ContinuousAudioIO,
         DiscreteAudioIO,
     )
-    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import HuggingFaceTextIO
+    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import (
+        HuggingFaceTextIO,
+    )
 
     choices = {
         "text": HuggingFaceTextIO,
@@ -746,7 +748,9 @@ def _build_current_native_model(recipe, options):
     # its supervised trainer or loading the model a second time.
     from types import SimpleNamespace
 
-    from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMJobTemplate
+    from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+        SpeechLMJobTemplate,
+    )
 
     SpeechLMJobTemplate._check_recorded_layout(
         SimpleNamespace(config=recipe), intervals

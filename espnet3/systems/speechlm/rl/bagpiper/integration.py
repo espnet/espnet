@@ -63,7 +63,9 @@ def _bagpiper_frontend(train_config, processor_path, revision):
     import yaml
     from transformers import AutoFeatureExtractor
 
-    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import HuggingFaceTextIO
+    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.text import (
+        HuggingFaceTextIO,
+    )
 
     recipe = yaml.safe_load(Path(train_config).read_text())
     io = recipe["multimodal_io"]["continuous_audio"]
@@ -104,7 +106,9 @@ def _bagpiper_audio_source(config, metadata, source):
     import numpy as np
     import torch
 
-    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import ContinuousAudioIO
+    from espnet3.systems.speechlm.src.model.speechlm.multimodal_io.audio import (
+        ContinuousAudioIO,
+    )
 
     options = config.adapter_options
     revision = options.get("audio_processor_revision")
@@ -130,7 +134,9 @@ def _bagpiper_audio_source(config, metadata, source):
     if not encoded_length or not len(features):
         raise ValueError("SpeechLM waveform has no native encoder frames")
     count = int(metadata["num_stream"])
-    from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import SpeechLMPreprocessor
+    from espnet3.systems.speechlm.src.model.speechlm.speechlm_job import (
+        SpeechLMPreprocessor,
+    )
 
     # Keep the native recipe tokenizer, vocabulary offset and message markers.
     # The exported tokenizer is used only for decoding generated text.
