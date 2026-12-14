@@ -650,7 +650,7 @@ def _build_current_native_model(recipe, options):
             handler.delay_interleave = kwargs.get("delay_interleave", False)
             handler.stream_weights = kwargs.get("stream_weights")
             handler.device = "cpu"
-            handler._init_ssl(None, None)
+            handler._init_ssl()
             handler._init_sanity_check()
             io[name] = handler
         elif (
