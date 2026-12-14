@@ -236,3 +236,16 @@ the published E-Branchformer results above within run-to-run variation.
 #### Pretrained model
 
 No pretrained model has been published for this configuration.
+
+## Lhotse-based training
+
+`conf/train_with_lhotse.yaml` is an alternative training config that reads
+LibriSpeech through [Lhotse](https://github.com/lhotse-speech/lhotse) cuts
+instead of this recipe's default raw-directory dataset. It points `data_src`
+directly at `egs3.librispeech_100.esp2_asr.dataset.lhotse_dataset`, so it has
+no effect on any other training config here:
+
+```bash
+python run.py --stages create_dataset train \
+    --training_config conf/train_with_lhotse.yaml
+```
