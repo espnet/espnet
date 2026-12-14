@@ -191,7 +191,6 @@ def _bagpiper_audio_source(config, metadata, source):
     prefix = np.concatenate(
         (processed["sequence"], preprocessor.special_token("<|assistant|>"))
     )
-    source["prompt_token_ids"] = prefix.tolist()
     primary = prefix[:, 0].tolist()
     _, audio_start, native_encoder_length, native_features = processed["conti_feats"][0]
     if native_encoder_length != encoded_length or not np.array_equal(
@@ -200,6 +199,8 @@ def _bagpiper_audio_source(config, metadata, source):
         raise ValueError(
             "Native chat preprocessing changed the prepared audio features"
         )
+    # Publish the prefix only after its features pass the checks above.
+    source["prompt_token_ids"] = prefix.tolist()
     source["native_model_inputs"] = {
         "continuous_audio_feats": np.ascontiguousarray(features[None], np.float32),
         "continuous_audio_lengths": [len(features)],
@@ -409,6 +410,21 @@ def request_factory(config, hf_dir, sources):
     count = int(metadata["num_stream"])
     requests, prefixes = [], []
     for source in sources:
+        if source.get("qa_template") == "bagpiper" and source.get("task") != (
+            "tts_asr_wer"
+        ):
+            # Native QA never takes the text-only fallback below: it needs
+            # audio to prepare, or a prepared prefix with its features.
+            if source.get("prompt_token_ids"):
+                if not source.get("native_model_inputs") or not source.get(
+                    "native_preparation"
+                ):
+                    raise ValueError(
+                        "Native Bagpiper QA prompt_token_ids need their "
+                        "prepared audio features"
+                    )
+            elif "audio" not in source and "audio_array" not in source:
+                raise ValueError("Native Bagpiper QA requires audio")
         if (
             source.get("task") != "tts_asr_wer"
             and ("audio" in source or "audio_array" in source)
