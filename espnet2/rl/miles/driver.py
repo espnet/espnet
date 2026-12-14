@@ -165,8 +165,13 @@ def orchestration_args(config):
     )
 
 
-def resolve_nodes(nodes, train, rollout, *, train_ranks, rollout_replicas):
-    """Resolve exact live Ray nodes with enough GPUs for both roles."""
+def resolve_nodes(
+    nodes, train, rollout, *, train_ranks, rollout_replicas, actor_cpus=2
+):
+    """Resolve exact live Ray nodes with enough GPUs and CPUs for both roles.
+
+    Every actor holds one GPU and ``actor_cpus`` CPUs for its whole lifetime.
+    """
 
     def resolve(selector, needed):
         matches = [
@@ -180,13 +185,19 @@ def resolve_nodes(nodes, train, rollout, *, train_ranks, rollout_replicas):
         node = matches[0]
         if node["Resources"].get("GPU", 0) < needed:
             raise ValueError(f"Node {selector} exposes fewer than {needed} GPUs")
+        if node["Resources"].get("CPU", 0) < needed * actor_cpus:
+            raise ValueError(
+                f"Node {selector} exposes fewer than {needed * actor_cpus} CPUs"
+            )
         return node
 
     first, second = resolve(train, train_ranks), resolve(rollout, rollout_replicas)
-    if first["NodeID"] == second["NodeID"] and first["Resources"].get("GPU", 0) < (
-        train_ranks + rollout_replicas
+    actors = train_ranks + rollout_replicas
+    if first["NodeID"] == second["NodeID"] and (
+        first["Resources"].get("GPU", 0) < actors
+        or first["Resources"].get("CPU", 0) < actors * actor_cpus
     ):
-        raise ValueError("A shared node must expose both roles' GPUs at once")
+        raise ValueError("A shared node must expose both roles' GPUs and CPUs at once")
     return first, second
 
 
@@ -194,7 +205,7 @@ def run_ray(config, args, sources, admission):
     import ray
     from miles.utils.async_utils import with_disposer
 
-    from .components import NativeComponents
+    from .components import ACTOR_CPUS, NativeComponents
 
     output = Path(config.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -225,6 +236,7 @@ def run_ray(config, args, sources, admission):
             args.rollout_node,
             train_ranks=config.train_ranks,
             rollout_replicas=config.rollout_replicas,
+            actor_cpus=ACTOR_CPUS,
         )
         (output / "placement.json").write_text(
             json.dumps({"train": first, "rollout": second}, indent=2) + "\n"

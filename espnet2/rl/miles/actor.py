@@ -131,6 +131,7 @@ class ESPnetTrainRayActor(TrainRayActor):
         torch.backends.cudnn.allow_tf32 = False
         self.trainer = NativeGRPOTrainer(build_policy(config, config.device), config)
         self.trainer.source_count = args.espnet_source_count
+        self.trainer.source_fingerprint = args.espnet_source_fingerprint
         self.config = config
         if config.resume_checkpoint:
             self.trainer.load_training_checkpoint(config.resume_checkpoint)

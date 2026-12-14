@@ -1,5 +1,7 @@
 """Native learner checkpoints: writing, validating, restoring, and RNG state."""
 
+import hashlib
+import json
 import random
 import shutil
 from pathlib import Path
@@ -9,9 +11,11 @@ import torch
 
 
 def capture_rng_state(device):
+    # Plain values only, so a checkpoint loads with weights_only=True.
+    name, keys, position, has_gauss, cached = np.random.get_state()
     state = {
         "python": random.getstate(),
-        "numpy": np.random.get_state(),
+        "numpy": (name, keys.tolist(), position, has_gauss, cached),
         "torch_cpu": torch.get_rng_state(),
     }
     if torch.device(device).type == "cuda":
@@ -21,7 +25,10 @@ def capture_rng_state(device):
 
 def restore_rng_state(state, device):
     random.setstate(state["python"])
-    np.random.set_state(state["numpy"])
+    name, keys, position, has_gauss, cached = state["numpy"]
+    np.random.set_state(
+        (name, np.asarray(keys, dtype=np.uint32), position, has_gauss, cached)
+    )
     torch.set_rng_state(state["torch_cpu"])
     if torch.device(device).type == "cuda":
         if "torch_cuda" not in state:
@@ -36,7 +43,23 @@ def _role_layout(train_gpus, rollout_gpus):
     return len(train), len(rollout), bool(set(train) & set(rollout))
 
 
-def validate_resume_checkpoint(checkpoint, config, world_size, source_count=None):
+def source_fingerprint(sources):
+    """Hash the ordered training records, so a reordered manifest is caught.
+
+    ``reward_config`` points into the output directory, which a resume may
+    move, so it is left out.
+    """
+    records = [
+        {key: value for key, value in source.items() if key != "reward_config"}
+        for source in sources
+    ]
+    text = json.dumps(records, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def validate_resume_checkpoint(
+    checkpoint, config, world_size, source_count=None, fingerprint=None
+):
     """Reject a changed objective, horizon, sampler, architecture or rank count."""
     state = checkpoint.get("trainer_state", {})
     step = checkpoint.get("step")
@@ -67,6 +90,11 @@ def validate_resume_checkpoint(checkpoint, config, world_size, source_count=None
         raise ValueError("Resume requires the checkpoint's original learner rank count")
     if source_count is not None and state.get("source_count") != source_count:
         raise ValueError("Checkpoint source count differs from the training manifest")
+    if fingerprint is not None and state.get("source_fingerprint") not in (
+        None,
+        fingerprint,
+    ):
+        raise ValueError("Checkpoint record order differs from the training manifest")
     if (
         "scheduler" not in checkpoint
         or checkpoint["scheduler"].get("last_epoch") != step

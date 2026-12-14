@@ -14,8 +14,18 @@ from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
 from ..batch import collate_rollouts
 from ..rollout.local import merge_generations, prune_exports, record_publication
 from ..rollout.process import RolloutProcess
+from ..trainer.state import source_fingerprint
 from ..utils import resolve_callable
 from .actor import ESPnetTrainRayActor
+
+# CPUs each Ray actor reserves for its whole lifetime.
+ACTOR_CPUS = 2
+
+
+def _append_line(path, text):
+    """Append one line to a file; coroutines run this in a worker thread."""
+    with Path(path).open("a") as stream:
+        stream.write(text + "\n")
 
 
 class RolloutActor:
@@ -248,25 +258,25 @@ class NativeRolloutExecutor:
                 "behavior_checkpoint_sha256": policy["native_sha256"],
                 "behavior_hash_kind": policy.get("hash_kind", "native-file/v1"),
             }
-            with Path(config.output_dir, "rollout_timing.jsonl").open("a") as stream:
-                stream.write(
-                    json.dumps(
-                        {
-                            "rollout_id": rollout_id,
-                            "behavior_version": policy["step"],
-                            "replicas": [
-                                {
-                                    key: value
-                                    for key, value in result.items()
-                                    if key != "generations"
-                                }
-                                for result in results
-                            ],
-                        },
-                        default=str,
-                    )
-                    + "\n"
-                )
+            await asyncio.to_thread(
+                _append_line,
+                Path(config.output_dir, "rollout_timing.jsonl"),
+                json.dumps(
+                    {
+                        "rollout_id": rollout_id,
+                        "behavior_version": policy["step"],
+                        "replicas": [
+                            {
+                                key: value
+                                for key, value in result.items()
+                                if key != "generations"
+                            }
+                            for result in results
+                        ],
+                    },
+                    default=str,
+                ),
+            )
             return RolloutDataPack(
                 data_ref=object_store.get_instance().put(payload),
                 sample_indices=list(range(len(batch))),
@@ -327,6 +337,11 @@ class NativeComponents:
             raise ValueError(
                 "A shared node requires disjoint train_gpus and rollout_gpus"
             )
+        if config.rollout_backend == "vllm" and config.vllm_tensor_parallel_size != 1:
+            # Each rollout actor reserves exactly one Ray GPU.
+            raise ValueError(
+                "The Ray launcher supports vLLM only with tensor parallel 1"
+            )
         self.rollout = NativeRolloutExecutor(self)
         self.inference = NativeInferenceController()
         self.trainer = None
@@ -361,7 +376,7 @@ class NativeComponents:
         # One actor per rollout GPU for the whole run; each starts its rollout
         # process now and builds the engine from the first published policy.
         self.rollout.actors = [
-            ray.remote(num_gpus=1, num_cpus=2, max_restarts=0)(RolloutActor)
+            ray.remote(num_gpus=1, num_cpus=ACTOR_CPUS, max_restarts=0)(RolloutActor)
             .options(
                 scheduling_strategy=NodeAffinitySchedulingStrategy(
                     node_id=self.rollout_node, soft=False
@@ -376,6 +391,7 @@ class NativeComponents:
         actor_args = SimpleNamespace(
             espnet_config=self.config.to_dict(),
             espnet_source_count=len(self.sources),
+            espnet_source_fingerprint=source_fingerprint(self.sources),
             trainer_model_id=None,
             distributed_backend="nccl",
             distributed_timeout_minutes=self.config.distributed_timeout_minutes,
@@ -387,7 +403,9 @@ class NativeComponents:
             save_debug_event_data=None,
         )
         workers = [
-            ray.remote(num_gpus=1, num_cpus=2, max_restarts=0)(ESPnetTrainRayActor)
+            ray.remote(num_gpus=1, num_cpus=ACTOR_CPUS, max_restarts=0)(
+                ESPnetTrainRayActor
+            )
             .options(
                 scheduling_strategy=NodeAffinitySchedulingStrategy(
                     node_id=self.train_node, soft=False
@@ -433,8 +451,9 @@ class NativeComponents:
         self.train_gpu_ids = {
             str(gpu) for item in census for gpu in item["ray_gpu_ids"]
         }
-        Path(self.config.output_dir, "train_census.json").write_text(
-            json.dumps(census, indent=2) + "\n"
+        await asyncio.to_thread(
+            Path(self.config.output_dir, "train_census.json").write_text,
+            json.dumps(census, indent=2) + "\n",
         )
         self.trainer = group
         return group, None
@@ -484,30 +503,30 @@ class NativeComponents:
             policy["perf/weight_load_ack_time"] = time.monotonic() - load_start
         record_publication(self.config, policy)
         self.rollout.policy = policy
-        with Path(self.config.output_dir, "weight_ack.jsonl").open("a") as stream:
-            stream.write(
-                json.dumps(
-                    {
-                        "version": policy["step"],
-                        "sha256": policy["native_sha256"],
-                        "hash_kind": policy.get("hash_kind", "native-file/v1"),
-                        **{
-                            name: policy[name]
-                            for name in (
-                                "hash_time",
-                                "publish_time",
-                                "weight_sync_backend",
-                            )
-                            if name in policy
-                        },
-                        "rollout_id": rollout_id,
-                        "safe_point": True,
-                        "rollout_ack": acknowledgments,
-                        "ack_time": time.time(),
-                    }
-                )
-                + "\n"
-            )
+        await asyncio.to_thread(
+            _append_line,
+            Path(self.config.output_dir, "weight_ack.jsonl"),
+            json.dumps(
+                {
+                    "version": policy["step"],
+                    "sha256": policy["native_sha256"],
+                    "hash_kind": policy.get("hash_kind", "native-file/v1"),
+                    **{
+                        name: policy[name]
+                        for name in (
+                            "hash_time",
+                            "publish_time",
+                            "weight_sync_backend",
+                        )
+                        if name in policy
+                    },
+                    "rollout_id": rollout_id,
+                    "safe_point": True,
+                    "rollout_ack": acknowledgments,
+                    "ack_time": time.time(),
+                }
+            ),
+        )
         prune_exports(Path(policy["path"]).parent, self.config.keep_exports)
         if interval and policy["step"] and policy["step"] % interval == 0:
             # The synchronous driver awaits this safe point before requesting

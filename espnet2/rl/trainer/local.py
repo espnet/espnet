@@ -39,6 +39,7 @@ from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 
 from .algorithms import verify_miles
 from .learner import NativeGRPOTrainer
+from .state import source_fingerprint
 
 
 def host_identity():
@@ -47,6 +48,33 @@ def host_identity():
         "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
         "network_namespace": os.readlink("/proc/self/ns/net"),
     }
+
+
+def use_visible_ordinals(config):
+    """Map the physical GPU ids of device and reference_device to CUDA ordinals.
+
+    With CUDA_VISIBLE_DEVICES set, CUDA numbers only the listed GPUs, so a
+    physical id becomes its position in that list. A GPU not in the list is an
+    error. Without the variable, or with non-numeric entries, nothing changes.
+    """
+    visible = [
+        item.strip()
+        for item in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
+        if item.strip()
+    ]
+    if not visible or not all(item.isdigit() for item in visible):
+        return
+    visible = [int(item) for item in visible]
+    for name in ("device", "reference_device"):
+        kind, _, index = str(getattr(config, name)).partition(":")
+        if kind != "cuda" or not index.isdigit():
+            continue
+        if int(index) not in visible:
+            raise ValueError(
+                f"{name} {getattr(config, name)} is not in "
+                f"CUDA_VISIBLE_DEVICES={visible}"
+            )
+        setattr(config, name, f"cuda:{visible.index(int(index))}")
 
 
 def run(config):
@@ -73,6 +101,7 @@ def run(config):
             config.device = f"{device_type}:{os.environ['LOCAL_RANK']}"
     else:
         config.resolve_local_learner_device()
+        use_visible_ordinals(config)
         device = torch.device(config.device)
         if device.type == "cuda" and device.index is not None:
             # One rank keeps every GPU visible, so its current device would stay
@@ -170,6 +199,7 @@ def run(config):
     policy = build_policy(config, config.device)
     trainer = NativeGRPOTrainer(policy, config)
     trainer.source_count = len(sources)
+    trainer.source_fingerprint = source_fingerprint(sources)
     if config.resume_checkpoint:
         trainer.load_training_checkpoint(config.resume_checkpoint)
     try:

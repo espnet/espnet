@@ -32,6 +32,7 @@ from espnet2.rl.rollout.local import CheckpointRollout
 from espnet2.rl.tasks.manifest import select_training_sources
 from espnet2.rl.types import drift_gate, support_counts, validate_token_scores
 from espnet2.rl.utils import get_torch_device
+from espnet2.torch_utils.safe_torch_load import safe_torch_load
 
 from .algorithms import (
     agg_loss,
@@ -49,6 +50,7 @@ from .state import (
     load_native_model_state,
     restore_rng_state,
     save_checkpoint,
+    source_fingerprint,
     validate_resume_checkpoint,
 )
 from .timing import PhaseProfiler, learner_timing, profile_phase
@@ -581,7 +583,6 @@ class NativeGRPOTrainer:
             self.profiler.stop("backward")
             with profile_phase(self, "optimizer"):
                 self.optimizer.step()
-            self.scheduler.step()
             # Release the gradients here rather than at the next update: on a
             # collocated device they would otherwise hold a full copy of the
             # model through rollout, which is exactly the memory the engine
@@ -589,7 +590,9 @@ class NativeGRPOTrainer:
             self.optimizer.zero_grad(set_to_none=True)
             metrics["actor/grad_norm"] = norm.item()
             metrics["actor/learning_rate"] = learning_rate
-            metrics["actor/next_learning_rate"] = self.optimizer.param_groups[0]["lr"]
+        # The schedule and the resume check count rollouts, not PPO epochs.
+        self.scheduler.step()
+        metrics["actor/next_learning_rate"] = self.optimizer.param_groups[0]["lr"]
         self.completed_updates += 1
         if self.world_size > 1:
             keys = sorted(metrics)
@@ -644,6 +647,8 @@ class NativeGRPOTrainer:
         )
         if hasattr(self, "source_count"):
             trainer_state["source_count"] = self.source_count
+        if hasattr(self, "source_fingerprint"):
+            trainer_state["source_fingerprint"] = self.source_fingerprint
         status = [None]
         if self.rank == 0:
             try:
@@ -672,12 +677,13 @@ class NativeGRPOTrainer:
         is derived from the absolute update index by the rollout engine; their
         previous process RNG is not presented as a bitwise continuation.
         """
-        checkpoint = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
+        checkpoint = safe_torch_load(path, map_location="cpu", mmap=True)
         state = validate_resume_checkpoint(
             checkpoint,
             self.config,
             self.world_size,
             getattr(self, "source_count", None),
+            getattr(self, "source_fingerprint", None),
         )
         load_native_model_state(self.policy, checkpoint["model"])
         if (
@@ -859,6 +865,7 @@ class NativeGRPOTrainer:
         output = Path(self.config.output_dir)
         output.mkdir(parents=True, exist_ok=True)
         self.source_count = len(sources)
+        self.source_fingerprint = source_fingerprint(sources)
         if self.rollout is None and self.rank == 0:
             self.rollout = CheckpointRollout(self.config)
         if len({source["id"] for source in sources}) < self.config.prompts_per_step:
