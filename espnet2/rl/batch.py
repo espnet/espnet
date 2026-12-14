@@ -87,10 +87,12 @@ PREPARED_FIELDS = (
 
 
 def prepared_native_metadata(source):
-    """The record of a source's prepared native inputs that
-    collate_rollouts verifies: those fields, bound to the source by
-    prepared_sha256. Feature arrays stay numpy arrays, hashed by their
-    bytes; the rollout process writes each to one binary sidecar."""
+    """Return the prepared native inputs of a source that collate_rollouts checks.
+
+    These fields are bound to the source by prepared_sha256. Feature arrays
+    stay numpy arrays, hashed by their bytes; the rollout process writes each
+    to one binary sidecar.
+    """
     data = {name: source[name] for name in PREPARED_FIELDS if name in source}
     return {
         "source_id": source["id"],

@@ -370,8 +370,7 @@ class ESPnetRLConfig:
             raise ValueError("keep_exports must be a positive integer")
 
     def resolve_local_learner_device(self):
-        """Put a one-rank local learner, and its reference, on the GPU train_gpus
-        names.
+        """Put a one-rank local learner and its reference on the train_gpus GPU.
 
         Only the local backend reads train_gpus as physical ids, the same ones
         its rollout gets as CUDA_VISIBLE_DEVICES: a bare "cuda" (the default on
