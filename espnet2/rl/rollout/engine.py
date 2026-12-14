@@ -72,9 +72,11 @@ def engine_kwargs(config, replica, *, defaults=None, frozen=()):
 
 
 def fit_context(config, defaults, width):
-    """Size ``config``'s engine for requests of up to ``width`` tokens on its
-    recipe's KV budget, as an evaluation with longer prompts or responses
-    needs: a longer context_length runs proportionally fewer requests, so
+    """Size ``config``'s engine for requests of up to ``width`` tokens.
+
+    The engine keeps its recipe's KV budget, as an evaluation with longer
+    prompts or responses needs: a longer context_length runs proportionally
+    fewer requests, so
     max_running_requests x context_length, which the recipe fitted to its KV
     pool, does not grow.
     """
@@ -117,13 +119,18 @@ class RolloutEngine:
         raise NotImplementedError
 
     def generate(self, sources, rollout_id):
-        """Return ``config.group_size`` generations per source, grouped by
-        source in the order given, in the generation schema used today."""
+        """Return ``config.group_size`` generations per source.
+
+        They are grouped by source in the order given, in the generation
+        schema used today.
+        """
         raise NotImplementedError
 
     def release(self):
-        """Give memory back to a GPU this engine shares with a training rank
-        until the next ``update``, which takes back whatever it needs."""
+        """Give memory back to a GPU this engine shares with a training rank.
+
+        The next ``update`` takes back whatever it needs.
+        """
 
     def close(self):
         pass
@@ -194,8 +201,10 @@ class SGLangRolloutEngine(RolloutEngine):
         return settings
 
     def request(self, rids, **request):
-        """Submit one request per id and return the answers in request
-        order, refusing any batch whose answers are not exactly those."""
+        """Submit one request per id and return the answers in request order.
+
+        Any batch whose answers are not exactly those is refused.
+        """
         outputs = self.engine.generate(rid=rids, return_logprob=True, **request)
         if isinstance(outputs, dict):
             outputs = [outputs]
@@ -235,8 +244,11 @@ class SGLangRolloutEngine(RolloutEngine):
             )
 
     def check_request(self, prompt_tokens, max_new_tokens):
-        """Fail unless the longest request fits context_length. SGLang would
-        reject a longer one, or silently shorten an embedded prompt's budget."""
+        """Fail unless the longest request fits context_length.
+
+        SGLang would reject a longer one, or silently shorten an embedded
+        prompt's budget.
+        """
         # SGLang keeps prompt + max_new_tokens below context_length - 1.
         if prompt_tokens + max_new_tokens > self.context_length - 2:
             raise ValueError(
@@ -382,8 +394,11 @@ class FunctionEngine(RolloutEngine):
 
 
 def engine_class(config):
-    """The recipe's RolloutEngine class. The launchers resolve it first, so a
-    wrong name fails before a policy is built or exported."""
+    """Return the recipe's RolloutEngine class.
+
+    The launchers resolve it first, so a wrong name fails before a policy is
+    built or exported.
+    """
     if config.rollout_backend != "sglang":
         resolve_callable(config.vllm_generate_factory)
         return FunctionEngine

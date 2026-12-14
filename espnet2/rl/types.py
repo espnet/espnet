@@ -81,9 +81,12 @@ def drift_gate(native, rollout, mask, config, source, hint):
 
 
 def support_counts(policy):
-    """Frames a policy scored under a recorded support its own logits do not
-    give, and all frames it scored, in no-grad passes so far. Only a policy
-    that scores under the supports its rollout recorded (Bagpiper) counts."""
+    """Count support mismatches and all scored frames so far.
+
+    A mismatch is a frame a policy scored under a recorded support its own
+    logits do not give, in no-grad passes. Only a policy that scores under the
+    supports its rollout recorded (Bagpiper) counts.
+    """
     return [
         getattr(policy, "support_mismatches", 0),
         getattr(policy, "support_frames", 0),
@@ -91,9 +94,12 @@ def support_counts(policy):
 
 
 def support_mismatch_rate(policy, counts, name, gate=True):
-    """The mismatch rate of one scoring pass's ``counts`` (None if it counted
-    nothing). When gated, a rate above the policy's support_mismatch_rate
-    fails: occasional flips of a near tie are tolerated, systematic ones not."""
+    """Return the mismatch rate of one scoring pass's ``counts``.
+
+    It is None if the pass counted nothing. When gated, a rate above the
+    policy's support_mismatch_rate fails: occasional flips of a near tie are
+    tolerated, systematic ones not.
+    """
     mismatches, frames = counts
     if not frames:
         return None

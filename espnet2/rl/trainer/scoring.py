@@ -94,9 +94,11 @@ def _identity_digest(batch):
 
 
 def support_gate(policy, replicas):
-    """Gate the current and behavior passes' support mismatches over all ranks
-    and log their rates. The frozen reference drifts from the rollout's
-    supports by design, so its rate is only logged."""
+    """Gate the current and behavior passes' support mismatches over all ranks.
+
+    All rates are logged. The frozen reference drifts from the rollout's
+    supports by design, so its rate is only logged.
+    """
     metrics = {}
     for name in replicas[0]["supports"]:
         counts = [
