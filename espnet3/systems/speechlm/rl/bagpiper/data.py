@@ -41,6 +41,7 @@ def _native_qa_contract():
 
 
 def qa_prompt(question, choices, template="default"):
+    """Render the user QA prompt of ``template``."""
     if template == "bagpiper":
         return _native_qa_contract().native_qa_prompt(question, choices)
     selected = {"default": QA_TEMPLATE, "think": QA_THINK_TEMPLATE}[template]
@@ -58,6 +59,7 @@ def qa_template_description(template):
 
 
 def qa_system_prompt(template):
+    """Return the native system prompt of ``template``, or None."""
     if template == "bagpiper":
         return _native_qa_contract().BAGPIPER_QA_SYSTEM_PROMPT
     return None
@@ -98,6 +100,7 @@ def validate_native_qa_sources(records):
 
 
 def prepare_kaldi(wav_scp, text, task, questions=None, choices=None, output_dir=None):
+    """Build records from Kaldi files and copy their audio into ``output_dir``."""
     from espnet2.rl.tasks.kaldi import materialize_kaldi_audio, read_kaldi
 
     if output_dir is None:
@@ -126,6 +129,7 @@ def prepare_kaldi(wav_scp, text, task, questions=None, choices=None, output_dir=
 
 
 def prepare_libritts(directory):
+    """Build TTS records from LibriTTS WAV and normalized transcript pairs."""
     records = []
     for wav in sorted(Path(directory).rglob("*.wav")):
         text = wav.with_suffix(".normalized.txt")
@@ -148,6 +152,11 @@ def prepare_libritts(directory):
 
 
 def prepare_parquet(path, dataset, output_dir):
+    """Build QA records from an AVQA or MMAU parquet.
+
+    Inline audio is written to ``output_dir``/audio in its source sample
+    format, so the written WAV decodes to the same samples.
+    """
     import pandas as pd
     import soundfile as sf
 
@@ -169,8 +178,11 @@ def prepare_parquet(path, dataset, output_dir):
             data = value.get("bytes") if isinstance(value, dict) else value
             if data:
                 waveform, rate = sf.read(io.BytesIO(data))
+                subtype = sf.info(io.BytesIO(data)).subtype
+                if not sf.check_format("WAV", subtype):
+                    subtype = "FLOAT"
                 audio = str((audio_dir / f"{dataset}-{index:06d}.wav").resolve())
-                sf.write(audio, waveform, rate)
+                sf.write(audio, waveform, rate, subtype=subtype)
             else:
                 audio = value["path"]
             question = source.get("question", source.get("instruction"))
@@ -211,8 +223,10 @@ def prepare_parquet(path, dataset, output_dir):
 
 
 def select(records, max_words=None, shuffle_seed=None, limit=None):
-    """References of at most ``max_words`` WER words, in the source order or
-    shuffled by ``random.Random(shuffle_seed)``, then the first ``limit``.
+    """Select records by word count, order and limit.
+
+    Keep references of at most ``max_words`` WER words, in the source order or
+    shuffled by ``random.Random(shuffle_seed)``, then take the first ``limit``.
 
     Prompts are taken in manifest order, so a shuffled manifest is how a run
     sees a random sample of the corpus without repeating a prompt.
@@ -227,6 +241,7 @@ def select(records, max_words=None, shuffle_seed=None, limit=None):
 
 
 def main():
+    """Write a frozen manifest and its audit file."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--dataset", choices=("libritts", "avqa", "mmau", "wav_scp"), required=True
@@ -258,6 +273,13 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         raise FileExistsError(f"Refusing to replace frozen manifest {output}")
+    # Each manifest gets its own media directory, so preparing another
+    # manifest beside it never overwrites audio this one references.
+    media = output.with_name(output.name + ".media")
+    if args.dataset != "libritts":
+        if media.exists():
+            raise FileExistsError(f"Refusing to reuse media directory {media}")
+        media.mkdir()
     if args.dataset == "wav_scp":
         records = prepare_kaldi(
             args.wav_scp,
@@ -265,7 +287,7 @@ def main():
             args.task,
             args.questions,
             args.choices,
-            output.parent,
+            media,
         )
     elif args.dataset == "libritts":
         records = prepare_libritts(args.input)
@@ -285,9 +307,9 @@ def main():
             ds = load_dataset(
                 "gijs/avqa-processed", revision=args.hf_revision, split="train"
             ).cast_column("audio", Audio(decode=False))
-            source = output.parent / "avqa-source.parquet"
+            source = media / "avqa-source.parquet"
             ds.to_parquet(str(source))
-        records = prepare_parquet(source, args.dataset, output.parent)
+        records = prepare_parquet(source, args.dataset, media)
     if args.task == "qa":
         for record in records:
             record["prompt"] = qa_prompt(

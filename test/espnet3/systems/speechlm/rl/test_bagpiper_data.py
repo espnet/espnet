@@ -121,3 +121,19 @@ def test_mmau_categories_reach_the_manifest(tmp_path):
     avqa.to_parquet(tmp_path / "avqa.parquet")
     (record,) = data.prepare_parquet(tmp_path / "avqa.parquet", "avqa", tmp_path)
     assert "categories" not in record
+
+
+def test_inline_audio_keeps_its_decoded_samples(tmp_path):
+    wav = io.BytesIO()
+    sf.write(wav, np.full(32, 0.1), 16000, format="WAV", subtype="FLOAT")
+    pd.DataFrame(
+        {
+            "instruction": ["Who speaks?"],
+            "choices": [["Man", "Woman"]],
+            "answer": ["Man"],
+            "context": [{"bytes": wav.getvalue(), "path": None}],
+        }
+    ).to_parquet(tmp_path / "float.parquet")
+    (record,) = data.prepare_parquet(tmp_path / "float.parquet", "mmau", tmp_path)
+    expected, _ = sf.read(io.BytesIO(wav.getvalue()), dtype="float32")
+    assert np.array_equal(sf.read(record["audio"], dtype="float32")[0], expected)
