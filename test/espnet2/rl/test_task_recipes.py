@@ -83,5 +83,3 @@ def test_task_recipes_do_not_change_the_existing_profiles():
     }
     for recipe, reward in unchanged.items():
         assert yaml.safe_load((ROOT / recipe).read_text())["reward_function"] == reward
-
-
