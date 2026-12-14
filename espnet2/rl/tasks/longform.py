@@ -8,7 +8,13 @@ from pathlib import Path
 from espnet2.rl.rewards.text import words
 from espnet2.rl.utils import sha256
 
-from .kaldi import audio_directory, input_files, materialize_kaldi_audio, write_manifest
+from .kaldi import (
+    audio_directory,
+    input_files,
+    materialize_kaldi_audio,
+    refuse_existing,
+    write_manifest,
+)
 
 
 def audio_window_seconds(train_config):
@@ -74,6 +80,7 @@ def prepare_longform_manifest(
     import numpy as np
     import soundfile as sf
 
+    output = refuse_existing(output)
     records = materialize_kaldi_audio(
         wav_scp, text, audio_directory(output), sample_rate
     )

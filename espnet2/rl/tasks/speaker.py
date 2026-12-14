@@ -9,6 +9,7 @@ from .kaldi import (
     input_files,
     materialize_kaldi_audio,
     read_kaldi,
+    refuse_existing,
     write_manifest,
 )
 
@@ -74,6 +75,7 @@ def prepare_speaker_id_manifest(
     """
     if choice_key not in ("speaker", "utterance"):
         raise ValueError("choice_key must be speaker or utterance")
+    output = refuse_existing(output)
     speakers = read_kaldi(utt2spk)
     records = materialize_kaldi_audio(
         wav_scp, utt2spk, audio_directory(output), sample_rate

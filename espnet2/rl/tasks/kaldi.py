@@ -96,8 +96,22 @@ def materialize_kaldi_audio(wav_scp, text, audio_dir, sample_rate=None, channel=
 
 
 def audio_directory(output):
-    """Where a preparer writes the waveforms its manifest ``output`` points to."""
-    return Path(output).parent / (Path(output).stem + "_audio")
+    """Where a preparer writes the waveforms its manifest ``output`` points to.
+
+    The path is absolute, so stored audio paths do not depend on the working
+    directory, and it keeps the full manifest file name, so ``train.jsonl``
+    and ``train.json`` never share media.
+    """
+    output = Path(output).resolve()
+    return output.parent / (output.name + "_audio")
+
+
+def refuse_existing(output):
+    """Resolve ``output`` and refuse it if present, before any audio is written."""
+    output = Path(output).resolve()
+    if output.exists():
+        raise FileExistsError(f"Refusing to overwrite prepared manifest: {output}")
+    return output
 
 
 def write_manifest(output, records, audit):

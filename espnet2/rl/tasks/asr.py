@@ -2,16 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """ASR manifests from Kaldi ``wav.scp`` and ``text``, joined by utterance ID."""
 
-from pathlib import Path
-
-from .kaldi import audio_directory, input_files, materialize_kaldi_audio, write_manifest
+from .kaldi import (
+    audio_directory,
+    input_files,
+    materialize_kaldi_audio,
+    refuse_existing,
+    write_manifest,
+)
 
 
 def prepare_kaldi_manifest(wav_scp, text, output, task="asr_wer", **kwargs):
     """Materialize pipe audio, normalize rate, and join references by utterance ID."""
-    output = Path(output).resolve()
-    if output.exists():
-        raise FileExistsError(f"Refusing to overwrite prepared manifest: {output}")
+    output = refuse_existing(output)
     sample_rate = int(kwargs.get("sample_rate", 16000))
     records = materialize_kaldi_audio(
         wav_scp, text, audio_directory(output), sample_rate

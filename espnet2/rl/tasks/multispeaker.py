@@ -12,6 +12,7 @@ from .kaldi import (
     input_files,
     materialize_kaldi_audio,
     read_kaldi,
+    refuse_existing,
     write_manifest,
 )
 
@@ -88,6 +89,7 @@ def prepare_multispeaker_manifest(
     """
     import soundfile as sf
 
+    output = refuse_existing(output)
     speakers = read_kaldi(utt2spk)
     base = materialize_kaldi_audio(wav_scp, text, audio_directory(output), sample_rate)
     by_speaker = {}
