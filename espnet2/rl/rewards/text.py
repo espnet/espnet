@@ -1,7 +1,9 @@
 # Copyright 2025 Individual Contributor: Haoran Wang
 # SPDX-License-Identifier: Apache-2.0
-"""Text normalization, word error rate and answer extraction shared by rewards
-and the families' held-out evaluators."""
+"""Text normalization, word error rate and answer extraction.
+
+Shared by rewards and the families' held-out evaluators.
+"""
 
 import re
 import unicodedata

@@ -15,9 +15,10 @@ SPEAKER_TAG = re.compile(r"<spk(?::[^<>]{1,64}|\d{1,3})>")
 def split_speaker_streams(text, tags):
     """Concatenate the response's segments per requested speaker tag.
 
-    Text before the first tag is not attributed to any speaker and is
-    returned separately, so a preamble never silently joins speaker one.
-    Returns ``(streams, preamble, stated_tags)``.
+    Text before the first tag, or under a tag the prompt did not ask for, is
+    not attributed to any speaker and is returned separately as unassigned
+    text, so it is never silently dropped or joined to speaker one.
+    Returns ``(streams, unassigned, stated_tags)``.
     """
     positions = [
         (match.start(), match.end(), match.group(0))
@@ -25,18 +26,17 @@ def split_speaker_streams(text, tags):
     ]
     streams = {tag: [] for tag in tags}
     stated = []
-    preamble = text[: positions[0][0]] if positions else text
+    unassigned = [text[: positions[0][0]] if positions else text]
     for index, (_, end, tag) in enumerate(positions):
         stop = positions[index + 1][0] if index + 1 < len(positions) else len(text)
         stated.append(tag)
-        if tag in streams:
-            streams[tag].append(text[end:stop].strip())
+        streams.get(tag, unassigned).append(text[end:stop].strip())
     return (
         {
             tag: " ".join(part for part in parts if part)
             for tag, parts in streams.items()
         },
-        preamble.strip(),
+        " ".join(part.strip() for part in unassigned if part.strip()),
         stated,
     )
 
@@ -75,7 +75,7 @@ def multispeaker_cpwer_reward(source, generation):
     """
     require_text_mode(source, "multispeaker_cpwer")
     references, tags = list(source["references"]), list(source["speaker_tags"])
-    streams, preamble, stated = split_speaker_streams(generation["text"], tags)
+    streams, unassigned, stated = split_speaker_streams(generation["text"], tags)
     hypotheses = [streams[tag] for tag in tags]
     rate = concatenated_wer(references, hypotheses)
     return {
@@ -83,7 +83,7 @@ def multispeaker_cpwer_reward(source, generation):
         "cpwer": rate,
         "tag_format": float(sorted(stated) == sorted(tags)),
         "tags_stated": float(len(stated)),
-        "unassigned_words": float(len(words(preamble))),
+        "unassigned_words": float(len(words(unassigned))),
         "empty_streams": float(sum(not words(part) for part in hypotheses)),
     }
 

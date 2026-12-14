@@ -83,8 +83,10 @@ def score_candidates(reward, sources, generations):
 
 
 def outcome_rewards(batch, function=None):
-    """Score every candidate; return the rewards, their token-level placement
-    and the metrics to log. ``function`` is the recipe's ``reward_function``.
+    """Score every candidate.
+
+    Return the rewards, their token-level placement and the metrics to log.
+    ``function`` is the recipe's ``reward_function``.
     """
     sources = list(batch.non_tensor_batch["source"])
     generations = [
