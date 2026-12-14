@@ -104,8 +104,11 @@ def test_one_grpo_update_scores_rewards_and_moves_the_policy(tmp_path):
     before = trainer.policy.weight.detach().clone()
     metrics = trainer.train_batch(rollout_batch(), 0)
     assert metrics["reward/mean"] == pytest.approx(0.5)
-    assert all(torch.isfinite(torch.tensor(float(v))) for v in metrics.values()
-               if isinstance(v, (int, float)))
+    assert all(
+        torch.isfinite(torch.tensor(float(v)))
+        for v in metrics.values()
+        if isinstance(v, (int, float))
+    )
     assert not torch.equal(trainer.policy.weight, before)
     assert trainer.completed_updates == 1
 
