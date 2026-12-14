@@ -40,6 +40,11 @@ REWARDS = {
         "espnet2.rl.rewards.cpwer:multispeaker_cpwer_shaped_reward"
     ),
     "mixed": "espnet2.rl.rewards.mixed:mixed_task_reward",
+    # Bagpiper (espnet3/systems/speechlm/rl/bagpiper).
+    "bagpiper_qa_v1": "espnet3.systems.speechlm.rl.bagpiper.rewards:qa_v1_reward",
+    "bagpiper_qa_think": "espnet3.systems.speechlm.rl.bagpiper.rewards:qa_think_reward",
+    "bagpiper_qa_native": "espnet3.systems.speechlm.rl.bagpiper.rewards:qa_bagpiper_v2_reward",
+    "bagpiper_tts_asr_wer": "espnet3.systems.speechlm.rl.bagpiper.rewards:tts_asr_wer",
 }
 
 #: The reward of a recipe that names none.

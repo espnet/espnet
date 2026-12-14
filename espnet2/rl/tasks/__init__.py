@@ -23,6 +23,7 @@ TASKS = {
     "longform_wer": "espnet2.rl.tasks.longform",
     "speaker_id": "espnet2.rl.tasks.speaker",
     "multispeaker_cpwer": "espnet2.rl.tasks.multispeaker",
+    "avqa": "espnet2.rl.tasks.avqa",
 }
 
 
