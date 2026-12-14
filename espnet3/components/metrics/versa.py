@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 _VERSA_FAILURE_MARKERS = ("Failed to load metric", "Error computing metric")
 
 
-class VersaMetric(BaseMetric):
+class Versa(BaseMetric):
     """Score `infer` outputs by shelling out to `versa.bin.scorer`.
 
     The declaration follows the metric's own configuration, as
@@ -65,7 +65,7 @@ class VersaMetric(BaseMetric):
 
             metrics:
               - metric:
-                  _target_: espnet3.components.metrics.versa.VersaMetric
+                  _target_: espnet3.components.metrics.versa.Versa
                   score_config:
                     - name: signal_metric
                     - name: pseudo_mos
@@ -82,7 +82,7 @@ class VersaMetric(BaseMetric):
 
         .. code-block:: python
 
-            metric = VersaMetric(score_config="conf/versa.yaml", outputs=["mcd"])
+            metric = Versa(score_config="conf/versa.yaml", outputs=["mcd"])
             scores = metric(
                 {"wav": Path("exp/inference/test/wav.scp"),
                  "ref": Path("exp/inference/test/dataset/wav_path.scp")},
@@ -139,12 +139,12 @@ class VersaMetric(BaseMetric):
             .. code-block:: python
 
                 # Inline metric list; a versa_config.yaml is written at score time.
-                metric = VersaMetric(
+                metric = Versa(
                     score_config=[{"name": "signal_metric"}], outputs=["mcd"]
                 )
 
                 # An existing versa config file, scored on CPU.
-                metric = VersaMetric(
+                metric = Versa(
                     score_config="conf/versa.yaml", outputs=["mcd"], use_gpu=False
                 )
         """
@@ -209,7 +209,7 @@ class VersaMetric(BaseMetric):
         if isinstance(value, str):
             return value
         raise TypeError(
-            f"VersaMetric input {name!r} must be a path (VERSA scores files), "
+            f"Versa input {name!r} must be a path (VERSA scores files), "
             f"not {type(value).__name__}"
         )
 
@@ -365,7 +365,7 @@ class VersaMetric(BaseMetric):
         Example:
             .. code-block:: python
 
-                metric = VersaMetric(
+                metric = Versa(
                     score_config=[{"name": "signal_metric"}], outputs=["mcd"]
                 )
                 scores = metric(
@@ -379,7 +379,7 @@ class VersaMetric(BaseMetric):
         for key in (f.name for f in self.inputs):
             if key not in data:
                 raise KeyError(
-                    f"VersaMetric requires '{key}' input. Got: {list(data.keys())}"
+                    f"Versa requires '{key}' input. Got: {list(data.keys())}"
                 )
 
         self.reset()
@@ -463,7 +463,7 @@ class VersaMetric(BaseMetric):
         """
         nulled: Set[str] = set()
         numeric: Set[str] = set()
-        for record in VersaMetric._iter_records(result_file):
+        for record in Versa._iter_records(result_file):
             for key, value in record.items():
                 if value is None:
                     nulled.add(key)
@@ -491,7 +491,7 @@ class VersaMetric(BaseMetric):
         """
         problems = list(failures)
 
-        null_only = VersaMetric._find_null_only_keys(result_file)
+        null_only = Versa._find_null_only_keys(result_file)
         if null_only:
             problems.append(
                 "computed no value for any utterance: " + ", ".join(sorted(null_only))
@@ -550,7 +550,7 @@ class VersaMetric(BaseMetric):
         Example:
             .. code-block:: python
 
-                VersaMetric.summarize({"mcd": 3.14, "sdr": 12.7}, "test")
+                Versa.summarize({"mcd": 3.14, "sdr": 12.7}, "test")
 
             logs:
 
@@ -564,8 +564,8 @@ class VersaMetric(BaseMetric):
         """
         header = f"VERSA scores - {test_name}" if test_name else "VERSA scores"
 
-        wer_prefix = VersaMetric._find_prefix(scores, "wer")
-        cer_prefix = VersaMetric._find_prefix(scores, "cer")
+        wer_prefix = Versa._find_prefix(scores, "wer")
+        cer_prefix = Versa._find_prefix(scores, "cer")
         wer_keys = [key for key in scores if wer_prefix and key.startswith(wer_prefix)]
         cer_keys = [key for key in scores if cer_prefix and key.startswith(cer_prefix)]
 
@@ -641,7 +641,7 @@ class VersaMetric(BaseMetric):
         """
         sums: Dict[str, float] = {}
         counts: Dict[str, int] = {}
-        for record in VersaMetric._iter_records(result_file):
+        for record in Versa._iter_records(result_file):
             for key, value in record.items():
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     sums[key] = sums.get(key, 0.0) + float(value)
@@ -649,7 +649,7 @@ class VersaMetric(BaseMetric):
         averages = {key: round(sums[key] / counts[key], 4) for key in sums}
 
         for metric in ("wer", "cer"):
-            prefix = VersaMetric._find_prefix(sums, metric)
+            prefix = Versa._find_prefix(sums, metric)
             if prefix is None:
                 continue
             reference_length = sum(

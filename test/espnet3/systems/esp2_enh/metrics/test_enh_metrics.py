@@ -6,7 +6,7 @@ import pytest
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from espnet3.components.metrics.versa import VersaMetric
+from espnet3.components.metrics.versa import Versa
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 TEMPLATE_METRICS_CONFIG = REPO_ROOT / "egs3/TEMPLATE/esp2_enh/conf/metrics.yaml"
@@ -45,7 +45,7 @@ def test_esp2_enh_metrics_config_uses_versa_metric(recipe_config):
     }
 
     metric = instantiate(entry.metric)
-    assert isinstance(metric, VersaMetric)
+    assert isinstance(metric, Versa)
     assert [item["name"] for item in metric.score_config] == [
         "signal_metric",
         "pesq",

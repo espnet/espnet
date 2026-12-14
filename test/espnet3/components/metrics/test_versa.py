@@ -12,7 +12,7 @@ import pytest
 import yaml
 from omegaconf import OmegaConf
 
-from espnet3.components.metrics.versa import VersaMetric
+from espnet3.components.metrics.versa import Versa
 
 
 def _write_jsonl(path, records):
@@ -69,20 +69,20 @@ class TestResolveScoreConfigPath:
         """An existing config file is passed to VERSA unchanged."""
         config_file = tmp_path / "score.yaml"
         config_file.write_text("- name: signal_metric\n", encoding="utf-8")
-        metric = VersaMetric(outputs=["mcd"], score_config=str(config_file))
+        metric = Versa(outputs=["mcd"], score_config=str(config_file))
 
         assert metric._resolve_score_config_path(tmp_path) == config_file
 
     def test_missing_file_raises(self, tmp_path):
         """A config path that does not exist raises."""
-        metric = VersaMetric(outputs=["mcd"], score_config=str(tmp_path / "nope.yaml"))
+        metric = Versa(outputs=["mcd"], score_config=str(tmp_path / "nope.yaml"))
 
         with pytest.raises(FileNotFoundError):
             metric._resolve_score_config_path(tmp_path)
 
     def test_inline_list_is_dumped(self, tmp_path):
         """An inline metric list is written to ``versa_config.yaml``."""
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         out = metric._resolve_score_config_path(tmp_path)
 
@@ -91,7 +91,7 @@ class TestResolveScoreConfigPath:
 
     def test_omegaconf_container_is_converted(self, tmp_path):
         """An OmegaConf list is converted before it is written."""
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["mcd"],
             score_config=OmegaConf.create([{"name": "pseudo_mos", "fs": 16000}]),
         )
@@ -115,14 +115,14 @@ class TestAggregate:
             ],
         )
 
-        assert VersaMetric._aggregate(result_file) == {"mcd": 1.5, "pesq": 3.0}
+        assert Versa._aggregate(result_file) == {"mcd": 1.5, "pesq": 3.0}
 
     def test_missing_fields_average_over_present_rows(self, tmp_path):
         """A field averages over the records that have it."""
         result_file = tmp_path / "result.json"
         _write_jsonl(result_file, [{"a": 1.0}, {"a": 2.0, "b": 10.0}])
 
-        assert VersaMetric._aggregate(result_file) == {"a": 1.5, "b": 10.0}
+        assert Versa._aggregate(result_file) == {"a": 1.5, "b": 10.0}
 
 
 class TestPooledErrorRates:
@@ -141,7 +141,7 @@ class TestPooledErrorRates:
             ],
         )
 
-        scores = VersaMetric._aggregate(result_file)
+        scores = Versa._aggregate(result_file)
 
         assert scores["fwhisper_wer"] == pytest.approx(2.0)
         # The per-op component means are still reported.
@@ -160,9 +160,7 @@ class TestPooledErrorRates:
             ],
         )
 
-        assert VersaMetric._aggregate(result_file)["fwhisper_cer"] == pytest.approx(
-            5.1546
-        )
+        assert Versa._aggregate(result_file)["fwhisper_cer"] == pytest.approx(5.1546)
 
     def test_excludes_insertions_from_the_denominator(self, tmp_path):
         """Insertions are errors but not reference tokens.
@@ -180,9 +178,7 @@ class TestPooledErrorRates:
             ],
         )
 
-        assert VersaMetric._aggregate(result_file)["fwhisper_wer"] == pytest.approx(
-            120.0
-        )
+        assert Versa._aggregate(result_file)["fwhisper_wer"] == pytest.approx(120.0)
 
     def test_skips_the_rate_when_the_reference_is_empty(self, tmp_path):
         """No reference tokens: the rate is undefined, not a ZeroDivisionError."""
@@ -191,7 +187,7 @@ class TestPooledErrorRates:
             result_file, [_ops("fwhisper_wer", delete=0, insert=5, replace=0, equal=0)]
         )
 
-        scores = VersaMetric._aggregate(result_file)
+        scores = Versa._aggregate(result_file)
 
         assert "fwhisper_wer" not in scores
         assert scores["fwhisper_wer_insert"] == pytest.approx(5.0)
@@ -201,16 +197,16 @@ class TestPooledErrorRates:
         result_file = tmp_path / "result.json"
         _write_jsonl(result_file, [{"utmos": 4.0}, {"utmos": 4.5}])
 
-        scores = VersaMetric._aggregate(result_file)
+        scores = Versa._aggregate(result_file)
 
         assert scores == {"utmos": 4.25}
 
     def test_find_prefix_requires_all_four_ops(self):
         """An edit-count group is found only when all four counts are present."""
         partial = {"fwhisper_wer_delete": 1, "fwhisper_wer_equal": 9}
-        assert VersaMetric._find_prefix(partial, "wer") is None
+        assert Versa._find_prefix(partial, "wer") is None
         complete = _ops("fwhisper_wer", delete=1, insert=0, replace=0, equal=9)
-        assert VersaMetric._find_prefix(complete, "wer") == "fwhisper_wer_"
+        assert Versa._find_prefix(complete, "wer") == "fwhisper_wer_"
 
 
 class TestDeclaration:
@@ -220,7 +216,7 @@ class TestDeclaration:
         """Wav and ref inputs are audio files, text a transcript; outputs numbers."""
         from espnet3.contract.metrics import check_metric_contract
 
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["fwhisper_wer", "utmos"],
             score_config=[{"name": "pseudo_mos"}],
             wav_key="hyp",
@@ -241,14 +237,14 @@ class TestDeclaration:
 
     def test_without_a_text_key_no_text_input_is_declared(self):
         """``text_key=None`` leaves the scorer and the contract without a text input."""
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         assert [f.name for f in metric.inputs] == ["wav", "ref"]
 
     def test_outputs_are_required(self):
         """The promised score names are not optional."""
         with pytest.raises(TypeError):
-            VersaMetric(score_config=[{"name": "signal_metric"}])
+            Versa(score_config=[{"name": "signal_metric"}])
 
     def test_a_promised_output_versa_did_not_return_fails_the_check(
         self, tmp_path, monkeypatch
@@ -258,7 +254,7 @@ class TestDeclaration:
 
         scorer = FakePopen(records=[{"mcd": 3.0}])
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(outputs=["utmos"], score_config=[{"name": "pseudo_mos"}])
+        metric = Versa(outputs=["utmos"], score_config=[{"name": "pseudo_mos"}])
         metric.update(wav=["a.wav"], ref=["b.wav"])
 
         result = metric.compute()
@@ -275,7 +271,7 @@ class TestUpdateCompute:
         """``update`` keeps paths and transcripts; ``compute`` scores them once."""
         scorer = FakePopen(records=[{"mcd": 3.0}, {"mcd": 1.0}])
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["mcd"], score_config=[{"name": "signal_metric"}], text_key="text"
         )
         metric.reset()
@@ -311,14 +307,14 @@ class TestUpdateCompute:
         """Incomplete scorer output cannot produce a successful average."""
         scorer = FakePopen(records=[{"mcd": 3.0}])
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
         metric.update(wav=["a.wav", "b.wav"], ref=["a.ref", "b.ref"])
         with pytest.raises(RuntimeError, match="utt00000002"):
             metric.compute()
 
     def test_compute_with_nothing_added_raises(self):
         """An empty state is refused rather than scored as nothing."""
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(ValueError, match="nothing to score"):
             metric.compute()
@@ -327,14 +323,14 @@ class TestUpdateCompute:
         """VERSA scores files: an in-memory waveform is a ``TypeError``."""
         import numpy as np
 
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(TypeError, match="must be a path"):
             metric.update(wav=[np.zeros(8, dtype=np.float32)], ref=["b.wav"])
 
     def test_reset_drops_the_rows(self):
         """``reset`` starts the next test set from nothing."""
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
         metric.update(wav=["a.wav"], ref=["b.wav"])
 
         metric.reset()
@@ -343,7 +339,7 @@ class TestUpdateCompute:
 
 
 class TestCall:
-    """``VersaMetric.__call__`` builds and runs the scorer command."""
+    """``Versa.__call__`` builds and runs the scorer command."""
 
     def _make_data(self, tmp_path):
         """Write one-line ``wav`` and ``ref`` SCP files and return their paths."""
@@ -358,14 +354,14 @@ class TestCall:
         """A missing ``wav`` or ``ref`` input raises a ``KeyError``."""
         data = self._make_data(tmp_path)
         data.pop(missing)
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(KeyError, match=missing):
             metric(data, "test", tmp_path / "inference")
 
     def test_missing_optional_text_input_raises(self, tmp_path):
         """A configured ``text_key`` without its input raises."""
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["mcd"], score_config=[{"name": "signal_metric"}], text_key="text"
         )
 
@@ -376,7 +372,7 @@ class TestCall:
         """The scorer runs under this interpreter and its averages are returned."""
         scorer = FakePopen(lines=["scoring utt1"], records=[{"mcd": 3.0}])
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["mcd"], score_config=[{"name": "signal_metric"}], use_gpu=False
         )
         output_dir = tmp_path / "inference"
@@ -408,7 +404,7 @@ class TestCall:
         text = tmp_path / "text"
         text.write_text("utt1 hello\n", encoding="utf-8")
         data["text"] = text
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["mcd"],
             score_config=[{"name": "signal_metric"}],
             text_key="text",
@@ -429,7 +425,7 @@ class TestCall:
         """A scorer that exits non-zero raises ``CalledProcessError``."""
         scorer = FakePopen(returncode=1)
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(subprocess.CalledProcessError):
             metric(self._make_data(tmp_path), "test", tmp_path / "inference")
@@ -443,7 +439,7 @@ class TestCall:
             records=[{"mcd": 3.0}],
         )
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(RuntimeError, match="Failed to load metric pseudo_mos"):
             metric(self._make_data(tmp_path), "test", tmp_path / "inference")
@@ -454,7 +450,7 @@ class TestCall:
             records=[{"mcd": 3.0, "utmos": None}, {"mcd": 1.0, "utmos": None}]
         )
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(RuntimeError, match="no value for any utterance: utmos"):
             metric(self._make_data(tmp_path), "test", tmp_path / "inference")
@@ -468,7 +464,7 @@ class TestCall:
             ]
         )
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
+        metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         averages = metric(self._make_data(tmp_path), "test", tmp_path / "inference")
 
@@ -483,7 +479,7 @@ class TestCall:
             ]
         )
         monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
-        metric = VersaMetric(
+        metric = Versa(
             outputs=["sdr", "utmos"], score_config=[{"name": "signal_metric"}]
         )
         output_dir = tmp_path / "inference"
@@ -500,12 +496,12 @@ class TestCall:
 
 
 class TestSummarize:
-    """``VersaMetric.summarize`` logs a readable score table."""
+    """``Versa.summarize`` logs a readable score table."""
 
     def test_logs_plain_metrics(self, caplog):
         """Plain metrics are logged under a header naming the test set."""
         with caplog.at_level("INFO", logger="espnet3.components.metrics.versa"):
-            VersaMetric.summarize({"mcd": 1.2345}, "test")
+            Versa.summarize({"mcd": 1.2345}, "test")
 
         assert "VERSA scores - test" in caplog.text
         assert "mcd" in caplog.text
@@ -525,7 +521,7 @@ class TestSummarize:
         }
 
         with caplog.at_level("INFO", logger="espnet3.components.metrics.versa"):
-            VersaMetric.summarize(scores, "test")
+            Versa.summarize(scores, "test")
 
         assert "WER components" in caplog.text
         assert "CER components" in caplog.text
@@ -544,7 +540,7 @@ class TestSummarize:
             "fwhisper_wer": 50.0,
         }
         with caplog.at_level(logging.INFO, logger="espnet3.components.metrics.versa"):
-            VersaMetric.summarize(scores, test_name="unit-test")
+            Versa.summarize(scores, test_name="unit-test")
 
         # "fwhisper_wer" not followed by "_": the per-op keys do not count, the
         # block header "[fwhisper_wer]:" is the one expected match.

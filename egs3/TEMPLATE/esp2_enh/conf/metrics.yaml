@@ -30,12 +30,12 @@
 # which hardcodes the call and literally has `# TODO(jiatong): pass zero_mean
 # ... to the function`). `espnet2.enh.loss.criterions.time_domain.SISNRLoss`
 # (what esp2_enh's bespoke SISNR metric used before this system switched to
-# VersaMetric) always used `zero_mean=True`. The two are NOT the same number:
+# Versa) always used `zero_mean=True`. The two are NOT the same number:
 # on a deliberately mean-shifted 1 s waveform pair, VERSA's default gave
 # 6.0938 dB against 19.9890 dB with `zero_mean=True` forced. Do not compare an
-# `si_snr` value from this metric against a pre-VersaMetric esp2_enh number,
+# `si_snr` value from this metric against a pre-Versa esp2_enh number,
 # or against any other recipe's SI-SNR that assumes zero-mean inputs, without
-# accounting for this. Standardizing every System on the one shared VersaMetric
+# accounting for this. Standardizing every System on the one shared Versa
 # implementation is intentional (see `.agents/espnet3/components/AGENTS.md`);
 # this gap is tracked upstream in VERSA, not papered over locally.
 
@@ -59,7 +59,7 @@ dataset_artifacts:
 # VERSA reads `wav` (the enhanced speech) and `ref` (the clean speech).
 metrics:
   - metric:
-      _target_: espnet3.components.metrics.versa.VersaMetric
+      _target_: espnet3.components.metrics.versa.Versa
       score_config:
         - name: signal_metric
         - name: pesq

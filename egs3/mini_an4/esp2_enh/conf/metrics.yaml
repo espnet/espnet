@@ -1,5 +1,5 @@
 ##########################################################
 #              MINI_AN4 ENH METRIC OVERRIDES             #
 ##########################################################
-# Scores SI-SNR, PESQ, and STOI via VERSA (`VersaMetric`),
+# Scores SI-SNR, PESQ, and STOI via VERSA (`Versa`),
 # all inherited from TEMPLATE/esp2_enh/conf/metrics.yaml.

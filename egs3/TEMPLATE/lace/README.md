@@ -38,7 +38,7 @@ During training a rate is sampled per forward pass in `[min_rate, max_rate]`; va
 
 ## Metrics
 
-The template's `conf/metrics.yaml` leaves `metrics` empty; a recipe declares the VERSA metric (`espnet3.components.metrics.versa.VersaMetric`), which scores each resynthesized utterance against the test set's own waveform.
+The template's `conf/metrics.yaml` leaves `metrics` empty; a recipe declares the VERSA metric (`espnet3.components.metrics.versa.Versa`), which scores each resynthesized utterance against the test set's own waveform.
 A recipe's `metrics.yaml` lists the scores its configuration promises under `outputs`, and the stage fails when VERSA drops one instead of reporting a partial table.
 `measure` needs `versa` (`tools/installers/install_versa.sh`).
 

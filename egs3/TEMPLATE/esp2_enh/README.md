@@ -20,7 +20,7 @@ Inference defaults to `exp/<tag>/last.ckpt`, the link the trainer keeps to the f
 
 ## Metrics
 
-The template's `conf/metrics.yaml` uses `espnet3.components.metrics.versa.VersaMetric` to score SI-SNR, PESQ, and STOI against the test set's own clean reference (`dataset:speech_ref1`).
+The template's `conf/metrics.yaml` uses `espnet3.components.metrics.versa.Versa` to score SI-SNR, PESQ, and STOI against the test set's own clean reference (`dataset:speech_ref1`).
 `measure` writes the clean reference once as `<test_name>/dataset/speech_ref1.scp` plus wavs, so a rerun does not re-derive it.
 
 ## Commands
