@@ -30,8 +30,11 @@ from espnet2.s2t.rl.policy import OWSMPolicy, load_audio
 
 @torch.no_grad()
 def greedy_decode(policy, sources, config, max_tokens=256, batch_size=32):
-    """Greedy native decoding of every source, ``batch_size`` utterances at
-    once: ``sampled_decode`` at temperature 0 with one draw per source."""
+    """Decode every source greedily with the native model.
+
+    This is ``sampled_decode`` at temperature 0 with one draw per source,
+    ``batch_size`` utterances at once.
+    """
     return sampled_decode(
         policy,
         sources,

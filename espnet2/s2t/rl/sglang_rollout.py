@@ -82,6 +82,10 @@ class OWSMEngine(SGLangRolloutEngine):
     original_logprob = False
 
     def __init__(self, config, model_path, *, directory, replica=0):
+        if config.top_k != -1 or config.top_p != 1.0:
+            # Requests below sample from the whole vocabulary, and the learner
+            # scores the same support; a truncated profile would be ignored.
+            raise ValueError("OWSM rollout supports only top_k=-1 and top_p=1.0")
         super().__init__(config, model_path, directory=directory, replica=replica)
         # The vocabulary and prompt symbols are the architecture's; every
         # later export of this run shares them.
