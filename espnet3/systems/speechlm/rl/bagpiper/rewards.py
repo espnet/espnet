@@ -34,14 +34,17 @@ CODEC_BASE, CODEC_SIZE, CODEC_STREAMS = 152192, 1025, 8
 
 
 def mmau_answer(text):
-    """The prediction WEST's decode_mmau.py scores: the content of the first
-    answer tag, across lines, or the whole response when there is no tag."""
+    """Return the prediction WEST's decode_mmau.py scores.
+
+    This is the content of the first answer tag, across lines, or the whole
+    response when there is no tag.
+    """
     match = ANSWER.search(text)
     return (match.group(1) if match else text).strip()
 
 
 def qa_answer(text):
-    """The prediction the v1 reward scores, and where it was found.
+    """Return the prediction the v1 reward scores, and where it was found.
 
     The first answer tag (as WEST's evaluation reads it), else the line after
     the last answer cue, else the whole response: ``(answer, path)`` with
@@ -81,16 +84,21 @@ def mmau_match(source, prediction):
 
 
 def west_accuracy(source, text):
-    """WEST's training accuracy: the first answer tag, without DOTALL, else the
-    whole response, must equal the reference string exactly."""
+    """Return WEST's training accuracy.
+
+    The first answer tag, without DOTALL, else the whole response, must equal
+    the reference string exactly.
+    """
     match = re.search(r"<answer>(.*?)</answer>", text)
     return float((match.group(1) if match else text).strip() == source["reference"])
 
 
 def qa_reward(source, generation):
-    """Historical half-scaled WEST default reward, as earlier runs used it:
-    exact-string accuracy and a response that is nothing but one answer tag,
-    with equal weights."""
+    """Return the historical half-scaled WEST default reward.
+
+    As earlier runs used it: exact-string accuracy and a response that is
+    nothing but one answer tag, with equal weights.
+    """
     text = generation["text"]
     accuracy = west_accuracy(source, text)
     answer_format = float(re.fullmatch(r"<answer>.*?</answer>", text, re.S) is not None)
@@ -102,8 +110,10 @@ def qa_reward(source, generation):
 
 
 def qa_v1_reward(source, generation):
-    """Protocol qa_west_bagpiper_v1: WEST's equal accuracy and format weights
-    with an answer Bagpiper's free-form responses can earn.
+    """Return the qa_west_bagpiper_v1 reward.
+
+    WEST's equal accuracy and format weights, with an answer Bagpiper's
+    free-form responses can earn.
 
     Accuracy is the official MMAU match of ``qa_answer``; format requires
     exactly one answer block anywhere, as WEST's think mode does, so captions
@@ -180,7 +190,7 @@ qa_bagpiper_v2_reward.validate_sources = validate_native_qa_sources
 
 
 def aligned_codes(token_ids):
-    """The [8, T] Xcodec codes of a candidate's codec frames, or why it has none.
+    """Return the [8, T] Xcodec codes of a candidate, or why it has none.
 
     The native delay renderer shifts stream s by s frames. Reserved codec pad
     tokens are removed only where this fixed delay discards them; an invalid
@@ -233,7 +243,7 @@ class ASRWERReward:
     the WAV and full JSON of ``audits`` evenly spaced candidates (all if None).
     """
 
-    def __init__(self, config, audits=4):
+    def __init__(self, config, audits=4):  # noqa: D107
         import torch
         from transformers import (
             AutoConfig,
@@ -387,6 +397,7 @@ class ASRWERReward:
         self.calls += 1
 
     def __call__(self, sources, generations):
+        """Return the negative clipped WER reward of every candidate."""
         return [
             {
                 "reward": -min(row["wer"], 1.0),
@@ -402,6 +413,7 @@ _REWARD = None
 
 
 def tts_asr_wer(sources, generations):
+    """Score TTS candidates with a shared ASR WER reward."""
     global _REWARD
     if _REWARD is None:
         from espnet2.rl.config import ESPnetRLConfig

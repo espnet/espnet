@@ -111,7 +111,7 @@ def map_to_choice(raw_answer, choices, full_text=None):
 
 
 def parse_prediction(text, choices):
-    """Convenience: returns (matched_choice|None, raw_answer|None, method)."""
+    """Return (matched_choice|None, raw_answer|None, method)."""
     raw = extract_raw_answer(text)
     m, meth = map_to_choice(raw, choices, full_text=text)
     return m, raw, meth

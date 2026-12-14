@@ -40,7 +40,7 @@ def _native_rmsnorm(self, x, residual=None, post_residual_addition=None):
 
 
 def _inverse_frequency(module):
-    """The default HF inverse frequencies, initialized on CPU in FP32."""
+    """Return the default HF inverse frequencies, built on CPU in FP32."""
     return 1.0 / (
         module.base
         ** (

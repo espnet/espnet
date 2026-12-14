@@ -34,6 +34,7 @@ class BagpiperEngine(SGLangRolloutEngine):
 
     @property
     def defaults(self):
+        """Return the Bagpiper SGLang engine defaults."""
         float32 = self.config.dtype == "float32"
         return dict(
             skip_tokenizer_init=True,
@@ -56,7 +57,7 @@ class BagpiperEngine(SGLangRolloutEngine):
         "disable_overlap_schedule",
     )
 
-    def __init__(self, config, model_path, *, directory, replica=0):
+    def __init__(self, config, model_path, *, directory, replica=0):  # noqa: D107
         super().__init__(config, model_path, directory=directory, replica=replica)
         from transformers import AutoTokenizer
 
@@ -69,6 +70,7 @@ class BagpiperEngine(SGLangRolloutEngine):
         self.batches = 0
 
     def settings(self, model_path):
+        """Return the engine settings for ``model_path``."""
         settings = super().settings(model_path)
         if self.config.adapter_options.get("stateless_sampling", False):
             if settings.get("enable_deterministic_inference") is False:
@@ -80,6 +82,7 @@ class BagpiperEngine(SGLangRolloutEngine):
         return settings
 
     def update(self, model_path):
+        """Load new weights from ``model_path``."""
         super().update(model_path)
         self.model_path = Path(model_path)
 

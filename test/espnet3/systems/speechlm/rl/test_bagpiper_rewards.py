@@ -1,5 +1,8 @@
-"""Check the QA rewards' extraction and scoring, MMAU matching and the TTS
-reward's failure policy and audit."""
+"""Check the Bagpiper QA and TTS rewards.
+
+Cover QA extraction and scoring, MMAU matching and the TTS reward's failure
+policy and audit.
+"""
 
 import json
 from types import SimpleNamespace
@@ -252,8 +255,11 @@ class FakeInputs(dict):
 
 
 class FakeASR:
-    """Hears "the cat sat" in 960 samples, three times over in 320 and "the
-    cat" otherwise; the processor's features are each waveform's length."""
+    """Fake ASR model and processor.
+
+    It hears "the cat sat" in 960 samples, three times over in 320 and "the
+    cat" otherwise; the processor's features are each waveform's length.
+    """
 
     generation_config = SimpleNamespace(is_multilingual=False)
 

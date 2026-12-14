@@ -141,7 +141,7 @@ def match_choice(answer, choices):
 
 
 def _line(tail):
-    """The first nonempty decorated line and everything following that line."""
+    """Return the first nonempty decorated line and the text after it."""
     offset = 0
     for line in tail.splitlines(keepends=True):
         offset += len(line)

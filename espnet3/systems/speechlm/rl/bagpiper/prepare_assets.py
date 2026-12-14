@@ -60,15 +60,18 @@ SPECIALS += [f"<|unused_{index}|>" for index in range(12, 256)]
 
 
 def read(path):
+    """Read a JSON file."""
     return json.loads(Path(path).read_text())
 
 
 def require(condition, message):
+    """Raise ValueError with ``message`` unless ``condition`` holds."""
     if not condition:
         raise ValueError(message)
 
 
 def metadata_source(name, local=None):
+    """Return a local or downloaded directory of the pinned source ``name``."""
     if local is not None:
         return Path(local).resolve(strict=True)
     from huggingface_hub import snapshot_download
@@ -369,6 +372,7 @@ def prepare(train_config, output, text, audio, codec):
 
 
 def main():
+    """Prepare the Bagpiper RL assets."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train-config", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)

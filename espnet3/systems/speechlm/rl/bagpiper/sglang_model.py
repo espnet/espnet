@@ -62,7 +62,9 @@ STACKED = (
 
 
 class ESPnetBagpiperForCausalLM(Qwen3ForCausalLM):
-    def __init__(self, config, quant_config=None, prefix=""):
+    """SGLang Bagpiper model with native audio input and multi-stream decoding."""
+
+    def __init__(self, config, quant_config=None, prefix=""):  # noqa: D107
         if quant_config is not None:
             raise ValueError("Bagpiper RL requires unquantized weights")
         super().__init__(config, None, prefix)
@@ -168,7 +170,7 @@ class ESPnetBagpiperForCausalLM(Qwen3ForCausalLM):
         self.audio, self.seen = {}, set()
 
     def _audio(self, index, like):
-        """The adapted audio encoder output of one source, shared by its samples."""
+        """Return the adapted audio encoder output of one source, cached."""
         cached = self.audio.get(index)
         if cached is None:
             audio = self.sources[index]["audio"]
@@ -250,7 +252,7 @@ class ESPnetBagpiperForCausalLM(Qwen3ForCausalLM):
         return embeds, lengths.cumsum(0) - 1
 
     def _decode(self, input_ids, slots):
-        """The next input is the sum of every stream of the last frame."""
+        """Feed the sum of every stream of the last frame as the next input."""
         self.phase[slots] = next_phase(
             self.phase[slots],
             input_ids,
@@ -322,6 +324,7 @@ class ESPnetBagpiperForCausalLM(Qwen3ForCausalLM):
         get_embedding=False,
         pp_proxy_tensors=None,
     ):
+        """Run one SGLang forward pass with Bagpiper audio and stream inputs."""
         mode = forward_batch.forward_mode
         if mode == ForwardMode.IDLE:
             return LogitsProcessorOutput(

@@ -97,6 +97,7 @@ def validate_saved_qa_protocol(result, qa_protocol, prompt_contract_sha256):
 
 
 def validate_manifests(training, heldout):
+    """Check that both manifests are nonempty, unique and disjoint."""
     if not training or not heldout:
         raise ValueError("Training and held-out manifests must be nonempty")
     for records in (training, heldout):
@@ -110,7 +111,7 @@ def validate_manifests(training, heldout):
 
 
 def validate_responses(result, sources, samples, native_hash, policy_step):
-    """The generations of this checkpoint: ``samples`` per source, in order."""
+    """Return the generations of this checkpoint, ``samples`` per source."""
     if (
         result.get("native_sha256") != native_hash
         or result.get("policy_step") != policy_step
@@ -136,9 +137,12 @@ def validate_responses(result, sources, samples, native_hash, policy_step):
 
 @torch.inference_mode()
 def verify_native_log_probs(policy, batch, config):
-    """Every candidate's largest native/SGLang difference and the training
-    drift gate's statistics over all of them, gated as in training, as are
-    the frames the native policy gives another support than their rollout."""
+    """Compare native and SGLang log-probs of every candidate.
+
+    Report each candidate's largest difference and the training drift gate's
+    statistics over all of them, gated as in training, as are the frames the
+    native policy gives another support than their rollout.
+    """
     before = support_counts(policy)
     errors, native = [], []
     for index in range(len(batch)):
@@ -239,8 +243,10 @@ def clip_audio(sources, directory, seconds):
 
 
 def check_interpreter(config, environment):
-    """The engine runs in this process, so it must be the recipe's rollout
-    interpreter and import the recipe's SGLang."""
+    """Check that this process is the recipe's rollout interpreter.
+
+    The engine runs in this process, so it must import the recipe's SGLang.
+    """
     prefix = subprocess.run(
         [config.rollout_python, "-c", "import sys; print(sys.prefix)"],
         env=environment,
@@ -265,7 +271,7 @@ def check_interpreter(config, environment):
 
 
 def engine_gpu(device):
-    """The physical id of the GPU ``device`` names, for the engine's processes.
+    """Return the physical id of the GPU ``device`` names, for the engine.
 
     ``device`` counts within CUDA_VISIBLE_DEVICES when that is set and physical
     GPUs when it is not, as in PyTorch; a bare ``cuda`` is the first one.
@@ -329,8 +335,10 @@ def _accuracy(items, qa_protocol="west"):
 
 
 def score_mmau(sources, generations, samples, qa_protocol="west"):
-    """Official MMAU matches of WEST's and of the v1 reward's extracted answer,
-    overall and for every category the manifest records."""
+    """Score official MMAU matches of the WEST and v1 reward answers.
+
+    Report them overall and for every category the manifest records.
+    """
     items = []
     for index, generation in enumerate(generations):
         source = sources[index // samples]
@@ -406,7 +414,7 @@ def score_mmau(sources, generations, samples, qa_protocol="west"):
 
 
 def score_tts(reward, sources, generations, samples):
-    """The training reward's ASR transcript and WER of every candidate."""
+    """Return the training reward's ASR transcript and WER of each candidate."""
     repeated = [sources[index // samples] for index in range(len(generations))]
     items = []
     for index, row in enumerate(reward.transcribe(repeated, generations)):
@@ -451,6 +459,7 @@ def _without_features(generation):
 
 
 def run(args):
+    """Decode or replay held-out responses of one checkpoint and score them."""
     cfg = ESPnetRLConfig.load(args.config)
     if cfg.family != "bagpiper" or cfg.rollout_backend != "sglang":
         raise ValueError("Bagpiper evaluation requires its native SGLang configuration")
@@ -648,6 +657,7 @@ def run(args):
 
 
 def main():
+    """Parse arguments and run the evaluation."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--config",

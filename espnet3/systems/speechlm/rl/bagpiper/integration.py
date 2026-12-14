@@ -56,7 +56,7 @@ def _speechlm_waveform(source, target_rate):
 
 @functools.lru_cache(maxsize=2)
 def _bagpiper_frontend(train_config, processor_path, revision):
-    """The recipe's mel frontend and native text handler, built once.
+    """Build the recipe's mel frontend and native text handler once.
 
     Loading them costs about 0.6 s, against milliseconds for one prompt.
     """

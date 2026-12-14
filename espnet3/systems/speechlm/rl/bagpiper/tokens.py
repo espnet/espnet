@@ -66,7 +66,7 @@ def frame_supports(raw, phase, text_audio, geometry):
 
 
 def next_phase(phase, token, text_audio, eot_token_id):
-    """The phase of the next frame after the sampled primary ``token``."""
+    """Return the phase of the next frame after the sampled primary ``token``."""
     eot = token == eot_token_id
     step = torch.where(
         (phase == 0) & eot,

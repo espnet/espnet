@@ -159,7 +159,7 @@ class NativeSpeechLMPolicy(nn.Module):
     when WEST sampling truncates the engine distribution to its top 50.
     """
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         model,
         bagpiper_config,
@@ -210,12 +210,15 @@ class NativeSpeechLMPolicy(nn.Module):
 
     @property
     def core(self):
+        """Return the native core LM."""
         return getattr(self.model, "corelm", self.model)
 
     def checkpoint_state_dict(self):
+        """Return the full native state dict."""
         return self.model.state_dict()
 
     def forward(self, batch, *, score_raw=False):
+        """Score a rollout batch with the native policy."""
         if score_raw and not self.west_grpo:
             raise ValueError("Raw Bagpiper scoring requires the WEST QA objective")
         with offload_saved_activations(self.model, self.activation_cpu_offload):
@@ -353,7 +356,7 @@ class NativeSpeechLMPolicy(nn.Module):
         return torch.where(text_audio, phase, 0)
 
     def _hidden(self, sequence, sources):
-        """Final hidden states of right-padded native sequences [B,S,Q].
+        """Return final hidden states of right-padded native sequences [B,S,Q].
 
         Each prompt's continuous features go through the native encoder and
         adaptor once per feature array: the candidates of one prompt share it.
