@@ -427,6 +427,36 @@ def test_multi_path_rejects_top_level_scheduler_metadata():
         module.configure_optimizers()
 
 
+def test_named_optimizers_flag_is_resolved_once(monkeypatch):
+    """`_step` must not look up `config.optimizers` on every call.
+
+    A missing key makes the DictConfig lookup raise and catch an exception,
+    and that traceback cycle keeps the caller's frames (and their CUDA
+    tensors) alive until a full garbage collection.
+    """
+    single = ESPnetLightningModule(DummySingleModel(), make_single_config())
+    multi = ESPnetLightningModule(
+        DummyMultiModel(["generator", "discriminator"]), make_multi_config()
+    )
+    assert single._has_named_optimizers is False
+    assert single.automatic_optimization is True
+    assert multi._has_named_optimizers is True
+    assert multi.automatic_optimization is False
+
+    lookups = []
+    original = type(single.config).__getattr__
+
+    def recording_getattr(config, key):
+        lookups.append(key)
+        return original(config, key)
+
+    monkeypatch.setattr(type(single.config), "__getattr__", recording_getattr)
+    monkeypatch.setattr(single, "log_dict", lambda *args, **kwargs: None)
+    batch = ("utt", {"x": torch.randn(2, 2)})
+    single._step(batch, 0, "train")
+    assert "optimizers" not in lookups
+
+
 def test_multiple_named_optimizers_and_schedulers():
     """Build named optimizer and scheduler specs from a valid multi-optimizer config."""
     module = ESPnetLightningModule(

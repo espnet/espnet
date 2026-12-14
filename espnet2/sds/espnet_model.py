@@ -1,7 +1,8 @@
 import time
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
+import torch
 from typeguard import typechecked
 
 from espnet2.sds.asr.espnet_asr import ESPnetASRModel
@@ -13,6 +14,7 @@ from espnet2.sds.llm.hugging_face_llm import HuggingFaceLLM
 from espnet2.sds.tts.chat_tts import ChatTTSModel
 from espnet2.sds.tts.espnet_tts import ESPnetTTSModel
 from espnet2.sds.utils.chat import Chat
+from espnet2.sds.vad.abs_vad import AbsVAD
 from espnet2.sds.vad.webrtc_vad import WebrtcVADModel
 from espnet2.train.abs_espnet_model import AbsESPnetModel
 
@@ -42,6 +44,7 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
         TTS_option: str,
         type_option: str,
         access_token: str,
+        VAD_option: str = "frontia",
     ):
         """Initializer method.
 
@@ -57,6 +60,11 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
                 The type of SDS interaction to perform (e.g., cascaded or E2E).
             access_token (str):
                 The access token for accessing models hosted on Hugging Face.
+            VAD_option (str, optional):
+                The VAD that ends the user's turn: "frontia" (the default)
+                for FrontiaVADModel with frontia_vad_v2_3 online,
+                "frontia_offline" for the same model in its offline mode
+                (look-ahead 0.99 s), or "webrtc" for WebrtcVADModel.
         """
         if not is_gradio_available:
             raise ImportError("Error: Gradio is not properly installed.")
@@ -73,7 +81,8 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
         self.s2t = None
         self.LM_pipe = None
         self.client = None
-        self.vad_model = WebrtcVADModel()
+        self.VAD_option = VAD_option
+        self.vad_model = self.load_VAD(VAD_option)
         self.chat = Chat(2)
         self.chat.init_chat(
             {
@@ -88,6 +97,28 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
             }
         )
         self.user_role = "user"
+
+    @staticmethod
+    def load_VAD(option: str) -> AbsVAD:
+        """Return the VAD that VAD_option names.
+
+        Args:
+            option (str):
+                "frontia", "frontia_offline" or "webrtc".
+        """
+        if option not in ("frontia", "frontia_offline", "webrtc"):
+            raise ValueError(
+                'VAD_option is "frontia", "frontia_offline" or "webrtc", '
+                f"not {option!r}"
+            )
+        if option == "webrtc":
+            return WebrtcVADModel()
+        # Import here: FrontiaVADModel loads torch and the diarization code.
+        from espnet2.sds.vad.frontia_vad import FrontiaVADModel
+
+        if option == "frontia":
+            return FrontiaVADModel()
+        return FrontiaVADModel(look_ahead="max")
 
     def handle_TTS_selection(self, option: str):
         """Handles the selection and initialization of a Text-to-Speech (TTS) model.
@@ -363,5 +394,5 @@ class ESPnetSDSModelInterface(AbsESPnetModel):
             change,
         )
 
-    def collect_feats():
-        return None
+    def collect_feats(self, **batch) -> Dict[str, torch.Tensor]:
+        return {}

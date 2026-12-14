@@ -8,7 +8,6 @@ import glob
 import os
 
 import numpy as np
-import soundfile as sf
 from audiolib import audioread, audiowrite, snr_mixer
 
 
@@ -21,13 +20,13 @@ def main(cfg):
     if cfg["speech_dir"] != "None":
         clean_dir = cfg["speech_dir"]
     if not os.path.exists(clean_dir):
-        assert False, "Clean speech data is required"
+        raise AssertionError("Clean speech data is required")
 
     noise_dir = os.path.join(os.path.dirname(__file__), "noise_train")
     if cfg["noise_dir"] != "None":
         noise_dir = cfg["noise_dir"]
     if not os.path.exists(noise_dir):
-        assert False, "Noise data is required"
+        raise AssertionError("Noise data is required")
 
     fs = float(cfg["sampling_rate"])
     audioformat = cfg["audioformat"]

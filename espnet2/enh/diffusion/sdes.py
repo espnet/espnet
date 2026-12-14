@@ -83,7 +83,7 @@ class SDE(abc.ABC):
         G = diffusion * torch.sqrt(torch.tensor(dt, device=t.device))
         return f, G
 
-    def reverse(oself, score_model, probability_flow=False):
+    def reverse(self, score_model, probability_flow=False):
         """Create the reverse-time SDE/ODE.
 
         Args:
@@ -91,13 +91,13 @@ class SDE(abc.ABC):
             probability_flow: If `True`, create the reverse-time ODE
                 used for probability flow sampling.
         """
-        N = oself.N
-        T = oself.T
-        sde_fn = oself.sde
-        discretize_fn = oself.discretize
+        N = self.N
+        T = self.T
+        sde_fn = self.sde
+        discretize_fn = self.discretize
 
         # Build the class for reverse-time SDE.
-        class RSDE(oself.__class__):
+        class RSDE(self.__class__):
             def __init__(self):
                 self.N = N
                 self.probability_flow = probability_flow

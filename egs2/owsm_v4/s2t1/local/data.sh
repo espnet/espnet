@@ -25,6 +25,8 @@ nj=4000
 file_list= # Paths to the json files to be processed
 yodas2_data_path= # Path to the YODAS2 dataset directory
 save_dir= # Directory to save the intermediate data
+openasr_audio_dir=downloads/open_asr_leaderboard_audio
+openasr_datasets="ami_cleaned earnings22_chunked gigaspeech_cleaned monsoon_en_in spgispeech urgent2024 voxpopuli_cleaned_aa"
 
 . utils/parse_options.sh
 
@@ -114,4 +116,17 @@ if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
         --out_dir data/yodas0.10
     echo "Data conversion completed. Output saved to data/yodas0.10."
     echo "You can now use the data in Kaldi format for further processing."
+fi
+
+
+if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
+    echo "Stage 5: Prepare Open ASR Leaderboard test sets"
+    # shellcheck disable=SC2086
+    python3 local/prepare_open_asr_leaderboard.py \
+        --output_dir data \
+        --audio_dir "${openasr_audio_dir}" \
+        --datasets ${openasr_datasets}
+    for dset in ${openasr_datasets}; do
+        utils/validate_data_dir.sh --no-feats "data/openasr_${dset}"
+    done
 fi

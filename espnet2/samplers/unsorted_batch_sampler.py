@@ -65,7 +65,9 @@ class UnsortedBatchSampler(AbsSampler):
                 # Split keys evenly as possible as. Note that If N != 1,
                 # the these batches always have size of batch_size at minimum.
                 cur_batch_list = [
-                    category_keys[i * len(keys) // N : (i + 1) * len(keys) // N]
+                    category_keys[
+                        i * len(category_keys) // N : (i + 1) * len(category_keys) // N
+                    ]
                     for i in range(N)
                 ]
             else:

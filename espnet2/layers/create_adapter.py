@@ -27,7 +27,6 @@ def create_adapter(
 ):
     """Create adapter for the base model.
 
-
     Args:
         model (torch.nn.Module): Base model to be adapted.
         adapter_type (str): Name of adapter

@@ -8,7 +8,10 @@ set -euo pipefail
 stage=1
 stop_stage=11
 ngpu=4
-nj=64
+nj=64                 # Number of collect-stats jobs.
+inference_nj=32       # Number of inference jobs.
+gpu_inference=true    # Run each inference job on one GPU.
+split_by_length=true  # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 python=python3
 # Feature-predictor training config. Not "config": utils/parse_options.sh
 # sources a file passed as --config as shell.
@@ -46,6 +49,56 @@ ref_wav_scp=
 . utils/parse_options.sh
 
 log() { echo "[$(date '+%Y-%m-%dT%H:%M:%S')] $*"; }
+# Smallest of the integer arguments, printed without the padding of BSD wc -l.
+min() {
+    local a b
+    a=$(( $1 ))
+    for b in "$@"; do
+        if [ "${b}" -le "${a}" ]; then
+            a=$(( b ))
+        fi
+    done
+    echo "${a}"
+}
+
+# Collect the statistics of <train_dir> and <valid_dir> in up to ${nj} jobs and
+# aggregate them into <output_dir>/{train,valid}.
+# Usage: collect_stats <module> <config> <train_dir> <valid_dir> <output_dir>
+collect_stats() {
+    local module=$1 config=$2 train_dir=$3 valid_dir=$4 output_dir=$5
+    local logdir=${output_dir}/stats_logdir
+    local _nj dset dset_dir n split_scps
+    mkdir -p "${logdir}"
+    _nj=$(min "${nj}" "$(wc -l < "${train_dir}/wav.scp")" "$(wc -l < "${valid_dir}/wav.scp")")
+    for dset in train valid; do
+        if [ "${dset}" = train ]; then
+            dset_dir=${train_dir}
+        else
+            dset_dir=${valid_dir}
+        fi
+        split_scps=()
+        for n in $(seq "${_nj}"); do
+            split_scps+=("${logdir}/${dset}.${n}.scp")
+        done
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${dset_dir}/wav.scp" "${dset_dir}/utt2num_samples" "${split_scps[@]}"
+    done
+    log "collect-stats started... log: '${logdir}/stats.*.log'"
+    # shellcheck disable=SC2086
+    ${train_cmd} JOB=1:"${_nj}" "${logdir}/stats.JOB.log" \
+        ${python} -m "${module}" \
+            --config "${config}" \
+            --train_data_path_and_name_and_type "${train_dir}/wav.scp,speech_ref1,sound" \
+            --valid_data_path_and_name_and_type "${valid_dir}/wav.scp,speech_ref1,sound" \
+            --train_shape_file "${logdir}/train.JOB.scp" \
+            --valid_shape_file "${logdir}/valid.JOB.scp" \
+            --output_dir "${logdir}/stats.JOB" \
+            --collect_stats true --ngpu 0
+    # shellcheck disable=SC2046,SC2086
+    ${python} -m espnet2.bin.aggregate_stats_dirs \
+        $(for n in $(seq "${_nj}"); do echo "--input_dir ${logdir}/stats.${n}"; done) \
+        --output_dir "${output_dir}"
+}
 
 
 if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
@@ -75,11 +128,8 @@ fi
 
 if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
     log "Stage 4: collect feature-predictor statistics"
-    ${python} -m espnet2.bin.rst_train \
-        --config ${fp_config} \
-        --train_data_path_and_name_and_type data/train_fp_16k/wav.scp,speech_ref1,sound \
-        --valid_data_path_and_name_and_type data/dev_fp_16k/wav.scp,speech_ref1,sound \
-        --output_dir ${expdir} --collect_stats true --ngpu 0
+    collect_stats espnet2.bin.rst_train "${fp_config}" \
+        data/train_fp_16k data/dev_fp_16k "${expdir}"
 fi
 
 if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
@@ -97,11 +147,8 @@ fi
 
 if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
     log "Stage 6: collect vocoder statistics"
-    ${python} -m espnet2.bin.rst_vocoder_train \
-        --config ${voc_pretrain_config} \
-        --train_data_path_and_name_and_type data/train_voc/wav.scp,speech_ref1,sound \
-        --valid_data_path_and_name_and_type data/dev_voc/wav.scp,speech_ref1,sound \
-        --output_dir ${voc_pretrain_exp} --collect_stats true --ngpu 0
+    collect_stats espnet2.bin.rst_vocoder_train "${voc_pretrain_config}" \
+        data/train_voc data/dev_voc "${voc_pretrain_exp}"
 fi
 
 if [ ${stage} -le 7 ] && [ ${stop_stage} -ge 7 ]; then
@@ -154,15 +201,50 @@ if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ]; then
         vocoder_opts=(--vocoder_train_config "${vocoder_exp}/config.yaml"
                       --vocoder_model_file "${vocoder_model_file}")
     fi
+    if "${gpu_inference}"; then
+        _cmd=${cuda_cmd}
+        _ngpu=1
+    else
+        _cmd=${decode_cmd}
+        _ngpu=0
+    fi
     for test_set in ${test_sets}; do
         log "Stage 9: inference (${test_set})"
-        ${python} -m espnet2.bin.rst_inference \
-            --config ${decode_config} \
-            --train_config ${expdir}/config.yaml \
-            --model_file ${expdir}/valid.loss.best.pth \
-            "${vocoder_opts[@]}" \
-            --wav_scp data/${test_set}_16k/wav.scp \
-            --output_dir ${expdir}/inference_${test_set}
+        _data=data/${test_set}_16k
+        _dir=${expdir}/inference_${test_set}
+        _logdir=${_dir}/logdir
+        mkdir -p "${_logdir}" "${_dir}/wav"
+        # Each utterance is restored on its own and deterministically: the
+        # feature predictor and the supported vocoders run in eval mode and draw
+        # no random numbers from a job-wide sequence. So an utterance's output
+        # does not depend on which job it is in, and the keys can be split by
+        # length. A sampling decoder or vocoder (e.g. diffusion) would break
+        # this; split by line count for it, as enh.sh does for diffusion_model.
+        _nj=$(min "${inference_nj}" "$(wc -l < "${_data}/wav.scp")")
+        split_scps=()
+        for n in $(seq "${_nj}"); do
+            split_scps+=("${_logdir}/keys.${n}.scp")
+            # Every job writes its waveforms into the one ${_dir}/wav.
+            mkdir -p "${_logdir}/output.${n}"
+            ln -sfn ../../wav "${_logdir}/output.${n}/wav"
+        done
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${_data}/wav.scp" "${_data}/utt2num_samples" "${split_scps[@]}"
+        log "Inference started... log: '${_logdir}/rst_inference.*.log'"
+        # shellcheck disable=SC2086
+        ${_cmd} --gpu "${_ngpu}" JOB=1:"${_nj}" "${_logdir}/rst_inference.JOB.log" \
+            ${python} -m espnet2.bin.rst_inference \
+                --config "${decode_config}" \
+                --train_config "${expdir}/config.yaml" \
+                --model_file "${expdir}/valid.loss.best.pth" \
+                "${vocoder_opts[@]}" \
+                --wav_scp "${_logdir}/keys.JOB.scp" \
+                --output_dir "${_logdir}/output.JOB"
+        # wav.scp of all jobs, sorted by key, with paths under ${_dir}/wav
+        for n in $(seq "${_nj}"); do
+            cat "${_logdir}/output.${n}/wav.scp"
+        done | awk -v wav_dir="${_dir}/wav" '{ print $1, wav_dir "/" $1 ".wav" }' \
+            | LC_ALL=C sort -k1,1 > "${_dir}/wav.scp"
     done
 fi
 

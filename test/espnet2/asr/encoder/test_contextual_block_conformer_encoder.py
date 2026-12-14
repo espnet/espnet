@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from espnet2.asr.encoder.contextual_block_conformer_encoder import (  # noqa: H301
+from espnet2.asr.encoder.contextual_block_conformer_encoder import (
     ContextualBlockConformerEncoder,
 )
 

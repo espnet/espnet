@@ -19,10 +19,7 @@ from typing import (
 )
 
 from espnet3.contract import Field
-from espnet3.contract.metrics import (
-    check_metric_batch,
-    check_metric_contract,
-)
+from espnet3.contract.metrics import check_metric_batch, check_metric_contract
 
 #: How a state combines across chunks and ranks: ``"sum"`` adds numbers,
 #: ``"cat"`` concatenates lists.
@@ -177,6 +174,9 @@ class BaseMetric(ABC):
     #: True; a plain ``update``/``compute`` (a training callback) leaves it False
     #: and keeps no text. Not a state: it never appears in :meth:`state`.
     collect_artifacts: bool = False
+    #: Input names and SCP paths for the active call, or ``None`` between calls.
+    #: :meth:`write_artifacts` can use these paths to recover utterance IDs.
+    _scored_data: Optional[Dict[str, Path]] = None
 
     def __init__(self) -> None:
         """Check this instance's declared contract.
@@ -392,6 +392,15 @@ class BaseMetric(ABC):
         and then, only when ``output_dir`` is given, calls
         :meth:`write_artifacts` with ``output_dir / test_name``.
 
+        SCP values are read as strings. This method converts values declared
+        as ``number`` to floats before calling :meth:`update`. Values that fail
+        conversion are checked by the same input validator as direct calls
+        to ``update``.
+
+        During this call, :attr:`_scored_data` holds the mapping of input
+        names to SCP paths. A :meth:`write_artifacts` implementation can
+        pass it to :meth:`iter_inputs` to recover utterance IDs.
+
         Args:
             data (Dict[str, Path]): Mapping of declared input names to SCP
                 files, such as ``ref.scp`` and ``hyp.scp``; the metrics
@@ -409,13 +418,24 @@ class BaseMetric(ABC):
         """
         self.reset()
         self.collect_artifacts = output_dir is not None
+        self._scored_data = data
         try:
-            names = [f.name for f in self.inputs if f.name in data]
+            fields = {f.name: f for f in self.inputs}
+            names = [name for name in fields if name in data]
             if names:
-                chunk: Dict[str, List[str]] = {name: [] for name in names}
+                number_names = {name for name in names if fields[name].kind == "number"}
+                chunk: Dict[str, List[Any]] = {name: [] for name in names}
                 for _, row in self.iter_inputs(data, *names):
                     for name in names:
-                        chunk[name].append(row[name])
+                        value = row[name]
+                        if name in number_names:
+                            try:
+                                value = float(value)
+                            except (TypeError, ValueError):
+                                # Keep the string so the batch validator can
+                                # report the field name and position in the batch.
+                                pass
+                        chunk[name].append(value)
                     if len(chunk[names[0]]) == self.chunk_size:
                         self.update(**chunk)
                         chunk = {name: [] for name in names}
@@ -428,6 +448,7 @@ class BaseMetric(ABC):
                 self.write_artifacts(test_dir)
             return result
         finally:
+            self._scored_data = None
             self.collect_artifacts = False
 
     def write_artifacts(self, test_dir: Path) -> None:

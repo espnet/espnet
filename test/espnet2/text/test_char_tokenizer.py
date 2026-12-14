@@ -1,6 +1,6 @@
 import pytest
 
-from espnet2.text.char_tokenizer import CharTokenizer
+from espnet2.text.char_tokenizer import CharTokenizer, split_symbol_and_index
 
 
 @pytest.fixture
@@ -64,3 +64,34 @@ def test_empty_nonsplit_symbol():
 def test_longer_symbol_wins_over_its_prefix():
     tokenizer = CharTokenizer(non_linguistic_symbols=["<unk>", "<"])
     assert tokenizer.text2tokens("<unk>a") == ["<unk>", "a"]
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    ["<sc>", "<sc>:2", " <sc> :2", "<sc>:-1"],
+)
+def test_nonsplit_symbol_parsing(symbol):
+    tokenizer = CharTokenizer(nonsplit_symbols=[symbol])
+    assert tokenizer.text2tokens("a<sc>b") == ["a", "<sc>", "b"]
+
+
+def test_nonsplit_symbol_with_colon():
+    # Only the text after the last ":" is the index
+    tokenizer = CharTokenizer(nonsplit_symbols=["<a:b>:1", "<c:d>"])
+    assert tokenizer.text2tokens("x<a:b>y<c:d>") == ["x", "<a:b>", "y", "<c:d>"]
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("<blank>:0", ("<blank>", 0)),
+        ("<sos/eos>:-1", ("<sos/eos>", -1)),
+        ("<a:b>:1", ("<a:b>", 1)),
+        (" <tag> :1", ("<tag>", 1)),
+        ("<sc>", ("<sc>", None)),
+        ("<a:b>", ("<a:b>", None)),
+        (":1", ("", 1)),
+    ],
+)
+def test_split_symbol_and_index(value, expected):
+    assert split_symbol_and_index(value) == expected

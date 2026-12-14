@@ -1,5 +1,4 @@
 import argparse
-import os
 import warnings
 
 import numpy as np
@@ -12,9 +11,9 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 def cal_eer_from_textfiles(gt_file, pred_file):
     gt_data = np.genfromtxt(gt_file, dtype=str)
-    gt_scores = gt_data[:, 1].astype(np.float)
+    gt_scores = gt_data[:, 1].astype(float)
     pred_data = np.genfromtxt(pred_file, dtype=str)
-    pred_scores = pred_data[:, 1].astype(np.float)
+    pred_scores = pred_data[:, 1].astype(float)
     # pred_scores = 1/(1 + np.exp(-pred_scores))
     assert len(pred_scores) == len(gt_scores)
     fpr, tpr, _ = roc_curve(gt_scores, pred_scores, pos_label=1)

@@ -1,0 +1,52 @@
+##########################################################
+#                  PUBLICATION SETTING                   #
+##########################################################
+# Publication settings for the released checkpoint. Apart from the model
+# description, this file is the same as conf/publication.yaml. Use it together
+# with conf/training_whisper_sot.yaml and conf/inference_whisper_sot.yaml. See
+# the Results section of the README for the commands.
+#
+# This file overrides parts of egs3/TEMPLATE/esp2_s2t/conf/publication.yaml,
+# which sets out_dir, the README template and the upload_model block. Run infer
+# and measure first. pack_model copies the metrics.json that measure writes and
+# adds its results to the README of the model.
+recipe_dir: .
+
+##########################################################
+#                   PACK MODEL SETTING                   #
+##########################################################
+pack_model:
+  readme_context:
+    # The description adds what the Usage example of the README template does
+    # not say: what the input should be and what the output looks like. The
+    # training config in the README is conf/training_whisper_sot.yaml, which
+    # did not produce this checkpoint, so the description says so.
+    description: |-
+      Multi-talker ASR on AMI SDM with serialized output training, fine-tuned
+      from Whisper small. This is the checkpoint of
+      espnet/multi-talker-whisper-small-ami, packed with ESPnet3. It was trained
+      before the ESPnet3 recipe existed, and the training config below is the
+      config of the recipe, which was not used to train this checkpoint.
+
+      The model needs the esp2_s2t system of ESPnet3, which is added in
+      [ESPnet PR #6767](https://github.com/espnet/espnet/pull/6767). The audio
+      should be 16 kHz and mono. The model reads at most 30 seconds, so split
+      longer recordings first. It writes one transcript for all speakers. Each
+      segment starts and ends with a Whisper timestamp, and `????` marks a
+      change of speaker, for example
+      `<|0.00|> hello<|1.20|>????<|0.80|> hi<|1.50|>`.
+  include:
+    - ${recipe_dir}/dataset
+  # The token list is not included separately. The training stage writes the
+  # full list into the config.yaml of the checkpoint, and that file is part of
+  # the bundle.
+
+  exclude:
+    - inference
+    - inference_*
+    - "*.ckpt"
+    - "**/*.log"
+    - "**/tensorboard/**"
+    - "**/wandb/**"
+    # Metadata that hf download writes next to the released files.
+    - .cache

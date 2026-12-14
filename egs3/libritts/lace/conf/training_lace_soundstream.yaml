@@ -1,0 +1,53 @@
+##########################################################
+#         LACE FINE-TUNING SETTING: SOUNDSTREAM          #
+##########################################################
+# The LACE paper's fine-tuning of the LibriTTS SoundStream from the ESPnet
+# model zoo (espnet/libritts_soundstream24k). Merged over
+# egs3/TEMPLATE/lace/conf/training.yaml, which supplies everything the three
+# per-codec configs share: the dataset wiring, the DP segmentation model
+# (max_span 4) with rates sampled in [0.25, 1.0] per quantizer, AdamW 1.0e-4
+# on both players with gradients clipped at 1.0, and 30k updates with 16
+# one-second chunks per GPU. This file names the experiment and the codec,
+# and sets the four GPUs the model was trained on.
+#
+# Quick usage:
+#   python run.py --stages create_dataset \
+#       --training_config conf/training_lace_soundstream.yaml
+#   python run.py --stages train \
+#       --training_config conf/training_lace_soundstream.yaml
+#
+# No `task:` key: the model is a Hydra target
+# (espnet3.systems.lace.src.models.lace.LACE) that strict-loads the pretrained codec
+# itself, and `train` writes its spec to ${exp_dir}/lace_model.yaml for
+# conf/inference.yaml to rebuild from.
+##########################################################
+#                  SYSTEM AND PATH SETTING               #
+##########################################################
+# The batch size of the template is per GPU. For another number of GPUs,
+# change `num_device` and `dataloader.train.iter_factory.batch_size` together.
+num_device: 4
+exp_tag: soundstream
+
+##########################################################
+#                 DATASET CREATION SETTING               #
+##########################################################
+# `create_dataset` takes the keyword arguments of `LibriTTSBuilder`
+# (dataset/builder.py). Uncomment to delete each `.tar.gz` after extraction.
+# create_dataset:
+#   remove_archive: true
+
+##########################################################
+#                     LACE MODEL SETTING                 #
+##########################################################
+model:
+  # The pretrained codec: an espnet2 model of the ESPnet model zoo on the
+  # Hugging Face Hub, strict-loaded before the quantizer is wrapped.
+  pretrained_model_tag: espnet/libritts_soundstream24k
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+trainer:
+  # Required with num_device > 1: each GAN turn leaves one module without
+  # gradients, which the default DDP strategy rejects on the first step.
+  strategy: ddp_find_unused_parameters_true

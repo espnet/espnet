@@ -1,0 +1,44 @@
+##########################################################
+#            SNOAR SYSTEM: METRICS DEFAULTS              #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Scores the `infer` output (`${inference_dir}/<test_name>/enhanced.scp`)
+# against each test set's `speech_ref` column (the path of the clean
+# reference) with VERSA (https://github.com/wavlab-speech/versa), which must be
+# installed in the evaluation environment (`tools/installers/install_versa.sh`)
+# together with `pesq` and `pystoi`.
+#
+# - si_snr: SI-SDR in dB (VERSA's `signal_metric`; it also writes sdr, sar,
+#   ci_sdr to `scoring/versa_eval/avg_result.json`)
+# - pesq: wide-band PESQ at 16 kHz (VERSA scores 0 for a reference in which
+#   PESQ finds no speech)
+# - stoi: STOI
+recipe_dir: .
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+
+dataset:
+
+metrics:
+  - metric:
+      _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: signal_metric
+        - name: pesq
+        - name: stoi
+      outputs:
+        - si_snr
+        - pesq
+        - stoi
+      wav_key: wav
+      ref_key: ref
+      use_gpu: false
+    inputs:
+      wav: enhanced              # the model's output -> <test_name>/enhanced.scp
+      ref: dataset:speech_ref    # the clean reference, a column of the test set

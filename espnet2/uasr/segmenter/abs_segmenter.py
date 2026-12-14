@@ -1,5 +1,4 @@
-"""
-Segmenter definition for UASR task
+"""Segmenter definition for UASR task
 
 Practially, the output of the generator (in frame-level) may
 predict the same phoneme for consecutive frames, which makes

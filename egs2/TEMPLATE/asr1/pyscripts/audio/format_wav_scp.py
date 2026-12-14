@@ -46,13 +46,17 @@ def str2int_tuple(integers: str) -> Optional[Tuple[int, ...]]:
 
 
 @typechecked
-def vad_trim(vad_reader: VADScpReader, uttid: str, wav: np.array, fs: int) -> np.array:
-    # Conduct trim wtih vad information
-
+def vad_trim(
+    vad_reader: VADScpReader, uttid: str, wav: np.ndarray, fs: int
+) -> Optional[np.ndarray]:
+    """Join the VAD intervals, returning None if they contain no samples."""
     assert uttid in vad_reader, uttid
 
     vad_info = vad_reader[uttid]
     total_length = sum(int((time[1] - time[0]) * fs) for time in vad_info)
+    if total_length == 0:
+        return None
+
     new_wav = np.zeros((total_length,), dtype=wav.dtype)
     start_frame = 0
     for time in vad_info:
@@ -341,6 +345,11 @@ def main():
 
             if args.vad_based_trim is not None:
                 wave = vad_trim(vad_reader, uttid, wave, rate)
+                if wave is None:
+                    logging.warning(
+                        "VAD trimming left no samples for %s; skipping", uttid
+                    )
+                    continue
                 save_asis = False
 
             if wave.ndim == 2 and utt2ref_channels is not None:

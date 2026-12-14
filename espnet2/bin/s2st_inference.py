@@ -198,9 +198,9 @@ class Speech2Speech:
                 st_subtask_beam_search.to(
                     device=device, dtype=getattr(torch, dtype)
                 ).eval()
-                for st_subtask_scorers in st_subtask_scorers.values():
-                    if isinstance(st_subtask_scorers, torch.nn.Module):
-                        st_subtask_scorers.to(
+                for st_subtask_scorer in st_subtask_scorers.values():
+                    if isinstance(st_subtask_scorer, torch.nn.Module):
+                        st_subtask_scorer.to(
                             device=device, dtype=getattr(torch, dtype)
                         ).eval()
                 logging.info(f"st_subtask Beam_search: {st_subtask_beam_search}")
@@ -212,6 +212,23 @@ class Speech2Speech:
                 #                but it may also be source text
                 if st_subtask_token_type is None:
                     st_subtask_token_type = train_args.tgt_token_type
+                if (
+                    st_subtask_token_type == train_args.tgt_token_type == "bpe"
+                    and st_subtask_bpemodel is None
+                    and train_args.tgt_bpemodel is not None
+                ):
+                    if Path(train_args.tgt_bpemodel).is_file():
+                        st_subtask_bpemodel = train_args.tgt_bpemodel
+                    else:
+                        logging.warning(
+                            "Skipping UniTY ST subtask text output because the "
+                            "training BPE model is unavailable at %s. Set "
+                            "--st_subtask_bpemodel to its current path.",
+                            train_args.tgt_bpemodel,
+                        )
+
+                if st_subtask_token_type is None:
+                    self.st_subtask_tokenizer = None
                 elif st_subtask_token_type == "bpe":
                     if st_subtask_bpemodel is not None:
                         self.st_subtask_tokenizer = build_tokenizer(
@@ -620,6 +637,7 @@ def inference(
     (output_dir / "att_ws").mkdir(parents=True, exist_ok=True)
     (output_dir / "probs").mkdir(parents=True, exist_ok=True)
     (output_dir / "focus_rates").mkdir(parents=True, exist_ok=True)
+    (output_dir / "st_subtask").mkdir(parents=True, exist_ok=True)
 
     # Lazy load to avoid the backend error
     import matplotlib
@@ -701,11 +719,11 @@ def inference(
                         )
                     )
                     fig.suptitle(f"{key}")
-                    axes = fig.subplots(att_w.shape[0], att_w.shape[1])
-                    if len(att_w) == 1:
-                        axes = [[axes]]
-                    for ax, att_w in zip(axes, att_w):
-                        for ax_, att_w_ in zip(ax, att_w):
+                    # squeeze=False keeps axes 2-D (layers x heads) for any shape,
+                    # including a single layer or a single head.
+                    axes = fig.subplots(att_w.shape[0], att_w.shape[1], squeeze=False)
+                    for ax, att_w_row in zip(axes, att_w):
+                        for ax_, att_w_ in zip(ax, att_w_row):
                             ax_.imshow(att_w_.astype(np.float32), aspect="auto")
                             ax_.set_xlabel("Input")
                             ax_.set_ylabel("Output")
@@ -747,7 +765,7 @@ def inference(
                 st_subtask_wrtier["token"][key] = " ".join(
                     output_dict["st_subtask_token"]
                 )
-                st_subtask_wrtier["token_int"][key] == " ".join(
+                st_subtask_wrtier["token_int"][key] = " ".join(
                     map(str, output_dict["st_subtask_token_int"])
                 )
                 if output_dict.get("st_subtask_text") is not None:
@@ -766,8 +784,8 @@ def inference(
         shutil.rmtree(output_dir / "probs")
     if output_dict.get("wav") is None:
         shutil.rmtree(output_dir / "wav")
-    if output_dict.get("st_subtask_token") is not None:
-        shutil.rmtree(output_dict / "st_subtask")
+    if output_dict.get("st_subtask_token") is None:
+        shutil.rmtree(output_dir / "st_subtask")
 
 
 def get_parser():
@@ -969,7 +987,7 @@ def get_parser():
         type=str_or_none,
         default=None,
         help="The model path of sentencepiece. "
-        "If not given, refers from the training args",
+        "If omitted, uses the target BPE model from the training args if available.",
     )
     group.add_argument(
         "--normalize_length",

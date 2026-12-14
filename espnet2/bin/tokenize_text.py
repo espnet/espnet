@@ -10,6 +10,7 @@ from typeguard import typechecked
 
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.text.build_tokenizer import build_tokenizer
+from espnet2.text.char_tokenizer import split_symbol_and_index
 from espnet2.text.cleaner import TextCleaner
 from espnet2.text.phoneme_tokenizer import g2p_choices
 from espnet2.utils.types import str2bool, str_or_none
@@ -19,11 +20,15 @@ def field2slice(field: Optional[str]) -> slice:
     """Convert field string to slice.
 
     Note that field string accepts 1-based integer.
+    A single integer selects only that column, like `cut -f`.
+    "2" used to select columns 2 and 3; use "2-3" for that.
     Examples:
         >>> field2slice("1-")
         slice(0, None, None)
         >>> field2slice("1-3")
         slice(0, 3, None)
+        >>> field2slice("2")
+        slice(1, 2, None)
         >>> field2slice("-3")
         slice(None, 3, None)
     """
@@ -45,7 +50,7 @@ def field2slice(field: Optional[str]) -> slice:
         else:
             # e.g. "2"
             s1 = int(field)
-            s2 = s1 + 1
+            s2 = s1
             if s1 == 0:
                 raise ValueError("must be 1 or more value")
     except ValueError:
@@ -58,6 +63,14 @@ def field2slice(field: Optional[str]) -> slice:
         # e.g "1-3" -> slice(0, 3)
         slic = slice(s1 - 1, s2)
     return slic
+
+
+def _open_output(output: str):
+    if output == "-":
+        return sys.stdout
+    p = Path(output)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p.open("w", encoding="utf-8")
 
 
 @typechecked
@@ -89,12 +102,8 @@ def tokenize(
         fin = sys.stdin
     else:
         fin = Path(input).open("r", encoding="utf-8")
-    if output == "-":
-        fout = sys.stdout
-    else:
-        p = Path(output)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        fout = p.open("w", encoding="utf-8")
+    if not write_vocabulary:
+        fout = _open_output(output)
 
     cleaner: TextCleaner = TextCleaner(cleaner)
     tokenizer = build_tokenizer(
@@ -136,41 +145,87 @@ def tokenize(
         return
 
     # ======= write_vocabulary mode from here =======
+    # Parse the values of --add_symbol and --add_nonsplit_symbol
+    added_symbols = []
+    for symbol_and_id in add_symbol + add_nonsplit_symbol:
+        # e.g symbol="<blank>:0"
+        symbol, idx = split_symbol_and_index(symbol_and_id)
+        if idx is None:
+            raise RuntimeError(f"Format error: e.g. '<blank>:0': {symbol_and_id}")
+        if symbol == "":
+            raise RuntimeError(
+                f"Empty symbol name in --add_symbol or --add_nonsplit_symbol: "
+                f"{symbol_and_id!r}"
+            )
+        added_symbols.append((symbol, idx))
+    added_symbol_names = {symbol for symbol, idx in added_symbols}
+    if len(added_symbol_names) != len(added_symbols):
+        seen = set()
+        duplicates = []
+        for symbol, idx in added_symbols:
+            if symbol in seen and symbol not in duplicates:
+                duplicates.append(symbol)
+            seen.add(symbol)
+        raise RuntimeError(
+            "The same symbol is given more than once in --add_symbol or "
+            f"--add_nonsplit_symbol: {duplicates}"
+        )
+
     # Sort by the number of occurrences in descending order
     # and filter lower frequency words than cutoff value
     words_and_counts = list(
-        filter(lambda x: x[1] > cutoff, sorted(counter.items(), key=lambda x: -x[1]))
+        filter(
+            lambda x: x[1] > cutoff and x[0] not in added_symbol_names,
+            sorted(counter.items(), key=lambda x: -x[1]),
+        )
     )
     # Restrict the vocabulary size
     if vocabulary_size > 0:
-        if vocabulary_size < len(add_symbol):
+        if vocabulary_size < len(added_symbols):
             raise RuntimeError(f"vocabulary_size is too small: {vocabulary_size}")
-        words_and_counts = words_and_counts[: vocabulary_size - len(add_symbol)]
+        words_and_counts = words_and_counts[: vocabulary_size - len(added_symbols)]
 
-    # Parse the values of --add_symbol and --add_nonsplit_symbol
-    for symbol_and_id in add_symbol + add_nonsplit_symbol:
-        # e.g symbol="<blank>:0"
-        try:
-            symbol, idx = symbol_and_id.split(":")
-            idx = int(idx)
-        except ValueError:
-            raise RuntimeError(f"Format error: e.g. '<blank>:0': {symbol_and_id}")
-        symbol = symbol.strip()
+    # Each index is the symbol's position in the final list, independent of
+    # the order of the arguments. A negative index counts from the end.
+    num_tokens = len(words_and_counts) + len(added_symbols)
+    positions = {}
+    for symbol, idx in added_symbols:
+        position = idx if idx >= 0 else num_tokens + idx
+        if not 0 <= position < num_tokens:
+            raise RuntimeError(
+                f"The index of {symbol}:{idx} is out of range for a token list "
+                f"of {num_tokens} tokens"
+            )
+        if position in positions:
+            other, other_idx = positions[position]
+            raise RuntimeError(
+                f"{other}:{other_idx} and {symbol}:{idx} are both placed at "
+                f"position {position} of the token list"
+            )
+        positions[position] = (symbol, idx)
+    remaining_words = iter(words_and_counts)
+    words_and_counts = [
+        (positions[i][0], None) if i in positions else next(remaining_words)
+        for i in range(num_tokens)
+    ]
 
-        # e.g. idx=0  -> append as the first symbol
-        # e.g. idx=-1 -> append as the last symbol
-        if idx < 0:
-            idx = len(words_and_counts) + 1 + idx
-        words_and_counts.insert(idx, (symbol, None))
-
+    # Open the output only after validation, so an error keeps an existing file
+    fout = _open_output(output)
     # Write words
     for w, c in words_and_counts:
         fout.write(w + "\n")
 
     # Logging
     total_count = sum(counter.values())
-    invocab_count = sum(c for w, c in words_and_counts if c is not None)
-    logging.info(f"OOV rate = {(total_count - invocab_count) / total_count * 100} %")
+    vocab = {w for w, _ in words_and_counts}
+    invocab_count = sum(c for w, c in counter.items() if w in vocab)
+    if total_count == 0:
+        logging.warning(
+            "No tokens found in the input text, so OOV rate is not computed"
+        )
+    else:
+        oov_rate = (total_count - invocab_count) / total_count * 100
+        logging.info(f"OOV rate = {oov_rate} %")
 
 
 def get_parser() -> argparse.ArgumentParser:
@@ -195,7 +250,10 @@ def get_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--field",
         "-f",
-        help="The target columns of the input text as 1-based integer. e.g 2-",
+        help="The target columns of the input text as 1-based integer, "
+        "like `cut -f`. e.g. 2-, 2-5, -5, or 2 for the 2nd column only. "
+        "Note: --field 2 used to select columns 2 and 3; "
+        "use --field 2-3 for that behavior",
     )
     parser.add_argument(
         "--token_type",
@@ -260,14 +318,20 @@ def get_parser() -> argparse.ArgumentParser:
         type=str,
         default=[],
         action="append",
-        help="Append symbol e.g. --add_symbol '<blank>:0' --add_symbol '<unk>:1'",
+        help="Add a symbol at the given position of the token list, "
+        "e.g. --add_symbol '<blank>:0' --add_symbol '<unk>:1'. The index is the "
+        "symbol's position in the final list (a negative index counts from the "
+        "end), whatever the order of the arguments. The index is taken after the "
+        "last ':', so the symbol may contain ':'. An out-of-range index or two "
+        "symbols at the same position raise an error.",
     )
     group.add_argument(
         "--add_nonsplit_symbol",
         type=str,
         default=[],
         action="append",
-        help="Append symbol that is nonsplit e.g. --add_nonsplit_symbol '<sc>:2",
+        help="Same as --add_symbol, and the symbol is also kept as one token "
+        "when it appears in the text, e.g. --add_nonsplit_symbol '<sc>:2'",
     )
 
     return parser

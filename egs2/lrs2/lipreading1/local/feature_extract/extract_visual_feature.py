@@ -5,15 +5,12 @@
 
 import argparse
 import logging
-from distutils.util import strtobool
 
-import numpy
-import resampy
-from video_processing import *
+from distutils.util import strtobool
+from video_processing import VideoReader
 
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.legacy.utils.cli_writers import file_writer_helper
-from espnet2.utils.types import int_or_none
 
 
 def get_parser():

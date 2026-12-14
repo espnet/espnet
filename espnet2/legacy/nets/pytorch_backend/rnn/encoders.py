@@ -259,7 +259,7 @@ class Encoder(torch.nn.Module):
     ):
         """Initialize Encoder."""
         super(Encoder, self).__init__()
-        typ = etype.lstrip("vgg").rstrip("p")
+        typ = etype.removeprefix("vgg").removesuffix("p")
         if typ not in ["lstm", "gru", "blstm", "bgru"]:
             logging.error("Error: need to specify an appropriate encoder architecture")
 

@@ -1,11 +1,10 @@
-from test.espnet2.aqa.test_metric_tokenizer import token_info
-
 import numpy as np
 import pytest
 import torch
 
 from espnet2.aqa.ar_universa import ARUniversa
 from espnet2.aqa.ar_universa.data import ARMetricCollateFn, ARMetricProcessor
+from test.espnet2.aqa.test_metric_tokenizer import token_info
 
 
 @pytest.fixture

@@ -1,0 +1,96 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# Quick usage:
+#   python run.py --stages create_dataset train \
+#       --training_config conf/training.yaml
+#
+# A tiny ESPnet3 port of egs2/mini_an4/spk1 for integration tests: a small
+# RawNet3 trained for one epoch on CPU. The scores are not meaningful.
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# `data_src` is omitted, so ESPnet3 loads `${recipe_dir}/dataset/__init__.py`.
+dataset:
+  train:
+    - data_src_args:
+        split: train
+  valid:
+    - data_src_args:
+        split: all
+        trials: all
+  preprocessor:
+    spk2utt: ${data_dir}/train/spk2utt
+    target_duration: 2.0
+    num_eval: 2
+
+create_dataset:
+  recipe_dir: ${recipe_dir}
+
+##########################################################
+#                      MODEL SETTING                     #
+##########################################################
+# The model of egs2/mini_an4/spk1/conf/train_rawnet3_dataaug_debug.yaml.
+model:
+  # `wc -l < data/train/spk2utt`
+  spk_num: 3
+
+  frontend: asteroid_frontend
+  frontend_conf:
+    sinc_stride: 48
+
+  encoder: rawnet3
+  encoder_conf:
+    model_scale: 4
+    ndim: 16
+    output_size: 24
+
+  pooling: chn_attn_stat
+
+  projector: rawnet3
+  projector_conf:
+    output_size: 4
+
+  loss: aamsoftmax
+  loss_conf:
+    margin: 0.3
+    scale: 15
+
+##########################################################
+#            OPTIMIZER & SCHEDULER SETTING               #
+##########################################################
+# The TEMPLATE leaves the scheduler to the recipe; a constant rate is enough
+# for two steps.
+scheduler:
+  _target_: torch.optim.lr_scheduler.ConstantLR
+  factor: 1.0
+
+##########################################################
+#                OTHER TRAINING SETTING                  #
+##########################################################
+seed: 3702
+
+##########################################################
+#                   DATALOADER SETTING                   #
+##########################################################
+# In-process loading: a worker process costs more than these few files.
+dataloader:
+  train:
+    batch_size: 2
+    num_workers: 0
+    multiprocessing_context:
+    pin_memory: false
+  valid:
+    batch_size: 8
+    num_workers: 0
+    multiprocessing_context:
+    pin_memory: false
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+trainer:
+  log_every_n_steps: 1
+  max_epochs: 1
+  precision: 32-true

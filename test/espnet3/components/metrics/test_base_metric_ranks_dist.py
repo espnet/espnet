@@ -4,16 +4,17 @@ import os
 import socket
 import sys
 from datetime import timedelta
+
+import pytest
+import torch.distributed as dist
+import torch.multiprocessing as mp
+
 from test.espnet3.components.metrics.test_base_metric_ranks import (
     ROWS,
     Counts,
     Scores,
     one_shot,
 )
-
-import pytest
-import torch.distributed as dist
-import torch.multiprocessing as mp
 
 
 def _worker(rank, world_size, port, rows_per_rank, queue):

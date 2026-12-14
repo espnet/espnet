@@ -88,7 +88,7 @@ class SoundHDF5File(object):
         """Return items in file."""
         return item in self.file
 
-    def __len__(self, item):
+    def __len__(self):
         """Return number of items in file."""
         return len(self.file)
 

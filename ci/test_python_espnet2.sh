@@ -11,16 +11,21 @@ if python3 -c "import sys; exit(0 if sys.version_info >= (3,12) else 1)"; then
     export COVERAGE_CORE=sysmon
 fi
 
-exclude="egs2/TEMPLATE/asr1/utils,egs2/TEMPLATE/asr1/steps,egs2/TEMPLATE/tts1/sid,doc,tools,test_utils/bats-core,test_utils/bats-support,test_utils/bats-assert"
+echo "::group::=== Run ruff ==="
+"$(dirname $0)"/test_ruff.sh
+echo "::endgroup::"
 
-# flake8
-# TODO(nelson): Add documentation on espnet2 folder and uncomment this.
-# echo "=== Run test flake8 ==="
-# "$(dirname $0)"/test_flake8.sh espnet2
+# Check the full repository in the required CI jobs.
+# The pre-commit hook checks changed files.
+echo "::group::=== Check mutated default arguments ==="
+python3 ci/check_mutated_defaults.py --repo .
+echo "::endgroup::"
 
-# pycodestyle
-echo "::group::=== Run pycodestyle tests ==="
-pycodestyle --exclude "${exclude}" --show-source --show-pep8
+# Loads that can run code from their input (pickle, joblib, torch.load with
+# weights_only=False, unsafe YAML loaders, eval). Three advisories came from
+# such calls; a new one fails here unless ci/check_unsafe_loads.py allows it.
+echo "::group::=== Check unsafe loads ==="
+python3 ci/check_unsafe_loads.py --repo .
 echo "::endgroup::"
 
 # test/espnet2/layers/test_create_adapter*.py build an S3prlFrontend at import

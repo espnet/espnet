@@ -8,11 +8,7 @@ import sys
 
 import pytest
 
-from espnet3.bin.clone.command import (
-    _copy_recipe,
-    add_arguments,
-    run,
-)
+from espnet3.bin.clone.command import _copy_recipe, add_arguments, run
 
 
 def test_copy_recipe_copies_allowed_recipe_source(fake_recipe, tmp_path):
@@ -349,7 +345,10 @@ def test_copy_recipe_keeps_requirements_and_skips_nested_hidden_files(
     [
         ("mini_an4", "conf/training.yaml"),
         ("librispeech_100", "conf/tuning/training_e_branchformer.yaml"),
-        ("spgispeech", "conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml"),
+        (
+            "spgispeech",
+            "conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml",
+        ),
     ],
 )
 @pytest.mark.execution_timeout(300)

@@ -13,14 +13,10 @@ import argparse
 import gc
 import os
 import os.path as osp
-import random
 from collections import namedtuple
 
 import faiss
 import numpy as np
-import soundfile as sf
-import torch
-import tqdm
 
 
 def get_parser():
@@ -96,8 +92,6 @@ def main():
         feats = np.concatenate(feats_list)
 
         os.makedirs(args.save_dir, exist_ok=True)
-        # np.save(feat_path, feats)
-
         gc.collect()
 
     reload = False
@@ -108,7 +102,7 @@ def main():
             print("Reloading...")
             del feats
             gc.collect()
-            feats = np.load(feat_path + ".npy")
+            feats = np.concatenate(feats_list)
 
         save_path = osp.join(args.save_dir, spec.spec_str)
         os.makedirs(save_path, exist_ok=True)

@@ -3,6 +3,9 @@
 
 """Test code for ParallelWaveGAN modules."""
 
+import copy
+import inspect
+
 import numpy as np
 import pytest
 import torch
@@ -167,3 +170,14 @@ def test_parallel_wavegan_compatibility():
             out_espnet2.cpu().numpy(),
             rtol=1e-5,
         )
+
+
+def test_generator_keeps_default_upsample_params():
+    default = (
+        inspect.signature(ParallelWaveGANGenerator.__init__)
+        .parameters["upsample_params"]
+        .default
+    )
+    before = copy.deepcopy(default)
+    ParallelWaveGANGenerator(aux_channels=80, aux_context_window=2)
+    assert default == before

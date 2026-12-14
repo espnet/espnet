@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.asr.decoder.hugging_face_transformers_decoder import (
@@ -135,6 +134,7 @@ class Speech2Text:
         max_seq_len: int = 5,
         max_mask_parallel: int = -1,
     ):
+        hugging_face_decoder_conf = dict(hugging_face_decoder_conf)
         if enh_s2t_task:
             try:
                 from espnet2.tasks.enh_s2t import EnhS2TTask
@@ -692,12 +692,14 @@ class Speech2Text:
                 + "\n"
             )
         else:
-            if hasattr(self.beam_search.nn_dict, "decoder"):
-                if isinstance(self.beam_search.nn_dict.decoder, S4Decoder):
-                    # Setup: required for S4 autoregressive generation
-                    for module in self.beam_search.nn_dict.decoder.modules():
-                        if hasattr(module, "setup_step"):
-                            module.setup_step()
+            # BeamSearchTimeSync has no nn_dict
+            nn_dict = getattr(self.beam_search, "nn_dict", None)
+            decoder = getattr(nn_dict, "decoder", None)
+            if isinstance(decoder, S4Decoder):
+                # Setup: required for S4 autoregressive generation
+                for module in decoder.modules():
+                    if hasattr(module, "setup_step"):
+                        module.setup_step()
             nbest_hyps = self.beam_search(
                 x=enc, maxlenratio=self.maxlenratio, minlenratio=self.minlenratio
             )
@@ -1361,13 +1363,14 @@ def get_parser():
     group.add_argument("--hugging_face_decoder", type=str2bool, default=False)
     group.add_argument(
         "--hugging_face_decoder_conf",
-        type=NestedDictAction,
+        action=NestedDictAction,
         default=dict(),
         help="Custom kwargs for the HF .generate()",
     )
 
     group.add_argument(
         "--transducer_conf",
+        action=NestedDictAction,
         default=None,
         help="The keyword arguments for transducer beam search.",
     )

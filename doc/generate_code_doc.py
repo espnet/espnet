@@ -1,6 +1,6 @@
 """Generate Code Documentation with LLM.
 
-This script integrates with flake8 to identify classes and
+This script integrates with ruff to identify classes and
 functions missing docstrings, uses a configurable Large Language
 Model (LLM) to generate the documentation, and then automatically
 inserts the new docstring into the source file.
@@ -9,15 +9,16 @@ Dry run:
 
 ```bash
 # Gemini
-flake8 --select D100,D101,D102,D103 . | python doc_generator.py --api-key \
-    "YOUR_GEMINI_API_KEY"
+ruff check --output-format concise --select D100,D101,D102,D103 . | \
+    python doc/generate_code_doc.py --api-key "YOUR_GEMINI_API_KEY"
 
 # Ollama
-flake8 --select D100,D101,D102,D103 . | python doc_generator.py --llm-type ollama \
-    --llm-model llama3
+ruff check --output-format concise --select D100,D101,D102,D103 . | \
+    python doc/generate_code_doc.py --llm-type ollama --llm-model llama3
 
 # OpenAI V1 compatible
-flake8 --select D100,D101,D102,D103 . | python doc_generator.py \
+ruff check --output-format concise --select D100,D101,D102,D103 . | \
+    python doc/generate_code_doc.py \
     --llm-type openai-v1 \
     --llm-ip "http://192.168.1.100:8000" \
     --llm-model "gpt-4" \
@@ -28,15 +29,18 @@ Apply Changes:
 
 ```bash
 # Gemini
-flake8 --select D100,D101,D102,D103 . | python doc_generator.py --api-key \
-    "YOUR_GEMINI_API_KEY" --apply-changes
+ruff check --output-format concise --select D100,D101,D102,D103 . | \
+    python doc/generate_code_doc.py --api-key "YOUR_GEMINI_API_KEY" \
+    --apply-changes
 
 # Ollama
-flake8 --select D100,D101,D102,D103 . | python doc_generator.py \
-    --llm-type ollama --llm-model llama3 --apply-changes
+ruff check --output-format concise --select D100,D101,D102,D103 . | \
+    python doc/generate_code_doc.py --llm-type ollama --llm-model llama3 \
+    --apply-changes
 
 # OpenAI V1 compatible
-flake8 --select D100,D101,D102,D103 . | python doc_generator.py \
+ruff check --output-format concise --select D100,D101,D102,D103 . | \
+    python doc/generate_code_doc.py \
     --llm-type openai-v1 \
     --llm-ip "http://192.168.1.100:8000" \
     --llm-model "gpt-4" \
@@ -248,18 +252,90 @@ def generate_docstring_with_llm(code_snippet, element_type, args):
         return f"/* Configuration error: {e} */"
 
 
-def parse_flake8_input(input_stream):
-    """Parses flake8 output from a stream for missing docstring errors (D100-D103)."""
-    # Example: ./sample_module.py:27:5: D102 Missing docstring in public method
-    flake8_pattern = re.compile(
-        r"^(?P<file_path>[^:]+):(?P<line>\d+):(?P<col>\d+): (?P<error>D10[0-7])"
+_RUFF_DOCSTRING_SLUGS = {
+    "undocumented-public-module": "D100",
+    "undocumented-public-class": "D101",
+    "undocumented-public-method": "D102",
+    "undocumented-public-function": "D103",
+    "undocumented-public-package": "D104",
+    "undocumented-magic-method": "D105",
+    "undocumented-public-nested-class": "D106",
+    "undocumented-public-init": "D107",
+}
+
+
+def parse_ruff_input(input_stream):
+    """Parse ruff (or flake8) output for missing docstring errors (D100-D107).
+
+    Accepts ruff's concise format (numeric codes or preview rule names) and
+    multi-line full format, yielding normalized dicts such as::
+
+        # Concise (preview = true):
+        #   espnet3/example.py:1:5: undocumented-public-function: ...
+        # Concise / flake8 (numeric code):
+        #   espnet3/example.py:1:5: D103 Missing docstring in public function
+        # Full (multi-line):
+        #   undocumented-public-function: Missing docstring in public function
+        #    --> espnet3/example.py:1:5
+        #
+        # Yielded dict for all three:
+        #   {"file_path": "espnet3/example.py", "line": 1, "col": "5", "error": "D103"}
+    """
+    slug_alternation = "|".join(_RUFF_DOCSTRING_SLUGS)
+    # Concise / flake8 format (numeric code or preview rule name):
+    #   ./sample_module.py:27:5: D102 Missing docstring in public method
+    #   espnet3/example.py:1:5: undocumented-public-function: Missing docstring
+    concise_pattern = re.compile(
+        r"^(?P<file_path>[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+): "
+        rf"(?:(?P<error>D10[0-7])\b|(?P<slug>{slug_alternation})\s*:)"
     )
+    # Full format header (standard code or preview rule name):
+    #   D102 Missing docstring in public method
+    #   undocumented-public-method: Missing docstring in public method
+    full_code_pattern = re.compile(r"^(?P<error>D10[0-7])\b")
+    full_slug_pattern = re.compile(rf"^(?P<slug>{slug_alternation})\s*:")
+    full_loc_pattern = re.compile(
+        r"^\s*-->\s*(?P<file_path>[^:]+):(?P<line>\d+):(?P<col>\d+)"
+    )
+
+    pending_error = None
     for line in input_stream:
-        match = flake8_pattern.match(line)
+        match = concise_pattern.match(line)
         if match:
-            data = match.groupdict()
-            data["line"] = int(data["line"])
-            yield data
+            pending_error = None
+            error = match.group("error") or _RUFF_DOCSTRING_SLUGS[match.group("slug")]
+            yield {
+                "file_path": match.group("file_path"),
+                "line": int(match.group("line")),
+                "col": match.group("col"),
+                "error": error,
+            }
+            continue
+
+        code_match = full_code_pattern.match(line)
+        if code_match:
+            pending_error = code_match.group("error")
+            continue
+
+        slug_match = full_slug_pattern.match(line)
+        if slug_match:
+            pending_error = _RUFF_DOCSTRING_SLUGS[slug_match.group("slug")]
+            continue
+
+        if pending_error is not None:
+            loc_match = full_loc_pattern.match(line)
+            if loc_match:
+                data = loc_match.groupdict()
+                data["line"] = int(data["line"])
+                data["error"] = pending_error
+                pending_error = None
+                yield data
+            elif not line.strip():
+                pending_error = None
+
+
+# Backward-compatible alias for callers expecting the old name.
+parse_flake8_input = parse_ruff_input
 
 
 def find_element_at_line(file_path, line_number):
@@ -382,16 +458,16 @@ def main(args):
     # Configure logging
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    logging.info("Reading flake8 output from stdin...")
-    flake8_errors = list(parse_flake8_input(sys.stdin))
+    logging.info("Reading ruff output from stdin...")
+    ruff_errors = list(parse_ruff_input(sys.stdin))
 
-    if not flake8_errors:
-        logging.info("No missing docstring errors (D100-D107) found in flake8 output.")
+    if not ruff_errors:
+        logging.info("No missing docstring errors (D100-D107) found in ruff output.")
         return
 
-    logging.info(f"Found {len(flake8_errors)} missing docstring errors. Processing...")
+    logging.info(f"Found {len(ruff_errors)} missing docstring errors. Processing...")
 
-    for error in flake8_errors:
+    for error in ruff_errors:
         file_path = error["file_path"]
         line_num = error["line"]
         logging.info(
@@ -490,7 +566,7 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=(
-            "Reads flake8 docstring errors from stdin, generates docstrings "
+            "Reads ruff docstring errors from stdin, generates docstrings "
             "using a selected LLM, "
             "and inserts them into the source code."
         ),

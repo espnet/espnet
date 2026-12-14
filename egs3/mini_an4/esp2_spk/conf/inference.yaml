@@ -1,0 +1,29 @@
+##########################################################
+#                   INFERENCE SETTING                    #
+##########################################################
+# Common usage:
+#   python run.py --stages infer \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# `name` becomes `${inference_dir}/<name>/`; `data_src` is omitted, so ESPnet3
+# loads `${recipe_dir}/dataset/__init__.py`.
+dataset:
+  test:
+    - name: all
+      data_src_args:
+        split: all
+        trials: all
+
+##########################################################
+#                    MODEL AND OUTPUT                    #
+##########################################################
+# Writes `<test_name>/score.scp`. One epoch keeps a single checkpoint, so the
+# last-epoch weights written by `SaveFinalWeights` are scored.
+model:
+  model_file: ${exp_dir}/last.pth
+  target_duration: 2.0
+  num_eval: 2

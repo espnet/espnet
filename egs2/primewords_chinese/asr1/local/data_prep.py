@@ -7,7 +7,6 @@ import argparse
 import glob
 import json
 import math
-import os
 import os.path
 
 parser = argparse.ArgumentParser(description="Prepare Primewords_Chinese")

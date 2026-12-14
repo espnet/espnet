@@ -2,6 +2,7 @@ import pytest
 import torch
 
 from espnet2.legacy.nets.batch_beam_search_online import BatchBeamSearchOnline
+from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
 
 VOCAB_SIZE = 5
@@ -70,3 +71,38 @@ def test_batch_beam_search_online_process_one_block_args(block_size):
     for call in calls:
         assert call["minlen"] == int(0.2 * x.shape[0])
         assert call["maxlenratio"] == 0.5
+
+
+def _ended(score):
+    return Hypothesis(yseq=torch.tensor([SOS, 1, EOS]), score=score)
+
+
+def test_process_one_block_not_final_without_search_returns_ended_hyps():
+    """A non-final block whose search loop does not run returns ended_hyps.
+
+    local_ended_hyps is set before the loop, so this path does not depend on
+    the loop having assigned it.
+    """
+    beam = build_beam_search(block_size=0)
+    x = torch.randn(6, 4)
+    beam(x, maxlenratio=0.0, minlenratio=0.0, is_final=False)
+    beam.ended_hyps = [_ended(-2.0), _ended(-1.0)]
+    beam.process_idx = 10  # >= maxlen, so the while loop is skipped
+
+    nbest = beam.process_one_block(x, False, 3, 0, 0.0)
+
+    assert [float(h.score) for h in nbest] == [-1.0, -2.0]
+
+
+def test_process_one_block_not_final_adds_ended_hyps_to_block_result():
+    """A non-final block returns its own ended hyps plus the earlier ones."""
+    beam = build_beam_search(block_size=0)
+    x = torch.randn(6, 4)
+    beam(x, maxlenratio=0.0, minlenratio=0.0, is_final=False)
+    earlier = _ended(100.0)
+    beam.ended_hyps = [earlier]
+
+    nbest = beam.process_one_block(x, False, beam.process_idx + 2, 0, 0.0)
+
+    assert nbest[0] is earlier
+    assert beam.ended_hyps == [earlier]  # a non-final block does not add to it

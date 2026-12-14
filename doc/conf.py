@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# flake8: noqa
+# ruff: noqa
 #
 # ESPnet documentation build configuration file, created by
 # sphinx-quickstart on Thu Dec  7 15:46:00 2017.

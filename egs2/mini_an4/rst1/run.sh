@@ -11,6 +11,8 @@ set -o pipefail
 ./rst.sh \
     --ngpu 0 \
     --nj 2 \
+    --inference_nj 2 \
+    --gpu_inference false \
     --n_rirs 4 \
     --fp_config conf/train_rst_debug.yaml \
     --decode_config conf/decode_debug.yaml \

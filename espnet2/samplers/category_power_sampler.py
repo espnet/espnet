@@ -1,12 +1,55 @@
 import random
 from collections import defaultdict
-from typing import Iterator, List, Optional, Tuple, Union
+from typing import Iterator, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from typeguard import typechecked
 
 from espnet2.fileio.read_text import load_num_sequence_text, read_2columns_text
 from espnet2.samplers.abs_sampler import AbsSampler
+
+
+def category_power_weights(
+    sizes: Sequence[float], upsampling_factor: float
+) -> np.ndarray:
+    r"""Return the power-law share of each category, :math:`P(l)`.
+
+    With :math:`n_l` the size of category :math:`l`, :math:`N = \sum_l n_l` and
+    :math:`\beta` the upsampling factor,
+
+    .. math:: P(l) = \frac{(n_l / N)^\beta}{\sum_{l'} (n_{l'} / N)^\beta}
+              = \frac{n_l^\beta}{\sum_{l'} n_{l'}^\beta}.
+
+    CategoryPowerSampler, CategoryDatasetPowerSampler (for P(l | d) within
+    each dataset) and CategoryPowerChunkSampler use it. Each power is taken on
+    a Python float, as CategoryPowerSampler always computed it, so its
+    probabilities do not change by a bit.
+
+    Args:
+        sizes: n_l of each category (e.g. bins or chunks), all positive.
+        upsampling_factor: beta.
+
+    Returns:
+        np.ndarray: P(l) in the order of ``sizes``, float64, summing to 1.
+    """
+    total = sum(sizes)
+    probs = np.array([(n / total) ** upsampling_factor for n in sizes])
+    probs /= probs.sum()
+    return probs
+
+
+def largest_remainder_counts(x: Sequence[float], total: int) -> np.ndarray:
+    """Round x (non-negative, summing to about total) to integers summing to total.
+
+    Each entry gets its floor, and the entries with the largest fractional
+    parts get one more until the sum is total (largest-remainder rounding);
+    ties go to the earlier entry. E.g. category quotas total * P(l).
+    """
+    x = np.asarray(x, dtype=np.float64)
+    floor = np.floor(x).astype(int)
+    order = np.argsort(-(x - floor), kind="stable")
+    floor[order[: total - floor.sum()]] += 1
+    return floor
 
 
 class CategoryPowerSampler(AbsSampler):
@@ -117,15 +160,10 @@ class CategoryPowerSampler(AbsSampler):
         }
         total_bins = sum(self.category_bins.values())
 
-        # 2. Compute sampling prob of each category: P(l) = (n_l / N)^β
-        probs = np.array(
-            [
-                (self.category_bins[cat] / total_bins) ** upsampling_factor
-                for cat in self.categories
-            ]
+        # 2. Compute sampling prob of each category: P(l) ∝ (n_l / N)^β
+        self.category_probs = category_power_weights(
+            [self.category_bins[cat] for cat in self.categories], upsampling_factor
         )
-        probs /= probs.sum()  # normalize
-        self.category_probs = probs
 
         # 3. Flatten all utts by category
         self.all_utts_by_category = defaultdict(list)
@@ -371,19 +409,12 @@ class CategoryDatasetPowerSampler(AbsSampler):
             total_bins_in_dataset = sum(category_bins_in_dataset.values())
 
             # Compute P(l | d) for each category in this dataset
+            categories_in_dataset = list(category_bins_in_dataset)
+            prob_values = category_power_weights(
+                [category_bins_in_dataset[c] for c in categories_in_dataset],
+                self.category_upsampling_factor,
+            )
             category_probs = {}
-            prob_values = []
-            categories_in_dataset = []
-
-            for category, bins in category_bins_in_dataset.items():
-                prob = (bins / total_bins_in_dataset) ** self.category_upsampling_factor
-                prob_values.append(prob)
-                categories_in_dataset.append(category)
-
-            # Normalize probabilities
-            prob_values = np.array(prob_values)
-            prob_values /= prob_values.sum()
-
             for i, category in enumerate(categories_in_dataset):
                 category_probs[category] = prob_values[i]
 

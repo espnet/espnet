@@ -42,6 +42,7 @@ gpu_inference=false   # Whether to perform gpu decoding.
 dumpdir=dump          # Directory to dump features.
 expdir=exp            # Directory to save experiments.
 python=python3        # Specify python to execute espnet commands.
+split_by_length=true  # Split collect-stats jobs by total utt2num_samples, not line count.
 fold_length=120000    # fold_length for speech data during enhancement training.
 
 # Data preparation related
@@ -84,6 +85,7 @@ lang=multilingual # The language type of corpus.
 
 # Upload model related
 hf_repo=
+hf_license=
 
 help_message=$(cat <<EOF
 Usage: $0 --train-set "<train_set_name>" --valid-set "<valid_set_name>" --test_sets "<test_set_names>"
@@ -107,6 +109,7 @@ Options:
     dumpdir=dump          # Directory to dump features.
     expdir=exp            # Directory to save experiments.
     python=python3        # Specify python to execute espnet commands.
+    split_by_length=true  # Split collect-stats jobs by total utt2num_samples, not line count.
     fold_length=80000     # fold_length for speech data during enhancement training
 
     # Speed perturbation related
@@ -145,6 +148,7 @@ Options:
 
     # Upload model related
     hf_repo=          # The huggingface repository directory
+    hf_license=       # Hugging Face license identifier for the model card
 
 EOF
 )
@@ -398,14 +402,16 @@ if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
     for n in $(seq "${_nj}"); do
         split_scps+=" ${_logdir}/train.${n}.scp"
     done
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     key_file="${_spk_valid_dir}/trial.scp"
     split_scps=""
     for n in $(seq "${_nj}"); do
         split_scps+=" ${_logdir}/valid.${n}.scp"
     done
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     # 2. Generate run.sh
     log "Generate '${spk_stats_dir}/run.sh'. You can resume the process from stage 3 using this script"
@@ -668,6 +674,9 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
     log "Stage 10: Upload model to HuggingFace: ${hf_repo}"
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
 
     if [ ! -f "${packed_model}" ]; then

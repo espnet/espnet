@@ -2,6 +2,7 @@ import pytest
 import torch
 
 from espnet2.asr.postencoder.length_adaptor_postencoder import LengthAdaptorPostEncoder
+from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 
 
 @pytest.mark.parametrize("input_layer, odim", [[None, None], ["linear", 100]])
@@ -38,5 +39,5 @@ def test_transformers_too_short_utt():
     postencoder = LengthAdaptorPostEncoder(idim, 2)
     x = torch.randn([2, 3, idim], requires_grad=True)
     x_lengths = torch.LongTensor([3, 2])
-    with pytest.raises(Exception):
+    with pytest.raises(TooShortUttError):
         y, y_lengths = postencoder(x, x_lengths)

@@ -1,5 +1,4 @@
-"""
-Time Synchronous One-Pass Beam Search.
+"""Time Synchronous One-Pass Beam Search.
 
 Implements joint CTC/attention decoding where
 hypotheses are expanded along the time (input) axis,

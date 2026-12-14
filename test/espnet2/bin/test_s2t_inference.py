@@ -4,12 +4,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import soundfile
 import torch
 
-from espnet2.bin.s2t_inference import Speech2Text, get_parser, main
+from espnet2.bin.s2t_inference import Speech2Text, get_parser, inference, main
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.s2t import S2TTask
 from espnet2.tasks.s2t_ctc import S2TTask as S2TCTCTask
+from espnet2.text.utils import join_segment_texts
 
 
 def test_get_parser():
@@ -606,6 +608,113 @@ def test_ctc_log_probs_row_i_is_the_audio_at_frame_i(
     assert probs[:, 0].tolist() == (1 + hop * np.arange(len(probs))).tolist()
 
 
+@pytest.mark.parametrize("batch_size", [1, 3])
+def test_ctc_log_probs_row_i_is_the_audio_at_frame_i_without_a_prefix(
+    s2t_long_form_config_file, monkeypatch, batch_size
+):
+    """The encoder-decoder model's encoder takes the audio alone.
+
+    It has no language or task positions in front of the frames, so nothing is
+    stripped from its output.
+    """
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    assert speech2text.ctc_only is False
+    # 2.5 frames a second: a 4 s window with 0.8 s of context is whole frames
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 4)
+    hop = round(speech2text.sample_rate / speech2text.frames_per_sec)
+
+    def encode(speech, speech_lengths):
+        # one frame per hop holding its first sample, one short like the convolutions
+        return speech[:, ::hop][:, :-1].unsqueeze(-1), speech_lengths
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", encode)
+    monkeypatch.setattr(speech2text.s2t_model.ctc, "log_softmax", lambda enc: enc)
+
+    seconds = 30
+    speech = np.arange(1, seconds * speech2text.sample_rate + 1, dtype=np.float32)
+    probs = speech2text.ctc_log_probs(
+        speech, batch_size=batch_size, context_len_in_secs=0.8
+    )
+
+    assert len(probs) == round(seconds * speech2text.frames_per_sec)
+    assert probs[:, 0].tolist() == (1 + hop * np.arange(len(probs))).tolist()
+
+
+def test_an_encoder_decoder_model_is_aligned_through_its_ctc_head(
+    s2t_long_form_config_file, monkeypatch
+):
+    from espnet2.bin.align import ForcedAligner
+
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    # 6 s holds the default two seconds of context on either side
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    speech = np.random.randn(9 * speech2text.sample_rate).astype(np.float32)
+
+    probs = speech2text.ctc_log_probs(speech)
+    assert probs.shape == (
+        round(9 * speech2text.frames_per_sec),
+        len(speech2text.converter.token_list),
+    )
+    segments = ForcedAligner(speech2text)(speech, ["a i", "i a"])
+    assert [s.text for s in segments] == ["a i", "i a"]
+    assert segments[0].start <= segments[0].end <= segments[1].start
+    assert segments[1].end <= 9.0
+
+
+def test_an_encoder_decoder_model_needs_no_language_symbol(
+    s2t_long_form_config_file, monkeypatch
+):
+    """Older OWSM vocabularies write <en>, not <eng>; only OWSM-CTC reads it."""
+    from espnet2.bin.align import ForcedAligner
+
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    monkeypatch.delitem(speech2text.converter.token2id, "<eng>")
+    speech = np.random.randn(9 * speech2text.sample_rate).astype(np.float32)
+
+    segments = ForcedAligner(speech2text)(speech, ["a i", "i a"])
+    assert [s.text for s in segments] == ["a i", "i a"]
+
+
+@pytest.mark.parametrize("config", ["ctc_config_file", "s2t_long_form_config_file"])
+def test_ctc_log_probs_feeds_the_encoder_as_best_path_does(
+    config, request, monkeypatch
+):
+    """Both read the CTC head, so the encoder must see the same batch in both.
+
+    Either model: OWSM-CTC gets the language, task and "not available"
+    previous text, the encoder-decoder model the audio alone.
+    """
+    speech2text = Speech2Text(s2t_train_config=request.getfixturevalue(config))
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    window = 6 * speech2text.sample_rate
+    calls = []
+    encode = speech2text.s2t_model.encode
+
+    def recording_encode(**batch):
+        calls.append({k: v.tolist() for k, v in batch.items() if k not in ("speech",)})
+        return encode(**batch)
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", recording_encode)
+
+    na = [speech2text.s2t_model.na]
+    speech2text.best_path(np.zeros(window, dtype=np.float32), text_prev=na)
+    speech2text.ctc_log_probs(np.zeros(2 * speech2text.sample_rate, np.float32))
+
+    assert len(calls) > 1
+    assert all(call == calls[0] for call in calls[1:])
+    assert ("prefix" in calls[0]) is speech2text.ctc_only
+
+
+def test_ctc_log_probs_needs_a_ctc_head(s2t_long_form_config_file, monkeypatch):
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file)
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 6)
+    # what ESPnetS2TModel builds for ctc_weight 0
+    monkeypatch.setattr(speech2text.s2t_model, "ctc", None)
+    with pytest.raises(ValueError, match="no CTC head"):
+        speech2text.ctc_log_probs(np.zeros(16000, dtype=np.float32))
+
+
 @pytest.mark.parametrize(
     "context,window,argument",
     [
@@ -660,6 +769,101 @@ def test_conv2d6_default_context_keeps_contiguous_frames(ctc_config_file, monkey
             decode(speech, context_len_in_secs=2)
 
 
+@pytest.mark.parametrize("seconds", [2, 6.8, 10])
+def test_decode_long_ctc_reads_labels_in_the_outer_context(
+    ctc_config_file, monkeypatch, seconds
+):
+    """CTC may emit a word's label before its sound starts or after it ends.
+
+    The leading context before the recording and the requested trailing context
+    immediately after it have no neighbouring buffer, so labels emitted there
+    belong to the recording and are kept. Interior contexts between adjacent
+    buffers and extra zero padding added beyond the requested trailing context
+    to fill the final buffer must be dropped.
+    """
+    speech2text = Speech2Text(s2t_train_config=ctc_config_file)
+    monkeypatch.setitem(speech2text.preprocessor_conf, "speech_length", 4)
+    token2id = speech2text.converter.token2id
+    first, last = token2id["a"], token2id["i"]
+    vocab = len(speech2text.converter.token_list)
+    blank = speech2text.s2t_model.blank_id
+
+    context_secs = 0.8
+    context_frames = round(context_secs * speech2text.frames_per_sec)
+    chunk_frames = round((4 - 2 * context_secs) * speech2text.frames_per_sec)
+    wanted = round(seconds * speech2text.frames_per_sec)
+    end = context_frames + wanted
+    buf_cursor = [0]
+
+    def encode(speech, prefix, **kwargs):
+        # Tag each position with its global frame index (one frame short of 4 s,
+        # as the convolutions are) so log_softmax can target exact boundaries.
+        bsz = speech.size(0)
+        start_idx = buf_cursor[0]
+        buf_cursor[0] += bsz
+        buf_ids = torch.arange(start_idx, start_idx + bsz, device=speech.device)
+        local = torch.arange(49, device=speech.device)
+        global_frames = (buf_ids[:, None] * chunk_frames + local[None, :]).to(
+            speech.dtype
+        )
+        marks = speech.new_full((bsz, prefix.size(1)), -1.0)
+        enc = torch.cat([marks, global_frames], dim=1).unsqueeze(-1)
+        return enc, None
+
+    def log_softmax(enc):
+        # Blank everywhere, except:
+        # - "a" at local frame 1 of every buffer (kept only for buffer 0's left
+        #   outer context; interior buffers' left contexts are dropped),
+        # - "i" at the last frame of the requested trailing context
+        #   (global frame `end + context_frames - 1`, kept),
+        # - "a" at the first frame of extra buffer-filling padding
+        #   (`end + context_frames`) and at local frame -1 of every buffer
+        #   (both outside the requested trailing context, so dropped).
+        global_frames = enc[..., 0].long()
+        out = torch.full((*enc.shape[:2], vocab), -1e4)
+        out[..., blank] = 0.0
+        out[:, 1] = -1e4
+        out[:, 1, first] = 0.0
+        out[:, -1] = -1e4
+        out[:, -1, first] = 0.0
+        right_ctx = global_frames == end + context_frames - 1
+        out[right_ctx] = -1e4
+        out[right_ctx, last] = 0.0
+        extra_pad = global_frames == end + context_frames
+        out[extra_pad] = -1e4
+        out[extra_pad, first] = 0.0
+        return out
+
+    monkeypatch.setattr(speech2text.s2t_model, "encode", encode)
+    monkeypatch.setattr(speech2text.s2t_model.ctc, "log_softmax", log_softmax)
+    speech = np.zeros(round(seconds * speech2text.sample_rate), dtype=np.float32)
+
+    # the frames assigned to the recording itself hold neither label
+    buf_cursor[0] = 0
+    probs = speech2text.ctc_log_probs(
+        speech, batch_size=2, context_len_in_secs=context_secs
+    )
+    assert len(probs) == wanted
+    assert (probs.argmax(-1) == blank).all()
+
+    buf_cursor[0] = 0
+    buffered, start, stop = speech2text._buffered_log_probs(
+        speech,
+        batch_size=2,
+        context_len_in_secs=context_secs,
+        lang_sym=None,
+        task_sym=None,
+    )
+    assert (start, stop) == (context_frames, end)
+    assert len(buffered) == end + context_frames
+
+    buf_cursor[0] = 0
+    ((_, _, text),) = speech2text.decode_long(
+        speech, batch_size=2, context_len_in_secs=context_secs
+    )
+    assert text == "ai"
+
+
 def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transformer):
     """A padded numpy array or a list of utterances decodes like the tensor."""
     batched = Speech2Text(
@@ -684,3 +888,163 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transf
             np.testing.assert_allclose(
                 float(exp[0][4].score), float(act[0][4].score), rtol=1e-4
             )
+
+
+@pytest.mark.execution_timeout(60)
+def test_inference_long_utterance_leaves_the_short_results_unchanged(
+    s2t_config_file_transformer, tmp_path, monkeypatch
+):
+    """Short utterances batched with a long one decode as they do alone."""
+    model, _ = S2TTask.build_model_from_file(s2t_config_file_transformer, None, "cpu")
+    model_file = tmp_path / "model.pth"
+    torch.save(model.state_dict(), model_file)
+
+    fs = 2000
+    rng = np.random.default_rng(0)
+    speeches = {
+        "utt1_short": rng.standard_normal(4000).astype(np.float32),
+        "utt2_long": rng.standard_normal(10000).astype(np.float32),
+        "utt3_short": rng.standard_normal(6000).astype(np.float32),
+    }
+    wav_scp = tmp_path / "wav.scp"
+    with wav_scp.open("w") as f:
+        for key, speech in speeches.items():
+            soundfile.write(tmp_path / f"{key}.wav", speech, fs, subtype="FLOAT")
+            f.write(f"{key} {tmp_path / f'{key}.wav'}\n")
+
+    long_inputs = []
+
+    def mock_decode_long(self, speech, **kwargs):
+        long_inputs.append(speech)
+        return [(0.0, 5.0, "long output text")]
+
+    monkeypatch.setattr(Speech2Text, "decode_long", mock_decode_long)
+
+    out_dir = tmp_path / "out"
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            str(out_dir),
+            "--batch_size",
+            "3",
+            "--ngpu",
+            "0",
+            "--num_workers",
+            "0",
+            "--data_path_and_name_and_type",
+            f"{wav_scp},speech,sound",
+            "--s2t_train_config",
+            str(s2t_config_file_transformer),
+            "--s2t_model_file",
+            str(model_file),
+            "--beam_size",
+            "2",
+            "--ctc_weight",
+            "0.0",
+            "--maxlenratio",
+            "-8",
+        ]
+    )
+    kwargs = vars(args)
+    kwargs.pop("config", None)
+    inference(**kwargs)
+
+    assert len(long_inputs) == 1
+    np.testing.assert_array_equal(
+        long_inputs[0].reshape(-1).numpy(), speeches["utt2_long"]
+    )
+
+    reference = Speech2Text(
+        s2t_train_config=s2t_config_file_transformer,
+        s2t_model_file=model_file,
+        beam_size=2,
+        ctc_weight=0.0,
+        maxlenratio=-8,
+    )
+    recog_dir = out_dir / "1best_recog"
+    token_int = dict(
+        line.partition(" ")[::2]
+        for line in (recog_dir / "token_int").read_text().splitlines()
+    )
+    score = dict(
+        line.split() for line in (recog_dir / "score").read_text().splitlines()
+    )
+    for key in ["utt1_short", "utt3_short"]:
+        expected = reference(speeches[key])[0]
+        assert token_int[key] == " ".join(map(str, expected[2]))
+        written = float(score[key].removeprefix("tensor(").rstrip(")"))
+        np.testing.assert_allclose(written, float(expected[4].score), rtol=1e-3)
+    assert score["utt2_long"] == "0.0"
+
+
+@pytest.mark.execution_timeout(60)
+@pytest.mark.parametrize("ctc_config_file", [("conv2d8", 8)], indirect=True)
+def test_inference_ctc_only_decodes_every_utterance_whole(
+    ctc_config_file, tmp_path, monkeypatch
+):
+    """A CTC-only checkpoint decodes every utterance whole with decode_long."""
+    model, _ = S2TCTCTask.build_model_from_file(ctc_config_file, None, "cpu")
+    model_file = tmp_path / "model.pth"
+    torch.save(model.state_dict(), model_file)
+
+    fs = 16000
+    rng = np.random.default_rng(0)
+    speeches = {
+        "utt1_short": rng.standard_normal(3 * fs).astype(np.float32),
+        "utt2_long": rng.standard_normal(10 * fs).astype(np.float32),
+    }
+    wav_scp = tmp_path / "wav.scp"
+    with wav_scp.open("w") as f:
+        for key, speech in speeches.items():
+            soundfile.write(tmp_path / f"{key}.wav", speech, fs, subtype="FLOAT")
+            f.write(f"{key} {tmp_path / f'{key}.wav'}\n")
+
+    lengths = []
+    decode_long = Speech2Text.decode_long
+
+    def spy(self, speech, **kwargs):
+        lengths.append(len(speech))
+        return decode_long(self, speech, **kwargs)
+
+    monkeypatch.setattr(Speech2Text, "decode_long", spy)
+
+    out_dir = tmp_path / "out"
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            str(out_dir),
+            "--batch_size",
+            "2",
+            "--ngpu",
+            "0",
+            "--num_workers",
+            "0",
+            "--data_path_and_name_and_type",
+            f"{wav_scp},speech,sound",
+            "--s2t_train_config",
+            str(ctc_config_file),
+            "--s2t_model_file",
+            str(model_file),
+            "--lang_sym",
+            "<nolang>",
+        ]
+    )
+    kwargs = vars(args)
+    kwargs.pop("config", None)
+    inference(**kwargs)
+
+    assert sorted(lengths) == sorted(len(s) for s in speeches.values())
+    monkeypatch.setattr(Speech2Text, "decode_long", decode_long)
+    reference = Speech2Text(
+        s2t_train_config=ctc_config_file,
+        s2t_model_file=model_file,
+        lang_sym="<nolang>",
+    )
+    text = dict(
+        line.partition(" ")[::2]
+        for line in (out_dir / "1best_recog" / "text").read_text().splitlines()
+    )
+    assert sorted(text) == sorted(speeches)
+    for key, speech in speeches.items():
+        expected = join_segment_texts([t for _, _, t in reference.decode_long(speech)])
+        assert text[key] == expected

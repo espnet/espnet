@@ -13,7 +13,7 @@ class CTC(torch.nn.Module):
         odim: dimension of outputs
         encoder_output_size: number of encoder projection units
         dropout_rate: dropout rate (0.0 ~ 1.0)
-        ctc_type: builtin or gtnctc
+        ctc_type: builtin, builtin2 or brctc
         reduce: reduce the CTC loss into a scalar
         ignore_nan_grad: Same as zero_infinity (keeping for backward compatiblity)
         zero_infinity:  Whether to zero infinite losses and the associated gradients.
@@ -50,11 +50,6 @@ class CTC(torch.nn.Module):
             logging.warning("builtin2")
             self.ctc_loss = torch.nn.CTCLoss(reduction="none")
 
-        elif self.ctc_type == "gtnctc":
-            from espnet2.legacy.nets.pytorch_backend.gtn_ctc import GTNCTCLossFunction
-
-            self.ctc_loss = GTNCTCLossFunction.apply
-
         elif self.ctc_type == "brctc":
             try:
                 import k2  # noqa
@@ -67,8 +62,17 @@ class CTC(torch.nn.Module):
                 brctc_risk_strategy, brctc_group_strategy, brctc_risk_factor
             )
 
+        elif self.ctc_type == "gtnctc":
+            # A config that still names the removed backend gets a message
+            # that says so, instead of the generic one below.
+            raise ValueError(
+                'ctc_type "gtnctc" was removed; use "builtin" (torch.nn.CTCLoss)'
+            )
+
         else:
-            raise ValueError(f'ctc_type must be "builtin" or "gtnctc": {self.ctc_type}')
+            raise ValueError(
+                f'ctc_type must be "builtin", "builtin2" or "brctc": {self.ctc_type}'
+            )
 
         self.reduce = reduce
 
@@ -144,10 +148,6 @@ class CTC(torch.nn.Module):
                 loss = loss / size
             return loss
 
-        elif self.ctc_type == "gtnctc":
-            log_probs = torch.nn.functional.log_softmax(th_pred, dim=2)
-            return self.ctc_loss(log_probs, th_target, th_ilen, 0, "none")
-
         else:
             raise NotImplementedError
 
@@ -169,14 +169,10 @@ class CTC(torch.nn.Module):
             )
             return loss
 
-        elif self.ctc_type == "gtnctc":
-            # gtn expects list form for ys
-            ys_true = [y[y != -1] for y in ys_pad]  # parse padded ys
-        else:
-            # ys_hat: (B, L, D) -> (L, B, D)
-            ys_hat = ys_hat.transpose(0, 1)
-            # (B, L) -> (BxL,)
-            ys_true = torch.cat([ys_pad[i, :l] for i, l in enumerate(ys_lens)])
+        # ys_hat: (B, L, D) -> (L, B, D)
+        ys_hat = ys_hat.transpose(0, 1)
+        # (B, L) -> (BxL,)
+        ys_true = torch.cat([ys_pad[i, :l] for i, l in enumerate(ys_lens)])
 
         loss = self.loss_fn(ys_hat, ys_true, hlens, ys_lens).to(
             device=hs_pad.device, dtype=hs_pad.dtype

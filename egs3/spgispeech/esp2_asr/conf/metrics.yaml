@@ -2,7 +2,7 @@
 #                 METRIC SCORING SETTING                 #
 ##########################################################
 #   python run.py --stages measure \
-#       --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml \
+#       --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml \
 #       --inference_config conf/inference_dev4k.yaml \
 #       --metrics_config conf/metrics.yaml
 #

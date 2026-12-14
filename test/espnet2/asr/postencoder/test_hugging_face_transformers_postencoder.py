@@ -4,6 +4,7 @@ import torch
 from espnet2.asr.postencoder.hugging_face_transformers_postencoder import (
     HuggingFaceTransformersPostEncoder,
 )
+from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 
 
 @pytest.mark.parametrize(
@@ -54,7 +55,7 @@ def test_transformers_too_short_utt():
     )
     x = torch.randn([2, 3, idim], requires_grad=True)
     x_lengths = torch.LongTensor([3, 2])
-    with pytest.raises(Exception):
+    with pytest.raises(TooShortUttError):
         y, y_lengths = postencoder(x, x_lengths)
 
 

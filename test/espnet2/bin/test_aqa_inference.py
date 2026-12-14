@@ -1,5 +1,4 @@
 import json
-from test.espnet2.aqa.test_aqa_task import task_args
 
 import numpy as np
 import pytest
@@ -9,6 +8,7 @@ import yaml
 
 from espnet2.bin.aqa_inference import AqaInference, inference
 from espnet2.tasks.aqa import AqaTask
+from test.espnet2.aqa.test_aqa_task import task_args
 
 
 @pytest.mark.parametrize("use_ref_text", [False, True])

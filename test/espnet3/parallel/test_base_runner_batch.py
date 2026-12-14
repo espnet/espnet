@@ -1,4 +1,5 @@
 import ast
+import logging
 import types
 from pathlib import Path
 
@@ -7,6 +8,19 @@ from omegaconf import OmegaConf
 
 from espnet3.parallel.base_runner import BaseRunner
 from espnet3.parallel.parallel import _DASK_AVAILABLE, set_parallel
+
+
+def _build_non_exhausting_clock(values):
+    """Return successive clock values, then keep returning the last one."""
+    remaining_values = iter(values)
+    last_value = None
+
+    def read_time():
+        nonlocal last_value
+        last_value = next(remaining_values, last_value)
+        return last_value
+
+    return read_time
 
 
 class DummyProvider:
@@ -413,6 +427,41 @@ def test_failed_shard_releases_lock(tmp_path):
     assert out == {"records": [[0, 1]]}
 
 
+def test_run_one_shard_logs_progress_at_interval(tmp_path, monkeypatch, caplog):
+    """Log completed-item progress once the minimum interval elapses."""
+    monkeypatch.setattr(DummyRunner, "progress_log_interval", 1.0)
+    monkeypatch.setattr(
+        "espnet3.parallel.base_runner.time.monotonic",
+        _build_non_exhausting_clock([0.0, 0.5, 1.0, 1.5, 2.0]),
+    )
+    env = {"dataset": None, "model": None, "output_dir": str(tmp_path)}
+
+    with caplog.at_level(logging.INFO, logger="espnet3.parallel.base_runner"):
+        DummyRunner._run_one_shard(7, [0, 1, 2, 3], env)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "shard 7: 2/4 items, 2.0 items/s, 1 s left",
+        "shard 7: 4/4 items, 2.0 items/s, 0 s left",
+    ]
+
+
+def test_run_one_shard_disables_progress_for_non_positive_interval(
+    tmp_path, monkeypatch, caplog
+):
+    """Disable periodic progress when the configured interval is non-positive."""
+    monkeypatch.setattr(DummyRunner, "progress_log_interval", 0.0)
+    monkeypatch.setattr(
+        "espnet3.parallel.base_runner.time.monotonic",
+        lambda: 120.0,
+    )
+    env = {"dataset": None, "model": None, "output_dir": str(tmp_path)}
+
+    with caplog.at_level(logging.INFO, logger="espnet3.parallel.base_runner"):
+        DummyRunner._run_one_shard(0, [0, 1], env)
+
+    assert not caplog.records
+
+
 # ---------------------------------------------------------------------------
 # tq-B#01: BaseRunner._run_parallel_dask, the only code path that dispatches
 # shards to real Dask workers, was never exercised by any test (every
@@ -500,6 +549,25 @@ class FailingDaskRunner(DaskShardRunner):
         return idx
 
 
+class LoggingDaskRunner(DaskShardRunner):
+    """Runner that records whether worker logging permits INFO records."""
+
+    @staticmethod
+    def forward(idx, **_env):
+        return logging.getLogger("espnet3.parallel.base_runner").isEnabledFor(
+            logging.INFO
+        )
+
+    def merge(self, shard_dirs):
+        return [
+            line == "True"
+            for shard_dir in shard_dirs
+            for line in (Path(shard_dir) / "records.txt")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+
+
 @pytest.mark.skipif(not _DASK_AVAILABLE, reason="Dask is not installed")
 @pytest.mark.execution_timeout(30)
 def test_run_parallel_dask_dispatches_multiple_shards(local_dask_cfg, tmp_path):
@@ -515,6 +583,20 @@ def test_run_parallel_dask_dispatches_multiple_shards(local_dask_cfg, tmp_path):
     assert result == [0, 1, 2, 3]
     shard_dirs = sorted(tmp_path.glob("split.*"))
     assert len(shard_dirs) == 2
+
+
+@pytest.mark.skipif(not _DASK_AVAILABLE, reason="Dask is not installed")
+@pytest.mark.execution_timeout(30)
+def test_run_parallel_dask_configures_worker_log_level(
+    local_dask_cfg, tmp_path, caplog
+):
+    """Real worker processes inherit the driver's effective logging level."""
+    caplog.set_level(logging.INFO)
+    set_parallel(local_dask_cfg)
+
+    runner = LoggingDaskRunner(DaskParallelProvider(), output_dir=tmp_path)
+
+    assert runner(range(4)) == [True, True, True, True]
 
 
 @pytest.mark.skipif(not _DASK_AVAILABLE, reason="Dask is not installed")

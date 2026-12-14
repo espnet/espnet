@@ -1,8 +1,11 @@
+import numpy as np
 import pytest
 
 from espnet2.samplers.category_power_sampler import (
     CategoryDatasetPowerSampler,
     CategoryPowerSampler,
+    category_power_weights,
+    largest_remainder_counts,
 )
 
 
@@ -105,3 +108,26 @@ def test_CategoryDatasetPowerSampler(
 
     batches = list(sampler)
     assert len(batches) > 0
+
+
+def test_category_power_weights_are_the_original_catpow_formula():
+    """Bit for bit what CategoryPowerSampler computed before the helper."""
+    rng = np.random.default_rng(0)
+    for _ in range(2000):
+        sizes = [int(n) for n in rng.integers(1, 10**7, int(rng.integers(1, 30)))]
+        beta = float(rng.random())
+        total = sum(sizes)
+        original = np.array([(n / total) ** beta for n in sizes])
+        original /= original.sum()
+        assert np.array_equal(category_power_weights(sizes, beta), original)
+    assert category_power_weights([90, 9, 1], 0.0).tolist() == [1 / 3] * 3
+    assert category_power_weights([90, 9, 1], 1.0) == pytest.approx([0.9, 0.09, 0.01])
+
+
+def test_largest_remainder_counts():
+    assert largest_remainder_counts([1.5, 1.5, 1.0], 4).tolist() == [2, 1, 1]
+    assert largest_remainder_counts([0.2, 0.3, 0.5], 1).tolist() == [0, 0, 1]
+    x = np.random.default_rng(0).random(50)
+    x = 1000 * x / x.sum()
+    c = largest_remainder_counts(x, 1000)
+    assert c.sum() == 1000 and np.all(np.abs(c - x) < 1)

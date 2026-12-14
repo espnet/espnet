@@ -116,7 +116,7 @@ class STFTEncoder(AbsEncoder):
 
         Args:
             fs (int): new sampling rate
-        """  # noqa: H405
+        """  # noqa: D205
         self.stft.n_fft = self.n_fft * fs // self.default_fs
         self.stft.win_length = self.win_length * fs // self.default_fs
         self.stft.hop_length = self.hop_length * fs // self.default_fs
@@ -174,7 +174,7 @@ class STFTEncoder(AbsEncoder):
             audio: (B, T)
         Returns:
             chunked: List [(B, frame_size),]
-        """  # noqa: H405
+        """  # noqa: D205
 
         if self.center:
             pad_len = int(self.win_length // 2)

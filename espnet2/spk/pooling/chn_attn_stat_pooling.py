@@ -48,10 +48,18 @@ class ChnAttnStatPooling(AbsPooling):
 
         Returns:
             x: Utterance-level embeddings of shape (batch_size, 2 × feature_dim)
+
+        Raises:
+            ValueError: An utterance has no valid frames to pool.
         """
 
         T = x.size(-1)
         if feat_lengths is not None:
+            if torch.any(feat_lengths < 1):
+                raise ValueError(
+                    "Channel-attentive pooling requires at least one valid frame "
+                    "per utterance."
+                )
             feat_lengths = feat_lengths.to(x.device)
             # Pooling over unpadded frames
             mask = (
@@ -63,8 +71,7 @@ class ChnAttnStatPooling(AbsPooling):
             # sum over time
             sum_val = masked_x.sum(dim=-1, keepdim=True)
             sum_sq_val = (masked_x**2).sum(dim=-1, keepdim=True)
-            # feat_lengths might be 0, add epsilon
-            feat_lengths_ = feat_lengths.view(-1, 1, 1).clamp(min=1)
+            feat_lengths_ = feat_lengths.view(-1, 1, 1)
             mean = sum_val / feat_lengths_
             # var = E[X^2] - (E[X])^2
             var = sum_sq_val / feat_lengths_ - mean**2
