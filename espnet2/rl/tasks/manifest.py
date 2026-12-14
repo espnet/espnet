@@ -11,8 +11,10 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""The training manifest: reading it, binding it to its admission receipt and
-choosing each update's prompts.
+"""The training manifest.
+
+Reading it, binding it to its admission receipt and choosing each update's
+prompts.
 
 ``read_manifest`` runs the configured reward's ``validate_sources`` before
 any model, GPU or Ray actor starts.
@@ -107,12 +109,18 @@ def verify_data_admission(config, path):
 
 
 def select_training_sources(sources, update_index, config):
-    """Read a deterministic absolute prompt cursor, including epoch crossings."""
+    """Read a deterministic absolute prompt cursor, including epoch crossings.
+
+    A batch that crosses an epoch boundary may meet a source it already holds
+    from the previous epoch's order. That slot then takes the next unused
+    source in the new epoch's order, so a batch never repeats a prompt. The
+    choice depends only on ``update_index`` and the config, so resume matches.
+    """
     if len({source["id"] for source in sources}) < config.prompts_per_step:
         raise ValueError("The prompt batch requires distinct source records")
     start = update_index * config.prompts_per_step
     permutations = {}
-    result = []
+    result, chosen = [], set()
     for absolute_index in range(start, start + config.prompts_per_step):
         epoch, offset = divmod(absolute_index, len(sources))
         if epoch not in permutations:
@@ -122,7 +130,9 @@ def select_training_sources(sources, update_index, config):
                 generator.manual_seed(config.data_seed + epoch)
                 order = torch.randperm(len(sources), generator=generator).tolist()
             permutations[epoch] = order
-        result.append(sources[permutations[epoch][offset]])
-    if len({source["id"] for source in result}) != config.prompts_per_step:
-        raise ValueError("An epoch boundary produced duplicate prompts in one batch")
+        order = permutations[epoch]
+        while order[offset % len(order)] in chosen:
+            offset += 1
+        chosen.add(order[offset % len(order)])
+        result.append(sources[order[offset % len(order)]])
     return result
