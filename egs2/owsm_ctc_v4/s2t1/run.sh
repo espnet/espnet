@@ -11,6 +11,7 @@ test_sets=dev
 
 nbpe=50000
 s2t_config=conf/train_owsmctc_ebf27_conv2d8_size1024_mel128_bs320.yaml
+inference_config=conf/decode_s2t.yaml
 
 ./s2t.sh \
     --use_lm false \
@@ -26,6 +27,7 @@ s2t_config=conf/train_owsmctc_ebf27_conv2d8_size1024_mel128_bs320.yaml
     --nbpe ${nbpe} \
     --bpe_input_sentence_size 100000000 \
     --s2t_config "${s2t_config}" \
+    --inference_config "${inference_config}" \
     --train_set "${train_set}" \
     --valid_set "${valid_set}" \
     --test_sets "${test_sets}" \

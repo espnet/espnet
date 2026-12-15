@@ -331,9 +331,24 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
     # Release files discovery and ambiguity messages
     (tmp_path / "model.pt").write_bytes(b"")
     (tmp_path / "train_x.yaml").write_text("job_type: speechlm\n")
+    (tmp_path / "meta.yaml").write_text(
+        "schema_version: 1\nfiles: {}\n"
+        "yaml_files:\n  inference_config: conf/inference.yaml\n"
+    )
+    (tmp_path / "train_x.resolved.yaml").write_text("job_type: resolved\n")
     assert mod._resolve(tmp_path) == tmp_path
     assert mod._one_yaml(tmp_path).name == "train_x.yaml"
     assert mod._one_checkpoint(tmp_path).name == "model.pt"
+
+    # Identical config.yaml alias alongside train_*.yaml (published HF layout)
+    (tmp_path / "config.yaml").write_text("job_type: speechlm\n")
+    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
+
+    # Distinct train configs still fail with an ambiguity error
+    (tmp_path / "config.yaml").write_text("job_type: other\n")
+    with pytest.raises(FileNotFoundError, match="train_config="):
+        mod._one_yaml(tmp_path)
+    (tmp_path / "config.yaml").unlink()
 
     (tmp_path / "base.pt").write_bytes(b"")
     with pytest.raises(FileNotFoundError, match="checkpoint="):
@@ -341,6 +356,74 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
     (tmp_path / "train_x.yaml").unlink()
     with pytest.raises(FileNotFoundError, match="train_config="):
         mod._one_yaml(tmp_path)
+
+
+def test_local_from_pretrained_falls_back_to_sdpa_on_cpu(tmp_path, monkeypatch):
+    from espnet3.systems.speechlm.src import model as job_types
+    from espnet3.systems.speechlm.src.utils import checkpoint_utils
+
+    (tmp_path / "model.pt").write_bytes(b"")
+    (tmp_path / "train.yaml").write_text(
+        "job_type: speechlm\n"
+        "model:\n"
+        "  model_conf:\n"
+        "    attn_implementation: flash_attention_3\n"
+        "multimodal_io:\n"
+        "  continuous_audio:\n"
+        "    attn_implementation: flash_attention_3\n"
+    )
+    (tmp_path / "inference.yaml").write_text("dtype: bfloat16\n")
+
+    model = MagicMock()
+    model.to.return_value.eval.return_value = model
+    template = MagicMock()
+    template.return_value.build_model.return_value = model
+    monkeypatch.setattr(job_types, "_all_job_types", {"speechlm": template})
+    monkeypatch.setattr(checkpoint_utils, "load_checkpoint", lambda m, path: m)
+
+    LocalBagpiper.from_pretrained(tmp_path, device="cpu")
+    loaded_cfg = template.call_args.args[0]
+    assert loaded_cfg["model"]["model_conf"]["attn_implementation"] == "sdpa"
+    assert (
+        loaded_cfg["multimodal_io"]["continuous_audio"]["attn_implementation"] == "sdpa"
+    )
+
+    # Explicit attn_implementation override is preserved verbatim
+    LocalBagpiper.from_pretrained(tmp_path, device="cpu", attn_implementation="eager")
+    explicit_cfg = template.call_args.args[0]
+    assert explicit_cfg["model"]["model_conf"]["attn_implementation"] == "eager"
+    assert (
+        explicit_cfg["multimodal_io"]["continuous_audio"]["attn_implementation"]
+        == "eager"
+    )
+
+
+def test_fallback_attention_handles_cuda_capabilities(monkeypatch):
+    import transformers.utils as tf_utils
+
+    fa3_cfg = {"model": {"model_conf": {"attn_implementation": "flash_attention_3"}}}
+    fa2_cfg = {"model": {"model_conf": {"attn_implementation": "flash_attention_2"}}}
+    sdpa_cfg = {"model": {"model_conf": {"attn_implementation": "sdpa"}}}
+
+    assert mod._fallback_attention(sdpa_cfg, "cuda:0") is None
+    assert mod._fallback_attention(fa3_cfg, "cpu") == "sdpa"
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert mod._fallback_attention(fa3_cfg, "cuda:0") == "sdpa"
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        tf_utils, "is_flash_attn_3_available", lambda: True, raising=False
+    )
+    monkeypatch.setattr(
+        tf_utils, "is_flash_attn_2_available", lambda: False, raising=False
+    )
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda dev: (8, 0))
+    assert mod._fallback_attention(fa3_cfg, "cuda:0") == "sdpa"
+    assert mod._fallback_attention(fa2_cfg, "cuda:0") == "sdpa"
+
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda dev: (9, 0))
+    assert mod._fallback_attention(fa3_cfg, "cuda:0") is None
 
 
 def test_local_from_pretrained_skips_base_weights_and_stereo_audio(

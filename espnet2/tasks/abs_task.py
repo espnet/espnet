@@ -2063,6 +2063,60 @@ class AbsTask(ABC):
         cls, args: argparse.Namespace, iter_options: IteratorOptions, mode: str
     ) -> AbsIterFactory:
 
+        if iter_options.batch_type not in BATCH_TYPES:
+            valid_types = ", ".join(BATCH_TYPES)
+            valid_iterator_type = getattr(args, "valid_iterator_type", None)
+            valid_batch_type = getattr(args, "valid_batch_type", None)
+            args_batch_type = getattr(args, "batch_type", None)
+            iter_arg = (
+                "valid_iterator_type"
+                if mode == "valid" and valid_iterator_type is not None
+                else "iterator_type"
+            )
+            inherited_from_train = (
+                mode == "valid"
+                and valid_batch_type is None
+                and args_batch_type is not None
+                and iter_options.batch_type == args_batch_type
+            )
+            if inherited_from_train:
+                msg = (
+                    f"[{mode}] batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence' "
+                    "(inherited from --batch_type because --valid_batch_type "
+                    "is not set). Please set --valid_batch_type to one of "
+                    f"{valid_types}"
+                )
+            elif (
+                mode == "valid"
+                and valid_batch_type is not None
+                and iter_options.batch_type == valid_batch_type
+            ):
+                msg = (
+                    f"[{mode}] valid_batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence'. "
+                    f"Please specify --valid_batch_type in {valid_types}"
+                )
+            elif (
+                mode != "valid"
+                and args_batch_type is not None
+                and iter_options.batch_type == args_batch_type
+            ):
+                msg = (
+                    f"[{mode}] batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence'. "
+                    f"Please specify --batch_type in {valid_types}"
+                )
+            else:
+                msg = (
+                    f"[{mode}] batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence'. "
+                    f"Please specify batch_type in {valid_types}"
+                )
+            if mode != "valid" and iter_options.batch_type in CATEGORY_BATCH_TYPES:
+                msg += ", or set --iterator_type category"
+            raise ValueError(msg + ".")
+
         utt2category_file = (
             Path(iter_options.data_path_and_name_and_type[0][0]).parent / "utt2category"
         )
@@ -2247,8 +2301,9 @@ class AbsTask(ABC):
             return sequence_iter_factory
         else:
             raise ValueError(
-                f"batch_type={iter_options.batch_type} is not supported"
-                f"Please specify batch_type in {CATEGORY_BATCH_TYPES.keys()}, "
+                f"batch_type={iter_options.batch_type} is not supported "
+                "when iterator_type=category. "
+                f"Please specify batch_type in {', '.join(CATEGORY_BATCH_TYPES)}, "
                 "unsorted."
             )
 

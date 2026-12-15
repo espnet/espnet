@@ -1,6 +1,9 @@
 import pytest
 
-from espnet2.samplers.build_batch_sampler import build_batch_sampler
+from espnet2.samplers.build_batch_sampler import (
+    build_batch_sampler,
+    build_category_batch_sampler,
+)
 
 
 @pytest.fixture()
@@ -59,3 +62,35 @@ def test_build_batch_sampler_invalid_fold_lengths(shape_files):
             fold_lengths=[800, 40, 100],
             type="seq",
         )
+
+
+@pytest.mark.parametrize("batch_type", ["catbel", "catpow", "catpow_balance_dataset"])
+def test_build_batch_sampler_rejects_category_batch_type_with_hint(
+    shape_files, batch_type
+):
+    with pytest.raises(ValueError) as exc_info:
+        build_batch_sampler(
+            batch_bins=60000,
+            batch_size=2,
+            shape_files=shape_files,
+            fold_lengths=[800, 40],
+            type=batch_type,
+        )
+
+    msg = str(exc_info.value)
+    assert f"Not supported: {batch_type}." in msg
+    assert "category batch type" in msg
+    assert "iterator_type='category'" in msg
+
+
+def test_build_category_batch_sampler_unknown_type_message():
+    with pytest.raises(ValueError) as exc_info:
+        build_category_batch_sampler(type="unknown")
+
+    msg = str(exc_info.value)
+    assert (
+        "batch_type=unknown is not supported when iterator_type=category. "
+        "Please specify batch_type in" in msg
+    )
+    assert "catbel" in msg
+    assert "dict_keys" not in msg
