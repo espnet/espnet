@@ -14,6 +14,7 @@ import torch
 from espnet2.bin.diar_inference import DiarizeSpeech, VoiceActivityDetector
 from espnet2.bin.diar_inference_streaming import StreamingVAD
 from espnet2.tasks.diar import DiarizationTask
+from test.espnet2.utils.test_streaming_resampler import resample_whole
 
 FS = 16000
 
@@ -144,18 +145,16 @@ def test_stream_equals_the_whole_recording(tmp_path, seed):
 
 
 def test_stream_at_another_rate_is_resampled_as_one_signal(tmp_path):
-    import soxr
-
     vad = _model(tmp_path)
     rng = np.random.default_rng(3)
     speech48 = (rng.normal(size=3 * 48000) * 0.1).astype(np.float32)
-    whole = vad.probabilities(soxr.resample(speech48, 48000, FS), FS)
+    whole = vad.probabilities(resample_whole(speech48, FS, 48000), FS)
     stream = vad.stream()
     for i in range(0, len(speech48), 4800):
         stream.accept(speech48[i : i + 4800], 48000)
     streamed = stream.all_probabilities()
     # the stream resampler holds back a few samples at the end
-    assert len(whole) - 5 <= len(streamed) <= len(whole)
+    assert len(whole) - 1 <= len(streamed) <= len(whole)
     np.testing.assert_allclose(streamed, whole[: len(streamed)], rtol=1e-4, atol=1e-4)
 
 
@@ -227,13 +226,11 @@ def test_streaming_refuses_an_encoder_that_reads_ahead(tmp_path):
 
 
 def test_finish_runs_the_audio_the_resampler_holds(tmp_path):
-    import soxr
-
     vad = _model(tmp_path)
     speech48 = (np.random.default_rng(7).normal(size=2 * 48000) * 0.1).astype(
         np.float32
     )
-    whole = vad.probabilities(soxr.resample(speech48, 48000, FS), FS)
+    whole = vad.probabilities(resample_whole(speech48, FS, 48000), FS)
     stream = vad.stream()
     for i in range(0, len(speech48), 4800):
         stream.accept(speech48[i : i + 4800], 48000)
@@ -245,14 +242,12 @@ def test_finish_runs_the_audio_the_resampler_holds(tmp_path):
 
 
 def test_a_new_input_rate_flushes_the_old_one_first(tmp_path):
-    import soxr
-
     vad = _model(tmp_path)
     rng = np.random.default_rng(8)
     first = (rng.normal(size=48000) * 0.1).astype(np.float32)  # 1 s at 48 kHz
     second = _speech(1.0, 9)
     whole = vad.probabilities(
-        np.concatenate([soxr.resample(first, 48000, FS), second]), FS
+        np.concatenate([resample_whole(first, FS, 48000), second]), FS
     )
     stream = vad.stream()
     got = [stream.accept(first[i : i + 4800], 48000) for i in range(0, 48000, 4800)]
@@ -310,11 +305,9 @@ def test_get_parser_is_the_detect_command():
 @pytest.mark.parametrize("rate", [8000, 44100])
 def test_a_stream_at_another_rate_equals_the_whole_resampled_once(tmp_path, rate):
     """Up- and non-integer resampling, chunk by chunk, then finish()."""
-    import soxr
-
     vad = _model(tmp_path)
     x = (np.random.default_rng(rate).normal(size=2 * rate) * 0.1).astype(np.float32)
-    whole = vad.probabilities(soxr.resample(x, rate, FS), FS)
+    whole = vad.probabilities(resample_whole(x, FS, rate), FS)
     stream = vad.stream()
     rng = np.random.default_rng(1)
     i = 0

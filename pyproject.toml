@@ -368,7 +368,7 @@ test = [
   "espnet[train]",
   "jsonschema>=4.18",
   # Keep this version in sync with the Ruff hook in .pre-commit-config.yaml.
-  "ruff==0.17.6",
+  "ruff==0.17.7",
   "pytest>=7.0.0,<8.4.0",
   "pytest-timeouts>=1.2.1",
   "pytest-pythonpath>=0.7.3",
