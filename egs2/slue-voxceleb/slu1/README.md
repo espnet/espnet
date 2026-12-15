@@ -71,7 +71,7 @@
 |inference_asr_model_valid.acc.ave_10best/devel|954|66.3|66.6|
 
 ## With SGPISpeech ASR Pretrain
-- SLU config: [conf/tuning/train_asr_sgpispeech.yaml](conf/tuning/train_asr_sgpispeech.yaml)
+- SLU config: [conf/tuning/train_asr_spgispeech.yaml](conf/tuning/train_asr_spgispeech.yaml)
 - token_type: word
 
 |dataset|Snt|Intent Classification Macro Recall (%)|Intent Classification Macro F1 (%)|
