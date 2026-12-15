@@ -204,10 +204,10 @@ class ForcedAligner:
         """Align each utterance to the recording, in the order given.
 
         Args:
-            speech: A path, or audio at the model's sample rate.
+            speech: A path, or audio as an array or tensor.
             utterances: What was said, one string per utterance.
-            fs: Unused; accepted so that a caller does not have to know that
-                a path is resampled for it.
+            fs: Sample rate of an array or tensor. Defaults to the model's
+                rate. File inputs use the rate in the file.
 
         Returns:
             One Segment per utterance, in the order given.
@@ -216,9 +216,20 @@ class ForcedAligner:
 
         if not list(utterances):
             raise ValueError("give the utterances to align")
+        model_rate = self.sample_rate
+        source_rate = (
+            model_rate if fs is None or isinstance(speech, (str, Path)) else fs
+        )
+        if source_rate <= 0:
+            raise ValueError(f"the sample rate must be positive, not {source_rate}")
         audio = self._read(speech)
+        duration = len(audio) / source_rate
+        if source_rate != model_rate:
+            import librosa
+
+            audio = librosa.resample(audio, orig_sr=source_rate, target_sr=model_rate)
         emissions = self.log_probs(audio)
-        frames_per_sec = len(emissions) / (len(audio) / self._sample_rate())
+        frames_per_sec = len(emissions) / duration
 
         ids, spans = [], []
         for utterance in utterances:

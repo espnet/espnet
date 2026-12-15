@@ -166,6 +166,30 @@ def test_the_sample_rate_is_the_models_own():
     assert aligner.sample_rate == 8000
 
 
+@pytest.mark.parametrize("source_rate", [8000, 16000, 24000])
+def test_array_sample_rate_controls_encoder_input_and_timestamps(source_rate):
+    aligner = _aligner([0, 1, 1, 0])
+    encoded = []
+
+    def log_probs(audio):
+        encoded.append(audio)
+        return aligner.model.emissions
+
+    aligner.log_probs = log_probs
+    audio = np.zeros(source_rate, dtype=np.float32)
+    [segment] = aligner(audio, ["a"], fs=source_rate)
+
+    assert encoded[0].shape == (aligner.sample_rate,)
+    assert (segment.start, segment.end) == pytest.approx((0.25, 0.75))
+
+
+def test_array_sample_rate_must_be_positive():
+    aligner = _aligner([1, 0])
+
+    with pytest.raises(ValueError, match="sample rate must be positive"):
+        aligner(torch.zeros(16000), ["a"], fs=0)
+
+
 def test_nothing_to_align_is_refused():
     aligner = _aligner([1, 2, 3])
     audio = np.zeros(16000, dtype=np.float32)
