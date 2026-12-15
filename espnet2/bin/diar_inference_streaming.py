@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from espnet2.bin.diar_inference import Segment, VoiceActivityDetector, as_mono_float
+from espnet2.utils.streaming_resampler import StreamingResampler
 
 
 class _CachedEncoder:
@@ -124,7 +125,7 @@ class StreamingVAD:
         self.context = None if rf is None else int(rf) - 1
         self.keep_probabilities = keep_probabilities
         self.probs: List[np.ndarray] = []
-        self.resampler = None  # soxr.ResampleStream for input at another rate
+        self.resampler = None
         self.resampler_rate = None
         # Only the encoder's past is cached, so the decoder has to work frame
         # by frame: a linear decoder without attractors.
@@ -145,13 +146,17 @@ class StreamingVAD:
     def num_samples(self) -> int:
         return self.offset + len(self.buffer)
 
-    def accept(self, chunk: np.ndarray, fs: Optional[int] = None) -> np.ndarray:
-        """Add a chunk of audio; return the probabilities of the new frames.
+    @property
+    def resampling_delay_s(self) -> float:
+        """Input look-ahead of the active resampler, in seconds."""
+        return self.resampler.delay_s if self.resampler is not None else 0.0
 
-        A chunk at another rate goes through one soxr stream resampler kept
-        across chunks, so the stream is resampled as one signal rather than
-        chunk by chunk. The resampler holds back a few milliseconds of audio
-        until the next chunk; :meth:`finish` releases it.
+    def accept(self, chunk: np.ndarray, fs: Optional[int] = None) -> np.ndarray:
+        """Add a chunk of audio and return the probabilities of the new frames.
+
+        At another rate, consecutive chunks share a polyphase filter. Its
+        look-ahead is available as resampling_delay_s. Calling :meth:`finish`
+        releases the last samples.
         """
         vad = self.vad
         rate = vad.fs if fs is None else fs
@@ -163,10 +168,8 @@ class StreamingVAD:
             # the audio of the old rate goes in before the new rate's
             out.append(self._push(self._flush_resampler()))
         if rate != vad.fs:
-            import soxr
-
             if self.resampler is None:
-                self.resampler = soxr.ResampleStream(rate, vad.fs, 1, dtype="float32")
+                self.resampler = StreamingResampler(rate, vad.fs)
                 self.resampler_rate = rate
             chunk = self.resampler.resample_chunk(chunk)
         out.append(self._push(chunk))

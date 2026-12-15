@@ -8,6 +8,7 @@ from espnet2.asr.specaug.specaug import SpecAug
 from espnet2.layers.utterance_mvn import UtteranceMVN
 from espnet2.spk.encoder.conformer_encoder import MfaConformerEncoder
 from espnet2.spk.encoder.ecapa_tdnn_encoder import EcapaTdnnEncoder
+from espnet2.spk.encoder.identity_encoder import IdentityEncoder
 from espnet2.spk.encoder.rawnet3_encoder import RawNet3Encoder
 from espnet2.spk.encoder.resnet_encoder import ResNetEncoder
 from espnet2.spk.espnet_model import ESPnetSpeakerModel
@@ -73,6 +74,29 @@ specaug = SpecAug(
 )
 
 normalize = UtteranceMVN()
+
+
+@pytest.mark.parametrize(
+    "frontend",
+    [DefaultFrontend(n_fft=128, n_mels=16), AsteroidFrontend(sinc_filters=16)],
+)
+def test_embedding_keeps_frontend_precision_under_autocast(frontend):
+    model = ESPnetSpeakerModel(
+        frontend=frontend,
+        specaug=None,
+        normalize=UtteranceMVN(),
+        encoder=IdentityEncoder(frontend.output_size()),
+        pooling=MeanPooling(frontend.output_size()),
+        projector=None,
+        loss=None,
+    ).eval()
+    speech = torch.stack([torch.zeros(8000), torch.randn(8000) * 1e-6])
+    with torch.no_grad():
+        expected = model(speech, extract_embd=True)
+        with torch.autocast("cpu", dtype=torch.float16):
+            actual = model(speech, extract_embd=True)
+    assert torch.isfinite(actual).all()
+    torch.testing.assert_close(actual, expected)
 
 
 @pytest.mark.parametrize("frontend", [frontend])

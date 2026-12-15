@@ -1,6 +1,6 @@
 # How to use Auxiliary CTC Objectives
 
-This recipe serves as an example on using auxiliary CTC tasks when training the encoder. An example configuration can be found [here](conf/train_asr_conformer_hier_lid_utt.yaml).
+This recipe serves as an example on using auxiliary CTC tasks when training the encoder. An example configuration can be found [here](conf/tuning/train_asr_conformer_hier_lid_utt.yaml).
 
 The data for the tasks are created in a later stage of `local/data.sh`, which will be called in ASR stage 4. The data format is similar to `text`, mapping the utterance id to the task label.
 
@@ -75,7 +75,7 @@ Finally, the model needs to be configured to use the data.
 |---|---|---|---|---|---|---|---|---|
 |lm0.4_pen0.0_lm_lm_train_lm_all_bpe6500_valid.loss.ave_asr_model_valid.acc.ave/test_all|77809|9622352|92.2|5.1|2.6|2.4|10.2|95.5|
 
-# Multilingual ASR - SSL + Conformer + Hierarchical LID Self-condition [XLS-R, Conformer, utt_mvn, 6500 BPE](conf/train_asr_conformer_hier_lid_utt.yaml)
+# Multilingual ASR - SSL + Conformer + Hierarchical LID Self-condition [XLS-R, Conformer, utt_mvn, 6500 BPE](conf/tuning/train_asr_conformer_hier_lid_utt.yaml)
 
 ## Environments
 - date: `Sat Oct 22 17:36:51 CDT 2022`
@@ -111,7 +111,7 @@ Finally, the model needs to be configured to use the data.
 |---|---|---|---|---|---|---|---|---|
 |decode_lid_lm_lm_train_lm_all_bpe6500_valid.loss.ave_asr_model_valid.acc.ave/test_all|77809|9622352|91.6|5.6|2.8|2.8|11.2|96.6|
 
-# Multilingual ASR - SSL + Conformer + Self-condition [XLS-R, Conformer, utt_mvn, 6500 BPE](conf/train_asr_conformer_scctc.yaml)
+# Multilingual ASR - SSL + Conformer + Self-condition [XLS-R, Conformer, utt_mvn, 6500 BPE](conf/tuning/train_asr_conformer_scctc.yaml)
 
 ## Environments
 - date: `Sat Oct 22 14:55:21 EDT 2022`
@@ -147,7 +147,7 @@ Finally, the model needs to be configured to use the data.
 |---|---|---|---|---|---|---|---|---|
 |decode_asr_lm_lm_train_lm_all_bpe6500_valid.loss.ave_asr_model_valid.acc.ave_3best/test_all|77809|9622352|91.3|5.6|3.1|2.7|11.4|97.0|
 
-# Multilingual ASR - Self-supervised learning features [HuBERT_large_ll60k, Transformer, utt_mvn, 6500 BPE](conf/train_asr_hubert_large_ll60k_transformer.yaml)
+# Multilingual ASR - Self-supervised learning features [HuBERT_large_ll60k, Transformer, utt_mvn, 6500 BPE](conf/tuning/train_asr_hubert_large_ll60k_transformer.yaml)
 
 ## Environments
 - date: `Sun Aug 21 15:18:30 EDT 2022`
@@ -186,7 +186,7 @@ Finally, the model needs to be configured to use the data.
 |decode_asr_asr_model_valid.acc.best/test_all|77809|9622352|82.8|9.2|8.0|3.4|20.6|99.7|
 |decode_asr_asr_model_valid.acc.best/dev_all|31622|3547834|82.4|9.4|8.2|3.0|20.6|99.5|
 
-# English ASR - Self-supervised learning features [Wav2Vec2_large_960hr, Transformer, utt_mvn, 300 BPE](conf/train_asr_wav2vec_960h_transformer.yaml)
+# English ASR - Self-supervised learning features [Wav2Vec2_large_960hr, Transformer, utt_mvn, 300 BPE](conf/tuning/train_asr_wav2vec_960h_transformer.yaml)
 
 ## Environments
 - date: `Sun Aug 14 14:52:04 EDT 2022`
