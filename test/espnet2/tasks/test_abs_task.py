@@ -12,6 +12,7 @@ from espnet2.torch_utils.device_funcs import force_gatherable
 from espnet2.torch_utils.initialize import initialize
 from espnet2.train.abs_espnet_model import AbsESPnetModel
 from espnet2.train.collate_fn import CommonCollateFn
+from espnet2.train.distributed_utils import DistributedOption
 
 
 class DummyModel(AbsESPnetModel):
@@ -266,3 +267,233 @@ def test_a_misspelled_init_is_still_reported_when_training():
     """Ignoring is for loading a checkpoint; building one still refuses."""
     with pytest.raises(ValueError, match="Unknown initialization: xavier"):
         initialize(DummyModel(), "xavier")
+
+
+def _make_iter_factory_args(tmp_path, extra_args):
+    data_file = tmp_path / "data.txt"
+    data_file.write_text("a 10,1\nb 12,1\n", encoding="utf-8")
+    parser = TestTask.get_parser()
+    return parser.parse_args(
+        [
+            "--train_data_path_and_name_and_type",
+            f"{data_file},x,rand_float",
+            "--train_shape_file",
+            str(data_file),
+            "--valid_data_path_and_name_and_type",
+            f"{data_file},x,rand_float",
+            "--valid_shape_file",
+            str(data_file),
+            "--batch_size",
+            "1",
+            *extra_args,
+        ]
+    )
+
+
+def test_build_iter_factory_valid_sequence_inherits_category_batch_type(tmp_path):
+    args = _make_iter_factory_args(
+        tmp_path,
+        [
+            "--iterator_type",
+            "category",
+            "--batch_type",
+            "catbel",
+            "--valid_iterator_type",
+            "sequence",
+        ],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        TestTask.build_iter_factory(
+            args, DistributedOption(distributed=False), mode="valid"
+        )
+
+    msg = str(exc_info.value)
+    assert "[valid]" in msg
+    assert "catbel" in msg
+    assert "valid_iterator_type='sequence'" in msg
+    assert "inherited from --batch_type because --valid_batch_type is not set" in msg
+    assert "unsorted" in msg
+    assert "--valid_iterator_type category" not in msg
+    assert "--iterator_type category" not in msg
+
+
+def test_build_iter_factory_valid_sequence_explicit_category_valid_batch_type(tmp_path):
+    args = _make_iter_factory_args(
+        tmp_path,
+        [
+            "--iterator_type",
+            "category",
+            "--batch_type",
+            "catbel",
+            "--valid_iterator_type",
+            "sequence",
+            "--valid_batch_type",
+            "catpow",
+        ],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        TestTask.build_iter_factory(
+            args, DistributedOption(distributed=False), mode="valid"
+        )
+
+    msg = str(exc_info.value)
+    assert "[valid]" in msg
+    assert "valid_batch_type='catpow'" in msg
+    assert "valid_iterator_type='sequence'" in msg
+    assert "inherited from --batch_type" not in msg
+    assert "unsorted" in msg
+    assert "--valid_iterator_type category" not in msg
+    assert "--iterator_type category" not in msg
+
+
+def test_build_iter_factory_valid_default_sequence_explicit_valid_batch_type(tmp_path):
+    args = _make_iter_factory_args(
+        tmp_path,
+        [
+            "--iterator_type",
+            "sequence",
+            "--batch_type",
+            "folded",
+            "--valid_batch_type",
+            "catbel",
+        ],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        TestTask.build_iter_factory(
+            args, DistributedOption(distributed=False), mode="valid"
+        )
+
+    msg = str(exc_info.value)
+    assert "[valid]" in msg
+    assert "valid_batch_type='catbel'" in msg
+    assert "iterator_type='sequence'" in msg
+    assert "inherited from --batch_type" not in msg
+    assert "unsorted" in msg
+    assert "--valid_iterator_type category" not in msg
+    assert "--iterator_type category" not in msg
+
+
+def test_build_iter_factory_train_sequence_category_batch_type(tmp_path):
+    args = _make_iter_factory_args(
+        tmp_path,
+        [
+            "--iterator_type",
+            "sequence",
+            "--batch_type",
+            "catpow_balance_dataset",
+        ],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        TestTask.build_iter_factory(
+            args, DistributedOption(distributed=False), mode="train"
+        )
+
+    msg = str(exc_info.value)
+    assert "[train]" in msg
+    assert "batch_type='catpow_balance_dataset'" in msg
+    assert "iterator_type='sequence'" in msg
+    assert "--iterator_type category" in msg
+
+
+def test_build_iter_factory_sequence_unknown_batch_type_no_category_hint(tmp_path):
+    args = _make_iter_factory_args(
+        tmp_path,
+        [
+            "--iterator_type",
+            "category",
+            "--batch_type",
+            "folded",
+            "--valid_iterator_type",
+            "sequence",
+        ],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        TestTask.build_iter_factory(
+            args,
+            DistributedOption(distributed=False),
+            mode="valid",
+            kwargs={"batch_type": "unknown"},
+        )
+
+    msg = str(exc_info.value)
+    assert "[valid]" in msg
+    assert "unknown" in msg
+    assert "valid_iterator_type='sequence'" in msg
+    assert "Please specify batch_type in" in msg
+    assert "--batch_type" not in msg
+    assert "inherited from --batch_type" not in msg
+    assert "category" not in msg
+
+
+def test_build_category_iter_factory_unknown_batch_type_message(tmp_path):
+    (tmp_path / "category2utt").write_text("cat1 a b\n", encoding="utf-8")
+    args = _make_iter_factory_args(
+        tmp_path,
+        [
+            "--iterator_type",
+            "category",
+            "--batch_type",
+            "catbel",
+        ],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        TestTask.build_iter_factory(
+            args,
+            DistributedOption(distributed=False),
+            mode="train",
+            kwargs={"batch_type": "unknown"},
+        )
+
+    msg = str(exc_info.value)
+    assert "is not supported when iterator_type=category. Please specify" in msg
+    assert "catbel" in msg
+    assert "dict_keys" not in msg
+
+
+def test_build_iter_factory_valid_sequence_unsorted_with_train_category_trial_keys(
+    tmp_path,
+):
+    train_dir = tmp_path / "train"
+    valid_dir = tmp_path / "valid"
+    train_dir.mkdir()
+    valid_dir.mkdir()
+    train_file = train_dir / "shape.txt"
+    valid_file = valid_dir / "shape.txt"
+    train_file.write_text("utt1 10,1\nutt2 12,1\nutt3 11,1\n", encoding="utf-8")
+    valid_file.write_text("utt1*utt2 10,1\nutt3*utt4 12,1\n", encoding="utf-8")
+    (train_dir / "category2utt").write_text(
+        "spk1 utt1 utt2\nspk2 utt3\n", encoding="utf-8"
+    )
+    (valid_dir / "category2utt").write_text(
+        "spk1 utt1 utt2\nspk2 utt3 utt4\n", encoding="utf-8"
+    )
+
+    parser = TestTask.get_parser()
+    args = parser.parse_args(
+        [
+            "--train_data_path_and_name_and_type",
+            f"{train_file},x,rand_float",
+            "--train_shape_file",
+            str(train_file),
+            "--valid_data_path_and_name_and_type",
+            f"{valid_file},x,rand_float",
+            "--valid_shape_file",
+            str(valid_file),
+            "--batch_size",
+            "1",
+            "--iterator_type",
+            "category",
+            "--batch_type",
+            "catbel",
+            "--valid_iterator_type",
+            "sequence",
+            "--valid_batch_type",
+            "unsorted",
+        ]
+    )
+
+    iter_factory = TestTask.build_iter_factory(
+        args, DistributedOption(distributed=False), mode="valid"
+    )
+    keys = [key for batch_keys, _ in iter_factory.build_iter(0) for key in batch_keys]
+    assert keys == ["utt1*utt2", "utt3*utt4"]

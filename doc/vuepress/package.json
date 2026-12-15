@@ -22,5 +22,13 @@
   },
   "dependencies": {
     "js-yaml": "^4.3.2"
+  },
+  "overrides": {
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    },
+    "css-select@5": {
+      "css-what": "8.1.0"
+    }
   }
 }

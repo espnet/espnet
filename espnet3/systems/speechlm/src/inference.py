@@ -570,8 +570,6 @@ class LocalBagpiper(Bagpiper):
 
         with open(train_path) as f:
             config = yaml.safe_load(f)
-        if attn_implementation:
-            _set_attention(config, attn_implementation)
         # sft ships one config per direction; tts-sft ships the single
         # text-then-audio one, since that is all it does; the base ships
         # none, and falls back to the paper's Table 10
@@ -580,6 +578,17 @@ class LocalBagpiper(Bagpiper):
 
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
+        if attn_implementation:
+            _set_attention(config, attn_implementation)
+        else:
+            fallback = _fallback_attention(config, device)
+            if fallback:
+                logger.info(
+                    "Falling back from FlashAttention to %s on device=%s",
+                    fallback,
+                    device,
+                )
+                _set_attention(config, fallback)
         torch_dtype = getattr(torch, dtype or text_config.get("dtype", "bfloat16"))
 
         # the checkpoint loaded strictly below carries every weight
@@ -828,6 +837,42 @@ def _set_attention(config: Dict[str, Any], implementation: str) -> None:
     logger.info("Attention backend: %s", implementation)
 
 
+def _fallback_attention(config: Dict[str, Any], device: str) -> Optional[str]:
+    """Return ``'sdpa'`` when the config asks for unavailable FlashAttention."""
+    requested = {
+        ((config.get("model") or {}).get("model_conf") or {}).get(
+            "attn_implementation"
+        ),
+        ((config.get("multimodal_io") or {}).get("continuous_audio") or {}).get(
+            "attn_implementation"
+        ),
+    }
+    flash = {
+        impl
+        for impl in requested
+        if isinstance(impl, str) and "flash_attention" in impl
+    }
+    if not flash:
+        return None
+    if not str(device).startswith("cuda"):
+        return "sdpa"
+
+    import torch
+    import transformers.utils as tf_utils
+
+    if not torch.cuda.is_available():
+        return "sdpa"
+    is_fa3 = getattr(tf_utils, "is_flash_attn_3_available", lambda: False)
+    is_fa2 = getattr(tf_utils, "is_flash_attn_2_available", lambda: False)
+    if "flash_attention_3" in flash and (
+        not is_fa3() or torch.cuda.get_device_capability(device)[0] < 9
+    ):
+        return "sdpa"
+    if "flash_attention_2" in flash and not is_fa2():
+        return "sdpa"
+    return None
+
+
 def _resolve(tag_or_dir: Union[str, Path]) -> Path:
     """Resolve a local release directory, downloading the tag if needed."""
     directory = Path(tag_or_dir)
@@ -843,8 +888,22 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 def _one_yaml(directory: Path) -> Path:
     """Return the single train config YAML shipped in ``directory``."""
     found = sorted(
-        p for p in directory.glob("*.yaml") if not p.name.startswith("inference")
+        p
+        for p in directory.glob("*.yaml")
+        if not p.name.startswith("inference")
+        and p.name != "meta.yaml"
+        and not p.name.endswith(".resolved.yaml")
     )
+    if len(found) > 1:
+        import yaml
+
+        parsed = []
+        for candidate in found:
+            with open(candidate, encoding="utf-8") as f:
+                parsed.append(yaml.safe_load(f))
+        if all(doc == parsed[0] for doc in parsed[1:]):
+            train_named = [p for p in found if p.name.startswith("train")]
+            return train_named[0] if train_named else found[0]
     if len(found) != 1:
         raise FileNotFoundError(
             f"expected one train config in {directory}, found "
