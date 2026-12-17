@@ -22,7 +22,7 @@ Inference and publication both read `exp/<tag>/last.ckpt`, the link the trainer 
 
 ## Metrics
 
-The template's `conf/metrics.yaml` declares the VERSA metric (`espnet3.components.metrics.versa.VersaMetric`), which scores each resynthesized utterance against the test set's own waveform.
+The template's `conf/metrics.yaml` declares the VERSA metric (`espnet3.components.metrics.versa.Versa`), which scores each resynthesized utterance against the test set's own waveform.
 It lists the scores it promises under `outputs`, and the stage fails when VERSA drops one instead of reporting a partial table.
 `measure` needs `versa` (`tools/installers/install_versa.sh`).
 The signal metrics also need `mir_eval`, and the pseudo-MOS predictors `speechmos` and `onnxruntime`.
