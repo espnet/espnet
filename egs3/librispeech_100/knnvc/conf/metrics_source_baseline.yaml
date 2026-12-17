@@ -1,0 +1,61 @@
+##########################################################
+#     UNCONVERTED-SOURCE BASELINE FOR THE knnvc METRICS  #
+##########################################################
+# Scores the *source* utterances (`dataset:speech`) with the same VERSA scores
+# as `metrics.yaml`, against the same target-speaker references. WER and UTMOS
+# are best for an unconverted output, and `spk_similarity` of the source to the
+# target speaker is what a conversion has to beat, so this is the row to read
+# `metrics.yaml`'s numbers against. It needs no converted audio, only the pairs
+# of `inference_source.yaml`, whose name also decides where the scores are
+# written (`measure` takes `inference_dir` from the inference config):
+#
+#   mkdir -p exp/training/inference_source/test-clean
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference_source.yaml \
+#       --metrics_config conf/metrics_source_baseline.yaml
+
+dataset_artifacts:
+  speech:
+    type: wav
+    sample_rate: 16000
+  target_reference:
+    type: wav
+    sample_rate: 16000
+  target_probe:
+    type: wav
+    sample_rate: 16000
+
+metrics:
+  - metric:
+      _target_: espnet3.components.metrics.versa.VersaMetric
+      score_config:
+        - name: whisper_wer
+          model_tag: base
+          beam_size: 5
+          text_cleaner: whisper_en
+        - name: speaker
+        - name: pseudo_mos
+          predictor_types: [utmos]
+          predictor_args:
+            utmos:
+              fs: 16000
+      outputs: [whisper_wer, whisper_cer, utmos, spk_similarity]
+      wav_key: wav
+      ref_key: ref
+      text_key: text
+      use_gpu: false
+    inputs:
+      wav: dataset:speech
+      ref: dataset:target_reference
+      text: dataset:text
+
+  # The paper's speaker-similarity EER: no VERSA metric computes one, since it
+  # needs the score distribution of many trials rather than one score per pair.
+  # See `SpeakerEER` for the trials.
+  - metric:
+      _target_: espnet3.systems.knnvc.metrics.speaker_eer.SpeakerEER
+    inputs:
+      wav: dataset:speech
+      enroll: dataset:target_reference
+      probe: dataset:target_probe
