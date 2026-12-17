@@ -46,3 +46,8 @@ bash -c ". ./activate_python.sh; . ./extra_path.sh; python3 check_install.py"
 ## Caution
 
 ESPnet recommends preparing a new Python environment independent of your pre-existing Python environment because pre-installed modules in your existing Python environment sometimes conflict with the dependencies of ESPnet. If you still want to install ESPnet in your original Python, all issues that might happen are under your responsibility.
+
+## Optional speech RL environment
+
+`installers/install_rl.sh` installs SGLang, Ray and Miles for
+[`espnet2/rl`](../espnet2/rl/README.md).
