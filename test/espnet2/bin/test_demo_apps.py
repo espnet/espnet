@@ -39,6 +39,7 @@ DEMOS = {
     "enh": EGS2 / "universal_se_v1/enh1/demo",
     "spk": EGS2 / "voxceleb/spk1/demo",
     "vad": EGS2 / "frontia_vad_v1/diar1/demo",
+    "sds": EGS2 / "TEMPLATE/sds1/demo",
     # not hosted: an 8B model whose encoder alone is a 70.5 GB download is
     # not something free Space hardware runs. It is checked like the rest
     # because it is run the same way, locally or from a cluster job.
@@ -272,11 +273,14 @@ UNRELEASED = {
     # unreleased: the VAD Space
     # waits for the release after 202611.
     "VoiceActivityDetector": "202612",
+    # FrontiaVADModel.from_detector and the TurnDetector VADs, which the
+    # spoken dialogue Space builds a session's VAD from, arrived in 202612
+    "from_detector": "202612",
 }
 # The extra each front-end needs, by the import that gives it away. RawNet3's
 # asteroid_frontend imports asteroid_filterbanks, which only espnet[spk] has;
 # leaving it out is the same failure, one package lower down.
-EXTRA_FOR_TASK = {"spk": "spk", "enh": "enh", "tts": "tts"}
+EXTRA_FOR_TASK = {"spk": "spk", "enh": "enh", "tts": "tts", "sds": "tts"}
 
 
 def _names_used(source):
