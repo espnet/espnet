@@ -1,0 +1,11 @@
+# Settings every OWSM sub-dataset shares. load_sub_dataset_config merges each
+# sub-dataset's own config.yaml over this file, so a sub-dataset overrides
+# any of them by setting it again.
+
+builder:
+  # Every corpus in the mixture is resampled to this before it reaches the
+  # frontend -- or rather, is expected to already be at it, since nothing here
+  # resamples. A corpus at another rate would be read at the wrong speed and
+  # handed to a frontend configured for 16 kHz, which is silent, so each
+  # builder checks it.
+  expected_fs: 16000
