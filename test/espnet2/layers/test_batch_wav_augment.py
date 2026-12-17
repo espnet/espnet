@@ -1,3 +1,4 @@
+import inspect
 import logging
 
 import numpy as np
@@ -1646,3 +1647,256 @@ def test_transition_hz_and_short_context_in_training_raise():
     aug = BatchWavAugment(telephone_apply_prob=1.0, context=100)
     with pytest.raises(ValueError, match="no samples after the context"):
         aug(torch.zeros(2, 100), torch.tensor([100, 100]))
+
+
+# ---------------------------------------------------------------- clipping
+def clipping(**kw):
+    opts = dict(clipping_apply_prob=1.0)
+    opts.update(kw)
+    return BatchWavAugment(**opts).train()
+
+
+def test_clipping_only_needs_no_list_and_eval_returns_input():
+    aug = clipping()
+    speech = torch.linspace(-0.8, 0.8, 1000)[None]
+    out, _ = aug(speech, torch.tensor([1000]))
+    assert not torch.equal(out, speech)
+    out, _ = aug.eval()(speech, torch.tensor([1000]))
+    assert out is speech
+
+
+@pytest.mark.parametrize("context", [0, 3])
+def test_clipping_matches_numpy_quantile_reference(context):
+    speech = torch.tensor(
+        [
+            [-0.80, 0.25, -0.10, 0.40, 0.15, -0.35, 0.70, 0.05, 0.55],
+            [0.60, -0.45, 0.10, 0.35, -0.20, 0.50, -0.05, 0.30, 0.00],
+            [-0.30, 0.65, 0.20, -0.55, 0.45, 0.10, -0.15, 0.00, 0.00],
+        ]
+    )
+    lengths = torch.tensor([9, 7, 6])
+    valid = torch.arange(speech.size(1)) < lengths[:, None]
+    speech = speech * valid
+    qlo = torch.tensor([0.0, 0.23, 0.1])
+    qhi = torch.tensor([1.0, 0.77, 0.9])
+    draws = {
+        "clipping_apply": torch.ones(3, dtype=torch.bool),
+        "clipping_min_quantile": qlo,
+        "clipping_max_quantile": qhi,
+    }
+    aug = clipping(context=context)
+    out = aug.apply(speech, valid, draws)
+    expected = speech.numpy().copy()
+    for i, n in enumerate(lengths.tolist()):
+        lo, hi = np.quantile(expected[i, context:n], [float(qlo[i]), float(qhi[i])])
+        expected[i, :n] = np.clip(expected[i, :n], lo, hi)
+        expected[i, n:] = 0
+    assert np.abs(expected).max() < 1  # final peak normalisation is inactive
+    np.testing.assert_allclose(out.numpy(), expected, rtol=0, atol=1e-7)
+
+
+def test_clipping_batch_equals_each_row_alone_and_padding_stays_zero():
+    torch.manual_seed(7)
+    aug = clipping(clipping_apply_prob=0.5)
+    b, t = 8, 101
+    lengths = torch.tensor([101, 79, 93, 55, 101, 68, 87, 44])
+    valid = torch.arange(t) < lengths[:, None]
+    speech = torch.randn(b, t) * 0.2 * valid
+    draws = aug.draw(lengths)
+    assert draws["clipping_apply"].any() and (~draws["clipping_apply"]).any()
+    out = aug.apply(speech, valid, draws)
+    assert torch.all(out[~valid] == 0)
+    for i, n in enumerate(lengths.tolist()):
+        one = {key: value[i : i + 1] for key, value in draws.items()}
+        ref = aug.apply(speech[i : i + 1, :n], valid[i : i + 1, :n], one)
+        torch.testing.assert_close(out[i : i + 1, :n], ref, rtol=0, atol=0)
+
+
+def test_rows_without_clipping_are_unchanged():
+    speech = torch.tensor(
+        [[-0.8, -0.2, 0.1, 0.7], [-0.7, -0.1, 0.2, 0.6]],
+        dtype=torch.float32,
+    )
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    draws = {
+        "clipping_apply": torch.tensor([True, False]),
+        "clipping_min_quantile": torch.tensor([0.25, 0.25]),
+        "clipping_max_quantile": torch.tensor([0.75, 0.75]),
+    }
+    out = clipping().apply(speech, valid, draws)
+    assert not torch.equal(out[0], speech[0])
+    torch.testing.assert_close(out[1], speech[1], rtol=0, atol=0)
+
+
+def test_clipping_probability_ranges_and_repr():
+    torch.manual_seed(8)
+    aug = clipping(
+        clipping_apply_prob=0.3,
+        clipping_min_quantile_range="0.02_0.08",
+        clipping_max_quantile_range="0.91_0.97",
+    )
+    draws = aug.draw(torch.full((20000,), 100))
+    assert abs(draws["clipping_apply"].float().mean() - 0.3) < 0.02
+    qlo = draws["clipping_min_quantile"]
+    qhi = draws["clipping_max_quantile"]
+    assert qlo.min() >= 0.02 and qlo.max() <= 0.08
+    assert qhi.min() >= 0.91 and qhi.max() <= 0.97
+    text = repr(aug)
+    assert "clipping_apply_prob=0.3" in text
+    assert "clipping_min_quantile_range=(0.02, 0.08)" in text
+    assert "clipping_max_quantile_range=(0.91, 0.97)" in text
+
+
+def test_clipping_off_preserves_draws_and_forward_rng(tmp_path):
+    scp = write_noises(tmp_path, [(3000, 1), (7000, 1)])
+    lengths = torch.tensor([1500, 1300, 1100, 900])
+    speech = torch.randn(4, 1500) * 0.05
+    base = BatchWavAugment(scp, noise_apply_prob=0.7).train()
+    off = BatchWavAugment(
+        scp,
+        noise_apply_prob=0.7,
+        clipping_apply_prob=0.0,
+        clipping_min_quantile_range="0.2_0.3",
+        clipping_max_quantile_range="0.6_0.7",
+    ).train()
+    torch.manual_seed(9)
+    base_draws = base.draw(lengths)
+    torch.manual_seed(9)
+    off_draws = off.draw(lengths)
+    assert base_draws.keys() == off_draws.keys()
+    for key in base_draws:
+        torch.testing.assert_close(base_draws[key], off_draws[key], rtol=0, atol=0)
+    torch.manual_seed(10)
+    base_out = base(speech, lengths)[0]
+    torch.manual_seed(10)
+    off_out = off(speech, lengths)[0]
+    torch.testing.assert_close(base_out, off_out, rtol=0, atol=0)
+
+    on = BatchWavAugment(scp, noise_apply_prob=0.7, clipping_apply_prob=0.5)
+    torch.manual_seed(11)
+    off_draws = off.draw(lengths)
+    torch.manual_seed(11)
+    on_draws = on.draw(lengths)
+    for key in off_draws:
+        torch.testing.assert_close(off_draws[key], on_draws[key], rtol=0, atol=0)
+
+
+def test_clipping_is_applied_before_lowpass():
+    torch.manual_seed(12)
+    aug = BatchWavAugment(
+        clipping_apply_prob=1.0,
+        lowpass_apply_prob=1.0,
+        lowpass_cutoff_range="4000_4000",
+    ).train()
+    speech = torch.randn(1, 1024) * 0.2
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    draws = {
+        "clipping_apply": torch.tensor([True]),
+        "clipping_min_quantile": torch.tensor([0.2]),
+        "clipping_max_quantile": torch.tensor([0.8]),
+        "lowpass_apply": torch.tensor([True]),
+        "lowpass_cutoff": torch.tensor([4000.0]),
+    }
+    out = aug.apply(speech, valid, draws)
+    clipped = aug._clip(
+        speech,
+        valid,
+        draws["clipping_min_quantile"],
+        draws["clipping_max_quantile"],
+    )
+    expected = aug._lowpass(clipped, draws["lowpass_cutoff"])
+    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    reverse = aug._clip(
+        aug._lowpass(speech, draws["lowpass_cutoff"]),
+        valid,
+        draws["clipping_min_quantile"],
+        draws["clipping_max_quantile"],
+    )
+    assert not torch.allclose(out, reverse)
+
+
+@pytest.mark.parametrize(
+    "minimum,maximum,option",
+    [
+        ("0.5_0.6", "0.4_0.9", "clipping_min_quantile_range"),
+        ("-0.1_0.1", "0.9_1.0", "clipping_min_quantile_range"),
+        ("0.0_0.1", "0.9_1.1", "clipping_max_quantile_range"),
+        ("0.0_0.5", "0.5_1.0", "clipping_min_quantile_range"),
+        ("0.2_0.1", "0.9_1.0", "clipping_min_quantile_range"),
+        ("0.0_0.1", "0.9_0.95_1.0", "clipping_max_quantile_range"),
+    ],
+)
+def test_invalid_clipping_options_raise_only_when_used(minimum, maximum, option):
+    with pytest.raises(ValueError, match=option):
+        BatchWavAugment(
+            clipping_apply_prob=1.0,
+            clipping_min_quantile_range=minimum,
+            clipping_max_quantile_range=maximum,
+        )
+    BatchWavAugment(
+        telephone_apply_prob=1.0,
+        clipping_apply_prob=0.0,
+        clipping_min_quantile_range=minimum,
+        clipping_max_quantile_range=maximum,
+    )
+
+
+def test_clip_leaves_row_without_valid_samples_after_context_unchanged():
+    aug = clipping(context=3)
+    speech = torch.tensor([[0.5, -0.4, 0.2]])
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    out = aug._clip(speech, valid, torch.tensor([0.1]), torch.tensor([0.9]))
+    torch.testing.assert_close(out, speech, rtol=0, atol=0)
+    assert torch.isfinite(out).all()
+
+
+def test_clip_supports_more_than_2_to_24_elements():
+    width = 2**24 // 2 + 1000
+    speech = torch.zeros(2, width)
+    speech[:, -1] = 0.5
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    out = clipping()._clip(
+        speech, valid, torch.tensor([0.0, 0.1]), torch.tensor([0.9, 1.0])
+    )
+    assert out.shape == speech.shape and torch.isfinite(out).all()
+    # row 0: the 0.9 quantile is 0, so the one non-zero sample is clipped to 0;
+    # row 1: the 1.0 quantile is the sample itself, so nothing changes
+    assert out[0, -1] == 0 and torch.equal(out[1], speech[1])
+
+
+@pytest.mark.skipif("mps" not in _accelerators, reason="needs MPS")
+@pytest.mark.parametrize("width", [2**24 + 2, 2**24 + 4])
+def test_clip_preserves_exact_quantile_endpoints_on_long_mps_rows(width):
+    speech = torch.zeros(1, width, device="mps")
+    speech[0, 0] = -0.5
+    speech[0, -1] = 0.5
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    out = clipping()._clip(speech, valid, torch.tensor([0.0]), torch.tensor([1.0]))
+    torch.testing.assert_close(out, speech, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not _accelerators, reason="needs a CUDA or MPS device")
+@pytest.mark.parametrize("device", _accelerators)
+def test_clipping_on_an_accelerator(device):
+    """Clipping on an accelerator (MPS has no float64) equals clipping on the CPU."""
+    torch.manual_seed(13)
+    aug = clipping(clipping_apply_prob=0.5)
+    lengths = torch.tensor([3000, 2500, 3000, 1200])
+    valid = torch.arange(3000) < lengths[:, None]
+    speech = torch.randn(4, 3000) * 0.2 * valid
+    draws = aug.draw(lengths)
+    cpu = aug.apply(speech, valid, draws)
+    acc = aug.apply(speech.to(device), valid.to(device), draws)
+    assert acc.device.type == device
+    torch.testing.assert_close(acc.cpu(), cpu, rtol=0, atol=1e-6)
+
+
+def test_clipping_options_come_after_the_existing_parameters():
+    """The new options are appended, so positional callers keep their meaning."""
+    names = list(inspect.signature(BatchWavAugment).parameters)
+    assert names[-4:] == [
+        "additive_weighting",
+        "clipping_apply_prob",
+        "clipping_min_quantile_range",
+        "clipping_max_quantile_range",
+    ]
