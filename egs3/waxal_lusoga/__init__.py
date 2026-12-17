@@ -1,0 +1,1 @@
+"""WAXAL Lusoga (Soga) recipes."""
