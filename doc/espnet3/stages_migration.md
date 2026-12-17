@@ -18,7 +18,7 @@ class MySystem(BaseSystem):
         StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
         # A stage needing more than one config role takes a tuple, not a
         # single string - both configs must then be given to run it.
         StageSpec(name="pack_model", config=("training", "publication")),
@@ -48,10 +48,11 @@ if __name__ == "__main__":
     launch(ASRSystem)
 ```
 
-`launch()` builds the CLI (`--stages`, one `--<role>_config` per declared
-role, `--dry_run`, `--write_requirements`), loads each role's config,
-constructs the system with every loaded role forwarded as `<role>_config`,
-and runs the requested stages in declared order.
+`launch()` builds config-role and stage-directory CLI options, resolves each
+requested stage instance from its directory-tree lineage, and runs the stages
+in declared order. The full resolved config is stored directly in that stage's
+`StageSpec.log_dir` as `<stage>.yaml`; there is no separate experiment config
+registry.
 
 ### 3. The `__main__` guard is required
 

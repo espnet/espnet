@@ -121,7 +121,7 @@ def test_base_system_create_dataset_requires_dataset_config(tmp_path):
         }
     )
     system = BaseSystem(training_config=train_cfg)
-    with pytest.raises(RuntimeError, match="training_config.dataset must be set"):
+    with pytest.raises(RuntimeError, match="stage config has no dataset"):
         system.create_dataset()
 
 
@@ -285,7 +285,7 @@ def test_base_system_create_dataset_raises_when_no_dataset_entries(tmp_path):
         }
     )
     system = BaseSystem(training_config=train_cfg)
-    with pytest.raises(RuntimeError, match="must include at least one entry"):
+    with pytest.raises(RuntimeError, match="dataset has no entry"):
         system.create_dataset()
 
 

@@ -42,7 +42,6 @@ The first run requires initial weights. On a retry, a complete distributed check
 
 ```bash
 . ./path.sh
-unset BAGPIPER_INIT
 python run.py --stages train --training_config conf/training_full.yaml
 ```
 
@@ -82,7 +81,7 @@ hf download espnet/bagpiper-sft inference_text.yaml inference_audio.yaml \
     --local-dir "$BAGPIPER_MODEL"
 ```
 
-Both inference configs read the directory selected by `BAGPIPER_MODEL`. With that variable unset they load the published `espnet/bagpiper-sft`. Understanding uses the validation audio and question. Generation uses the validation text instruction. Both retain the system message when present and stop reading the conversation at the first assistant turn. The supplied configs use one worker and decode one request at a time. [Instruction-tuned model](https://huggingface.co/espnet/bagpiper-sft)
+Both inference configs read the model selected by `BAGPIPER_MODEL`, the selected training directory, or the published `espnet/bagpiper-sft` in standalone mode, in that order. Understanding uses the validation audio and question. Generation uses the validation text instruction. Both retain the system message when present and stop reading the conversation at the first assistant turn. The supplied configs use one worker and decode one request at a time. [Instruction-tuned model](https://huggingface.co/espnet/bagpiper-sft)
 
 ```bash
 . ./path.sh
@@ -90,7 +89,7 @@ python run.py --stages infer --inference_config conf/inference.yaml
 python run.py --stages infer --inference_config conf/inference_generation.yaml
 ```
 
-Understanding writes `exp/bagpiper_sft/understanding/valid/text.scp`. Generation writes `exp/bagpiper_sft/generation/valid/{text,audio}.scp` and WAV files. Both commands recompute their outputs on each run. Choose a new `inference_dir` to keep results from two checkpoints side by side.
+Standalone understanding writes `exp/bagpiper_sft/understanding/valid/text.scp`. Standalone generation writes `exp/bagpiper_sft/generation/valid/{text,audio}.scp` and WAV files. Use `--exp-dir` to attach inference to a saved training run, or `--inference-dir` to create a separate inference run for another checkpoint. Completed inference runs are preserved. Evaluations selected with `--inference-dir` write their config and scores below that run.
 
 ### Packaging and publishing
 

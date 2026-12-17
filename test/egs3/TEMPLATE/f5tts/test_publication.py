@@ -63,9 +63,11 @@ def template_path(*parts) -> Path:
 def test_publication_scaffold_packs_what_an_f5tts_bundle_needs() -> None:
     """The template owns the bundle layout; a recipe only adds its token list."""
     config = load_default_config("publication.yaml", PACKAGE)
+    config.exp_dir = "./data/exp/training"
+    config.exp_tag = "training"
     OmegaConf.resolve(config)
 
-    assert config.pack_model.out_dir == "./exp/publication/model_pack"
+    assert config.pack_model.out_dir == "./data/exp/training/model_pack"
     # The checkpoint and the config it was trained with both come with
     # `${exp_dir}`; no recipe code is needed to run the model, and the demo
     # launcher is read from the recipe by `pack_demo`, not from the bundle.
@@ -81,10 +83,12 @@ def test_publication_scaffold_packs_what_an_f5tts_bundle_needs() -> None:
 def test_demo_scaffold_leaves_the_widgets_to_the_inference_contract() -> None:
     """The demo declares no widgets of its own; the session reads the contract."""
     config = load_default_config("demo.yaml", PACKAGE)
+    config.exp_dir = "./custom_data/exp/training"
 
     assert config.ui.get("inputs") is None
     assert config.ui.get("outputs") is None
     assert config.ui.app_script == "src/app.py"
+    assert config.model.dir_or_tag == "./custom_data/exp/training/model_pack"
     # F5TTSInference rebuilds the model from the bundled training config, so
     # the bundle loads only with trust_user_code.
     assert config.model.trust_user_code is True

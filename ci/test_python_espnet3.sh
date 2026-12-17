@@ -20,6 +20,7 @@ echo "::endgroup::"
 echo "::group::=== Run pytest ==="
 # test/ci holds the tests of ci/ scripts, such as the integration checker;
 # test/doc those of doc/ scripts, such as make_release.py
+# test/egs3 includes the stage layout check for all shipped ESPnet3 recipes.
 pytest -q --execution-timeout 10.0 --timeouts-order moi \
     test/espnet3/ test/egs3/ test/ci/ test/doc/ test/splet/
 echo "::endgroup::"

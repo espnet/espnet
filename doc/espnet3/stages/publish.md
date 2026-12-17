@@ -20,10 +20,9 @@ This is a two-step process:
 
 ## 1. Run
 
-`pack_model` needs `training_config` (to resolve `exp_tag`/`exp_dir`) and
-`publication_config`. Running `infer` and `measure` first is recommended so
-the bundle can include the inference results and `metrics.json` in the
-README:
+`pack_model` selects artifacts from an existing experiment tree. The training
+node supplies the model/checkpoint identity; one or more completed metrics
+leaves may be selected for publication:
 
 ```bash
 python run.py --stages pack_model \
@@ -33,11 +32,11 @@ python run.py --stages pack_model \
   --publication_config conf/publication.yaml
 ```
 
-`run.py` propagates the training identity (`exp_tag`, `exp_dir`) into
-`publication_config`, and propagates `inference_dir` from `inference_config`
-into `publication_config` so `pack_model` can find `metrics.json` under it.
-Add `upload_model` to `--stages` (with the same flags) to also push the
-bundle to Hugging Face Hub:
+The publication config may list several `pack_model.results` paths. The first
+selected metrics leaf is the primary result and is copied to bundle-root
+`metrics.json`; additional results are kept under `results/`. Select the
+inference branch explicitly as well when its config should be bundled.
+Add `upload_model` to `--stages` to also push the bundle to Hugging Face Hub:
 
 ```bash
 python run.py --stages pack_model upload_model \
@@ -54,6 +53,7 @@ and `upload_model` sections:
 | ----------------------------------------- | ---------------------------------------------------------------- |
 | `pack_model.out_dir`                      | output bundle directory (default `${exp_dir}/model_pack`)         |
 | `pack_model.allow_overwrite`               | overwrite an existing `out_dir` (default `false`)                 |
+| `pack_model.results`                       | ordered metrics leaf directories/files to publish                  |
 | `pack_model.include`, `exclude`            | extra paths to copy, and patterns skipped during the bulk copy   |
 | `pack_model.files`, `yaml_files`           | named artifacts, always copied and registered in `meta.yaml`      |
 | `pack_model.include_model_detail`          | include `repr(model)` in the README                               |
@@ -103,7 +103,8 @@ model_pack/
 │   └── publication.yaml
 ├── exp/            # copied `exp_dir` contents (checkpoints, logs, ...)
 ├── src/            # if included via `pack_model.include`
-├── metrics.json    # copied from inference_dir, if `measure` already ran
+├── metrics.json    # primary selected metrics leaf
+├── results/        # optional additional selected metrics leaves
 ├── meta.yaml
 └── README.md
 ```

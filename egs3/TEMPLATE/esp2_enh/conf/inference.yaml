@@ -13,14 +13,10 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
+# recipe_dir/data_dir are available even for pretrained/zero-shot standalone
+# inference. exp_dir is inherited from a selected training node, or must be
+# supplied explicitly by the standalone recipe/CLI.
 recipe_dir: .
-# Common case:
-# - pass both `--training_config` and `--inference_config`
-# - `launch()` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `${self_name:}` resolves to the stem of the config file passed to
-#   `--inference_config`
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 

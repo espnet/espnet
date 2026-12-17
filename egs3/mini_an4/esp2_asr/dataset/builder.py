@@ -139,11 +139,14 @@ class MiniAn4Builder(DatasetBuilder):
         )
         _normalize_downloads_layout(dataset_root)
 
-    def is_built(self, recipe_dir: str | Path, **_kwargs) -> bool:
+    def is_built(
+        self, recipe_dir: str | Path, data_path: str | Path | None = None, **_kwargs
+    ) -> bool:
         """Check whether task-ready manifest files are already built.
 
         Args:
             recipe_dir: Recipe root directory.
+            data_path: Optional output path relative to the working directory.
             **_kwargs: Unused extra options for API compatibility.
 
         Returns:
@@ -163,14 +166,21 @@ class MiniAn4Builder(DatasetBuilder):
             True
         """
         recipe_root = Path(recipe_dir).resolve()
-        data = recipe_root / _CFG["data_path"]
+        data = (
+            Path(data_path)
+            if data_path is not None
+            else recipe_root / _CFG["data_path"]
+        )
         return all((data / p).is_file() for p in _CFG["manifest_paths"].values())
 
-    def build(self, recipe_dir: str | Path, **_kwargs) -> None:
+    def build(
+        self, recipe_dir: str | Path, data_path: str | Path | None = None, **_kwargs
+    ) -> None:
         """Build train/valid/test manifests and converted WAV files.
 
         Args:
             recipe_dir: Recipe root directory.
+            data_path: Optional output path relative to the working directory.
             **_kwargs: Unused extra options for API compatibility.
 
         Returns:
@@ -196,7 +206,11 @@ class MiniAn4Builder(DatasetBuilder):
             >>> builder.build("egs3/mini_an4/esp2_asr")
         """
         recipe_root = Path(recipe_dir).resolve()
-        data = recipe_root / _CFG["data_path"]
+        data = (
+            Path(data_path)
+            if data_path is not None
+            else recipe_root / _CFG["data_path"]
+        )
         an4 = recipe_root / _CFG["dataset_path"] / "an4"
         if not ((an4 / "etc").is_dir() and (an4 / "wav").is_dir()):
             raise RuntimeError(f"Source not prepared: {an4}")

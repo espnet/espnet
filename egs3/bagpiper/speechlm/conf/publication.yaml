@@ -16,6 +16,7 @@
 
 pack_model:
   exclude:
+    - train_stage.yaml
     - checkpoints
     - loader_state
     - wandb

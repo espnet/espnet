@@ -891,7 +891,7 @@ def _one_yaml(directory: Path) -> Path:
         p
         for p in directory.glob("*.yaml")
         if not p.name.startswith("inference")
-        and p.name != "meta.yaml"
+        and p.name not in {"meta.yaml", "train_stage.yaml"}
         and not p.name.endswith(".resolved.yaml")
     )
     if len(found) > 1:

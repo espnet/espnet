@@ -16,6 +16,7 @@ from espnet3.utils.publication_utils import (
     _infer_creator,
     _infer_recipe_name,
     _render_readme,
+    _resolve_result_paths,
     _resolve_results,
     _rewrite_paths_for_bundle,
 )
@@ -52,66 +53,65 @@ def _make_system(
 
 
 def test_resolve_results_returns_none_when_all_configs_none():
-    assert _resolve_results(None, None, None) is None
+    assert _resolve_results(None) is None
 
 
-def test_resolve_results_finds_metrics_in_publication_config(tmp_path):
+def test_resolve_results_does_not_guess_from_publication_inference_dir(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    publication = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    result = _resolve_results(cfg, None, None)
-
-    assert result == metrics_path
+    assert _resolve_results(publication) is None
 
 
-def test_resolve_results_finds_metrics_in_metrics_config(tmp_path):
+def test_resolve_results_does_not_guess_from_metrics_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    result = _resolve_results(None, cfg, None)
-
-    assert result == metrics_path
+    assert _resolve_results(None) is None
 
 
-def test_resolve_results_finds_metrics_in_inference_config(tmp_path):
+def test_resolve_results_does_not_guess_from_inference_config(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    result = _resolve_results(None, None, cfg)
-
-    assert result == metrics_path
+    assert _resolve_results(None) is None
 
 
-def test_resolve_results_returns_none_when_inference_dir_has_no_metrics(tmp_path):
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path):
+    first = tmp_path / "infer_a" / "wer"
+    second = tmp_path / "infer_b" / "wer"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    (first / "metrics.json").write_text("{}", encoding="utf-8")
+    (second / "metrics.json").write_text("{}", encoding="utf-8")
+    publication = OmegaConf.create(
+        {"pack_model": {"results": [str(first), str(second)]}}
+    )
 
-    assert _resolve_results(cfg, None, None) is None
+    assert _resolve_result_paths(publication) == [
+        first / "metrics.json",
+        second / "metrics.json",
+    ]
+    assert _resolve_results(publication) == first / "metrics.json"
 
 
-def test_resolve_results_returns_none_when_no_inference_dir():
-    cfg = OmegaConf.create({"other_key": "value"})
+def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
+    metrics_path = tmp_path / "metrics.json"
+    metrics_path.write_text("{}", encoding="utf-8")
+    publication = OmegaConf.create({"pack_model": {"results": []}})
 
-    assert _resolve_results(cfg, None, None) is None
+    assert _resolve_result_paths(publication) == []
+    assert _resolve_results(publication) is None
 
 
-def test_resolve_results_prioritises_publication_over_metrics(tmp_path):
-    pub_dir = tmp_path / "pub"
-    met_dir = tmp_path / "met"
-    pub_dir.mkdir()
-    met_dir.mkdir()
-    pub_metrics = pub_dir / "metrics.json"
-    met_metrics = met_dir / "metrics.json"
-    pub_metrics.write_text("{}", encoding="utf-8")
-    met_metrics.write_text("{}", encoding="utf-8")
-    pub_cfg = OmegaConf.create({"inference_dir": str(pub_dir)})
-    met_cfg = OmegaConf.create({"inference_dir": str(met_dir)})
+def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
+    publication = OmegaConf.create(
+        {"pack_model": {"results": [str(tmp_path / "missing")]}}
+    )
 
-    result = _resolve_results(pub_cfg, met_cfg, None)
-
-    assert result == pub_metrics
+    with pytest.raises(RuntimeError, match="do not exist"):
+        _resolve_result_paths(publication)
 
 
 # ---------------------------------------------------------------------------
@@ -512,6 +512,7 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
             "pack_model": {
                 "out_dir": str(out_dir),
                 "exclude": ["inference"],
+                "results": [str(inference_dir)],
                 "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
                 "readme_context": {
                     "task": "asr",
@@ -540,6 +541,110 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     assert "Metrics were not bundled." not in readme
     assert 'InferenceModel.from_pretrained("espnet/test-repo")' in readme
     assert 'result = model({"speech": "speech.wav"})' in readme
+
+
+def test_pack_model_validates_results_before_overwriting_existing_bundle(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+    out_dir = tmp_path / "model_pack"
+    out_dir.mkdir()
+    sentinel = out_dir / "keep.txt"
+    sentinel.write_text("existing bundle\n", encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(out_dir),
+                "allow_overwrite": True,
+                "results": [str(exp_dir / "missing_metrics")],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    with pytest.raises(RuntimeError, match="do not exist"):
+        publish.pack_model(
+            training_config=system.training_config,
+            publication_config=system.publication_config,
+        )
+
+    assert sentinel.read_text(encoding="utf-8") == "existing bundle\n"
+
+
+def test_pack_model_excludes_publication_metadata_under_exp_dir(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    meta_dir = exp_dir / ".publication" / "pub_a"
+    meta_dir.mkdir(parents=True)
+    (meta_dir / "pack_model.yaml").write_text("private: metadata\n", encoding="utf-8")
+    (exp_dir / "model.ckpt").write_text("model\n", encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "meta_dir": str(meta_dir),
+                "out_dir": str(tmp_path / "model_pack"),
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (result / "exp" / "model.ckpt").is_file()
+    assert not (result / "exp" / ".publication").exists()
+
+
+def test_pack_model_keeps_primary_and_additional_selected_results(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+
+    first = exp_dir / "infer_a" / "wer"
+    second = exp_dir / "infer_b" / "wer"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    first_payload = {"WER": {"test": {"WER": 1.0}}}
+    second_payload = {"WER": {"test": {"WER": 2.0}}}
+    (first / "metrics.json").write_text(json.dumps(first_payload), encoding="utf-8")
+    (second / "metrics.json").write_text(json.dumps(second_payload), encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(tmp_path / "model_pack"),
+                "results": [str(first), str(second)],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert json.loads((result / "metrics.json").read_text(encoding="utf-8")) == (
+        first_payload
+    )
+    additional = result / "results" / "01_wer" / "metrics.json"
+    assert json.loads(additional.read_text(encoding="utf-8")) == second_payload
 
 
 def test_pack_model_excludes_recursive_log_and_tensorboard_patterns(tmp_path):
@@ -706,7 +811,7 @@ def test_pack_model_drops_readme_lines_for_missing_context(
     assert "language:" not in readme
     assert "license:" not in readme
     assert "Metrics were not bundled." in readme
-    assert "Run the `measure` stage before `pack_model`" in readme
+    assert "Select a completed metrics leaf in `pack_model.results`" in readme
     assert "README will not include a rendered results table" in caplog.text
 
 

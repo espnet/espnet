@@ -25,23 +25,21 @@
 ##########################################################
 #                    PATHS AND OUTPUTS                   #
 ##########################################################
-recipe_dir: .
-exp_tag: ${self_name:}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity is inherited from the selected experiment.
 
 ##########################################################
 #                    PACKING SETTINGS                    #
 ##########################################################
 pack_model:
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  results: []
   include_model_detail: false
   readme: ${config_path:../src/hf_model_readme.md}
   # Exclude raw DCP training shards, loader states, logs, and inference runs.
   exclude:
+    - train_stage.yaml
     - checkpoints
     - loader_state
     - wandb

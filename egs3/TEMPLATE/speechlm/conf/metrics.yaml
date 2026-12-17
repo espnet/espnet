@@ -16,9 +16,8 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# The selected inference instance supplies inference_dir and the test sets.
+metrics_dir: ${inference_dir}/${self_name:}
 
 ##########################################################
 #                    METRIC DEFINITION                   #
