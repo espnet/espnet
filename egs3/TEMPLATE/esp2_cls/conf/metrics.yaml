@@ -27,6 +27,10 @@ recipe_dir: .
 exp_tag:
 exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
+# `inference_dir` is left empty so that `measure` scores the inference run
+# it follows; a value here would point it somewhere else.
+inference_dir:
+metrics_dir: ${inference_dir}/${self_name:}
 
 dataset:
 

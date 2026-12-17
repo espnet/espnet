@@ -31,7 +31,8 @@ def _inference(root: Path, shards: int, extra_set: bool = False) -> Path:
         for i in range(shards):
             (d / f"split.{i}").mkdir()
             (d / f"split.{i}" / "done").write_text("")
-    (root / "metrics.json").write_text(json.dumps({"WER": {"test": 1.0}}))
+    (root / "metrics").mkdir(parents=True, exist_ok=True)
+    (root / "metrics" / "metrics.json").write_text(json.dumps({"WER": {"test": 1.0}}))
     return root
 
 

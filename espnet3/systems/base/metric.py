@@ -29,15 +29,35 @@ def _resolve_test_sets(metrics_config: DictConfig) -> list[str]:
         return [t.name for t in test_config]
 
     inference_dir = Path(metrics_config.inference_dir)
+    metrics_dir = (
+        Path(metrics_config.metrics_dir) if metrics_config.get("metrics_dir") else None
+    )
+
+    def is_test_set_directory(entry: Path) -> bool:
+        """Return whether one directory under inference_dir holds a test set.
+
+        A metrics run writes its own directory beside them, so a second
+        scoring run would otherwise read the first one's results back as a
+        test set. Only what `infer` emitted qualifies: a directory with at
+        least one .scp in it.
+        """
+        if not entry.is_dir() or entry.name.startswith("."):
+            return False
+        if metrics_dir is not None and entry.resolve() == metrics_dir.resolve():
+            return False
+        if (entry / "measure_resolved.yaml").exists() or (
+            entry / "metrics.json"
+        ).exists():
+            return False
+        return any(entry.glob("*.scp"))
+
     test_sets = sorted(
-        entry.name
-        for entry in inference_dir.iterdir()
-        if entry.is_dir() and not entry.name.startswith(".")
+        entry.name for entry in inference_dir.iterdir() if is_test_set_directory(entry)
     )
     if not test_sets:
         raise ValueError(
             "No test sets found. Specify `metrics_config.dataset.test` or place "
-            f"test-set subdirectories under inference_dir: {inference_dir}"
+            f"test-set directories containing .scp outputs under {inference_dir}"
         )
     logger.info(
         "Resolved test sets from inference_dir: %s",
@@ -228,7 +248,8 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
 
     Raises:
         ValueError: If no test sets can be resolved from either
-            ``metrics_config.dataset.test`` or ``metrics_config.inference_dir``.
+            ``metrics_config.dataset.test`` or ``metrics_config.inference_dir``,
+            or if ``metrics_config.metrics_dir`` is missing or empty.
 
     Examples:
         >>> results = measure(metrics_config, inference_config)  # doctest: +SKIP
@@ -239,6 +260,9 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
     test_sets = _resolve_test_sets(metrics_config)
     results = {}
     assert getattr(metrics_config, "metrics", None), "Please specify `metrics`!"
+    metrics_dir = metrics_config.get("metrics_dir")
+    if not metrics_dir:
+        raise ValueError("Please specify `metrics_dir` in metrics_config.")
 
     for idx, metric_config in enumerate(metrics_config.metrics):
         metric = instantiate(metric_config.metric)
@@ -258,11 +282,12 @@ def measure(metrics_config: DictConfig, inference_config: DictConfig | None = No
         results[get_class_path(metric)] = {}
         for test_name in test_sets:
             data = _resolve_inputs(inputs, metrics_config, test_name, inference_config)
-            metric_result = metric(data, test_name, metrics_config.inference_dir)
+            metric_result = metric(data, test_name, metrics_dir)
             check_metric_output(metric, metric_result)
             results[get_class_path(metric)].update({test_name: metric_result})
 
-    out_path = Path(metrics_config.inference_dir) / "metrics.json"
+    out_path = Path(metrics_dir) / "metrics.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
 

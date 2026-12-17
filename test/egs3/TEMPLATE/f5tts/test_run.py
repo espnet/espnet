@@ -8,10 +8,11 @@ from hydra.utils import get_class
 from omegaconf import OmegaConf
 
 from espnet3.contract.inference import load_inference_contract
-from espnet3.contract.stages import StageContractError, stage_names
+from espnet3.contract.stages import stage_names
 from espnet3.systems.f5tts.system import F5TTSSystem
 from espnet3.systems.launch import build_parser, launch
 from espnet3.utils.config_utils import load_and_merge_config, load_default_config
+from espnet3.utils.stage_configs import ConfigError
 
 PACKAGE = "egs3.TEMPLATE.f5tts"
 
@@ -250,7 +251,7 @@ def test_load_and_merge_config_none_path_returns_none() -> None:
 )
 def test_launch_refuses_a_stage_without_its_config(stage) -> None:
     """``launch`` refuses a stage whose config role was not passed."""
-    with pytest.raises(StageContractError, match="config not provided"):
+    with pytest.raises(ConfigError, match="No saved or supplied config"):
         launch(F5TTSSystem, argv=["--stages", stage])
 
 

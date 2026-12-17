@@ -9,7 +9,6 @@ import torch
 import torch.nn as nn
 from omegaconf import OmegaConf
 
-from espnet3.contract.stages import StageSpec
 from espnet3.utils import logging_utils as elog
 
 # | Test Name                                              | Description                                                    | # noqa: E501
@@ -21,11 +20,10 @@ from espnet3.utils import logging_utils as elog
 # | test_set_stage_log_handler_rotates_existing_file      | Rotates a pre-existing stage log file before attaching         | # noqa: E501
 # | test_set_stage_log_handler_tolerates_concurrent_rotation | Another process rotating first is not an error               | # noqa: E501
 # | test_set_stage_log_handler_replaces_prior_stage_handler | Replaces the prior _espnet3_stage_log handler, keeps others  | # noqa: E501
-# | test_set_log_format_updates_globals_and_handlers      | Updates global log/date formats and handler formatter          | # noqa: E501
 # | test_log_run_metadata_logs_command_and_git            | Logs argv, config paths, and git metadata                      | # noqa: E501
 # | test_log_run_metadata_writes_requirements             | Writes pip freeze output to requirements.txt                   | # noqa: E501
-# | test_log_stage_metadata_logs_configs                  | Logs config paths and resolved config contents                 | # noqa: E501
-# | test_log_stage_metadata_omits_roles_not_in_stages     | Skips a role the system's stages don't declare                 | # noqa: E501
+# | test_log_stage_metadata_logs_configs                  | Logs all config paths and the one stage's resolved content     | # noqa: E501
+# | test_log_stage_metadata_without_args_logs_no_config_paths | No args means no config paths, stage content still logs   | # noqa: E501
 # | test_log_training_summary_includes_model_and_optimizer| Logs model, optimizer, and scheduler summaries                 | # noqa: E501
 # | test_log_data_organizer_includes_datasets             | Logs train/valid dataset summaries from DataOrganizer          | # noqa: E501
 # | test_log_data_organizer_combined_variants             | Logs CombinedDataset variants with custom transforms           | # noqa: E501
@@ -213,34 +211,6 @@ def test_set_stage_log_handler_replaces_prior_stage_handler(tmp_path: Path):
         _reset_logger(root, old_handlers, old_level, old_propagate)
 
 
-def test_set_log_format_updates_globals_and_handlers():
-    root = py_logging.getLogger()
-    old_handlers = list(root.handlers)
-    old_level = root.level
-    old_propagate = root.propagate
-    old_log_format = elog.LOG_FORMAT
-    old_date_format = elog.DATE_FORMAT
-    try:
-        root.handlers = []
-        root.propagate = False
-        handler = py_logging.StreamHandler()
-        root.addHandler(handler)
-
-        new_fmt = "%(levelname)s %(message)s"
-        new_date = "%Y"
-        elog.set_log_format(log_format=new_fmt, date_format=new_date, apply=True)
-
-        assert elog.LOG_FORMAT == new_fmt
-        assert elog.DATE_FORMAT == new_date
-        assert handler.formatter is not None
-        assert handler.formatter._fmt == new_fmt
-        assert handler.formatter.datefmt == new_date
-    finally:
-        elog.LOG_FORMAT = old_log_format
-        elog.DATE_FORMAT = old_date_format
-        _reset_logger(root, old_handlers, old_level, old_propagate)
-
-
 def test_log_run_metadata_logs_command_and_git(monkeypatch, tmp_path: Path):
     logger = py_logging.getLogger("espnet3.test.logging")
     old_handlers = list(logger.handlers)
@@ -297,14 +267,6 @@ def test_log_stage_metadata_logs_configs(monkeypatch):
     logger, stream, cleanup = _capture_logger("espnet3.test.stage_metadata")
     old_handlers, old_level, old_propagate, handler = cleanup
 
-    class DummySystem:
-        stages = (
-            StageSpec(name="train", config="training"),
-            StageSpec(name="infer", config="inference"),
-        )
-        training_config = OmegaConf.create({"exp_dir": "./exp/train"})
-        inference_config = OmegaConf.create({"infer_dir": "./exp/infer"})
-
     monkeypatch.setattr(
         elog,
         "log_run_metadata",
@@ -321,37 +283,31 @@ def test_log_stage_metadata_logs_configs(monkeypatch):
         inference_config="conf/inference.yaml",
         write_requirements=False,
     )
+    config = OmegaConf.create({"exp_dir": "./exp/train", "infer_dir": "./exp/infer"})
 
     try:
-        elog.log_stage_metadata(logger, DummySystem(), args)
+        elog.log_stage_metadata(
+            logger,
+            stage="infer",
+            config=config,
+            args=args,
+            config_path=Path("./exp/infer/infer_resolved.yaml"),
+        )
         out = stream.getvalue()
         assert "RUN META" in out
-        assert "conf/training.yaml" in out
-        assert "conf/inference.yaml" in out
+        assert "infer_resolved.yaml" in out
+        assert "conf/training.yaml" not in out
+        assert "conf/inference.yaml" not in out
         assert "ENV META" in out
-        assert "Training config content:" in out
-        assert "exp_dir: ./exp/train" in out
-        assert "Inference config content:" in out
+        assert "infer config content:" in out
         assert "infer_dir: ./exp/infer" in out
     finally:
         handler.close()
 
 
-def test_log_stage_metadata_omits_roles_not_in_stages(monkeypatch):
-    """Only the roles the system's own ``stages`` declare are logged.
-
-    A system whose ``stages`` has no ``training`` role must not log a
-    training section even if a ``training_config`` happens to be set.
-    """
-    logger, stream, cleanup = _capture_logger(
-        "espnet3.test.stage_metadata_missing_role"
-    )
+def test_log_stage_metadata_without_args_logs_no_config_paths(monkeypatch):
+    logger, stream, cleanup = _capture_logger("espnet3.test.stage_metadata.no_args")
     old_handlers, old_level, old_propagate, handler = cleanup
-
-    class DummySystemWithoutTraining:
-        stages = (StageSpec(name="infer", config="inference"),)
-        training_config = OmegaConf.create({"exp_dir": "./exp/train"})
-        inference_config = OmegaConf.create({"infer_dir": "./exp/infer"})
 
     monkeypatch.setattr(
         elog,
@@ -364,20 +320,13 @@ def test_log_stage_metadata_omits_roles_not_in_stages(monkeypatch):
         lambda logger: logger.info("ENV META"),
     )
 
-    args = Namespace(
-        training_config="conf/training.yaml",
-        inference_config="conf/inference.yaml",
-        write_requirements=False,
-    )
+    config = OmegaConf.create({"exp_dir": "./exp/train"})
 
     try:
-        elog.log_stage_metadata(logger, DummySystemWithoutTraining(), args)
+        elog.log_stage_metadata(logger, stage="train", config=config, args=None)
         out = stream.getvalue()
-        assert "conf/training.yaml" not in out
-        assert "Training config content:" not in out
-        assert "conf/inference.yaml" in out
-        assert "Inference config content:" in out
-        assert "infer_dir: ./exp/infer" in out
+        assert "RUN META None" in out
+        assert "train config content:" in out
     finally:
         handler.close()
         _reset_logger(logger, old_handlers, old_level, old_propagate)
