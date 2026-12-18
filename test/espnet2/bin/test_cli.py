@@ -1222,6 +1222,30 @@ def test_vad_live_bounds_the_filter_window_across_silence_and_speech(
     assert not vad.keep_probabilities
 
 
+def test_vad_live_interrupt_resumes_at_first_undecided_frame(monkeypatch, capsys):
+    from espnet2.bin import diar_inference
+
+    _stub_live(monkeypatch, [np.ones(8, dtype=np.float32)], [])
+    vad = _FakeVAD({})
+    vad.median = 3
+    _fake_vad(monkeypatch, vad)
+    decide = diar_inference.frame_decisions
+
+    class Interrupted:
+        def __getitem__(self, frames):
+            yield True
+            yield True
+            yield True
+            raise KeyboardInterrupt
+
+    calls = iter([lambda *args: Interrupted(), decide])
+    monkeypatch.setattr(
+        diar_inference, "frame_decisions", lambda *args: next(calls)(*args)
+    )
+    assert cli.main(["detect", "--live"]) == 0
+    assert capsys.readouterr().out == "0.00\t0.08\n"
+
+
 def test_vad_live_does_not_also_take_a_file(monkeypatch, tmp_path, capsys):
     audio = tmp_path / "a.wav"
     audio.write_bytes(b"")

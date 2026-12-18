@@ -525,7 +525,7 @@ def _detect_as_it_arrives(args) -> int:
     vad = _load_vad(args, "online")
     stream = vad.stream(keep_probabilities=False)
     half = vad.median // 2
-    window = np.zeros(0, dtype=np.float32)
+    retained = (0, np.zeros(0, dtype=np.float32))
     next_frame = 0
     speech_start = None
 
@@ -534,11 +534,15 @@ def _detect_as_it_arrives(args) -> int:
         print(f"{first * shift:.2f}\t{last * shift:.2f}", flush=True)
 
     def process(probs, *, final=False):
-        nonlocal window, next_frame, speech_start
+        nonlocal retained, next_frame, speech_start
+        offset, window = retained
         window = np.concatenate([window, probs])
+        # Keep the absolute offset with the window so Ctrl-C can resume
+        # partway through this block without replaying decided frames.
+        retained = (offset, window)
         # Skip the left context already decided. Wait for right context
         # unless the recording has ended, when the filter zero-pads it.
-        first = min(half, next_frame)
+        first = next_frame - offset
         stop = len(window) if final else len(window) - half
         if stop <= first:
             return
@@ -550,7 +554,8 @@ def _detect_as_it_arrives(args) -> int:
                 show(speech_start, next_frame)
                 speech_start = None
             next_frame += 1
-        window = window[max(0, stop - half) :].copy()
+        drop = max(0, stop - half)
+        retained = (offset + drop, window[drop:].copy())
 
     try:
         source = (
