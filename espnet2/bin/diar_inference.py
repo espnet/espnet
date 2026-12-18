@@ -636,6 +636,23 @@ class Segment:
         return self.end - self.start
 
 
+def frame_decisions(probs: np.ndarray, threshold: float, median: int) -> np.ndarray:
+    """Return the thresholded and median-filtered speech flag of each frame."""
+    probs = np.asarray(probs, dtype=np.float64).reshape(-1)
+    if median < 1 or median % 2 == 0:
+        raise ValueError(f"median must be a positive odd number: {median}")
+    active = (probs > threshold).astype(np.int64)
+    if median > 1 and len(active) > 0:
+        from scipy.signal import medfilt
+
+        # A short final window needs the same zero padding as a whole file.
+        size = len(active)
+        if size < median:
+            active = np.pad(active, (0, median - size))
+        active = medfilt(active, median)[:size]
+    return active
+
+
 def frames_to_segments(
     probs: np.ndarray,
     frame_shift: float,
@@ -649,14 +666,7 @@ def frames_to_segments(
     the filter off), and a run of speech frames s..e-1 becomes the segment
     [s * frame_shift, e * frame_shift).
     """
-    probs = np.asarray(probs, dtype=np.float64).reshape(-1)
-    if median < 1 or median % 2 == 0:
-        raise ValueError(f"median must be a positive odd number: {median}")
-    active = (probs > threshold).astype(np.int64)
-    if median > 1 and len(active) > 0:
-        from scipy.signal import medfilt
-
-        active = medfilt(active, median).astype(np.int64)
+    active = frame_decisions(probs, threshold, median)
     edges = np.flatnonzero(np.diff(np.pad(active, (1, 1))))
     return [
         Segment(float(s * frame_shift), float(e * frame_shift))

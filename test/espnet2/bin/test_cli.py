@@ -1091,7 +1091,9 @@ class _FakeVAD:
             [self.Segment(*s) for s in self.segments_by_file[str(p)]] for p in paths
         ]
 
-    def stream(self):
+    def stream(self, keep_probabilities=True):
+        self.keep_probabilities = keep_probabilities
+
         class _Stream:
             """Reads each block as the probabilities of its frames."""
 
@@ -1192,6 +1194,32 @@ def test_vad_stream_prints_each_segment_once_it_has_ended(
     # the first segment is printed when it has ended; the second, still open
     # when the audio stops, ends where the audio does
     assert capsys.readouterr().out == "0.00\t0.05\n0.10\t0.13\n"
+
+
+def test_vad_live_bounds_the_filter_window_across_silence_and_speech(
+    monkeypatch, capsys
+):
+    from scipy import signal
+
+    # Neither a long silence nor one long segment should grow the window.
+    block = np.ones(32, dtype=np.float32)
+    blocks = [block * 0] * 100 + [block] * 100 + [block * 0]
+    _stub_live(monkeypatch, blocks, [])
+    vad = _FakeVAD({})
+    vad.median = 25
+    _fake_vad(monkeypatch, vad)
+    sizes = []
+    medfilt = signal.medfilt
+
+    def record_window(values, kernel_size):
+        sizes.append(len(values))
+        return medfilt(values, kernel_size)
+
+    monkeypatch.setattr(signal, "medfilt", record_window)
+    assert cli.main(["detect", "--live"]) == 0
+    assert capsys.readouterr().out == "32.00\t64.00\n"
+    assert max(sizes) <= len(block) + vad.median - 1
+    assert not vad.keep_probabilities
 
 
 def test_vad_live_does_not_also_take_a_file(monkeypatch, tmp_path, capsys):
