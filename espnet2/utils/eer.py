@@ -26,6 +26,12 @@ def _check_both_classes(labels):
 
 
 def tuneThresholdfromScore(scores, labels, target_fa, target_fr=None):
+    """Tune decision thresholds and compute the EER from trial scores.
+
+    Labels must use the 0/1 contract shared with ``ComputeErrorRates``:
+    1 for target trials and 0 for non-target trials, with at least one
+    trial of each class.  Other encodings (e.g. -1/1) are not accepted.
+    """
     _check_both_classes(labels)
     fpr, tpr, thresholds = metrics.roc_curve(labels, scores, pos_label=1)
     fnr = 1 - tpr
@@ -54,6 +60,11 @@ def ComputeErrorRates(scores, labels):
     # Sort the scores from smallest to largest, and also get the corresponding
     # indexes of the sorted scores.  We will treat the sorted scores as the
     # thresholds at which the the error-rates are evaluated.
+    # Validate before sorting/unpacking so empty or single-class input
+    # gets the target/non-target count diagnostic instead of an
+    # unpacking error.  Labels follow the 0/1 contract documented in
+    # tuneThresholdfromScore.
+    _check_both_classes(labels)
     sorted_indexes, thresholds = zip(
         *sorted(
             [(index, threshold) for index, threshold in enumerate(scores)],
@@ -76,7 +87,6 @@ def ComputeErrorRates(scores, labels):
         else:
             fnrs.append(fnrs[i - 1] + labels[i])
             fprs.append(fprs[i - 1] + 1 - labels[i])
-    _check_both_classes(labels)
 
     fnrs_norm = sum(labels)
     fprs_norm = len(labels) - fnrs_norm

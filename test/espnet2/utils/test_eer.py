@@ -8,6 +8,7 @@ from espnet2.utils.eer import ComputeErrorRates, ComputeMinDcf, tuneThresholdfro
     [
         ([0.1, 0.9], [1, 1]),
         ([0.1, 0.9], [0, 0]),
+        ([], []),
     ],
 )
 def test_error_rates_need_both_classes(scores, labels):
