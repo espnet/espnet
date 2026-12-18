@@ -1,13 +1,16 @@
 from argparse import ArgumentParser
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile
 import torch
 import yaml
 
 from espnet2.bin.enh_inference_streaming import (
     SeparateSpeechStreaming,
     get_parser,
+    inference,
     main,
 )
 from espnet2.tasks.enh import EnhancementTask
@@ -26,8 +29,12 @@ def test_main():
 @pytest.fixture()
 def config_file(tmp_path: Path):
     # Write default configuration file
+    base_config = tmp_path / "base.yaml"
+    base_config.write_text("criterions: []\n")
     EnhancementTask.main(
         cmd=[
+            "--config",
+            str(base_config),
             "--dry_run",
             "true",
             "--output_dir",
@@ -85,3 +92,59 @@ def test_SeparateSpeech(
 
     separate_speech.reset()
     _ = [separate_speech.merge(chunks, ilens) for chunks in output_chunks]
+
+
+def test_separate_speech_rejects_mismatched_framed_audio(config_file):
+    separate_speech = SeparateSpeechStreaming(train_config=config_file)
+    chunk = separate_speech.frame(torch.rand(1, 1024))[0]
+
+    with pytest.raises(ValueError, match="expects 8000 Hz, got 24000 Hz"):
+        separate_speech(chunk, fs=24000)
+    assert separate_speech.streaming_states is None
+    assert len(separate_speech(chunk, fs=8000)) == separate_speech.num_spk
+
+
+def test_streaming_cli_resamples_before_framing_and_preserves_output_rate(
+    config_file, tmp_path, monkeypatch
+):
+    samples = np.random.default_rng(42).standard_normal(2401, dtype=np.float32)
+    wav = tmp_path / "24khz.wav"
+    soundfile.write(wav, samples, 24000, subtype="FLOAT")
+    scp = tmp_path / "wav.scp"
+    scp.write_text(f"utt {wav}\n")
+    output = tmp_path / "output"
+    frame_input_lengths = []
+    frame = SeparateSpeechStreaming.frame
+
+    def record_frame_input(self, speech):
+        frame_input_lengths.append(speech.size(1))
+        return frame(self, speech)
+
+    monkeypatch.setattr(SeparateSpeechStreaming, "frame", record_frame_input)
+    inference(
+        output_dir=str(output),
+        batch_size=1,
+        dtype="float32",
+        fs=24000,
+        ngpu=0,
+        seed=0,
+        num_workers=0,
+        log_level="ERROR",
+        data_path_and_name_and_type=[(str(scp), "speech_mix", "sound")],
+        key_file=None,
+        train_config=str(config_file),
+        model_file=None,
+        model_tag=None,
+        inference_config=None,
+        allow_variable_data_keys=False,
+        ref_channel=None,
+        output_format="wav",
+        enh_s2t_task=False,
+    )
+
+    assert frame_input_lengths == [801]
+    separated = list((output / "wavs").rglob("*.wav"))
+    assert len(separated) == 2
+    for path in separated:
+        assert soundfile.info(path).samplerate == 24000
+        assert soundfile.info(path).frames == len(samples)
