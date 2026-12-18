@@ -10,6 +10,7 @@ import humanfriendly
 import numpy as np
 import torch
 import yaml
+from torchaudio.functional import resample
 from typeguard import typechecked
 
 from espnet2.bin.enh_inference import (
@@ -36,8 +37,11 @@ class SeparateSpeechStreaming:
     Examples:
         >>> import soundfile
         >>> separate_speech = SeparateSpeechStreaming("enh_config.yml", "enh.pth")
-        >>> audio, rate = soundfile.read("speech.wav")
-        >>> lengths = torch.LongTensor(audio.shape[-1])
+        >>> audio, rate = soundfile.read("speech.wav", dtype="float32")
+        >>> wav = torch.from_numpy(audio).unsqueeze(0)
+        >>> if rate != separate_speech.sample_rate:
+        ...     wav = resample(wav, rate, separate_speech.sample_rate)
+        >>> lengths = torch.tensor([wav.shape[-1]])
         >>> speech_sim_chunks = separate_speech.frame(wav)
         >>> output_chunks = [[] for ii in range(separate_speech.num_spk)]
         >>>
@@ -108,6 +112,13 @@ class SeparateSpeechStreaming:
         self.enh_train_args = enh_train_args
         self.enh_model = enh_model
         self.num_spk = enh_model.num_spk
+        preprocessor = getattr(enh_train_args, "preprocessor_conf", None) or {}
+        rate = (
+            preprocessor.get("sample_rate")
+            or getattr(enh_train_args, "sample_rate", None)
+            or 8000
+        )
+        self.sample_rate = humanfriendly.parse_size(str(rate))
 
         task = "enhancement" if self.num_spk == 1 else "separation"
 
@@ -135,17 +146,24 @@ class SeparateSpeechStreaming:
     @torch.no_grad()
     @typechecked
     def __call__(
-        self, speech_mix: Union[torch.Tensor, np.ndarray], fs: int = 8000
+        self, speech_mix: Union[torch.Tensor, np.ndarray], fs: Optional[int] = None
     ) -> List[torch.Tensor]:
         """Inference
 
         Args:
             speech_mix: Input speech data (Batch, Nsamples [, Channels])
-            fs: sample rate
+            fs: Rate of this already framed chunk. Defaults to the model rate.
+                Resample the continuous signal before framing it if needed.
         Returns:
             [separated_audio1, separated_audio2, ...]
 
         """
+
+        if fs is not None and fs != self.sample_rate:
+            raise ValueError(
+                f"Streaming separation expects {self.sample_rate} Hz, got {fs} Hz. "
+                "Resample the continuous audio before framing."
+            )
 
         # Input as audio signal
         if isinstance(speech_mix, np.ndarray):
@@ -259,6 +277,9 @@ def inference(
         model_tag=model_tag,
         **separate_speech_kwargs,
     )
+    model_rate = separate_speech.sample_rate
+    if fs <= 0:
+        raise ValueError("the sample rate must be positive")
 
     # 3. Build data-iterator
     loader = EnhancementTask.build_streaming_iterator(
@@ -278,13 +299,13 @@ def inference(
     )
 
     # 4. Start dataset for-loop
-    output_dir = Path(output_dir).expanduser().resolve()
+    output_path = Path(output_dir).expanduser().resolve()
     writers = []
     for i in range(separate_speech.num_spk):
         writers.append(
             SoundScpWriter(
-                f"{output_dir}/wavs/{i + 1}",
-                f"{output_dir}/spk{i + 1}.scp",
+                f"{output_path}/wavs/{i + 1}",
+                f"{output_path}/spk{i + 1}.scp",
                 format=output_format,
             )
         )
@@ -300,6 +321,9 @@ def inference(
         batch = {k: v for k, v in batch.items() if not k.endswith("_lengths")}
 
         speech = batch["speech_mix"]
+        source_samples = speech.size(1)
+        if fs != model_rate:
+            speech = resample(speech.movedim(1, -1), fs, model_rate).movedim(-1, 1)
         lengths = speech.new_full(
             [batch_size], dtype=torch.long, fill_value=speech.size(1)
         )
@@ -311,7 +335,7 @@ def inference(
         # the main loop for streaming processing
         for chunk in speech_sim_chunks:
             # process a single chunk
-            output = separate_speech(chunk, fs=fs)
+            output = separate_speech(chunk)
             for channel in range(separate_speech.num_spk):
                 # append processed chunks to ouput channels
                 output_chunks[channel].append(output[channel])
@@ -321,6 +345,8 @@ def inference(
 
         # merge chunks
         waves = [separate_speech.merge(chunks, lengths) for chunks in output_chunks]
+        if fs != model_rate:
+            waves = [resample(w, model_rate, fs)[..., :source_samples] for w in waves]
 
         waves = [
             (w / abs(w).max(dim=1, keepdim=True)[0] * 0.9).cpu().numpy() for w in waves

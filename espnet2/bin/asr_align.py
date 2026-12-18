@@ -74,7 +74,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         self,
         asr_train_config: Union[Path, str],
         asr_model_file: Union[Path, str, None] = None,
-        fs: int = 16000,
+        fs: Optional[int] = None,
         ngpu: int = 0,
         batch_size: int = 1,
         dtype: str = "float32",
@@ -91,7 +91,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         Args:
             asr_train_config: ASR model config file (yaml).
             asr_model_file: ASR model file (pth).
-            fs: Sample rate of audio file.
+            fs: Default input sample rate. Defaults to the model's frontend rate.
             device: Where to run, as torch spells it: "cpu", "cuda",
                 "cuda:1", "mps". Overrides `ngpu`, which cannot say which.
             ngpu: Number of GPUs. Set 0 for processing on CPU, set to 1 for
@@ -144,6 +144,7 @@ class CTCSegmentation(AbsCTCSegmentation):
 
         self.asr_model = asr_model
         self.asr_train_args = asr_train_args
+        self.model_sample_rate = self._frontend_rate(asr_train_args)
         self.device = device
         self.dtype = dtype
         self.ctc = asr_model.ctc
@@ -152,7 +153,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         self.token_list = asr_model.token_list
         # Apply configuration
         self.set_config(
-            fs=fs,
+            fs=self.model_sample_rate if fs is None else fs,
             time_stamps=time_stamps,
             kaldi_style_text=kaldi_style_text,
             text_converter=text_converter,

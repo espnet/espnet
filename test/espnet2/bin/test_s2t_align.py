@@ -21,6 +21,33 @@ def test_main():
         main()
 
 
+def test_alignment_uses_the_model_buffer_grid_for_other_input_rates(
+    s2t_config_file, monkeypatch
+):
+    aligner = CTCSegmentation(
+        s2t_train_config=s2t_config_file, context_len_in_secs=0.8, min_window_size=10
+    )
+    seen = []
+
+    def encode(speech, prefix, **kwargs):
+        seen.append(speech.size(1))
+        n_frames = speech.size(1) // aligner.samples_to_frames_ratio
+        return (
+            speech.new_zeros(
+                (speech.size(0), prefix.size(1) + n_frames, len(aligner.token_list))
+            ),
+            None,
+        )
+
+    monkeypatch.setattr(aligner.s2t_model, "encode", encode)
+    monkeypatch.setattr(aligner.ctc, "log_softmax", lambda enc: enc.log_softmax(dim=-1))
+
+    segments = aligner(np.zeros(24000, dtype=np.float32), "utt_a A\n", fs=24000)
+
+    assert seen == [64000]
+    assert segments.config.index_duration == pytest.approx(0.08)
+
+
 @pytest.mark.parametrize("s2t_config_file", [("conv2d6", 30)], indirect=True)
 def test_conv2d6_default_context_keeps_contiguous_frames(s2t_config_file, monkeypatch):
     """The nominal four-second context resolves to 67 complete frames."""

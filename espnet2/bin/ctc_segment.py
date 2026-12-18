@@ -31,6 +31,7 @@ import logging
 from pathlib import Path
 from typing import List, Optional, TextIO, Union
 
+import humanfriendly
 import numpy as np
 import soundfile
 import torch
@@ -173,6 +174,7 @@ class AbsCTCSegmentation:
     """
 
     fs = 16000
+    model_sample_rate = 16000
     samples_to_frames_ratio = None
     time_stamps = "auto"
     choices_time_stamps = ["auto", "fixed"]
@@ -237,10 +239,12 @@ class AbsCTCSegmentation:
     def set_config(self, **kwargs):
         """Set CTC segmentation parameters.
 
+        Input parameters:
+            fs: Default sample rate of the input audio.
+
         Parameters for timing:
             time_stamps: Select method how CTC index duration is estimated, and
                 thus how the time stamps are calculated.
-            fs: Sample rate.
             samples_to_frames_ratio: If you want to directly determine the
                 ratio of samples to CTC frames, set this parameter, and
                 set ``time_stamps`` to "fixed".
@@ -283,7 +287,10 @@ class AbsCTCSegmentation:
                 )
             self.time_stamps = kwargs["time_stamps"]
         if "fs" in kwargs:
-            self.fs = float(kwargs["fs"])
+            source_rate = float(kwargs["fs"])
+            if source_rate <= 0:
+                raise ValueError("the sample rate must be positive")
+            self.fs = source_rate
         if "samples_to_frames_ratio" in kwargs:
             self.samples_to_frames_ratio = float(kwargs["samples_to_frames_ratio"])
         # Parameters for text preparation
@@ -339,13 +346,19 @@ class AbsCTCSegmentation:
             if self.samples_to_frames_ratio is None:
                 ratio = self.estimate_samples_to_frames_ratio()
                 self.samples_to_frames_ratio = ratio
-            index_duration = self.samples_to_frames_ratio / self.fs
+            index_duration = self.samples_to_frames_ratio / self.model_sample_rate
         else:
             assert self.time_stamps == "auto"
             samples_to_frames_ratio = speech_len / lpz_len
-            index_duration = samples_to_frames_ratio / self.fs
+            index_duration = samples_to_frames_ratio / self.model_sample_rate
         timing_cfg["index_duration"] = index_duration
         return timing_cfg
+
+    @staticmethod
+    def _frontend_rate(train_args) -> int:
+        frontend = getattr(train_args, "frontend_conf", None) or {}
+        rate = frontend.get("fs") or 16000
+        return humanfriendly.parse_size(rate) if isinstance(rate, str) else int(rate)
 
     def estimate_samples_to_frames_ratio(self, speech_len=215040):
         """Determine the ratio of encoded frames to sample points.
@@ -453,10 +466,9 @@ class AbsCTCSegmentation:
                 numpy array shaped as ( <time steps>, <classes> ).
             name: Audio file name. Choose a unique name, or the original audio
                 file name, to distinguish multiple audio files. Default: None.
-            speech_len: Number of sample points. If given, the timing
-                configuration is automatically derived from length of fs, length
-                of speech and length of lpz. If None is given, make sure the
-                timing parameters are correct, see time_stamps for reference!
+            speech_len: Number of samples at the model rate. If given, it is
+                used with the number of CTC frames to determine timing. If
+                omitted, configure timing separately with ``time_stamps``.
                 Default: None.
 
         Returns:
@@ -548,15 +560,33 @@ class AbsCTCSegmentation:
         Args:
             speech: Audio file.
             text: List or multiline-string with utterance ground truths.
-            fs: Sample rate in Hz. Optional, as this can be given when
-                the module is initialized.
+            fs: Input sample rate in Hz. Defaults to the configured input rate.
             name: Name of the file. Utterance names are derived from it.
 
         Returns:
             CTCSegmentationTask object with segments.
         """
-        if fs is not None:
-            self.set_config(fs=fs)
+        source_rate = self.fs if fs is None else fs
+        if source_rate <= 0:
+            raise ValueError("the sample rate must be positive")
+        if source_rate != self.model_sample_rate:
+            if isinstance(speech, torch.Tensor):
+                from torchaudio.functional import resample
+
+                samples = speech if speech.is_floating_point() else speech.float()
+                speech = resample(
+                    samples.movedim(0, -1), int(source_rate), self.model_sample_rate
+                ).movedim(-1, 0)
+            else:
+                import librosa
+
+                samples = np.asarray(speech, dtype=np.result_type(speech, np.float32))
+                speech = librosa.resample(
+                    samples,
+                    orig_sr=source_rate,
+                    target_sr=self.model_sample_rate,
+                    axis=0,
+                )
         # Get log CTC posterior probabilities
         lpz, speech_len = self._lpz_and_length(speech)
         # Conflate text & lpz & config as a segmentation task object
@@ -672,10 +702,7 @@ def build_parser(model_arg_prefix: str, description: str):
     group.add_argument(
         "--fs",
         type=int,
-        default=16000,
-        help="Sampling Frequency."
-        " The sampling frequency (in Hz) is needed to correctly determine the"
-        " starting and ending time of aligned segments.",
+        help="Default input sample rate in Hz. Audio files use their header rate.",
     )
     group.add_argument(
         "--min_window_size",

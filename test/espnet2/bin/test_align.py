@@ -12,6 +12,7 @@ import warnings
 
 import numpy as np
 import pytest
+import soundfile
 import torch
 
 from espnet2.bin.align import ForcedAligner, Segment, Token
@@ -49,9 +50,6 @@ class _Stub:
         self.converter = types.SimpleNamespace(
             tokens2ids=lambda tokens: [TOKENS.index(t) for t in tokens]
         )
-
-    def read_audio(self, speech):
-        return np.asarray(speech, dtype=np.float32)
 
 
 def _aligner(path):
@@ -160,10 +158,31 @@ def test_the_sample_rate_is_the_models_own():
     16000 there makes a checkpoint trained at another rate quietly wrong.
     """
     aligner = _aligner([1, 2, 3])
+    aligner.model.asr_train_args = types.SimpleNamespace(frontend_conf={"fs": 24000})
     assert aligner.sample_rate == 16000
 
     aligner.model.sample_rate = 8000
     assert aligner.sample_rate == 8000
+
+
+@pytest.mark.parametrize("frontend_rate, source_rate", [(8000, 8000), ("8k", 24000)])
+def test_asr_frontend_config_sets_encoder_sample_rate(frontend_rate, source_rate):
+    aligner = _aligner([0, 1, 1, 0])
+    del aligner.model.sample_rate
+    aligner.model.asr_train_args = types.SimpleNamespace(
+        frontend_conf={"fs": frontend_rate}
+    )
+
+    def log_probs(audio):
+        assert audio.shape == (8000,)
+        return aligner.model.emissions
+
+    aligner.log_probs = log_probs
+    speech = np.zeros(source_rate, dtype=np.float32)
+    [segment] = aligner(speech, ["a"], fs=source_rate)
+
+    assert aligner.sample_rate == 8000
+    assert (segment.start, segment.end) == pytest.approx((0.25, 0.75))
 
 
 @pytest.mark.parametrize("source_rate", [8000, 16000, 24000])
@@ -183,11 +202,46 @@ def test_array_sample_rate_controls_encoder_input_and_timestamps(source_rate):
     assert (segment.start, segment.end) == pytest.approx((0.25, 0.75))
 
 
-def test_array_sample_rate_must_be_positive():
+@pytest.mark.parametrize("fs, encoder_samples", [(24000, 2667), (None, 8000)])
+def test_tensor_timestamps_use_original_duration(fs, encoder_samples):
+    aligner = _aligner([0, 1, 1, 0])
+    aligner.model.sample_rate = 8000
+
+    def log_probs(audio):
+        assert audio.shape == (encoder_samples,)
+        return aligner.model.emissions
+
+    aligner.log_probs = log_probs
+    audio = torch.zeros(8000, dtype=torch.float32)
+    [segment] = aligner(audio, ["a"], fs=fs)
+
+    duration = len(audio) / (fs if fs is not None else aligner.sample_rate)
+    assert (segment.start, segment.end) == pytest.approx(
+        (duration / 4, duration * 3 / 4)
+    )
+
+
+def test_file_input_uses_header_sample_rate(tmp_path):
+    aligner = _aligner([0, 1, 1, 0])
+    path = tmp_path / "audio.wav"
+    soundfile.write(path, np.zeros(24000, dtype=np.float32), 24000)
+
+    def log_probs(audio):
+        assert audio.shape == (16000,)
+        return aligner.model.emissions
+
+    aligner.log_probs = log_probs
+    [segment] = aligner(path, ["a"], fs=8000)
+
+    assert (segment.start, segment.end) == pytest.approx((0.25, 0.75))
+
+
+@pytest.mark.parametrize("fs", [0, -16000])
+def test_array_sample_rate_must_be_positive(fs):
     aligner = _aligner([1, 0])
 
     with pytest.raises(ValueError, match="sample rate must be positive"):
-        aligner(torch.zeros(16000), ["a"], fs=0)
+        aligner(torch.zeros(16000), ["a"], fs=fs)
 
 
 def test_nothing_to_align_is_refused():

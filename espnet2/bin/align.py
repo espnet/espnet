@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional, Sequence, Union
 
+import humanfriendly
 import numpy as np
 import torch
 
@@ -298,10 +299,12 @@ class ForcedAligner:
 
     def _sample_rate(self) -> int:
         rate = getattr(self.model, "sample_rate", None)
-        if rate:
-            return int(rate)
-        conf = getattr(self.model, "preprocessor_conf", None) or {}
-        return int(conf.get("fs", 16000))
+        if not rate:
+            asr_args = getattr(self.model, "asr_train_args", None)
+            frontend = getattr(asr_args, "frontend_conf", None) or {}
+            preprocessor = getattr(self.model, "preprocessor_conf", None) or {}
+            rate = frontend.get("fs") or preprocessor.get("fs", 16000)
+        return humanfriendly.parse_size(rate) if isinstance(rate, str) else int(rate)
 
     def _read(self, speech) -> np.ndarray:
         if hasattr(self.model, "read_audio"):

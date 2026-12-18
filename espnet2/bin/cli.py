@@ -278,8 +278,13 @@ def _transcribe_as_it_arrives(args) -> int:
     # before the microphone opens: a code the model does not have would
     # otherwise end the session on its first window
     lang_sym = _language(s2t, args)
+    sample_rate = getattr(s2t, "sample_rate", None) or live.SAMPLE_RATE
     try:
-        source = live.from_microphone() if args.live else live.from_file(args.audio)
+        source = (
+            live.from_microphone(sample_rate=sample_rate)
+            if args.live
+            else live.from_file(args.audio, sample_rate=sample_rate)
+        )
 
         def decode(chunk):
             # best_path, not the object itself: a window has to be decoded
@@ -290,7 +295,7 @@ def _transcribe_as_it_arrives(args) -> int:
             results = s2t.best_path(chunk, lang_sym=lang_sym, task_sym="<asr>")
             return results[0][3] if results else ""
 
-        return live.transcribe(decode, source)
+        return live.transcribe(decode, source, sample_rate=sample_rate)
     except live.LiveError as e:
         raise CLIError(str(e)) from e
 
