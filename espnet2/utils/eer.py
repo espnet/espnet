@@ -4,13 +4,30 @@ Source code from:
 https://github.com/clovaai/voxceleb_trainer/blob/master/tuneThreshold.py
 """
 
+import math
 from operator import itemgetter
 
 import numpy
 from sklearn import metrics
 
 
+def _check_both_classes(labels):
+    # EER/minDCF are undefined when every trial is one class: the false
+    # rejection (or acceptance) rate would divide by the number of target
+    # (or non-target) trials, which is zero.  Say so instead of failing
+    # later with a ZeroDivisionError or an all-NaN roc_curve.
+    n_target = sum(1 for label in labels if label == 1)
+    n_nontarget = sum(1 for label in labels if label == 0)
+    if n_target == 0 or n_nontarget == 0:
+        raise ValueError(
+            "Speaker verification error rates need both target (label 1) "
+            f"and non-target (label 0) trials, got {n_target} target and "
+            f"{n_nontarget} non-target trials."
+        )
+
+
 def tuneThresholdfromScore(scores, labels, target_fa, target_fr=None):
+    _check_both_classes(labels)
     fpr, tpr, thresholds = metrics.roc_curve(labels, scores, pos_label=1)
     fnr = 1 - tpr
 
@@ -35,6 +52,19 @@ def tuneThresholdfromScore(scores, labels, target_fa, target_fr=None):
 # Creates a list of false-negative rates, a list of false-positive rates
 # and a list of decision thresholds that give those error-rates.
 def ComputeErrorRates(scores, labels):
+    # A NaN score sorts unpredictably, so the error rates (and the minDCF
+    # derived from them) would silently depend on the trial order.  Reject
+    # non-finite scores up front, naming the first offending trial.
+    for index, score in enumerate(scores):
+        if not math.isfinite(score):
+            raise ValueError(
+                f"scores[{index}] is not finite: {score!r}. "
+                "Speaker verification scores must be finite to compute "
+                "error rates."
+            )
+
+    _check_both_classes(labels)
+
     # Sort the scores from smallest to largest, and also get the corresponding
     # indexes of the sorted scores.  We will treat the sorted scores as the
     # thresholds at which the the error-rates are evaluated.
