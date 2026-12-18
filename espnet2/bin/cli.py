@@ -507,10 +507,8 @@ def _detect_as_it_arrives(args) -> int:
 
     Each block runs the model on the frames it completes, with no look-ahead,
     and a segment is printed once it has ended: once the frames after its
-    end are past the median filter's reach. Only the frames since the last
-    printed segment, and the median filter's reach before them, are
-    thresholded and filtered again per block, so the work per block does not
-    grow with the length of the session.
+    end are past the median filter's reach. Between blocks keep only the
+    filter context and the start time of any open segment.
     """
     if args.live and args.audio:
         raise CLIError("--live records from the microphone; do not also name a file")
@@ -522,26 +520,42 @@ def _detect_as_it_arrives(args) -> int:
     import numpy as np
 
     from espnet2.bin import live
-    from espnet2.bin.diar_inference import frames_to_segments
+    from espnet2.bin.diar_inference import frame_decisions
 
     vad = _load_vad(args, "online")
-    stream = vad.stream()
-    window = np.zeros(0, dtype=np.float32)  # the probabilities from frame start
-    start = 0  # frame index of window[0]
-    done = 0  # frame index where the last printed segment ended
-
-    def segments_in_window():
-        """(start frame, end frame) of each segment from frame `done` on."""
-        found = frames_to_segments(window, 1.0, vad.threshold, vad.median)
-        return [
-            (start + int(seg.start), start + int(seg.end))
-            for seg in found
-            if start + int(seg.start) >= done
-        ]
+    stream = vad.stream(keep_probabilities=False)
+    half = vad.median // 2
+    retained = (0, np.zeros(0, dtype=np.float32))
+    next_frame = 0
+    speech_start = None
 
     def show(first, last):
         shift = vad.frame_shift
         print(f"{first * shift:.2f}\t{last * shift:.2f}", flush=True)
+
+    def process(probs, *, final=False):
+        nonlocal retained, next_frame, speech_start
+        offset, window = retained
+        window = np.concatenate([window, probs])
+        # Keep the absolute offset with the window so Ctrl-C can resume
+        # partway through this block without replaying decided frames.
+        retained = (offset, window)
+        # Skip the left context already decided. Wait for right context
+        # unless the recording has ended, when the filter zero-pads it.
+        first = next_frame - offset
+        stop = len(window) if final else len(window) - half
+        if stop <= first:
+            return
+        active = frame_decisions(window, vad.threshold, vad.median)
+        for flag in active[first:stop]:
+            if flag and speech_start is None:
+                speech_start = next_frame
+            elif not flag and speech_start is not None:
+                show(speech_start, next_frame)
+                speech_start = None
+            next_frame += 1
+        drop = max(0, stop - half)
+        retained = (offset + drop, window[drop:].copy())
 
     try:
         source = (
@@ -550,26 +564,14 @@ def _detect_as_it_arrives(args) -> int:
             else live.from_file(args.audio[0], sample_rate=vad.fs)
         )
         for block in source:
-            window = np.concatenate([window, stream.accept(block, vad.fs)])
-            # the last segment may still grow, and the median filter can still
-            # change the frames within median // 2 of the end
-            settled = stream.emitted - vad.median // 2
-            for first, last in segments_in_window():
-                if last >= settled:
-                    break
-                show(first, last)
-                done = last
-            # keep the median filter's reach before the first open frame
-            keep = max(start, done - vad.median)
-            window, start = window[keep - start :], keep
-        window = np.concatenate([window, stream.finish()])
+            process(stream.accept(block, vad.fs))
     except live.LiveError as e:
         raise CLIError(str(e)) from e
     except KeyboardInterrupt:  # pragma: no cover - interactive
         pass
-    # what is still open when the audio stops ends where the audio does
-    for first, last in segments_in_window():
-        show(first, last)
+    process(stream.finish(), final=True)
+    if speech_start is not None:
+        show(speech_start, next_frame)
     return 0
 
 
