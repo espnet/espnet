@@ -21,6 +21,7 @@ import soundfile
 try:
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.types import ToolAnnotations
 except ImportError:  # pragma: no cover - the test extra installs mcp
     MCPServer = None
 
@@ -289,7 +290,8 @@ def synthesize(text: str, output_path: str) -> str:
 
     Args:
         text: The sentence(s) to speak. The default model speaks English.
-        output_path: Where to write the WAV file; parent directories are created.
+        output_path: Where to write the WAV file; parent directories are
+            created, and a file already there is replaced.
 
     Returns:
         The absolute path of the WAV file written. The first call downloads
@@ -318,7 +320,8 @@ def enhance(audio_path: str, output_path: str) -> str:
         audio_path: Local audio file with one speaker in noise. Stereo input is
             reduced to its first channel; any sample rate is accepted.
         output_path: Where to write the enhanced WAV file (16 kHz by default);
-            parent directories are created.
+            parent directories are created, and a file already there is
+            replaced.
 
     Returns:
         The absolute path of the WAV file written. The first call downloads
@@ -437,7 +440,7 @@ def render(scene: str, output_path: str) -> str:
     Args:
         scene: The description of the audio to render.
         output_path: Where to write the WAV file; parent directories are
-            created.
+            created, and a file already there is replaced.
 
     Returns:
         The absolute path of the WAV file written. Needs a Bagpiper server.
@@ -470,6 +473,14 @@ TOOLS = (
     render,
 )
 
+# The tools that change nothing on this machine, for the MCP read-only hint.
+# describe only sends the recording to the Bagpiper server. render uses that
+# server too but writes output_path, as synthesize and enhance do, and loading
+# any other model may download a checkpoint or move the Hugging Face cache to
+# a newer one. Those keep the MCP default for a tool that is not read-only:
+# it may be destructive.
+READ_ONLY_TOOLS = (describe,)
+
 
 def build_server():
     """Return an MCPServer with the ESPnet tools registered."""
@@ -489,12 +500,21 @@ def build_server():
             "synthesize: text-to-speech to a WAV file. "
             "enhance: denoise a recording. "
             "detect: where speech is in a recording (VAD). "
+            "describe: answer a question about a recording - speech, music "
+            "or other sound. "
+            "render: the sound of a described scene to a WAV file. "
+            "describe and render need a running Bagpiper server "
+            "(ESPNET_MCP_BAGPIPER_URL). "
+            "synthesize, enhance and render can replace a file already at "
+            "output_path. "
             "Audio is passed as file paths on "
             "this machine."
         ),
     )
     for fn in TOOLS:
-        server.add_tool(fn)
+        server.add_tool(
+            fn, annotations=ToolAnnotations(read_only_hint=fn in READ_ONLY_TOOLS)
+        )
     return server
 
 
