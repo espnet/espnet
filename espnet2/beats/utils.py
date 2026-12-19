@@ -88,6 +88,55 @@ def kmeans(samples, num_clusters, num_iters=10, use_cosine_sim=False):
     return means, bins
 
 
+def compute_kaldi_fbank(waveforms: torch.Tensor) -> torch.Tensor:
+    """Compute BEATs' Kaldi log-mel fbank for a whole batch at once.
+
+    Matches ``torchaudio.compliance.kaldi.fbank(w, num_mel_bins=128,
+    sample_frequency=16000, frame_length=25, frame_shift=10)`` applied to each
+    row (Kaldi defaults otherwise: povey window, pre-emphasis 0.97, DC offset
+    removal, snip_edges, 512-point power spectrum, 20 Hz to Nyquist), but runs
+    the frames of all rows in one pass. The per-row call launches thousands of
+    small kernels and copies the mel bank to the device for every row, which
+    made it a third of a BEATs training step.
+
+    Args:
+        waveforms: ``(batch, num_samples)`` waveforms, already scaled to the
+            int16 range.
+
+    Returns:
+        torch.Tensor: ``(batch, num_frames, 128)`` log-mel energies.
+
+    Raises:
+        ValueError: If the waveforms are shorter than one 25 ms frame, which
+            ``ta_kaldi.fbank`` rejects as well.
+    """
+    window_size, window_shift, padded_size = 400, 160, 512
+    num_samples = waveforms.size(1)
+    device, dtype = waveforms.device, waveforms.dtype
+    if num_samples < window_size:
+        raise ValueError(
+            f"fbank needs at least {window_size} samples (one 25 ms frame at "
+            f"16 kHz), got {num_samples}."
+        )
+    # (batch, num_frames, window_size); num_frames as Kaldi's snip_edges.
+    frames = waveforms.unfold(1, window_size, window_shift)
+    frames = frames - frames.mean(dim=-1, keepdim=True)
+    previous = torch.cat([frames[..., :1], frames[..., :-1]], dim=-1)
+    frames = frames - 0.97 * previous
+    window = torch.hann_window(
+        window_size, periodic=False, device=device, dtype=dtype
+    ).pow(0.85)
+    frames = F.pad(frames * window, (0, padded_size - window_size))
+    spectrum = torch.fft.rfft(frames).abs().pow(2.0)
+    mel_banks, _ = ta_kaldi.get_mel_banks(
+        128, padded_size, 16000.0, 20.0, 0.0, 100.0, -500.0, 1.0
+    )
+    mel_banks = F.pad(mel_banks, (0, 1)).to(device=device, dtype=dtype)
+    mel_energies = torch.matmul(spectrum, mel_banks.T)
+    epsilon = torch.tensor(torch.finfo(torch.float).eps, device=device, dtype=dtype)
+    return torch.max(mel_energies, epsilon).log()
+
+
 @torch.no_grad()
 def beats_frontend(
     source: torch.Tensor,
@@ -95,18 +144,7 @@ def beats_frontend(
     fbank_std: float,
 ) -> torch.Tensor:
     """Preprocess raw audio."""
-    fbanks = []
-    for waveform in source:
-        waveform = waveform.unsqueeze(0) * 2**15  # float32 to int16
-        fbank = ta_kaldi.fbank(
-            waveform,
-            num_mel_bins=128,
-            sample_frequency=16000,
-            frame_length=25,
-            frame_shift=10,
-        )
-        fbanks.append(fbank)
-    fbank = torch.stack(fbanks, dim=0)
+    fbank = compute_kaldi_fbank(source * 2**15)  # float32 to int16 range
     fbank = (fbank - fbank_mean) / (2 * fbank_std)
     return fbank
 
