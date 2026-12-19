@@ -52,3 +52,55 @@ def test_force_gatherable_cuda():
     obj = {"a": [torch.tensor([0, 1])]}
     obj2 = force_gatherable(obj, "cuda")
     assert obj2["a"][0].device == torch.device("cuda:0")
+
+
+@dataclasses.dataclass(frozen=True)
+class OuterData:
+    inner: Data
+
+
+@dataclasses.dataclass(kw_only=True)
+class KwOnlyData:
+    x: torch.Tensor
+
+
+@dataclasses.dataclass
+class DerivedData:
+    x: torch.Tensor
+    numel: int = dataclasses.field(init=False)
+
+    def __post_init__(self):
+        self.numel = self.x.numel()
+
+
+def test_to_device_nested_dataclass():
+    nested = OuterData(inner=Data(torch.tensor([1.0], dtype=torch.float64)))
+    out = to_device(nested, "cpu", dtype=torch.float32)
+    assert isinstance(out, OuterData)
+    assert isinstance(out.inner, Data)
+    assert out.inner.x.dtype == torch.float32
+
+
+def test_to_device_dataclass_non_leaf_tensor():
+    leaf = torch.tensor([2.0], requires_grad=True)
+    non_leaf = leaf * 3.0
+    out = to_device(Data(non_leaf), "cpu")
+    assert isinstance(out, Data)
+    assert out.x.requires_grad
+    out.x.sum().backward()
+    assert torch.allclose(leaf.grad, torch.tensor([3.0]))
+
+
+def test_to_device_dataclass_kw_only():
+    obj = KwOnlyData(x=torch.tensor([1.0], dtype=torch.float64))
+    out = to_device(obj, "cpu", dtype=torch.float32)
+    assert isinstance(out, KwOnlyData)
+    assert out.x.dtype == torch.float32
+
+
+def test_to_device_dataclass_init_false():
+    obj = DerivedData(x=torch.tensor([1.0, 2.0], dtype=torch.float64))
+    out = to_device(obj, "cpu", dtype=torch.float32)
+    assert isinstance(out, DerivedData)
+    assert out.x.dtype == torch.float32
+    assert out.numel == 2

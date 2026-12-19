@@ -14,10 +14,13 @@ def to_device(data, device=None, dtype=None, non_blocking=False, copy=False):
         }
     elif dataclasses.is_dataclass(data) and not isinstance(data, type):
         return type(data)(
-            *[
-                to_device(v, device, dtype, non_blocking, copy)
-                for v in dataclasses.astuple(data)
-            ]
+            **{
+                f.name: to_device(
+                    getattr(data, f.name), device, dtype, non_blocking, copy
+                )
+                for f in dataclasses.fields(data)
+                if f.init
+            }
         )
     # maybe namedtuple. I don't know the correct way to judge namedtuple.
     elif isinstance(data, tuple) and type(data) is not tuple:
