@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import soundfile
 import torch
+import yaml
 
+from espnet2.bin import cli
 from espnet2.bin.s2t_inference import Speech2Text, get_parser, inference, main
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.s2t import S2TTask
@@ -128,6 +130,32 @@ def s2t_long_form_config_file(tmp_path: Path, token_list):
         ]
     )
     return tmp_path / "s2t_long" / "config.yaml"
+
+
+def test_stream_uses_frontend_rate_without_encoder_frame_rate(
+    s2t_long_form_config_file, tmp_path, monkeypatch
+):
+    config = yaml.safe_load(s2t_long_form_config_file.read_text())
+    config["frontend_conf"]["fs"] = "8k"
+    config["preprocessor_conf"]["fs"] = 8000
+    config["encoder_conf"]["input_layer"] = "conv1d2"
+    s2t_long_form_config_file.write_text(yaml.safe_dump(config))
+    s2t = Speech2Text(s2t_train_config=s2t_long_form_config_file, beam_size=1)
+    monkeypatch.setattr(cli, "_build", lambda *args: s2t)
+    lengths = []
+
+    def record(speech, **kwargs):
+        lengths.append(len(speech))
+        return []
+
+    monkeypatch.setattr(s2t, "best_path", record)
+    audio = tmp_path / "audio.wav"
+    soundfile.write(audio, np.zeros(16000, dtype=np.float32), 16000)
+    assert cli.main(["transcribe", str(audio), "--stream"]) == 0
+    assert lengths == [8000]
+    assert s2t.frames_per_sec is None
+    with pytest.raises(RuntimeError, match="encoder frame rate"):
+        s2t.ctc_log_probs(audio)
 
 
 @pytest.mark.execution_timeout(5)

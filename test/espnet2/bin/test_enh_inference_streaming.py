@@ -10,7 +10,6 @@ import yaml
 from espnet2.bin.enh_inference_streaming import (
     SeparateSpeechStreaming,
     get_parser,
-    inference,
     main,
 )
 from espnet2.tasks.enh import EnhancementTask
@@ -94,8 +93,13 @@ def test_SeparateSpeech(
     _ = [separate_speech.merge(chunks, ilens) for chunks in output_chunks]
 
 
+def test_separate_speech_rejects_invalid_model_rate():
+    with pytest.raises(ValueError, match="model sample rate must be positive"):
+        SeparateSpeechStreaming(model_fs=0)
+
+
 def test_separate_speech_rejects_mismatched_framed_audio(config_file):
-    separate_speech = SeparateSpeechStreaming(train_config=config_file)
+    separate_speech = SeparateSpeechStreaming(train_config=config_file, model_fs=8000)
     chunk = separate_speech.frame(torch.rand(1, 1024))[0]
 
     with pytest.raises(ValueError, match="expects 8000 Hz, got 24000 Hz"):
@@ -104,12 +108,21 @@ def test_separate_speech_rejects_mismatched_framed_audio(config_file):
     assert len(separate_speech(chunk, fs=8000)) == separate_speech.num_spk
 
 
-def test_streaming_cli_resamples_before_framing_and_preserves_output_rate(
-    config_file, tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    "fs, num_samples, model_args, expected_samples",
+    [
+        (16000, 1600, [], 1600),
+        (24000, 2401, ["--model_fs", "8k"], 801),
+    ],
+)
+def test_streaming_cli_preserves_source_rate_and_resamples_only_when_requested(
+    config_file, tmp_path, monkeypatch, fs, num_samples, model_args, expected_samples
 ):
-    samples = np.random.default_rng(42).standard_normal(2401, dtype=np.float32)
-    wav = tmp_path / "24khz.wav"
-    soundfile.write(wav, samples, 24000, subtype="FLOAT")
+    # The saved task default does not establish the training audio rate.
+    assert yaml.safe_load(config_file.read_text())["sample_rate"] == 8000
+    samples = np.random.default_rng(42).standard_normal(num_samples, dtype=np.float32)
+    wav = tmp_path / "input.wav"
+    soundfile.write(wav, samples, fs, subtype="FLOAT")
     scp = tmp_path / "wav.scp"
     scp.write_text(f"utt {wav}\n")
     output = tmp_path / "output"
@@ -121,30 +134,25 @@ def test_streaming_cli_resamples_before_framing_and_preserves_output_rate(
         return frame(self, speech)
 
     monkeypatch.setattr(SeparateSpeechStreaming, "frame", record_frame_input)
-    inference(
-        output_dir=str(output),
-        batch_size=1,
-        dtype="float32",
-        fs=24000,
-        ngpu=0,
-        seed=0,
-        num_workers=0,
-        log_level="ERROR",
-        data_path_and_name_and_type=[(str(scp), "speech_mix", "sound")],
-        key_file=None,
-        train_config=str(config_file),
-        model_file=None,
-        model_tag=None,
-        inference_config=None,
-        allow_variable_data_keys=False,
-        ref_channel=None,
-        output_format="wav",
-        enh_s2t_task=False,
+    main(
+        [
+            "--output_dir",
+            str(output),
+            "--fs",
+            str(fs),
+            "--num_workers",
+            "0",
+            "--data_path_and_name_and_type",
+            f"{scp},speech_mix,sound",
+            "--train_config",
+            str(config_file),
+            *model_args,
+        ]
     )
 
-    assert frame_input_lengths == [801]
+    assert frame_input_lengths == [expected_samples]
     separated = list((output / "wavs").rglob("*.wav"))
     assert len(separated) == 2
     for path in separated:
-        assert soundfile.info(path).samplerate == 24000
+        assert soundfile.info(path).samplerate == fs
         assert soundfile.info(path).frames == len(samples)

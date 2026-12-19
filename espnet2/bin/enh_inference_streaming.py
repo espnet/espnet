@@ -34,13 +34,17 @@ EPS = torch.finfo(torch.get_default_dtype()).eps
 class SeparateSpeechStreaming:
     """SeparateSpeechStreaming class. Separate a small audio chunk in streaming.
 
+    Set model_fs only when the model's training rate is known. The task's
+    sample_rate can contain a default unrelated to the training audio.
+
     Examples:
         >>> import soundfile
         >>> separate_speech = SeparateSpeechStreaming("enh_config.yml", "enh.pth")
         >>> audio, rate = soundfile.read("speech.wav", dtype="float32")
         >>> wav = torch.from_numpy(audio).unsqueeze(0)
-        >>> if rate != separate_speech.sample_rate:
-        ...     wav = resample(wav, rate, separate_speech.sample_rate)
+        >>> model_rate = separate_speech.sample_rate or rate
+        >>> if rate != model_rate:
+        ...     wav = resample(wav, rate, model_rate)
         >>> lengths = torch.tensor([wav.shape[-1]])
         >>> speech_sim_chunks = separate_speech.frame(wav)
         >>> output_chunks = [[] for ii in range(separate_speech.num_spk)]
@@ -52,7 +56,7 @@ class SeparateSpeechStreaming:
         >>>
         >>> separate_speech.reset()
         >>> waves = [
-        >>>     separate_speech.merge(chunks, length)
+        >>>     separate_speech.merge(chunks, lengths)
         >>>     for chunks in output_chunks ]
     """
 
@@ -66,7 +70,10 @@ class SeparateSpeechStreaming:
         device: str = "cpu",
         dtype: str = "float32",
         enh_s2t_task: bool = False,
+        model_fs: Optional[int] = None,
     ):
+        if model_fs is not None and model_fs <= 0:
+            raise ValueError("the model sample rate must be positive")
 
         task = EnhancementTask if not enh_s2t_task else EnhS2TTask
 
@@ -112,13 +119,7 @@ class SeparateSpeechStreaming:
         self.enh_train_args = enh_train_args
         self.enh_model = enh_model
         self.num_spk = enh_model.num_spk
-        preprocessor = getattr(enh_train_args, "preprocessor_conf", None) or {}
-        rate = (
-            preprocessor.get("sample_rate")
-            or getattr(enh_train_args, "sample_rate", None)
-            or 8000
-        )
-        self.sample_rate = humanfriendly.parse_size(str(rate))
+        self.sample_rate = model_fs
 
         task = "enhancement" if self.num_spk == 1 else "separation"
 
@@ -159,7 +160,7 @@ class SeparateSpeechStreaming:
 
         """
 
-        if fs is not None and fs != self.sample_rate:
+        if fs is not None and self.sample_rate is not None and fs != self.sample_rate:
             raise ValueError(
                 f"Streaming separation expects {self.sample_rate} Hz, got {fs} Hz. "
                 "Resample the continuous audio before framing."
@@ -244,6 +245,7 @@ def inference(
     ref_channel: Optional[int],
     output_format: str,
     enh_s2t_task: bool,
+    model_fs: Optional[int] = None,
 ):
     if batch_size > 1:
         raise NotImplementedError("batch decoding is not implemented")
@@ -272,12 +274,13 @@ def inference(
         device=device,
         dtype=dtype,
         enh_s2t_task=enh_s2t_task,
+        model_fs=model_fs,
     )
     separate_speech = SeparateSpeechStreaming.from_pretrained(
         model_tag=model_tag,
         **separate_speech_kwargs,
     )
-    model_rate = separate_speech.sample_rate
+    model_rate = separate_speech.sample_rate or fs
     if fs <= 0:
         raise ValueError("the sample rate must be positive")
 
@@ -391,7 +394,16 @@ def get_parser():
         help="Data type",
     )
     parser.add_argument(
-        "--fs", type=humanfriendly_or_none, default=8000, help="Sampling rate"
+        "--fs",
+        type=humanfriendly_or_none,
+        default=8000,
+        help="Input and output sampling rate",
+    )
+    parser.add_argument(
+        "--model_fs",
+        type=humanfriendly_or_none,
+        default=None,
+        help="Model sampling rate. Omit to keep the input rate without resampling.",
     )
     parser.add_argument(
         "--num_workers",
