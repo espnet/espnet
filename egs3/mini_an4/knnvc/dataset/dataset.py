@@ -23,7 +23,7 @@ import soundfile as sf
 from egs3.mini_an4.knnvc.dataset.builder import speaker_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
-from espnet3.systems.knnvc import contracts as _knnvc_contracts  # noqa: F401
+from espnet3.systems.knnvc.src import contracts as _knnvc_contracts  # noqa: F401
 
 FEATURE_SUFFIX = ".npy"
 _KINDS = ("audio", "vocoder", "conversion")

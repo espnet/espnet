@@ -10,7 +10,7 @@ import torch
 
 from espnet3.contract import KINDS, Field
 from espnet3.contract.kinds.audio import Audio
-from espnet3.systems.knnvc.contracts import FeatureKind, ReferenceAudioKind
+from espnet3.systems.knnvc.src.contracts import FeatureKind, ReferenceAudioKind
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 

@@ -62,6 +62,7 @@ def _training_config(tmp_path, **prepare_overrides):
     )
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 def test_prepare_features_end_to_end(tmp_path):
     system = KNNVCSystem(training_config=_training_config(tmp_path))
     system.prepare_features()
@@ -124,6 +125,7 @@ def test_stage_log_dir_mapping(tmp_path):
     assert stage_log_dir(system, "train") == Path(tmp_path / "exp")
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 def test_indices_are_grouped_by_pool(tmp_path, monkeypatch):
     """The runner must receive one pool's utterances at a time.
 
@@ -156,6 +158,7 @@ def test_indices_are_grouped_by_pool(tmp_path, monkeypatch):
         assert len(runs) == len(set(runs)), f"pools are interleaved: {keys}"
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 def test_prepare_features_resumes_with_same_settings(tmp_path):
     KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
     KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
@@ -164,6 +167,7 @@ def test_prepare_features_resumes_with_same_settings(tmp_path):
     assert len(records) == len(_training_config(tmp_path).prepare_features.dataset)
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 @pytest.mark.parametrize(
     "override", [{"topk": 3}, {"prematch": False}, {"encoder": {"layer": 7}}]
 )
@@ -180,6 +184,7 @@ def test_prepare_features_refuses_stale_features(tmp_path, override):
         KNNVCSystem(training_config=config).prepare_features()
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 def test_prepare_features_adopts_shards_without_record(tmp_path, caplog):
     """Shards from before the fingerprint existed keep resuming, with a warning."""
     system = KNNVCSystem(training_config=_training_config(tmp_path))
@@ -192,6 +197,7 @@ def test_prepare_features_adopts_shards_without_record(tmp_path, caplog):
     assert "before settings were recorded" in caplog.text
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 def test_prepare_features_keeps_shards_when_the_checkpoint_moves(tmp_path):
     """A local copy of the same WavLM file must not invalidate the features."""
     KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()
@@ -200,6 +206,7 @@ def test_prepare_features_keeps_shards_when_the_checkpoint_moves(tmp_path):
     KNNVCSystem(training_config=config).prepare_features()
 
 
+@pytest.mark.execution_timeout(90)  # starts a Dask LocalCluster
 def test_prepare_features_checks_each_dataset_entry_on_its_own(tmp_path):
     """Editing one entry must not demand recomputing the others."""
     KNNVCSystem(training_config=_training_config(tmp_path)).prepare_features()

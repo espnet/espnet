@@ -11,4 +11,4 @@ to the ESPnet3 stage pipeline.
 # Register the knnvc contract kinds as soon as the system is imported: the
 # `infer` stage builds the inference contract before it imports anything else
 # of the recipe.
-from espnet3.systems.knnvc import contracts as _contracts  # noqa: E402, F401
+from espnet3.systems.knnvc.src import contracts as _contracts  # noqa: E402, F401

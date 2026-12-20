@@ -82,7 +82,7 @@ batch_size:
 # `speech` is one 16 kHz mono utterance: a known rate is resampled, a bare
 # array is taken to be at 16 kHz, stereo is refused. `reference_speech` is a
 # non-empty *list* of such utterances (the `reference_audio` kind, registered by
-# `espnet3/systems/knnvc/contracts.py`): knnvc trims and encodes each one on its
+# `espnet3/systems/knnvc/src/contracts.py`): knnvc trims and encodes each one on its
 # own, so they are not concatenated into one `audio` field. The model
 # returns a bare array, which `wav` turns into 16 kHz mono audio.
 contract:

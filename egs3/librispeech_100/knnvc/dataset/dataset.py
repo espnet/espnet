@@ -26,7 +26,7 @@ import soundfile as sf
 from egs3.librispeech_100.knnvc.dataset.builder import resolve_source_root
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract import Field
-from espnet3.systems.knnvc import contracts as _knnvc_contracts  # noqa: F401
+from espnet3.systems.knnvc.src import contracts as _knnvc_contracts  # noqa: F401
 from espnet3.utils.config_utils import load_config_with_defaults
 
 _CONFIG_RESOURCE = resources.files(__package__).joinpath("config.yaml")

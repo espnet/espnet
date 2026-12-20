@@ -14,7 +14,7 @@ A recipe's dataset class (`dataset/dataset.py`, a `BaseDataset` subclass) offers
 | `vocoder` | `feats` (`feature`), `speech` (`audio`) | `train` |
 | `conversion` | `speech` (`audio`), `reference_speech` (`reference_audio`), `target_reference` (`audio`), `target_speaker` (`text`), `pair_id` (`text`), `text` (`text`) | `infer`, `measure` |
 
-`reference_audio` (a non-empty list of audio signals) and `feature` (a finite real-valued `(frames, dim)` matrix) are knnvc contract kinds, registered by `espnet3/systems/knnvc/contracts.py` (the recipe datasets and the inference runner import it, so a published bundle needs no `trust_user_code` for them). The `prepare_features` stage encodes every utterance of the `audio` view once and writes the features that the `vocoder` view reads back. Dataset download and preparation are recipe-specific.
+`reference_audio` (a non-empty list of audio signals) and `feature` (a finite real-valued `(frames, dim)` matrix) are knnvc contract kinds, registered by `espnet3/systems/knnvc/src/contracts.py` (the recipe datasets and the inference runner import it, so a published bundle needs no `trust_user_code` for them). The `prepare_features` stage encodes every utterance of the `audio` view once and writes the features that the `vocoder` view reads back. Dataset download and preparation are recipe-specific.
 
 ## System Features
 
