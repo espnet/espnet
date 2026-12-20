@@ -35,9 +35,10 @@ class FrontiaFrameVAD(AbsFrameVAD):
 
     @property
     def window_s(self) -> float:
-        """A frame's probability needs its STFT window and look_ahead frames."""
+        """Input filter look-ahead, STFT window and encoder look-ahead."""
         d = self.detector
-        return d.n_fft / d.fs + self.look_ahead * d.frame_shift
+        delay = getattr(self.stream, "resampling_delay_s", 0.0)
+        return delay + d.n_fft / d.fs + self.look_ahead * d.frame_shift
 
     def accept(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         return self.stream.accept(audio, sample_rate)

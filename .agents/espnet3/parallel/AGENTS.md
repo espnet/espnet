@@ -14,7 +14,7 @@ reference: [`InferenceRunner`](../../../espnet3/systems/base/inference_runner.py
 and [`InferenceProvider`](../../../espnet3/systems/base/inference_provider.py)
 show the model-inference path, with their construction in
 [`base/inference.py`](../../../espnet3/systems/base/inference.py). The
-[`F5TTS remove_long_short stage`](../../../espnet3/systems/f5tts/src/remove_long_short.py)
+[`F5TTS remove_long_short stage`](../../../espnet3/systems/f5tts/src/duration_filter.py)
 is a compact example of a task-specific runner/provider pair that processes
 manifest entries without loading a model. Follow the example closest to the
 work, including how it builds worker-local state and returns results, instead

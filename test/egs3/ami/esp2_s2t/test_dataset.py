@@ -33,20 +33,20 @@ def test_a_sample_carries_its_own_cut_id():
     ids = [c.id for c in cuts]
     assert len(ids) == 6127
     assert len(set(ids)) == len(ids)
-    dataset = ds_mod.AmiSotDataset(split="test")
+    dataset = ds_mod.AmiSotDataset(split="test", inference=True)
     assert len(dataset) == len(ids)
     assert dataset[0]["utt_id"] == ids[0] == "EN2002a-0.37-11.83"
 
 
 @ami_sot_paths.needs_corpus
 def test_sample_carries_the_four_model_fields_and_its_id():
-    """A sample has exactly five fields, the four model inputs and utt_id.
+    """An inference sample has exactly five fields, the four model inputs and utt_id.
 
     ESPnetS2TModel.forward takes text_prev and text_ctc as required positional
-    arguments. The model does not take utt_id, and the preprocessor drops it
-    before training.
+    arguments. The model does not take utt_id, so a training sample omits it
+    entirely; inference adds it to name its outputs.
     """
-    dataset = ds_mod.AmiSotDataset(split="test")
+    dataset = ds_mod.AmiSotDataset(split="test", inference=True)
     sample = dataset[0]
     assert set(sample) == {"utt_id", "speech", "text", "text_prev", "text_ctc"}
     assert isinstance(sample["speech"], np.ndarray)
@@ -81,7 +81,7 @@ def test_every_sample_reports_no_previous_text_and_no_ctc_target(monkeypatch):
     have. This test uses fake cuts and checks every sample.
     """
     _seed_synthetic_split(monkeypatch, ["x", "y", "z"])
-    dataset = ds_mod.AmiSotDataset(split="test")
+    dataset = ds_mod.AmiSotDataset(split="test", inference=True)
 
     na = ds_mod._CONFIG["na_symbol"]
     assert len(dataset) == 3
@@ -92,6 +92,17 @@ def test_every_sample_reports_no_previous_text_and_no_ctc_target(monkeypatch):
         assert sample["utt_id"] == "xyz"[idx]
         assert sample["text_prev"] == na
         assert sample["text_ctc"] == na
+
+
+def test_training_samples_omit_utt_id(monkeypatch):
+    """A training sample (the default, inference=False) carries no utt_id.
+
+    The model does not take utt_id, and this recipe no longer relies on the
+    preprocessor to strip it: training samples never produce it at all.
+    """
+    _seed_synthetic_split(monkeypatch, ["x", "y"])
+    dataset = ds_mod.AmiSotDataset(split="test")
+    assert set(dataset[0]) == {"speech", "text", "text_prev", "text_ctc"}
 
 
 def test_reading_an_unbuilt_split_names_the_file_to_produce(tmp_path, monkeypatch):
@@ -119,7 +130,7 @@ def test_a_sample_is_its_cut_id_and_its_cut_text():
     So the id and the reference text cannot get out of sync.
     """
     cuts = ds_mod.load_cuts("test")
-    dataset = ds_mod.AmiSotDataset(split="test")
+    dataset = ds_mod.AmiSotDataset(split="test", inference=True)
     for idx in (0, 1, len(dataset) - 1):
         sample = dataset[idx]
         assert sample["utt_id"] == cuts[idx].id
@@ -157,8 +168,8 @@ def test_building_another_split_leaves_the_first_ones_ids_alone(monkeypatch):
     """
     splits = {"valid": [_FakeCut("v-0"), _FakeCut("v-1")], "test": [_FakeCut("t-0")]}
     monkeypatch.setattr(ds_mod, "load_cuts", lambda split: splits[split])
-    valid = ds_mod.AmiSotDataset(split="valid")
-    test = ds_mod.AmiSotDataset(split="test")
+    valid = ds_mod.AmiSotDataset(split="valid", inference=True)
+    test = ds_mod.AmiSotDataset(split="test", inference=True)
 
     assert [valid[i]["utt_id"] for i in range(len(valid))] == ["v-0", "v-1"]
     assert test[0]["utt_id"] == "t-0"

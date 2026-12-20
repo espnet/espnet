@@ -27,25 +27,26 @@ the first 4,000 rows become `dev_4k`, the remainder `train_nodev`
 Run the following commands from `egs3/spgispeech/esp2_asr/`.
 
 ```bash
+. ./path.sh
 # 1) Build the audio index (validates every file; writes data/hf/)
 python run.py --stages create_dataset \
-    --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml
+    --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml
 
 # 2) Train the unigram-5000 tokenizer
 python run.py --stages train_tokenizer \
-    --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml
+    --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml
 
 # 3) Collect feature statistics (global_mvn + batch shapes)
 python run.py --stages collect_stats \
-    --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml
+    --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml
 
 # 4) Train
 python run.py --stages train \
-    --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml
+    --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml
 
 # 5) Decode and score
 python run.py --stages infer measure \
-    --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml \
+    --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 ```
@@ -58,7 +59,7 @@ python run.py --stages infer measure \
 
 ### Conformer
 
-- Training config: `conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml`
+- Training config: `conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml`
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
@@ -85,7 +86,7 @@ decoded.
 
 #### Pretrained model
 
-- [`espnet/spgispeech_asr_train_asr_conformer6_n_fft512_hop_length256`](https://huggingface.co/espnet/spgispeech_asr_train_asr_conformer6_n_fft512_hop_length256)
+- [`espnet/spgispeech_asr_training_asr_conformer6_n_fft512_hop_length256`](https://huggingface.co/espnet/spgispeech_asr_training_asr_conformer6_n_fft512_hop_length256)
 
 #### Differences from the egs2 recipe
 

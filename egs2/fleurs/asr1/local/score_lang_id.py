@@ -50,14 +50,14 @@ def scoring(exp_folder, decode_folder, out):
         correct = 0
 
         while True:
-            hyp = decode_file.readline()
-            if not hyp:
+            line = decode_file.readline()
+            if not line:
                 break
 
-            hyp = hyp.strip().split()
+            hyp = line.split()
 
             utt_id = hyp[0]
-            hyp_lid = hyp[1]
+            hyp_lid = hyp[1] if len(hyp) > 1 else ""
 
             # splice out the lang id label from the utt id
             # fleurs utt id shape: {id}-{dir}-{lang_id}-audio-{split}-{audio_id}

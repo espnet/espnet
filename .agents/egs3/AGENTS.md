@@ -83,7 +83,13 @@ The LibriSpeech reference is a useful guide to how the pieces fit together:
 
 Keep recipe configs self-contained: do not make one recipe's Hydra `defaults`
 silently supply another recipe's settings. Use block-style YAML mappings, not
-flow-style one-line mappings. Keep the README name exactly `README.md`.
+flow-style one-line mappings, for any mapping with content (`{"factor": 0.9}`
+must be written as nested `factor: 0.9`). The one exception is a mapping that
+is intentionally empty by default (`fit: {}`, `create_dataset: {}`): block
+style cannot express an empty mapping at all, and these stay present (not
+omitted) so a recipe author can see the key, read its own comment, and add
+entries under it, rather than needing to know it from the Python source. Keep
+the README name exactly `README.md`.
 
 ## Creating a recipe
 
@@ -151,6 +157,11 @@ be used behind a normal importable `Dataset` class selected through the
 recipe's `data_src` config. Check the current dataset module-loading code and a
 working recipe before adding framework support; a recipe-local adapter is
 often sufficient.
+
+### Dataset and Builder tests
+
+Follow the [ESPnet3 recipe data test policy](../../CONTRIBUTING.md#espnet3-recipe-data-tests)
+when writing or reviewing Dataset and Builder tests.
 
 ### Configs, helpers, and stage dispatch
 

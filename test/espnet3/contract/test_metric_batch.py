@@ -102,6 +102,6 @@ def test_call_over_scp_runs_the_same_check(tmp_path):
             return {"n": 0}
 
     path = tmp_path / "x.scp"
-    path.write_text("utt1 0.5\n", encoding="utf-8")
+    path.write_text("utt1 not-a-number\n", encoding="utf-8")
     with pytest.raises(MetricContractError, match=r"'x'\[0\] is str, must be number"):
         Score()({"x": path}, "t", None)

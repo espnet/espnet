@@ -76,6 +76,7 @@ class MiniAn4EnhDataset(BaseDataset):
         inference: bool = False,
         **_kwargs,
     ) -> None:
+        """Load the split's noisy/clean pairs from the recipe's data directory."""
         self.split = split
         self.inference = inference
         recipe_root = (
@@ -85,15 +86,18 @@ class MiniAn4EnhDataset(BaseDataset):
         )
         self.dataset_dir = recipe_root / _BUILDER_CFG["data_path"]
 
-        builder = MiniAn4Builder()
-        if not builder.is_source_prepared(recipe_dir=recipe_root):
-            builder.prepare_source(recipe_dir=recipe_root)
-        if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
-
         if split not in _SPLIT_MANIFEST_PATHS:
             known = ", ".join(sorted(_SPLIT_MANIFEST_PATHS))
             raise ValueError(f"Unknown split '{split}'. Expected one of: {known}")
+
+        # The create_dataset stage (BaseSystem.create_dataset) prepares the
+        # source and builds the manifests; building it here instead would let
+        # concurrent DataLoader workers race to build it at once.
+        if not MiniAn4Builder().is_built(recipe_dir=recipe_root):
+            raise RuntimeError(
+                "mini_an4 dataset is not built yet. Run --stages create_dataset "
+                "first."
+            )
 
         manifest_path = self.dataset_dir / _SPLIT_MANIFEST_PATHS[split]
         if not manifest_path.is_file():
@@ -102,9 +106,11 @@ class MiniAn4EnhDataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         speech = np.asarray(array, dtype=np.float32)

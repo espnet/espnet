@@ -28,3 +28,11 @@ python run.py --stages train infer measure \
 ```
 
 This one-epoch, one-batch model checks that the classification pipeline runs. The resulting scores are not meaningful, and no pretrained model is provided.
+
+## Results
+
+### Tiny classifier (one epoch)
+
+- Training configuration: [`conf/training.yaml`](conf/training.yaml), a tiny classifier trained for one epoch of one batch.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.
