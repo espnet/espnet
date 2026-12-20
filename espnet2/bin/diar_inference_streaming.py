@@ -11,7 +11,7 @@ live tab use it.
     stream = VoiceActivityDetector.for_mode("online").stream()
     for chunk in microphone:
         probs = stream.accept(chunk, rate)
-    stream.finish()
+    tail = stream.finish()
 """
 
 from typing import List, Optional
@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from espnet2.bin.diar_inference import Segment, VoiceActivityDetector, as_mono_float
+from espnet2.utils.streaming_resampler import StreamingResampler
 
 
 class _CachedEncoder:
@@ -120,11 +121,12 @@ class StreamingVAD:
         self.buffer = np.zeros(0, dtype=np.float32)
         self.offset = 0  # sample index of buffer[0] in the stream
         self.emitted = 0  # frames returned so far
+        self._finished = False
         rf = vad.receptive_field
         self.context = None if rf is None else int(rf) - 1
         self.keep_probabilities = keep_probabilities
         self.probs: List[np.ndarray] = []
-        self.resampler = None  # soxr.ResampleStream for input at another rate
+        self.resampler = None
         self.resampler_rate = None
         # Only the encoder's past is cached, so the decoder has to work frame
         # by frame: a linear decoder without attractors.
@@ -145,14 +147,20 @@ class StreamingVAD:
     def num_samples(self) -> int:
         return self.offset + len(self.buffer)
 
-    def accept(self, chunk: np.ndarray, fs: Optional[int] = None) -> np.ndarray:
-        """Add a chunk of audio; return the probabilities of the new frames.
+    @property
+    def resampling_delay_s(self) -> float:
+        """Input look-ahead of the active resampler, in seconds."""
+        return self.resampler.delay_s if self.resampler is not None else 0.0
 
-        A chunk at another rate goes through one soxr stream resampler kept
-        across chunks, so the stream is resampled as one signal rather than
-        chunk by chunk. The resampler holds back a few milliseconds of audio
-        until the next chunk; :meth:`finish` releases it.
+    def accept(self, chunk: np.ndarray, fs: Optional[int] = None) -> np.ndarray:
+        """Add a chunk of audio and return the probabilities of the new frames.
+
+        At another rate, consecutive chunks share a polyphase filter. Its
+        look-ahead is available as resampling_delay_s. Calling :meth:`finish`
+        releases the final probabilities and ends the stream.
         """
+        if self._finished:
+            raise RuntimeError("the VAD stream has finished; start a new stream")
         vad = self.vad
         rate = vad.fs if fs is None else fs
         if rate <= 0:
@@ -163,23 +171,30 @@ class StreamingVAD:
             # the audio of the old rate goes in before the new rate's
             out.append(self._push(self._flush_resampler()))
         if rate != vad.fs:
-            import soxr
-
             if self.resampler is None:
-                self.resampler = soxr.ResampleStream(rate, vad.fs, 1, dtype="float32")
+                self.resampler = StreamingResampler(rate, vad.fs)
                 self.resampler_rate = rate
             chunk = self.resampler.resample_chunk(chunk)
         out.append(self._push(chunk))
         return np.concatenate(out)
 
     def finish(self) -> np.ndarray:
-        """End the stream: run the audio the resampler still holds.
+        """End the stream and return the probabilities still pending.
 
-        Returns the probabilities of the frames it completes.
+        Flush any resampled audio, then score the remaining complete STFT
+        frames with the encoder's usual right padding, as for a whole
+        recording. Repeated calls return an empty array.
         """
-        if self.resampler is None:
+        if self._finished:
             return np.zeros(0, dtype=np.float32)
-        return self._push(self._flush_resampler())
+        tail = (
+            self._flush_resampler()
+            if self.resampler is not None
+            else np.zeros(0, dtype=np.float32)
+        )
+        out = self._push(tail, final=True)
+        self._finished = True
+        return out
 
     def _flush_resampler(self) -> np.ndarray:
         tail = self.resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
@@ -187,7 +202,7 @@ class StreamingVAD:
         self.resampler_rate = None
         return np.asarray(tail, dtype=np.float32)
 
-    def _push(self, chunk: np.ndarray) -> np.ndarray:
+    def _push(self, chunk: np.ndarray, *, final: bool = False) -> np.ndarray:
         """Add audio at the model's rate; return the new frames' probabilities."""
         vad = self.vad
         self.buffer = np.concatenate([self.buffer, chunk])
@@ -195,8 +210,8 @@ class StreamingVAD:
         if total < vad.n_fft:
             return np.zeros(0, dtype=np.float32)
         available = (total - vad.n_fft) // vad.hop + 1
-        # frames whose look_ahead frames after them are in
-        ready = available - self.look_ahead
+        # While the stream is open, wait for each frame's future context.
+        ready = available if final else available - self.look_ahead
         new = ready - self.emitted
         if new <= 0:
             return np.zeros(0, dtype=np.float32)
@@ -235,8 +250,8 @@ class StreamingVAD:
 
         Frames emitted..ready-1 are returned. The run covers the
         receptive_field - 1 frames before them and the frames after them up
-        to the last one in (look_ahead of them), so each returned frame reads
-        exactly what it reads in the whole recording.
+        to the last one in, so each returned frame reads what it reads
+        in the whole recording, including right padding at the end.
         """
         vad = self.vad
         first = 0 if self.context is None else max(0, self.emitted - self.context)

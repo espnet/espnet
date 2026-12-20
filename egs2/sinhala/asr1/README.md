@@ -15,7 +15,7 @@
 - Set `SINHALA` in `db.sh` to the extracted `Sinhala_Datset` directory, which holds `Sinhala_Data.csv`, `Sinhala_Sentences.csv`, `LICENSE` and `audio_files/`.
 
 ## Using Transformer based encoder-decoder predicting transcript along with intent
-- ASR config: [conf/tuning/train_asr.yaml](conf/tuning/train_asr.yaml)
+- ASR config: [conf/train_asr.yaml](conf/train_asr.yaml)
 - token_type: word
 - keep_nbest_models: 5
 

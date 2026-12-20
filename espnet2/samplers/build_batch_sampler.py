@@ -213,10 +213,17 @@ def build_batch_sampler(
         )
 
     else:
+        valid_types = ", ".join(BATCH_TYPES)
+        if type in CATEGORY_BATCH_TYPES:
+            raise ValueError(
+                f"Not supported: {type}. '{type}' is a category batch type "
+                "and cannot be used with the sequence batch sampler "
+                "(iterator_type='sequence'). "
+                f"Please specify batch_type in {valid_types}, "
+                "or use iterator_type='category'."
+            )
         raise ValueError(
-            f"Not supported: {type}. "
-            "Please specify batch_type in unsorted, sorted, folded, numel, "
-            "length."
+            f"Not supported: {type}. Please specify batch_type in {valid_types}."
         )
     return retval
 
@@ -308,8 +315,8 @@ def build_category_batch_sampler(
         batch_sampler = CategoryDatasetPowerSampler(**sampler_args)
     else:
         raise ValueError(
-            f"batch_type={type} is not supported when iterator_type=category."
-            f"Please specify batch_type in {CATEGORY_BATCH_TYPES.keys()}."
+            f"batch_type={type} is not supported when iterator_type=category. "
+            f"Please specify batch_type in {', '.join(CATEGORY_BATCH_TYPES)}."
         )
 
     return batch_sampler, sampler_args

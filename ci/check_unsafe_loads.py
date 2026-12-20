@@ -81,6 +81,11 @@ ALLOWED = {
         "torch.load",
     ): (1, _TORCH_GATE),
     (
+        "espnet3/systems/speechlm/src/utils/safe_torch_load_utils.py",
+        "safe_torch_load",
+        "torch.load",
+    ): (1, _TORCH_GATE),
+    (
         "espnet2/asr/encoder/avhubert_encoder.py",
         "AVHubertModel.forward_features",
         "eval",
