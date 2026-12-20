@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import torch
 from torch import nn
+from torch.nn import functional as F
 from typeguard import typechecked
 
 from espnet2.gan_codec.shared.decoder.seanet import SEANetDecoder
@@ -55,7 +56,7 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         quantizer_kmeans_init: bool = True,
         quantizer_kmeans_iters: int = 50,
         quantizer_threshold_ema_dead_code: int = 2,
-        quantizer_target_bandwidth: List[float] = [7.5, 15],
+        quantizer_target_bandwidth: List[float] = [3.0, 6.0],
         param_share: bool = True,
         target_iter: int = 6,
     ):
@@ -215,7 +216,7 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
             x (torch.Tensor): Input tensor of shape (B, 1, T).
             use_dual_decoder (bool): Whether to use dual decoder for encoder out
         Returns:
-            torch.Tensor: resynthesized audio.
+            torch.Tensor: resynthesized audio with the original input length.
             torch.Tensor: commitment loss.
             torch.Tensor: quantization loss
             torch.Tensor: resynthesized audio from encoder.
@@ -229,7 +230,9 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         all_commit_losses = []
         all_quant_losses = []
 
-        residual = x
+        num_samples = x.size(-1)
+        pad_length = self.get_pad_length(num_samples)
+        residual = F.pad(x, (0, pad_length)) if pad_length else x
         resyn_audio = 0.0
         for i in range(self.n_iter):
             if self.param_share:
@@ -262,4 +265,5 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
             raise NotImplementedError
         else:
             resyn_audio_real = None
+        resyn_audio = resyn_audio[..., :num_samples]
         return resyn_audio, commit_loss, quantization_loss, resyn_audio_real

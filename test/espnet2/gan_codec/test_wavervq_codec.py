@@ -86,9 +86,50 @@ class TestWaveRVQCodec(unittest.TestCase):
                                 all(torch.isfinite(g).all() for g in gradients)
                             )
                             if cache and turn == 0:
-                                self.assertEqual(len(codec._cache), 4)
+                                self.assertIsNotNone(codec._cache)
                             else:
                                 self.assertIsNone(codec._cache)
+
+    def test_loss_balancer_skips_zero_weight_losses(self):
+        names = ("reconstruct", "adv", "feat_match", "mel")
+        cases = [(), *((name,) for name in names), names]
+        params = generator_args()
+        sample_rate = params.pop("sample_rate")
+        for disabled in cases:
+            with self.subTest(disabled=disabled):
+                torch.manual_seed(7)
+                weights = {
+                    f"lambda_{name}": float(name not in disabled) for name in names
+                }
+                with (
+                    patch(
+                        "espnet2.gan_codec.wavervq.wavervq_soundstream.SoundStreamDiscriminator",
+                        RecordingDiscriminator,
+                    ),
+                    patch(
+                        "espnet2.gan_codec.wavervq.wavervq_soundstream.MultiScaleMelSpectrogramLoss",
+                        return_value=nn.L1Loss(),
+                    ),
+                ):
+                    codec = WaveRVQSoundStream(
+                        sampling_rate=sample_rate,
+                        generator_params=params,
+                        use_loss_balancer=True,
+                        **weights,
+                    ).train()
+                result = codec(torch.randn(2, 32), forward_generator=True)
+                stats = result["stats"]
+                for name in names:
+                    self.assertEqual(f"{name}_norm" in stats, name not in disabled)
+                self.assertTrue(torch.isfinite(result["loss"]))
+                if disabled == names:
+                    torch.testing.assert_close(result["loss"], stats["codec_loss"])
+                result["loss"].backward()
+                gradients = [
+                    p.grad for p in codec.generator.parameters() if p.grad is not None
+                ]
+                self.assertTrue(gradients)
+                self.assertTrue(all(torch.isfinite(grad).all() for grad in gradients))
 
     @torch.no_grad()
     def test_checkpoint_round_trip_and_model_wrappers(self):
@@ -114,6 +155,10 @@ class TestWaveRVQCodec(unittest.TestCase):
                 )
                 self.assertEqual(model.meta_info()["num_streams"], 9)
 
+    def test_enhancement_is_rejected_at_construction(self):
+        with self.assertRaisesRegex(ValueError, "apply_enhancement=True"):
+            WaveRVQSoundStream(apply_enhancement=True)
+
     def test_dual_decoder_is_rejected_and_defaults_are_not_mutated(self):
         with self.assertRaisesRegex(ValueError, "dual_decoder"):
             WaveRVQSoundStream(use_dual_decoder=True)
@@ -129,7 +174,54 @@ class TestWaveRVQCodec(unittest.TestCase):
             )
         self.assertEqual(params, before)
 
+    @torch.no_grad()
+    def test_continuous_codec_with_shared_and_separate_networks(self):
+        torch.manual_seed(7)
+        audio = torch.randn(2, 32)
+        shared = ESPnetGANCodecModel(make_codec(shared=True)).eval()
+        latents = shared.encode_continuous(audio)
+        generator = shared.codec.generator
+        torch.testing.assert_close(latents, generator.encoder(audio.unsqueeze(1)))
+        torch.testing.assert_close(
+            shared.decode_continuous(latents), generator.decoder(latents)
+        )
+
+        separate = ESPnetGANCodecModel(make_codec(shared=False)).eval()
+        with self.assertRaisesRegex(NotImplementedError, "param_share=True"):
+            separate.encode_continuous(audio)
+        with self.assertRaisesRegex(NotImplementedError, "param_share=True"):
+            separate.decode_continuous(latents)
+
     def test_task_registration(self):
         self.assertIs(
             codec_choices.get_class("wavervq_soundstream"), WaveRVQSoundStream
         )
+
+    def test_cache_is_reused_only_within_an_optimizer_pair(self):
+        torch.manual_seed(7)
+        codec = make_codec(cache=True).train()
+        with patch.object(
+            codec.generator, "forward", wraps=codec.generator.forward
+        ) as generate:
+            for generator_first in (True, False):
+                audio = torch.randn(2, 32)
+                calls_before = generate.call_count
+                codec(audio, forward_generator=generator_first)
+                codec(audio, forward_generator=not generator_first)
+                self.assertEqual(generate.call_count, calls_before + 1)
+                self.assertIsNone(codec._cache)
+
+            # The trainer clears the cache when the first discriminator is skipped.
+            codec._cache = None
+            codec(torch.randn(2, 32), forward_generator=True)
+            for _ in range(2):
+                audio = torch.randn(2, 32)
+                calls_before = generate.call_count
+                codec(audio, forward_generator=False)
+                self.assertEqual(generate.call_count, calls_before + 1)
+                torch.testing.assert_close(
+                    generate.call_args.args[0], audio.unsqueeze(1)
+                )
+                codec(audio, forward_generator=True)
+                self.assertEqual(generate.call_count, calls_before + 1)
+                self.assertIsNone(codec._cache)

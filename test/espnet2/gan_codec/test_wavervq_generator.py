@@ -5,11 +5,13 @@
 
 import io
 import unittest
+from unittest.mock import patch
 
 import torch
 from torch.nn import functional as F
 
 from espnet2.gan_codec.wavervq.soundstream_generator import WaveRVQSoundStreamGenerator
+from espnet2.gan_codec.wavervq.wavervq_soundstream import WaveRVQSoundStream
 
 
 def generator_args():
@@ -46,6 +48,24 @@ class TestWaveRVQGenerator(unittest.TestCase):
     def make_generator(self, shared):
         torch.manual_seed(17)
         return WaveRVQSoundStreamGenerator(**generator_args(), param_share=shared)
+
+    @torch.no_grad()
+    def test_default_bandwidths_select_distinct_quantizer_depths(self):
+        torch.manual_seed(17)
+        with patch(
+            "espnet2.gan_codec.wavervq.wavervq_soundstream.SoundStreamDiscriminator",
+            return_value=torch.nn.Identity(),
+        ):
+            codec = WaveRVQSoundStream(use_mel_loss=False).eval()
+        generator = WaveRVQSoundStreamGenerator().eval()
+        audio = torch.randn(1, 1, 1280)
+        for model, expected_depths in ((codec.generator, [2, 4]), (generator, [4, 8])):
+            with self.subTest(num_quantizers=model.n_q):
+                codes = [
+                    model.encode(audio, target_bw=bw) for bw in model.target_bandwidths
+                ]
+                self.assertEqual([tokens.shape[0] for tokens in codes], expected_depths)
+                torch.testing.assert_close(model.encode(audio), codes[-1])
 
     @torch.no_grad()
     def test_saved_tokens_round_trip_for_each_bandwidth_and_iteration(self):
@@ -87,25 +107,30 @@ class TestWaveRVQGenerator(unittest.TestCase):
     @torch.no_grad()
     def test_reconstruction_matches_training_generator_at_full_bandwidth(self):
         for shared in (False, True):
-            model = self.make_generator(shared).eval()
-            audio = torch.randn(1, 1, 33)
-            expected = model(F.pad(audio, (0, 3)))[0]
-            torch.testing.assert_close(model.reconstruct(audio), expected[..., :33])
+            with self.subTest(shared=shared):
+                model = self.make_generator(shared).eval()
+                audio = torch.randn(1, 1, 33)
+                expected = model(F.pad(audio, (0, 3)))[0][..., :33]
+                torch.testing.assert_close(model(audio)[0], expected)
+                torch.testing.assert_close(model.reconstruct(audio), expected)
 
     def test_training_backward_with_shared_and_separate_networks(self):
         for shared in (False, True):
-            with self.subTest(shared=shared):
-                model = self.make_generator(shared).train()
-                result = model(torch.randn(2, 1, 32))
-                self.assertEqual(len(result), 4)
-                self.assertIsNone(result[3])
-                loss = result[0].square().mean() + result[1] + result[2]
-                loss.backward()
-                for quantizer in model.quantizer:
-                    gradient = quantizer.vq.layers[0].project_out.weight.grad
-                    self.assertIsNotNone(gradient)
-                    self.assertTrue(torch.isfinite(gradient).all())
-                    self.assertGreater(gradient.abs().sum().item(), 0)
+            for num_samples in (32, 33):
+                with self.subTest(shared=shared, num_samples=num_samples):
+                    model = self.make_generator(shared).train()
+                    audio = torch.randn(2, 1, num_samples)
+                    result = model(audio)
+                    self.assertEqual(len(result), 4)
+                    self.assertEqual(result[0].shape, audio.shape)
+                    self.assertIsNone(result[3])
+                    loss = result[0].square().mean() + result[1] + result[2]
+                    loss.backward()
+                    for quantizer in model.quantizer:
+                        gradient = quantizer.vq.layers[0].project_out.weight.grad
+                        self.assertIsNotNone(gradient)
+                        self.assertTrue(torch.isfinite(gradient).all())
+                        self.assertGreater(gradient.abs().sum().item(), 0)
 
     def test_invalid_options_and_token_layout_are_rejected(self):
         model = self.make_generator(True).eval()

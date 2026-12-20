@@ -60,7 +60,7 @@ class WaveRVQSoundStream(AbsGANCodec):
             "quantizer_kmeans_init": True,
             "quantizer_kmeans_iters": 50,
             "quantizer_threshold_ema_dead_code": 2,
-            "quantizer_target_bandwidth": [7.5, 15],
+            "quantizer_target_bandwidth": [1.5, 3.0],
             "param_share": True,
             "target_iter": 6,
         },
@@ -138,6 +138,8 @@ class WaveRVQSoundStream(AbsGANCodec):
         Args:
              TODO(jiatong)
         """
+        if apply_enhancement:
+            raise ValueError("WaveRVQ does not support apply_enhancement=True")
         if use_dual_decoder:
             raise ValueError("WaveRVQ does not support use_dual_decoder=True")
         super().__init__()
@@ -213,6 +215,23 @@ class WaveRVQSoundStream(AbsGANCodec):
         else:
             return self._forward_discrminator(audio=audio, **kwargs)
 
+    def _get_generator_outputs(self, audio: torch.Tensor, generator_turn: bool):
+        """Reuse a generator result once, for the other turn on the same audio."""
+        use_cache = self.training and self.cache_generator_outputs
+        cache = self._cache
+        self._cache = None
+        if use_cache and cache is not None:
+            cached_audio, cached_generator_turn, outputs = cache
+            if cached_audio is audio and cached_generator_turn != generator_turn:
+                return outputs
+
+        outputs = self.generator(
+            audio.unsqueeze(1), use_dual_decoder=self.use_dual_decoder
+        )
+        if use_cache:
+            self._cache = (audio, generator_turn, outputs)
+        return outputs
+
     def _forward_generator(self, audio: torch.Tensor, **kwargs) -> Dict[str, Any]:
         """Perform generator forward.
 
@@ -228,6 +247,7 @@ class WaveRVQSoundStream(AbsGANCodec):
 
         """
         batch_size = audio.size(0)
+        input_audio = audio
         audio = audio.unsqueeze(1)
         if self.apply_enhancement:
             ref_audio = kwargs["speech_ref1"].unsqueeze(1)
@@ -236,23 +256,9 @@ class WaveRVQSoundStream(AbsGANCodec):
             ), "Length mismatch between input and reference audio"
         else:
             ref_audio = audio
-        reuse_cache = True
-        if not self.cache_generator_outputs or self._cache is None:
-            reuse_cache = False
-            audio_hat, codec_commit_loss, quantization_loss, audio_hat_real = (
-                self.generator(audio, use_dual_decoder=self.use_dual_decoder)
-            )
-        else:
-            audio_hat, codec_commit_loss, quantization_loss, audio_hat_real = (
-                self._cache
-            )
-        if self.training and self.cache_generator_outputs and (not reuse_cache):
-            self._cache = (
-                audio_hat,
-                codec_commit_loss,
-                quantization_loss,
-                audio_hat_real,
-            )
+        audio_hat, codec_commit_loss, quantization_loss, audio_hat_real = (
+            self._get_generator_outputs(input_audio, generator_turn=True)
+        )
         p_hat = self.discriminator(audio_hat)
         with torch.no_grad():
             p = self.discriminator(ref_audio)
@@ -290,19 +296,25 @@ class WaveRVQSoundStream(AbsGANCodec):
                 stats.update(mel_loss_real=mel_loss_real.item())
         stats.update(loss=loss.item())
         if self.loss_balancer is not None and self.training:
-            balanced_losses = {"reconstruct": reconstruct_loss, "adv": adv_loss}
-            if self.use_feat_match_loss:
-                balanced_losses.update(feat_match=feat_match_loss)
-            if self.use_mel_loss:
-                balanced_losses.update(mel=mel_loss)
-            balanced_loss, norm_stats = self.loss_balancer(balanced_losses, audio_hat)
-            stats.update(norm_stats)
-            loss = sum(balanced_loss.values()) + codec_loss
+            balanced_losses = {}
+            if self.lambda_reconstruct != 0:
+                balanced_losses["reconstruct"] = reconstruct_loss
+            if self.lambda_adv != 0:
+                balanced_losses["adv"] = adv_loss
+            if self.use_feat_match_loss and self.lambda_feat_match != 0:
+                balanced_losses["feat_match"] = feat_match_loss
+            if self.use_mel_loss and self.lambda_mel != 0:
+                balanced_losses["mel"] = mel_loss
+            loss = codec_loss
+            if balanced_losses:
+                balanced_loss, norm_stats = self.loss_balancer(
+                    balanced_losses, audio_hat
+                )
+                stats.update(norm_stats)
+                loss = sum(balanced_loss.values()) + codec_loss
             if self.use_mel_loss and self.use_dual_decoder:
                 loss = loss + mel_loss_real
         loss, stats, weight = force_gatherable((loss, stats, batch_size), loss.device)
-        if reuse_cache or not self.training:
-            self._cache = None
         return {"loss": loss, "stats": stats, "weight": weight, "optim_idx": 0}
 
     def _forward_discrminator(self, audio: torch.Tensor, **kwargs) -> Dict[str, Any]:
@@ -320,6 +332,7 @@ class WaveRVQSoundStream(AbsGANCodec):
 
         """
         batch_size = audio.size(0)
+        input_audio = audio
         audio = audio.unsqueeze(1)
         if self.apply_enhancement:
             ref_audio = kwargs["speech_ref1"].unsqueeze(1)
@@ -328,23 +341,9 @@ class WaveRVQSoundStream(AbsGANCodec):
             ), "Length mismatch between input and reference audio"
         else:
             ref_audio = audio
-        reuse_cache = True
-        if not self.cache_generator_outputs or self._cache is None:
-            reuse_cache = False
-            audio_hat, codec_commit_loss, codec_quantization_loss, audio_hat_real = (
-                self.generator(audio, use_dual_decoder=self.use_dual_decoder)
-            )
-        else:
-            audio_hat, codec_commit_loss, codec_quantization_loss, audio_hat_real = (
-                self._cache
-            )
-        if self.cache_generator_outputs and (not reuse_cache):
-            self._cache = (
-                audio_hat,
-                codec_commit_loss,
-                codec_quantization_loss,
-                audio_hat_real,
-            )
+        audio_hat, _, _, _ = self._get_generator_outputs(
+            input_audio, generator_turn=False
+        )
         p_hat = self.discriminator(audio_hat.detach())
         p = self.discriminator(ref_audio)
         real_loss, fake_loss = self.discriminator_adv_loss(p_hat, p)
@@ -355,8 +354,6 @@ class WaveRVQSoundStream(AbsGANCodec):
             fake_loss=fake_loss.item(),
         )
         loss, stats, weight = force_gatherable((loss, stats, batch_size), loss.device)
-        if reuse_cache or not self.training:
-            self._cache = None
         return {"loss": loss, "stats": stats, "weight": weight, "optim_idx": 1}
 
     def inference(self, x: torch.Tensor, **kwargs) -> Dict[str, torch.Tensor]:

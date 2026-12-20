@@ -101,7 +101,13 @@ class ESPnetGANCodecModel(AbsGANESPnetModel):
         elif audio.dim() == 2:
             audio = audio.unsqueeze(1)
 
-        return self.codec.generator.encoder(audio)
+        encoder = self.codec.generator.encoder
+        if isinstance(encoder, torch.nn.ModuleList):
+            raise NotImplementedError(
+                "Continuous encoding requires a single encoder. "
+                "For WaveRVQ, set param_share=True."
+            )
+        return encoder(audio)
 
     def decode(
         self,
@@ -130,7 +136,13 @@ class ESPnetGANCodecModel(AbsGANESPnetModel):
         Returns:
             Tensor: Generated waveform (B, 1, n_sample)
         """
-        return self.codec.generator.decoder(z)
+        decoder = self.codec.generator.decoder
+        if isinstance(decoder, torch.nn.ModuleList):
+            raise NotImplementedError(
+                "Continuous decoding requires a single decoder. "
+                "For WaveRVQ, set param_share=True."
+            )
+        return decoder(z)
 
     def collect_feats(
         self,
