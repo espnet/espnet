@@ -2,7 +2,7 @@
 #                   INFERENCE SETTING                    #
 ##########################################################
 #   python run.py --stages infer \
-#       --training_config conf/tuning/train_st_conformer.yaml \
+#       --training_config conf/tuning/training_st_conformer.yaml \
 #       --inference_config conf/inference.yaml
 #
 ##########################################################
@@ -39,7 +39,7 @@ dataset:
         # Matches dataset/config.yaml's default; spelled out because the
         # pair decides which cache this reads.
         tgt_lang: de
-        return_utt_id: true
+        inference: true
     - name: tst-HE
       data_src_args:
         <<: *infer_args

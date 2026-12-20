@@ -2,7 +2,7 @@
 #                  PUBLICATION SETTING                   #
 ##########################################################
 #   python run.py --stages pack_model \
-#       --training_config conf/tuning/train_st_conformer.yaml \
+#       --training_config conf/tuning/training_st_conformer.yaml \
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml \
 #       --publication_config conf/publication.yaml
@@ -64,7 +64,7 @@ pack_model:
 #                   UPLOAD SETTING                       #
 ##########################################################
 #   python run.py --stages upload_model \
-#       --training_config conf/tuning/train_st_conformer.yaml \
+#       --training_config conf/tuning/training_st_conformer.yaml \
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml \
 #       --publication_config conf/publication.yaml
@@ -76,4 +76,4 @@ pack_model:
 # `update` is false, so re-running this stage against an existing repo fails
 # instead of replacing a published model. Set `update: true` to re-publish.
 upload_model:
-  hf_repo: espnet/must_c_esp2_st_train_st_conformer
+  hf_repo: espnet/must_c_esp2_st_training_st_conformer

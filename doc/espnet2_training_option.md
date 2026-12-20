@@ -237,7 +237,7 @@ The behavior for batch-size during multi-GPU training is **different from that o
 We adopt variable mini-batch size with considering the dimension of the input features
 to make the best use of the GPU memory.
 
-There are 6 types:
+There are 8 types:
 
 |batch_type|Option to change batch-size|Variable batch-size|Requirement|
 |---|---|---|---|
@@ -247,6 +247,8 @@ There are 6 types:
 |length|--batch_bins|Yes|Length information of features|
 |numel|--batch_bins|Yes|Shape information of features|
 |catbel|--batch_size|No|-|
+|`catpow`|`--batch_bins`|Yes|`--iterator_type category`, one shape file and `category2utt` per split|
+|`catpow_balance_dataset`|`--batch_bins`|Yes|`--iterator_type category`, one shape file and `category2utt`, `dataset2utt`, and `utt2dataset` per split|
 
 Note that **--batch_size is ignored if --batch_type=length or --batch_type=numel**.
 
@@ -441,6 +443,143 @@ python -m espnet.bin.spk_train \
   --train_shape_file "train_shape.txt" \
   --valid_shape_file "valid_shape.txt" \
 ```
+
+### `--batch_type catpow`
+
+`catpow` uses `CategoryPowerSampler` to adjust category shares. For category sizes
+`n_c` (the sum of the first shape dimension in category `c`) and `N = sum_c n_c`,
+the sampler computes
+`P(c) = (n_c / N) ** beta / sum_c' (n_c' / N) ** beta`, where `beta` is
+`--upsampling_factor` (default: `0.5`). `P(c)` is the probability that each drawn
+utterance comes from category `c`; `n_c` is measured in bins. Thus `beta = 1`
+makes the draw probabilities equal the original bin shares, but preserves the
+sampled bin shares only when categories have similar average utterance lengths.
+Values between `0` and `1` move draw probabilities toward equal category shares; `beta = 0`
+makes them equal.
+
+Within each category, the sampler shuffles once and takes utterances round-robin
+as that category is drawn. The iterator rebuilds the sampler after the first
+epoch using the epoch as its seed, then shuffles the batch order. Batches use
+`--batch_bins`; `--max_batch_size` (default: `None`) can cap their utterance count.
+`--dataset_scaling_factor` (default: `1.2`) scales total bins before division by the
+global average utterance size, controlling the approximate draws per epoch.
+
+Use `--iterator_type category`. The iterator reads `category2utt` beside the first
+data file: a category followed by its utterance IDs, for example
+`eng eng_001 eng_002`. This sampler requires exactly one `--train_shape_file`
+and one `--valid_shape_file`. The language-ID recipe configuration
+`egs2/geolid/lid1/conf/train.yaml` uses the category iterator, `catpow` for
+training and validation, `--max_batch_size 16`, `--upsampling_factor 0.5`, and
+`--dataset_scaling_factor 1.2`. Use the training `lang2utt` for label mapping in
+both splits. The GeoLID configuration also expects the recipe-generated
+`data/voxlingua107_lang2vec.txt` in the working directory:
+
+```bash
+python -m espnet2.bin.lid_train --config egs2/geolid/lid1/conf/train.yaml \
+  --output_dir exp/lid_train \
+  --lang2utt data/train/lang2utt --lang_num "$(wc -l < data/train/lang2utt)" \
+  --train_data_path_and_name_and_type data/train/wav.scp,speech,sound \
+  --train_data_path_and_name_and_type data/train/utt2lang,lid_labels,text \
+  --valid_data_path_and_name_and_type data/valid/wav.scp,speech,sound \
+  --valid_data_path_and_name_and_type data/valid/utt2lang,lid_labels,text \
+  --train_shape_file data/train/speech_shape \
+  --valid_shape_file data/valid/speech_shape
+```
+
+In contrast, `egs2/TEMPLATE/asr1/asr.sh` and `s2t1/s2t.sh` pass a speech shape
+file plus a text shape file for each reference. Because `catpow` accepts exactly
+one shape file, those recipes cannot use this batch type as is.
+
+### `--batch_type catpow_balance_dataset`
+
+`catpow_balance_dataset` uses `CategoryDatasetPowerSampler` for two levels.
+Within each dataset, `--category_upsampling_factor` (default: `0.5`) applies the
+power law to category-bin sizes. Across datasets, `--dataset_upsampling_factor`
+(default: `0.5`) applies it to dataset-bin sizes. It chooses a dataset and category;
+these are probabilities for each utterance draw, so `beta = 1`
+preserves bin shares only when the relevant groups have similar average utterance
+lengths. Within the selected dataset-category pair, a shuffled list is consumed
+round-robin with a pointer.
+
+Use `--iterator_type category` and place three mappings beside the first data file:
+
+- `category2utt`: category followed by its utterance IDs;
+- `dataset2utt`: dataset followed by its utterance IDs; and
+- `utt2dataset`: one utterance ID and its dataset per line.
+
+Exactly one `--train_shape_file` and one `--valid_shape_file` are supported. The
+scaling and maximum-batch options work as for `catpow`. To balance languages:
+
+```bash
+python -m espnet2.bin.lid_train \
+  --output_dir exp/lid_train \
+  --lang2utt data/train/lang2utt --lang_num "$(wc -l < data/train/lang2utt)" \
+  --frontend default \
+  --iterator_type category --batch_type catpow_balance_dataset \
+  --category_upsampling_factor 0.5 \
+  --dataset_upsampling_factor 0.5 --dataset_scaling_factor 1.2 \
+  --max_batch_size 16 --batch_bins 1000000 \
+  --train_data_path_and_name_and_type data/train/wav.scp,speech,sound \
+  --train_data_path_and_name_and_type data/train/utt2lang,lid_labels,text \
+  --valid_data_path_and_name_and_type data/valid/wav.scp,speech,sound \
+  --valid_data_path_and_name_and_type data/valid/utt2lang,lid_labels,text \
+  --train_shape_file data/train/speech_shape \
+  --valid_shape_file data/valid/speech_shape
+```
+
+`asr.sh` and `s2t.sh` pass speech and text shape files, so they cannot use this
+batch type as is.
+
+Validation inherits the iterator and batch type unless `--valid_iterator_type` or
+`--valid_batch_type` overrides them. Its data directory also needs `category2utt`,
+plus `dataset2utt` and `utt2dataset` for `catpow_balance_dataset`.
+
+### `--chunk_upsampling_factor`
+
+For chunk-level training, `CategoryPowerChunkSampler` applies power-law shares to
+the number of chunks in each category. Set `--iterator_type chunk` and
+`--chunk_random_access true`; using `--chunk_upsampling_factor` with another
+iterator or without random access is rejected for training. The option applies
+only to training and is ignored for validation. Its default is `None`, which
+keeps every chunk once. A value in `[0, 1]` enables category balancing. At `1`,
+every chunk is kept once. At `0`, the sampler targets an equal share for each
+category and rounds the allocations to whole chunks while preserving the total
+number of draws. These statements describe one full sampler pass. With
+`--num_iters_per_epoch`, an epoch can be part of a pass or span several passes.
+
+The sampler reads `utt2category` beside the first data file, with one utterance ID
+and category per line. A language category balances languages. The diarization
+recipe copies `data/<set>/reco2category` to the dumped data's `utt2category`.
+
+```bash
+python -m espnet2.bin.diar_train \
+  --output_dir exp/diar_train --num_spk 2 \
+  --iterator_type chunk --chunk_random_access true \
+  --chunk_length 16000 --chunk_upsampling_factor 0.5 \
+  --batch_size 16 \
+  --train_data_path_and_name_and_type data/train/wav.scp,speech,sound \
+  --train_data_path_and_name_and_type data/train/espnet_rttm,spk_labels,rttm \
+  --train_shape_file data/train/speech_shape \
+  --valid_data_path_and_name_and_type data/valid/wav.scp,speech,sound \
+  --valid_data_path_and_name_and_type data/valid/espnet_rttm,spk_labels,rttm \
+  --valid_shape_file data/valid/speech_shape
+```
+
+Sequence-iterator folded batching also reads `utt2category` and keeps each batch
+within one category.
+
+### Low-resource languages
+
+Language-ID training already uses `catpow`. Other utterance tasks with one shape
+file can use language as `category2utt`, or use `catpow_balance_dataset` with
+languages as categories and corpora as datasets. The standard ASR and S2T recipe
+scripts do not satisfy that shape-file
+constraint. For chunk tasks such as diarization, map each recording to its language
+in `utt2category` and set `--chunk_upsampling_factor`. A flat composite category
+such as `language/corpus` also works with a one-level sampler, but it treats every
+composite value as a complete category; at `beta = 0`, even a tiny corpus then
+has the same target share as any other composite group. Use the two-level
+sampler when the language and dataset balances need separate controls.
 
 ## Gradient accumulating
 There are several ways to deal with larger model architectures than the capacity of your GPU device memory during training.

@@ -22,3 +22,11 @@ python run.py --stages train infer measure \
 ```
 
 The one-epoch model verifies the ST pipeline and metric wiring only. Its translation scores are not meaningful, and no pretrained model is provided.
+
+## Results
+
+### Tiny ST (one epoch)
+
+- Training configuration: [`conf/training.yaml`](conf/training.yaml), a tiny ST model trained for one epoch of one batch.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.

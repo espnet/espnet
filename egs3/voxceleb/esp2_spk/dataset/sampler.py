@@ -51,6 +51,7 @@ class SpeakerBalancedBatchSampler(BatchSampler):
         drop_last: bool,
         dataset,
     ) -> None:
+        """Build speaker-balanced batches from the given dataset's speaker labels."""
         super().__init__(sampler, batch_size, drop_last)
         self.dataset = dataset
         parts = getattr(dataset, "datasets", [dataset])
@@ -63,6 +64,7 @@ class SpeakerBalancedBatchSampler(BatchSampler):
         self._codes = codes.astype(np.int64).tolist()
 
     def __iter__(self) -> Iterator[List[int]]:
+        """Yield speaker-balanced batches of dataset indices."""
         codes = self._codes
         batch: List[int] = []
         speakers: set = set()

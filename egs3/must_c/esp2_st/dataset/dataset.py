@@ -21,6 +21,7 @@ Scope: the egs2 ST recipe (``egs2/must_c/st1``).
 
 from __future__ import annotations
 
+import os
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,6 @@ from egs3.must_c.esp2_st.dataset.builder import (
     SRC_LANG,
     TGT_LANG,
     VERSION,
-    MustCSTBuilder,
     cache_language_error,
     read_segment,
 )
@@ -73,7 +73,7 @@ def keep_duration(duration: float) -> bool:
 
 
 def kept_indices(durations, split: str) -> list[int] | None:
-    """Indices of ``durations`` to keep for ``split``.
+    """Return the indices of ``durations`` to keep for ``split``.
 
     Args:
         durations: Segment durations in seconds, in corpus order.
@@ -139,7 +139,7 @@ class MustCSTDataset(BaseDataset):
         src_case: str = "lc.rm",
         tgt_case: str = "tc",
         apply_filter: bool = True,
-        return_utt_id: bool = False,
+        inference: bool = False,
     ) -> None:
         """Index one MuST-C split, from the HF cache or the raw release."""
         if str(split) not in _KNOWN_SPLITS:
@@ -154,15 +154,13 @@ class MustCSTDataset(BaseDataset):
         self.src_case = str(src_case)
         self.tgt_case = str(tgt_case)
         self.apply_filter = bool(apply_filter)
-        self.return_utt_id = bool(return_utt_id)
-        # Declared per instance, not on the class: `return_utt_id` changes
+        self.inference = bool(inference)
+        # Declared per instance, not on the class: `inference` changes
         # the item's keys.
-        self.fields = _FIELDS + ((Field("utt_id", "text"),) if return_utt_id else ())
+        self.fields = _FIELDS + ((Field("utt_id", "text"),) if inference else ())
         self._keep: list[int] | None = None
 
-        self._hf_cache = _require_hf_cache(
-            cache, recipe_dir, self.split, source_dir, self.tgt_lang
-        )
+        self._hf_cache = _require_hf_cache(cache, recipe_dir, self.split, self.tgt_lang)
         self._init_from_cache()
 
     def _init_from_cache(self) -> None:
@@ -193,7 +191,7 @@ class MustCSTDataset(BaseDataset):
         return self._keep[int(idx)]
 
     def __len__(self) -> int:
-        """Number of utterances, after the long/short filter if applied."""
+        """Return the number of utterances, after the long/short filter if applied."""
         if self._keep is not None:
             return len(self._keep)
         return len(self._hf_cache)
@@ -219,7 +217,7 @@ class MustCSTDataset(BaseDataset):
         batch. (It is collation that rejects strings, not the preprocessor's
         ``Dict[str, np.ndarray]`` annotation -- typeguard samples collection
         elements and lets extra string keys through.) ``utt_id`` is therefore
-        emitted only when ``return_utt_id`` is set, as inference does.
+        emitted only when ``inference`` is set, as inference does.
         """
         if self.task == "st":
             text, text_case = tgt_text, self.tgt_case
@@ -230,7 +228,7 @@ class MustCSTDataset(BaseDataset):
             "text": _apply_case(text, text_case),
             "src_text": _apply_case(src_text, self.src_case),
         }
-        if self.return_utt_id and utt_id is not None:
+        if self.inference and utt_id is not None:
             sample["utt_id"] = str(utt_id)
         return sample
 
@@ -266,7 +264,7 @@ def gather_training_text(
     tgt_case = case or "tc"
 
     cached = _require_hf_cache(
-        _kwargs.get("cache"), recipe_dir, "train", source_dir, tgt_lang or TGT_LANG
+        _kwargs.get("cache"), recipe_dir, "train", tgt_lang or TGT_LANG
     )
     # The cache is unfiltered, which is what egs2 wants: run.sh:48-49 points
     # bpe_train_text at data/${train_set}, before st.sh stage 4 trims it.
@@ -289,32 +287,35 @@ __all__ = [
 ]
 
 
-def _require_hf_cache(cache, recipe_dir, split, source_dir=None, tgt_lang=None):
-    """Return one split of the HF cache, building it first when it is absent.
+def _require_hf_cache(cache, recipe_dir, split, tgt_lang=None):
+    """Return one split of the HF cache, built ahead of time by create_dataset.
 
     The cache is not optional: reading MuST-C straight from the release means
     re-parsing 229,703 yaml entries per Dataset construction (185s against 21s
     for train), and it skips the build-time decode check that turns a corrupt
-    segment into a `failures.jsonl` entry instead of a crash mid-epoch.
+    segment into a `failures.jsonl` entry instead of a crash mid-epoch. It is
+    built by the `create_dataset` stage (`BaseSystem.create_dataset`), not
+    here: building it from `Dataset.__init__` would let concurrent DataLoader
+    workers race to build it at once.
 
     Raises:
-        RuntimeError: If no cache is configured.
+        RuntimeError: If no cache is configured, or it has not been built yet.
     """
-    cached = _load_hf_cache(cache, recipe_dir, split, missing_ok=True)
-    if cached is not None:
-        _assert_cache_language(cached, tgt_lang, cache)
-        return cached
+    cache = _resolve_cache(cache)
     if not cache or not cache.get("enabled", False):
         raise RuntimeError(
             "must_c/esp2_st reads its splits from an HF cache. Enable it in the "
             "training config (`cache.enabled: true` with a `cache.cache_dir`), "
-            "or run `--stages create_dataset` to build it."
+            "or set EGS3_HF_CACHE_DIR, or run `--stages create_dataset` to build "
+            "it."
         )
-    builder = MustCSTBuilder()
-    builder.build(
-        recipe_dir=recipe_dir, cache=cache, source_dir=source_dir, tgt_lang=tgt_lang
-    )
-    return _load_hf_cache(cache, recipe_dir, split)
+    cached = _load_hf_cache(cache, recipe_dir, split, missing_ok=True)
+    if cached is None:
+        raise RuntimeError(
+            "MuST-C HF cache is not built yet. Run --stages create_dataset first."
+        )
+    _assert_cache_language(cached, tgt_lang, cache)
+    return cached
 
 
 def _assert_cache_language(cached, tgt_lang, cache):
@@ -340,13 +341,24 @@ def _assert_cache_language(cached, tgt_lang, cache):
         raise cache_language_error(found, tgt_lang, where)
 
 
+def _resolve_cache(cache):
+    """Fall back to ``EGS3_HF_CACHE_DIR`` when ``cache`` is omitted.
+
+    Both :func:`_require_hf_cache` and :func:`_load_hf_cache` need this
+    resolved before they check whether the cache is enabled, so an
+    environment-selected cache is not mistaken for "no cache configured".
+    """
+    if cache is not None:
+        return cache
+    environment_root = os.environ.get("EGS3_HF_CACHE_DIR")
+    if environment_root:
+        return {"enabled": True, "backend": "hf", "cache_dir": environment_root}
+    return cache
+
+
 def _load_hf_cache(cache, recipe_dir, split, missing_ok: bool = False):
     """Load one split of the HF cache, or None when it is unavailable."""
-    import os
-
-    environment_root = os.environ.get("EGS3_HF_CACHE_DIR")
-    if cache is None and environment_root:
-        cache = {"enabled": True, "backend": "hf", "cache_dir": environment_root}
+    cache = _resolve_cache(cache)
     if not cache or not cache.get("enabled", False):
         return None
     from datasets import load_from_disk

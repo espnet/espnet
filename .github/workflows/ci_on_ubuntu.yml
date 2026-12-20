@@ -479,7 +479,7 @@ jobs:
         run: ./ci/test_shell_espnet2.sh
 
   test_integration_espnet2:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [process_labels, resolve_ci_image]
     if: |
       github.event.pull_request.draft == false
@@ -799,7 +799,7 @@ jobs:
           key: ${{ runner.os }}-pip-3.12-2.11.0-${{ hashFiles('**/pyproject.toml') }}-${{ hashFiles('**/Makefile') }}
 
   test_import:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: process_labels
     if: |
       github.event.pull_request.draft == false
@@ -817,9 +817,14 @@ jobs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
         python-version: ${{ matrix.python-version }}
+    # The shared action refreshes the apt index first; without it the runner
+    # image's stale index asks for a libsndfile1-dev build the mirror has
+    # dropped (404, exit code 100).
+    - uses: ./.github/actions/install-system-dependencies
+      with:
+        packages: libsndfile1-dev
     - name: Install dependencies
       run: |
-        sudo apt-get install -qq -y libsndfile1-dev
         python3 -m pip install --upgrade pip setuptools wheel
     - name: Install espnet with the least requirement
       env:

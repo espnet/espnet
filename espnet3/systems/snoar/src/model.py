@@ -34,6 +34,7 @@ from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
 
+from espnet2.torch_utils.safe_torch_load import safe_torch_load
 from espnet3.systems.snoar.src.backbone import EnhNet, build_net
 from espnet3.systems.snoar.src.ops import (
     add_observation,
@@ -524,7 +525,7 @@ def load_trained_model(config, checkpoint: str | Path) -> SNOARModel:
             resolve=True,
         )
     model = build_model(config)
-    state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    state = safe_torch_load(checkpoint, map_location="cpu")
     state = state.get("state_dict", state)
     state = {
         k[len("model.") :] if k.startswith("model.") else k: v for k, v in state.items()

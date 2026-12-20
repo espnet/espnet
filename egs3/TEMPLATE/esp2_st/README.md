@@ -35,7 +35,7 @@ metrics:
 
 ## Commands
 
-Run from a corpus recipe directory after configuring the language pair, data source, and model. Replace `<training_config>` with the recipe-specific path: `conf/tuning/train_st_conformer.yaml` for MuST-C, `conf/training.yaml` for mini_an4. Its `run.py` calls `launch()` to combine template defaults with recipe-specific settings.
+Run from a corpus recipe directory after configuring the language pair, data source, and model. Replace `<training_config>` with the recipe-specific path: `conf/tuning/training_st_conformer.yaml` for MuST-C, `conf/training.yaml` for mini_an4. Its `run.py` calls `launch()` to combine template defaults with recipe-specific settings.
 
 ```bash
 python run.py --stages create_dataset train_tokenizer collect_stats \

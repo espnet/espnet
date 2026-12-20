@@ -18,8 +18,8 @@
 # - a Hugging Face model repo containing the packed conf/inference.yaml
 # Relative local paths are resolved from the packed demo directory at runtime.
 # Left unset here: the default `exp/${exp_tag}/model_pack` already matches
-# this recipe's layout, which is the converged train_st_conformer pack. Set
-# it to `espnet/must_c_esp2_st_train_st_conformer` to demo the published
+# this recipe's layout, which is the converged training_st_conformer pack. Set
+# it to `espnet/must_c_esp2_st_training_st_conformer` to demo the published
 # model instead of a local one.
 model:
   # The bundle carries this recipe's dataset package, which the packed

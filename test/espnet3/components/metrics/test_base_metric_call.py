@@ -1,3 +1,5 @@
+import pytest
+
 from espnet3.components.metrics.base_metric import BaseMetric
 from espnet3.contract import Field
 from espnet3.contract.metrics import check_metric_output
@@ -79,3 +81,82 @@ def test_compute_result_passes_check_metric_output():
     m = Lengths()
     m.update(ref=ROWS, hyp=ROWS)
     check_metric_output(m, m.compute())
+
+
+class Scores(BaseMetric):
+    """Sum the values of a ``number`` input."""
+
+    inputs = (Field("score", "number"),)
+    outputs = (Field("total", "number"),)
+
+    def __init__(self):
+        super().__init__()
+        self.add_state("values", [], "cat")
+
+    def update(self, *, score):
+        self.values.extend(score)
+
+    def compute(self):
+        return {"total": sum(self.values)}
+
+
+def test_call_coerces_a_number_input_from_its_scp_string(tmp_path):
+    """Pass floats to ``update()`` for SCP inputs declared as ``number``."""
+    path = tmp_path / "score.scp"
+    path.write_text("utt0 1\nutt1 2.5\n", encoding="utf-8")
+
+    m = Scores()
+    result = m({"score": path}, "t", None)
+
+    assert result == {"total": 3.5}
+    assert all(isinstance(v, float) for v in m.values)
+
+
+def test_call_rejects_a_non_numeric_scp_value_for_a_number_input(tmp_path):
+    path = tmp_path / "score.scp"
+    path.write_text("utt0 not-a-number\n", encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        Scores()({"score": path}, "t", None)
+
+
+class WriteArtifactsNeedsUttId(BaseMetric):
+    """Write utterance IDs from the input SCP file."""
+
+    inputs = (Field("hyp", "text"),)
+    outputs = (Field("count", "number"),)
+
+    def __init__(self):
+        super().__init__()
+        self.add_state("count", 0, "sum")
+
+    def update(self, *, hyp):
+        self.count += len(hyp)
+
+    def compute(self):
+        return {"count": self.count}
+
+    def write_artifacts(self, test_dir):
+        utt_ids = [utt_id for utt_id, _ in self.iter_inputs(self._scored_data, "hyp")]
+        (test_dir / "utt_ids.txt").write_text("\n".join(utt_ids), encoding="utf-8")
+
+
+def test_write_artifacts_can_recover_data_without_a_call_override(tmp_path):
+    path = tmp_path / "hyp.scp"
+    path.write_text("utt0 a\nutt1 b\n", encoding="utf-8")
+
+    m = WriteArtifactsNeedsUttId()
+    m({"hyp": path}, "t", tmp_path / "out")
+
+    written = (tmp_path / "out" / "t" / "utt_ids.txt").read_text(encoding="utf-8")
+    assert written.splitlines() == ["utt0", "utt1"]
+
+
+def test_scored_data_is_cleared_after_call(tmp_path):
+    path = tmp_path / "hyp.scp"
+    path.write_text("utt0 a\n", encoding="utf-8")
+
+    m = WriteArtifactsNeedsUttId()
+    m({"hyp": path}, "t", tmp_path / "out")
+
+    assert m._scored_data is None

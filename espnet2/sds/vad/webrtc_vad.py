@@ -6,6 +6,7 @@ from typeguard import typechecked
 
 from espnet2.sds.vad.abs_frame_vad import AbsFrameVAD
 from espnet2.sds.vad.turn_detector import TurnDetector
+from espnet2.utils.streaming_resampler import StreamingResampler
 
 try:
     import webrtcvad
@@ -47,8 +48,9 @@ class WebrtcFrameVAD(AbsFrameVAD):
 
     @property
     def window_s(self) -> float:
-        """Frames do not overlap: a frame's decision needs the frame alone."""
-        return self.frame_ms / 1000
+        """A frame's duration plus the active input filter's look-ahead."""
+        delay = self.resampler.delay_s if self.resampler is not None else 0.0
+        return self.frame_ms / 1000 + delay
 
     def reset(self):
         self.vad = webrtcvad.Vad(self.mode)
@@ -58,15 +60,9 @@ class WebrtcFrameVAD(AbsFrameVAD):
 
     def accept(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         if sample_rate not in WEBRTC_RATES:
-            # One stream resampler across chunks, so that the stream is
-            # resampled as one signal.
-            import soxr
-
             if self.resampler is None:
-                self.resampler = soxr.ResampleStream(
-                    sample_rate, 16000, 1, dtype="float32"
-                )
-            audio = self.resampler.resample_chunk(audio.astype(np.float32))
+                self.resampler = StreamingResampler(sample_rate, 16000)
+            audio = self.resampler.resample_chunk(audio)
             sample_rate = 16000
         pcm = np.clip(np.round(audio * 32768), -32768, 32767).astype(np.int16)
         self.buffer = np.concatenate([self.buffer, pcm])

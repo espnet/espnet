@@ -2,7 +2,7 @@
 #                 METRIC SCORING SETTING                 #
 ##########################################################
 #   python run.py --stages measure \
-#       --training_config conf/tuning/train_st_conformer.yaml \
+#       --training_config conf/tuning/training_st_conformer.yaml \
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 #

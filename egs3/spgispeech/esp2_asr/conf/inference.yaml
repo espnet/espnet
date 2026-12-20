@@ -4,10 +4,10 @@
 # Port of egs2/spgispeech/asr1/conf/decode_asr.yaml + run.sh's test_sets.
 #
 #   python run.py --stages infer \
-#       --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml \
+#       --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml \
 #       --inference_config conf/inference.yaml
 #   python run.py --stages measure \
-#       --training_config conf/tuning/train_asr_conformer6_n_fft512_hop_length256.yaml \
+#       --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml \
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 #
