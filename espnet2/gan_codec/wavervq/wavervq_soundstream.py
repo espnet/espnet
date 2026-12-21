@@ -10,7 +10,7 @@ from typeguard import typechecked
 
 from espnet2.gan_codec.abs_gan_codec import AbsGANCodec
 from espnet2.gan_codec.shared.loss.freq_loss import MultiScaleMelSpectrogramLoss
-from espnet2.gan_codec.shared.loss.loss_balancer import Balancer
+from espnet2.gan_codec.shared.loss.loss_balancer import EMA, Balancer
 from espnet2.gan_codec.soundstream.soundstream import SoundStreamDiscriminator
 from espnet2.gan_codec.wavervq.soundstream_generator import WaveRVQSoundStreamGenerator
 from espnet2.gan_tts.hifigan.loss import (
@@ -19,6 +19,14 @@ from espnet2.gan_tts.hifigan.loss import (
     GeneratorAdversarialLoss,
 )
 from espnet2.torch_utils.device_funcs import force_gatherable
+
+
+class _WaveRVQNormEMA(EMA):
+    """Use a unit denominator for a zero norm while preserving the EMA."""
+
+    def __call__(self, stats: dict, weight: int = 1) -> Dict[str, torch.Tensor]:
+        norms = super().__call__(stats, weight)
+        return {name: norm.masked_fill(norm == 0, 1.0) for name, norm in norms.items()}
 
 
 class WaveRVQSoundStream(AbsGANCodec):
@@ -181,6 +189,9 @@ class WaveRVQSoundStream(AbsGANCodec):
         if use_loss_balancer:
             self.loss_balancer = Balancer(
                 ema_decay=balance_ema_decay, per_batch_item=True
+            )
+            self.loss_balancer.averager = _WaveRVQNormEMA(
+                self.loss_balancer.averager.ema_decay
             )
         else:
             self.loss_balancer = None

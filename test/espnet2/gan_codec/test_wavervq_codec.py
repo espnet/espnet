@@ -12,6 +12,7 @@ import torch
 from torch import nn
 
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
+from espnet2.gan_codec.shared.loss.loss_balancer import Balancer
 from espnet2.gan_codec.wavervq.wavervq_soundstream import WaveRVQSoundStream
 from espnet2.tasks.gan_codec import codec_choices
 from test.espnet2.gan_codec.test_wavervq_generator import generator_args
@@ -29,7 +30,7 @@ class RecordingDiscriminator(nn.Module):
         return [[features, features.mean(dim=-1, keepdim=True)]]
 
 
-def make_codec(shared=True, cache=False):
+def make_codec(shared=True, cache=False, **kwargs):
     params = generator_args()
     params.pop("sample_rate")
     params["param_share"] = shared
@@ -42,6 +43,7 @@ def make_codec(shared=True, cache=False):
             generator_params=params,
             cache_generator_outputs=cache,
             use_mel_loss=False,
+            **kwargs,
         )
 
 
@@ -114,6 +116,28 @@ class TestWaveRVQCodec(unittest.TestCase):
                                 self.assertIsNotNone(codec._cache)
                             else:
                                 self.assertIsNone(codec._cache)
+
+    def test_loss_balancer_handles_zero_gradient_norm(self):
+        balancer = make_codec(use_loss_balancer=True).loss_balancer
+        audio = torch.zeros(2, 1, 4, requires_grad=True)
+        losses = {
+            "stationary": audio.square().mean() + 1.0,
+            "active": (audio - 1.0).square().mean(),
+        }
+        balanced, stats = balancer(losses, audio)
+        self.assertEqual(stats["stationary_norm"], 0.0)
+        self.assertEqual(balancer.averager.cache["stationary"].item(), 0.0)
+        torch.testing.assert_close(balanced["stationary"], losses["stationary"])
+
+        reference, _ = Balancer(ema_decay=0.99)({"active": losses["active"]}, audio)
+        torch.testing.assert_close(balanced["active"], reference["active"])
+        (expected_grad,) = torch.autograd.grad(
+            reference["active"], audio, retain_graph=True
+        )
+        loss = sum(balanced.values())
+        self.assertTrue(torch.isfinite(loss))
+        loss.backward()
+        torch.testing.assert_close(audio.grad, expected_grad)
 
     def test_loss_balancer_skips_zero_weight_losses(self):
         names = ("reconstruct", "adv", "feat_match", "mel")
