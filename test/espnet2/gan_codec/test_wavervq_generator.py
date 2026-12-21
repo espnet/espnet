@@ -72,13 +72,14 @@ class TestWaveRVQGenerator(unittest.TestCase):
         for shared in (False, True):
             model = self.make_generator(shared).eval()
             audio = torch.randn(1, 1, 33)
-            for iterations in (1, 2, 3):
+            for target_iter in (None, 1, 2, 3):
+                iterations = model.n_iter if target_iter is None else target_iter
                 for bandwidth, quantizers in ((-1, 3), (0.2, 2)):
                     with self.subTest(
-                        shared=shared, iterations=iterations, bandwidth=bandwidth
+                        shared=shared, target_iter=target_iter, bandwidth=bandwidth
                     ):
                         codes = model.encode(
-                            audio, target_bw=bandwidth, target_iter=iterations
+                            audio, target_bw=bandwidth, target_iter=target_iter
                         )
                         self.assertEqual(
                             tuple(codes.shape), (iterations * quantizers, 1, 9)
@@ -87,12 +88,16 @@ class TestWaveRVQGenerator(unittest.TestCase):
                         torch.save(codes, stream)
                         stream.seek(0)
                         saved = torch.load(stream, weights_only=True)
-                        decoded = model.decode(saved, target_iter=iterations)
+                        decoded = model.decode(saved, target_iter=target_iter)
                         rebuilt = model.reconstruct(
-                            audio, target_bw=bandwidth, target_iter=iterations
+                            audio, target_bw=bandwidth, target_iter=target_iter
                         )
                         self.assertEqual(tuple(rebuilt.shape), tuple(audio.shape))
                         torch.testing.assert_close(decoded[..., :33], rebuilt)
+
+    def test_target_iter_is_only_a_runtime_argument(self):
+        with self.assertRaisesRegex(TypeError, "target_iter"):
+            WaveRVQSoundStreamGenerator(**generator_args(), target_iter=1)
 
     @torch.no_grad()
     def test_defaults_are_not_changed_by_partial_inference(self):

@@ -58,7 +58,6 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         quantizer_threshold_ema_dead_code: int = 2,
         quantizer_target_bandwidth: List[float] = [3.0, 6.0],
         param_share: bool = True,
-        target_iter: int = 6,
     ):
         """Initialize WaveRVQSoundStream Generator.
 
@@ -145,7 +144,6 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         self.n_iter = quantizer_n_iter
 
         self.target_bandwidths = quantizer_target_bandwidth
-        self.target_iter = target_iter
         self.sample_rate = sample_rate
         self.frame_rate = math.ceil(sample_rate / np.prod(encdec_ratios))
         self.downsample_rate = np.prod(encdec_ratios)

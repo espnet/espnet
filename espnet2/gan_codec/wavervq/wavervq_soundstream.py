@@ -70,7 +70,6 @@ class WaveRVQSoundStream(AbsGANCodec):
             "quantizer_threshold_ema_dead_code": 2,
             "quantizer_target_bandwidth": [1.5, 3.0],
             "param_share": True,
-            "target_iter": 6,
         },
         discriminator_params: Dict[str, Any] = {
             "scales": 3,
