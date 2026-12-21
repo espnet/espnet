@@ -55,6 +55,31 @@ class TestWaveRVQCodec(unittest.TestCase):
     def tearDownClass(cls):
         torch.set_num_threads(cls.threads)
 
+    def test_model_forward_with_non_frame_aligned_audio(self):
+        torch.manual_seed(7)
+        codec = make_codec()
+        model = ESPnetGANCodecModel(codec).train()
+        audio = torch.randn(2, 33)
+
+        for generator_turn in (True, False):
+            with self.subTest(generator_turn=generator_turn):
+                model.zero_grad(set_to_none=True)
+                codec.discriminator.inputs.clear()
+                result = model(audio, forward_generator=generator_turn)
+                generated, reference = codec.discriminator.inputs
+                self.assertEqual(generated.shape, (2, 1, 33))
+                torch.testing.assert_close(reference, audio.unsqueeze(1))
+                self.assertTrue(torch.isfinite(result["loss"]))
+                result["loss"].backward()
+                active = codec.generator if generator_turn else codec.discriminator
+                gradients = [
+                    param.grad
+                    for param in active.parameters()
+                    if param.grad is not None
+                ]
+                self.assertTrue(gradients)
+                self.assertTrue(all(torch.isfinite(grad).all() for grad in gradients))
+
     def test_training_and_cache_in_both_optimizer_orders(self):
         for shared in (False, True):
             for cache in (False, True):
