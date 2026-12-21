@@ -92,6 +92,7 @@ class Masking(nn.Module):
                 no_overlap=self.no_mask_overlap,
                 min_space=self.mask_min_space,
             )
+            mask_indices = mask_indices.to(x.device)
             # change dtype of mask_embedding to x for mixed-precision training.
             # see https://github.com/pytorch/audio/issues/2847 for details.
             x[mask_indices] = self.mask_embedding.to(x.dtype)
@@ -115,7 +116,10 @@ class Masking(nn.Module):
             )
             x[mask_channel_indices] = 0
 
-        return x, {"mask_m": mask_indices, "mask_u": ~mask_indices}
+        mask_u = ~mask_indices
+        if padding_mask is not None:
+            mask_u = mask_u & ~padding_mask
+        return x, {"mask_m": mask_indices, "mask_u": mask_u}
 
 
 def _compute_mask_indices(
@@ -185,7 +189,7 @@ def _compute_mask_indices(
             lengths = torch.normal(mask_length, mask_other, size=(num_mask,))
             lengths = torch.maximum(torch.ones(1), torch.round(lengths)).int()
         elif mask_type == "poisson":
-            lengths = torch.poisson(mask_length, size=(num_mask,))
+            lengths = torch.poisson(torch.full((num_mask,), float(mask_length)))
             lengths = torch.round(lengths).int()
         else:
             raise Exception(f"unknown mask selection: {mask_type}")
