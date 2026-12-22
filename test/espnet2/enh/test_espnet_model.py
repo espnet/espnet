@@ -13,6 +13,7 @@ from espnet2.enh.loss.criterions.time_domain import MultiResL1SpecLoss, SISNRLos
 from espnet2.enh.loss.wrappers.fixed_order import FixedOrderSolver
 from espnet2.enh.loss.wrappers.multilayer_pit_solver import MultiLayerPITSolver
 from espnet2.enh.loss.wrappers.pit_solver import PITSolver
+from espnet2.enh.separator.abs_separator import AbsSeparator
 from espnet2.enh.separator.conformer_separator import ConformerSeparator
 from espnet2.enh.separator.dc_crn_separator import DC_CRNSeparator
 from espnet2.enh.separator.dccrn_separator import DCCRNSeparator
@@ -233,6 +234,136 @@ def test_criterion_behavior_dereverb(loss_type, num_spk):
         "dereverb_ref1": dereverb_ref[0],
     }
     loss, stats, weight = enh_model(**kwargs)
+
+
+class ScalingSeparator(AbsSeparator):
+    """Return scaled versions of the input for all kinds of outputs."""
+
+    num_spk = 1
+
+    def __init__(self, multi_channel=False):
+        super().__init__()
+        self.multi_channel = multi_channel
+
+    def forward(self, input, ilens, additional=None):
+        ref = input if self.multi_channel or input.ndim < 4 else input[:, :, 0]
+        return [0.5 * ref], ilens, {"noise1": 0.3 * ref, "dereverb1": 0.7 * ref}
+
+    def forward_streaming(self, input_frame, buffer=None):
+        raise NotImplementedError
+
+
+def _scaling_model_losses(speech_mix, multi_channel=False, fs=None, **conf):
+    """Losses with the exact outputs as references, which should be zero."""
+    batch, samples = speech_mix.shape[:2]
+    ref = speech_mix if speech_mix.ndim < 3 else speech_mix[..., 0]
+    criterions = [
+        c(**{"is_noise_loss": noise, "is_dereverb_loss": dereverb})
+        for c in (FrequencyDomainL1, MultiResL1SpecLoss)
+        for noise, dereverb in [(False, False), (True, False), (False, True)]
+    ]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=ScalingSeparator(multi_channel),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c) for c in criterions],
+        **conf,
+    )
+    enh_model.eval()
+    kwargs = {} if fs is None else {"utt2fs": torch.tensor([fs] * batch)}
+    _, stats, _ = enh_model(
+        speech_mix=speech_mix,
+        speech_mix_lengths=torch.LongTensor([samples] * batch),
+        speech_ref1=0.5 * ref,
+        noise_ref1=0.3 * ref,
+        dereverb_ref1=0.7 * ref,
+        **kwargs,
+    )
+    return torch.cat([stats[c.name] for c in criterions])
+
+
+@pytest.mark.parametrize("option", ["normalize_variance", "normalize_variance_per_ch"])
+@pytest.mark.parametrize("n_mics, multi_channel", [(1, False), (2, False), (2, True)])
+def test_normalized_variance_is_restored(option, n_mics, multi_channel):
+    # The scale is different for each utterance and channel
+    speech_mix = torch.randn(2, 320, n_mics) * torch.rand(2, 1, n_mics) * 10
+    if n_mics == 1:
+        speech_mix = speech_mix.squeeze(-1)
+    losses = _scaling_model_losses(speech_mix, multi_channel, **{option: True})
+    torch.testing.assert_close(losses, torch.zeros(6), rtol=0, atol=1e-2)
+
+
+@pytest.mark.parametrize("n_mics, multi_channel", [(1, False), (2, False), (2, True)])
+def test_original_sample_rate_is_restored(n_mics, multi_channel):
+    # Resampling does not change a low frequency that fades out at both ends
+    time = torch.arange(1600) / 16000
+    speech_mix = torch.sin(2 * torch.pi * 200 * time) * torch.hann_window(1600)
+    speech_mix = speech_mix.repeat(2, 1)
+    if n_mics > 1:
+        speech_mix = torch.stack([speech_mix, 0.5 * speech_mix], dim=-1)
+    losses = _scaling_model_losses(
+        speech_mix, multi_channel, fs=16000, always_forward_in_48k=True
+    )
+    torch.testing.assert_close(losses, torch.zeros(6), rtol=0, atol=1e-2)
+
+
+@pytest.mark.parametrize("training", [True, False])
+@pytest.mark.parametrize("num_spk", [1, 2])
+def test_noise_mask_loss_of_beamformer(training, num_spk):
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=NeuralBeamformer(
+            input_dim=17,
+            loss_type="mask_mse",
+            num_spk=num_spk,
+            use_beamformer=True,
+            blayers=1,
+            bunits=2,
+            bprojs=2,
+            badim=2,
+            ref_channel=0,
+            use_noise_mask=True,
+        ),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[
+            PITSolver(FrequencyDomainMSE(compute_on_mask=True, mask_type="IRM")),
+            FixedOrderSolver(
+                FrequencyDomainMSE(
+                    compute_on_mask=True, mask_type="IRM", is_noise_loss=True
+                )
+            ),
+        ],
+    )
+    enh_model.train(training)
+    loss, stats, _ = enh_model(
+        speech_mix=torch.randn(2, 300, 2),
+        speech_mix_lengths=torch.LongTensor([300, 200]),
+        **{f"speech_ref{n + 1}": torch.randn(2, 300, 2) for n in range(num_spk)},
+        noise_ref1=torch.randn(2, 300, 2),
+    )
+    names = [w.criterion.name for w in enh_model.loss_wrappers]
+    assert torch.isclose(loss, sum(stats[name] for name in names))
+    if training:
+        loss.backward()
+
+
+def test_noise_loss_without_predicted_noise():
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=RNNSeparator(input_dim=17, layer=1, unit=10, num_spk=1),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(SISNRLoss(is_noise_loss=True))],
+    )
+    with pytest.raises(ValueError, match="does not predict noise"):
+        enh_model(
+            speech_mix=torch.randn(2, 300),
+            speech_mix_lengths=torch.LongTensor([300, 200]),
+            speech_ref1=torch.randn(2, 300),
+            noise_ref1=torch.randn(2, 300),
+        )
 
 
 @pytest.mark.parametrize("category, category_weight", [(0, 1.0), (1, 0.5), (2, 2.0)])

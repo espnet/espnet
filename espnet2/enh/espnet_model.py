@@ -321,27 +321,34 @@ class ESPnetEnhancementModel(AbsESPnetModel):
             speech_mix, speech_lengths, additional, fs=fs
         )
 
+        # noise and dereverberated signals are only used in the losses
+        signals = self._decode_noise_and_dereverb(
+            others,
+            speech_lengths,
+            decode_noise=noise_ref is not None,
+            decode_dereverb=dereverb_speech_ref is not None,
+            num_spk=num_spk,
+            fs=fs,
+        )
+
         ###################################
         # De-normalize the signal variance
-        if self.normalize_variance_per_ch and speech_pre is not None:
-            if mix_std_.ndim > 2:
-                mix_std_ = mix_std_[:, :, self.ref_channel]
-            speech_pre = [sp * mix_std_ for sp in speech_pre]
-        elif self.normalize_variance and speech_pre is not None:
-            if mix_std_.ndim > 2:
-                mix_std_ = mix_std_.squeeze(2)
-            speech_pre = [sp * mix_std_ for sp in speech_pre]
+        if self.normalize_variance_per_ch or self.normalize_variance:
+            speech_pre = self._denormalize_variance(speech_pre, mix_std_)
+            signals = {
+                key: self._denormalize_variance(signal, mix_std_)
+                for key, signal in signals.items()
+            }
 
         # resample back to the original input sample rate
         if self.always_forward_in_48k and fs_tuple is not None:
             fs2, fs0 = fs_tuple
             speech_lengths = speech_lengths0
-            speech_pre = [
-                torchaudio.functional.resample(sp, fs2, fs0)[
-                    ..., : speech_lengths0.max()
-                ]
-                for sp in speech_pre
-            ]
+            speech_pre = self._resample(speech_pre, fs2, fs0, speech_lengths0.max())
+            signals = {
+                key: self._resample(signal, fs2, fs0, speech_lengths0.max())
+                for key, signal in signals.items()
+            }
 
         # loss computation
         loss, stats, weight, perm = self.forward_loss(
@@ -349,7 +356,7 @@ class ESPnetEnhancementModel(AbsESPnetModel):
             speech_lengths,
             feature_mix,
             feature_pre,
-            others,
+            {**others, **signals},
             speech_ref,
             noise_ref,
             dereverb_speech_ref,
@@ -405,6 +412,67 @@ class ESPnetEnhancementModel(AbsESPnetModel):
             speech_pre = None
         return speech_pre, feature_mix, feature_pre, others
 
+    def _decode_noise_and_dereverb(
+        self,
+        others: OrderedDict,
+        speech_lengths: torch.Tensor,
+        decode_noise: bool,
+        decode_dereverb: bool,
+        num_spk: Optional[int] = None,
+        fs: Optional[int] = None,
+    ) -> Dict[str, torch.Tensor]:
+        """Decode the predicted noise and dereverberated signals, if any."""
+        # for calculating loss on estimated noise signals
+        if getattr(self.separator, "predict_noise", False):
+            assert "noise1" in others, others.keys()
+        # for calculating loss on dereverberated signals
+        if getattr(self.separator, "predict_dereverb", False):
+            assert "dereverb1" in others, others.keys()
+
+        keys = []
+        if decode_noise and "noise1" in others:
+            keys += ["noise{}".format(n + 1) for n in range(self.num_noise_type)]
+        if decode_dereverb and "dereverb1" in others:
+            for spk in range(num_spk if num_spk else self.num_spk):
+                keys.append("dereverb{}".format(spk + 1))
+        return {
+            key: self.decoder(others[key], speech_lengths, fs=fs)[0]
+            for key in keys
+            if key in others
+        }
+
+    def _denormalize_variance(self, signal, std):
+        """Undo the normalization of the signal variance.
+
+        Args:
+            signal: (Batch, samples) or (Batch, samples, channels),
+                or a (nested) list of them, or None
+            std: (Batch, 1) or (Batch, 1, 1 or channels)
+        """
+        if signal is None:
+            return None
+        if isinstance(signal, (list, tuple)):
+            return [self._denormalize_variance(s, std) for s in signal]
+        if std.ndim > signal.ndim:
+            std = std[..., self.ref_channel if std.size(-1) > 1 else 0]
+        elif std.ndim < signal.ndim:
+            std = std.unsqueeze(-1)
+        return signal * std
+
+    def _resample(self, signal, orig_fs, new_fs, max_length):
+        """Resample a signal of the same format as in `_denormalize_variance`."""
+        if signal is None:
+            return None
+        if isinstance(signal, (list, tuple)):
+            return [self._resample(s, orig_fs, new_fs, max_length) for s in signal]
+        if signal.ndim > 2:
+            signal = signal.transpose(1, 2).contiguous()
+        signal = torchaudio.functional.resample(signal, orig_fs, new_fs)
+        signal = signal[..., :max_length]
+        if signal.ndim > 2:
+            signal = signal.transpose(1, 2).contiguous()
+        return signal
+
     def forward_loss(
         self,
         speech_pre: torch.Tensor,
@@ -419,22 +487,11 @@ class ESPnetEnhancementModel(AbsESPnetModel):
         num_spk: Optional[int] = None,
         fs: Optional[int] = None,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor], torch.Tensor]:
-        # for calculating loss on estimated noise signals
-        if getattr(self.separator, "predict_noise", False):
-            assert "noise1" in others, others.keys()
-        if noise_ref is not None and "noise1" in others:
-            for n in range(self.num_noise_type):
-                key = "noise{}".format(n + 1)
-                others[key] = self.decoder(others[key], speech_lengths, fs=fs)[0]
-        # for calculating loss on dereverberated signals
-        if getattr(self.separator, "predict_dereverb", False):
-            assert "dereverb1" in others, others.keys()
-        if dereverb_speech_ref is not None and "dereverb1" in others:
-            for spk in range(num_spk if num_spk else self.num_spk):
-                key = "dereverb{}".format(spk + 1)
-                if key in others:
-                    others[key] = self.decoder(others[key], speech_lengths, fs=fs)[0]
+        """Compute the losses.
 
+        The noise and dereverberated signals in `others` must be waveforms if
+        `noise_ref` and `dereverb_speech_ref` are given.
+        """
         loss = speech_ref[0].new_tensor(0.0)
         stats = {}
         o = {}
@@ -453,9 +510,21 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                         'Please specify "--use_noise_ref true" in run.sh'
                     )
                 signal_ref = noise_ref
-                signal_pre = [
-                    others["noise{}".format(n + 1)] for n in range(self.num_noise_type)
-                ]
+                if "noise1" in others:
+                    signal_pre = [
+                        others["noise{}".format(n + 1)]
+                        for n in range(self.num_noise_type)
+                    ]
+                elif (
+                    getattr(criterion, "compute_on_mask", False)
+                    and "mask_noise1" in others
+                ):
+                    # e.g. neural beamformers only predict a noise mask
+                    signal_pre = None
+                else:
+                    raise ValueError(
+                        f"The separator does not predict noise for {criterion.name}"
+                    )
             elif is_dereverb_loss:
                 if dereverb_speech_ref is None:
                     raise ValueError(
@@ -479,13 +548,9 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 and getattr(criterion, "compute_on_mask", False)
                 and "mask_dereverb1" in others
             )
-            if (
-                signal_pre is None
-                and (is_noise_loss or is_dereverb_loss)
-                and not has_dereverb_mask
-            ):
-                # Skip loss computation for noise/dereverb-specific losses
-                # if no noise/dereverb signals are predicted for this batch
+            if signal_pre is None and is_dereverb_loss and not has_dereverb_mask:
+                # Skip loss computation for dereverb-specific losses
+                # if no dereverb signals are predicted for this batch
                 if category is not None:
                     for idx, c in self.categories.items():
                         stats[criterion.name + "_" + c] = torch.full_like(loss, np.nan)
