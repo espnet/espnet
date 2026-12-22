@@ -1,6 +1,10 @@
 # Default LID publication settings.
 recipe_dir: .
-exp_tag: ${self_name:}
+# `exp_tag` is left empty so that it keeps the training run's tag: giving
+# it `${self_name:}` here would name this config instead, and the bundle
+# would publish as `<corpus>_<system>_publication` rather than under the
+# run it was packed from.
+exp_tag:
 exp_dir: exp/${exp_tag}
 inference_dir: ${exp_dir}/inference
 data_dir: ${recipe_dir}/data

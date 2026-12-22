@@ -20,8 +20,6 @@ from typing import Any, Mapping
 import torch
 from omegaconf import OmegaConf
 
-from espnet3.contract.stages import roles
-
 LOG_FORMAT = (
     "[%(hostname)s] %(asctime)s (%(filename)s:%(lineno)d) "
     "%(levelname)s:\t[%(stage)s] %(message)s"
@@ -58,93 +56,67 @@ def log_stage(name: str):
 
 def log_stage_metadata(
     logger: logging.Logger,
-    system: Any,
+    *,
+    stage: str,
+    config: Any,
     args: argparse.Namespace | None,
+    config_path: Path | str | None = None,
 ) -> None:
     """Write per-stage metadata into the active stage log.
 
-    This helper records the invocation context that is useful when auditing a
-    stage log after the fact: CLI command line, selected config file paths,
-    environment metadata, and the resolved in-memory configs attached to the
-    system object.
+    This helper records the invocation context that is useful when
+    auditing a stage log after the fact: CLI command line, the executing
+    stage's resolved config path (when persisted), environment metadata,
+    and the current stage's own merged, resolved config.
 
     Args:
         logger (logging.Logger): Logger that should receive the metadata
-            entries. In practice this is the stage logger configured immediately
-            before a stage starts.
-        system (Any): Instantiated system object. Its config roles (from
-            ``roles(type(system))``, derived from its declared stages) are
-            read as ``<role>_config`` attributes and dumped as resolved
-            YAML for reproducibility.
-        args (argparse.Namespace | None): Parsed CLI namespace. The function
-            reads a ``<role>_config`` attribute per role, and
-            ``write_requirements``, from this namespace when available.
+            entries. In practice this is the stage logger configured
+            immediately before a stage starts.
+        stage (str): The stage name about to run, e.g. ``"train"``.
+        config (Any): ``stage``'s own merged, resolved config (as built by
+            :func:`~espnet3.utils.stage_configs.build_stage_configs`),
+            dumped as YAML for reproducibility.
+        args (argparse.Namespace | None): The full CLI namespace
+            :func:`~espnet3.systems.launch.build_parser` produced (or
+            ``None``). ``write_requirements`` is read from it when present.
+        config_path (Path | str | None): Optional path to the executing
+            stage's persisted ``<stage>_resolved.yaml`` file. When given,
+            only this stage's config path is recorded instead of every
+            ``--*_config`` CLI flag.
 
     Returns:
         None: This function is logging-only and does not return a value.
 
     Examples:
         >>> from argparse import Namespace
-        >>> from espnet3.contract.stages import StageSpec
-        >>> class DummySystem:
-        ...     stages = (StageSpec(name="train", config="training"),)
-        ...     training_config = {"exp_dir": "./exp/train"}
+        >>> from omegaconf import OmegaConf
         >>> log_stage_metadata(
         ...     logging.getLogger("espnet3"),
-        ...     system=DummySystem(),
-        ...     args=Namespace(
-        ...         training_config="conf/training.yaml",
-        ...         write_requirements=False,
-        ...     ),
+        ...     stage="train",
+        ...     config=OmegaConf.create({"exp_dir": "./exp/train"}),
+        ...     args=Namespace(training_config="conf/training.yaml",
+        ...                     write_requirements=False),
+        ...     config_path=Path("./exp/train/train_resolved.yaml"),
         ... )
 
     """
-    system_roles = roles(type(system))
-    role_configs = {
-        role: getattr(system, f"{role}_config", None) for role in system_roles
-    }
-
+    stage_configs = {stage: Path(config_path)} if config_path is not None else None
     log_run_metadata(
         logger,
         argv=sys.argv,
-        configs={
-            role.capitalize(): (
-                Path(getattr(args, f"{role}_config"))
-                if args is not None and getattr(args, f"{role}_config", None)
-                else None
-            )
-            for role in system_roles
-        },
+        configs=stage_configs,
         write_requirements=bool(
             getattr(args, "write_requirements", False) if args is not None else False
         ),
     )
     log_env_metadata(logger)
-    for role, config in role_configs.items():
-        if config is not None:
-            logger.info(
-                "%s config content:\n%s",
-                role.capitalize(),
-                OmegaConf.to_yaml(config, resolve=True),
-            )
-
-
-def set_log_format(
-    log_format: str | None = None,
-    date_format: str | None = None,
-    apply: bool = True,
-) -> None:
-    """Override global log format/date format (optionally update live handlers)."""
-    global LOG_FORMAT, DATE_FORMAT
-    if log_format is not None:
-        LOG_FORMAT = log_format
-    if date_format is not None:
-        DATE_FORMAT = date_format
-    if apply:
-        formatter = logging.Formatter(fmt=LOG_FORMAT, datefmt=DATE_FORMAT)
-        root = logging.getLogger()
-        for handler in root.handlers:
-            handler.setFormatter(formatter)
+    if config is not None:
+        logger.info(
+            "%s config content:\n%s",
+            stage,
+            OmegaConf.to_yaml(config, resolve=True),
+        )
 
 
 # =============================================================================

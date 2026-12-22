@@ -33,7 +33,7 @@ def test_load_default_config_infer_contains_expected_targets() -> None:
         == "espnet3.systems.base.inference_provider.InferenceProvider"
     )
     assert (
-        cfg.runner._target_ == "espnet3.systems.base.inference_runner.InferenceRunner"
+        cfg.runner._target_ == "espnet3.systems.esp2_asr.inference.ASRInferenceRunner"
     )
 
 
@@ -100,7 +100,7 @@ pack:
 
     assert cfg is not None
     assert cfg.ui.title == "Custom demo"
-    assert cfg.ui.app_script == "src/app.py"
+    assert cfg.ui.app_script.endswith("egs3/TEMPLATE/esp2_asr/src/app.py")
     assert cfg.pack.readme.endswith("egs3/TEMPLATE/esp2_asr/src/hf_demo_readme.md")
     assert cfg.pack.readme_context.color_from == "indigo"
     assert cfg.pack.readme_context.color_to == "purple"

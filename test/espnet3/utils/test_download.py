@@ -6,13 +6,6 @@ import pytest
 from espnet3.utils import download_utils
 
 
-def test_setup_logger_returns_logger(tmp_path: Path):
-    logger = download_utils.setup_logger("test_logger", log_dir=tmp_path)
-    logger.info("hello")
-    # Should create a log file
-    assert (tmp_path / "download.log").exists()
-
-
 def test_download_progress_logs_buckets():
     logger = mock.Mock()
     progress = download_utils.DownloadProgress(

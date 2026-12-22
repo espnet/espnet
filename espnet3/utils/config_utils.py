@@ -299,7 +299,7 @@ def _load_default_config(
     default_package: str,
     bind_self_name: bool = True,
 ):
-    """Load a packaged default config while optionally deferring self-name binding."""
+    """Load a packaged default config, optionally deferring self-name binding."""
     resource = resources.files(default_package).joinpath("conf", config_name)
     with resources.as_file(resource) as path:
         return _load_config_with_defaults(
@@ -349,11 +349,7 @@ def load_default_config(
         resources, with interpolation resolution deferred so it can be merged
         with user overrides first.
     """
-    return _load_default_config(
-        config_name,
-        default_package,
-        bind_self_name=True,
-    )
+    return _load_default_config(config_name, default_package)
 
 
 def load_and_merge_config(
@@ -605,7 +601,7 @@ def _build_config_path(base_path: Path, entry: str) -> Path:
     return base_path / entry
 
 
-def convert_to_dict(value: Any) -> Any:
+def convert_to_dict(value: Any, *, resolve: bool = True) -> Any:
     """Return ``value`` with any OmegaConf container turned into plain Python.
 
     Hydra hands nested blocks over as ``DictConfig``/``ListConfig`` unless the
@@ -615,9 +611,11 @@ def convert_to_dict(value: Any) -> Any:
 
     Args:
         value (Any): Any config value. ``DictConfig`` and ``ListConfig`` are
-            converted recursively with interpolations resolved; anything else is
-            returned unchanged, so plain Python and direct Python calls pass
-            straight through.
+            converted recursively; anything else is returned unchanged, so
+            plain Python and direct Python calls pass straight through.
+        resolve (bool): Resolve interpolations during conversion. Defaults to
+            True for component construction. Set False when composing configs
+            that still need values from another stage.
 
     Returns:
         Any: ``dict`` for a ``DictConfig``, ``list`` for a ``ListConfig``,
@@ -629,6 +627,13 @@ def convert_to_dict(value: Any) -> Any:
         {'depth': 18}
         >>> convert_to_dict({"depth": 18})
         {'depth': 18}
+        >>> convert_to_dict(
+        ...     OmegaConf.create({"parent": "exp", "path": "${parent}/data"}),
+        ...     resolve=True,
+        ... )
+        {'parent': 'exp', 'path': 'exp/data'}
+        >>> convert_to_dict(OmegaConf.create({"path": "${parent}/data"}), resolve=False)
+        {'path': '${parent}/data'}
 
     Note:
         Conversion happens before the value reaches a component, so a config
@@ -637,5 +642,5 @@ def convert_to_dict(value: Any) -> Any:
         being stored as a ``ListConfig``.
     """
     if isinstance(value, (DictConfig, ListConfig)):
-        return OmegaConf.to_container(value, resolve=True)
+        return OmegaConf.to_container(value, resolve=resolve)
     return value

@@ -65,7 +65,9 @@ def test_publication_scaffold_packs_what_an_f5tts_bundle_needs() -> None:
     config = load_default_config("publication.yaml", PACKAGE)
     OmegaConf.resolve(config)
 
-    assert config.pack_model.out_dir == "./exp/publication/model_pack"
+    # exp_tag is empty here so that a bundle lands under the training run it
+    # was packed from; resolved on its own there is no run to name.
+    assert config.pack_model.out_dir == "./exp/None/model_pack"
     # The checkpoint and the config it was trained with both come with
     # `${exp_dir}`; no recipe code is needed to run the model, and the demo
     # launcher is read from the recipe by `pack_demo`, not from the bundle.

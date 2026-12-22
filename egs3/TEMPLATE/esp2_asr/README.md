@@ -56,6 +56,12 @@ python run.py --stages measure \
   --training_config <training_config> \
   --inference_config conf/inference.yaml \
   --metrics_config conf/metrics.yaml
+
+# Score a specific inference run (reads <inference_dir>/infer_resolved.yaml).
+python run.py --stages measure --inference_dir <inference_dir> \
+  --metrics_config conf/metrics.yaml
 ```
+
+Each executed stage saves its full resolved configuration to `<log_dir>/<stage>_resolved.yaml` (e.g., `<exp_dir>/train_resolved.yaml`, `<inference_dir>/infer_resolved.yaml`, `<metrics_dir>/measure_resolved.yaml`), and `measure` writes `metrics.json` under `<metrics_dir>`.
 
 For [mini_an4](../../mini_an4/esp2_asr/README.md), use `conf/training_asr_transformer.yaml`; for [LibriSpeech 100h](../../librispeech_100/esp2_asr/README.md), use `conf/tuning/training_e_branchformer.yaml`.
