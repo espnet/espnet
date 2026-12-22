@@ -1,5 +1,6 @@
 import pytest
 import torch
+from packaging.version import Version
 
 from espnet2.asr.frontend.s3prl import S3prlFrontend
 
@@ -53,6 +54,9 @@ def test_frontend_backward(fs, frontend_conf, multilayer_feature, layer):
 def test_last_hidden_state_is_the_encoder_output(tmp_path, stable_layer_norm):
     """The last layer feature includes the final layer norm of the encoder."""
     transformers = pytest.importorskip("transformers")
+    version = Version(transformers.__version__)
+    if stable_layer_norm and Version("5.16") <= version < Version("5.18"):
+        pytest.skip("These versions do not read config.tie_last_hidden_states")
     config = transformers.Wav2Vec2Config(
         hidden_size=8,
         num_hidden_layers=2,

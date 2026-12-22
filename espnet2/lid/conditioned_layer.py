@@ -88,16 +88,20 @@ def use_conditioned_hidden_states(model, args, output):
 
     A forward hook for the SSL model. From transformers 5.16, the model records
     the output of its own layer classes, which is the value inside
-    ``Lang2VecConditionedLayer`` before the residual is added. The last state is
-    left alone: it is ``last_hidden_state``, computed from the conditioned value.
+    ``Lang2VecConditionedLayer`` before the residual is added. The last state
+    includes the final layer norm of stable-layer-norm encoders.
     """
     layers = model.encoder.layers
     hidden_states = output.hidden_states
     if hidden_states is not None:
         hidden_states = list(hidden_states)
-        for index, layer in enumerate(layers[:-1]):
+        for index, layer in enumerate(layers):
             if isinstance(layer, Lang2VecConditionedLayer):
                 hidden_states[index + 1] = layer.conditioned_out
+        if model.config.do_stable_layer_norm and isinstance(
+            layers[-1], Lang2VecConditionedLayer
+        ):
+            hidden_states[-1] = model.encoder.layer_norm(hidden_states[-1])
         output.hidden_states = tuple(hidden_states)
     for layer in layers:
         if isinstance(layer, Lang2VecConditionedLayer):

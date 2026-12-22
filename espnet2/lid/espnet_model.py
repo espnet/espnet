@@ -333,6 +333,7 @@ class ESPnetLIDModel(AbsESPnetModel):
         finally:
             for layer in self.conditioned_layers:
                 layer.intermediate_out = None
+                layer.conditioned_out = None
 
         # 2. apply augmentations
         if self.specaug is not None and self.training:
