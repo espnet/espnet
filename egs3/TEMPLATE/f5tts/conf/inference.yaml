@@ -6,9 +6,9 @@
 #
 # Shared default merged under every F5-TTS recipe's inference config.
 
+# recipe_dir/data_dir are available for standalone pretrained inference.
+# exp_dir comes from the selected training node, or standalone config/CLI.
 recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 

@@ -12,6 +12,12 @@ import logging
 from typing import Sequence
 
 from omegaconf import DictConfig, OmegaConf
+from omegaconf.errors import OmegaConfBaseException
+
+
+class ConfigError(ValueError):
+    """Raised when an ESPnet3 runtime config cannot be resolved safely."""
+
 
 _TRAINING_CONTEXT_KEYS = (
     "exp_tag",
@@ -540,8 +546,7 @@ def resolve_loaded_configs(*configs: DictConfig | None) -> None:
         None: Provided configs are resolved in place.
 
     Raises:
-        omegaconf.errors.OmegaConfBaseException: Propagated if interpolation
-            resolution fails for any config.
+        ConfigError: If interpolation resolution fails for any config.
 
     Notes:
         Resolution happens independently for each config in the order passed by
@@ -553,5 +558,9 @@ def resolve_loaded_configs(*configs: DictConfig | None) -> None:
         `resolve_loaded_configs(None, inference)` resolves only inference.
     """
     for config in configs:
-        if config is not None:
+        if config is None:
+            continue
+        try:
             OmegaConf.resolve(config)
+        except OmegaConfBaseException as exc:
+            raise ConfigError(f"Failed to resolve config: {exc}") from exc

@@ -19,7 +19,7 @@
 exp_dir: exp/bagpiper_lora
 stats_dir: exp/sft_stats
 speechlm_config: ${oc.env:BAGPIPER_LORA_CONFIG,${config_path:tuning/lora.yaml}}
-prepared_dir: ${oc.env:BAGPIPER_PREPARED,data/sft/prepared}
+prepared_dir: ${oc.env:BAGPIPER_PREPARED,${data_dir}/sft/prepared}
 num_device: ${oc.decode:${oc.env:BAGPIPER_LORA_NGPU,1}}
 require_checkpoint: true
 resume_path: ${oc.env:BAGPIPER_INIT,null}

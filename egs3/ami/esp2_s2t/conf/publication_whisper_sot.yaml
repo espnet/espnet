@@ -7,9 +7,8 @@
 # the Results section of the README for the commands.
 #
 # This file overrides parts of egs3/TEMPLATE/esp2_s2t/conf/publication.yaml,
-# which sets out_dir, the README template and the upload_model block. Run infer
-# and measure first. pack_model copies the metrics.json that measure writes and
-# adds its results to the README of the model.
+# which sets out_dir, the README template and the upload_model block.
+# To publish scores, add the completed metrics directory to pack_model.results.
 recipe_dir: .
 
 ##########################################################

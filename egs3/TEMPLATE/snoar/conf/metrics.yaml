@@ -18,12 +18,7 @@
 # - pesq: wide-band PESQ at 16 kHz (VERSA scores 0 for a reference in which
 #   PESQ finds no speech)
 # - stoi: STOI
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
-
-dataset:
+metrics_dir: ${inference_dir}/${self_name:}
 
 metrics:
   - metric:

@@ -218,27 +218,48 @@ def _write_bundle_config(
     dest.write_text(OmegaConf.to_yaml(cfg), encoding="utf-8")
 
 
-def _resolve_results(
-    publication_config: DictConfig | None,
-    metrics_config: DictConfig | None,
-    inference_config: DictConfig | None,
-) -> Path | None:
-    """Return metrics.json under inference_dir.
+def _result_file(value) -> Path:
+    """Normalize a selected metrics directory or metrics.json path."""
+    path = Path(value)
+    return path if path.name == "metrics.json" else path / "metrics.json"
 
-    Called by ``pack_model`` to locate evaluation results before writing the
-    README. Checks ``inference_dir / "metrics.json"`` on each provided config
-    in priority order (publication → metrics → inference) and returns the
-    first existing file.
+
+def _resolve_result_paths(
+    publication_config: DictConfig | None,
+) -> list[Path]:
+    """Return user-selected result files, primary first.
+
+    Publication never guesses which evaluation result is the one to report.
+    The user selects zero or more metrics leaves with pack_model.results.
+    Each entry is either a metrics run directory or a metrics.json path;
+    the first entry is the primary README/leaderboard result.
 
     """
-    for cfg in (publication_config, metrics_config, inference_config):
-        inference_dir = getattr(cfg, "inference_dir", None) if cfg else None
-        if not inference_dir:
-            continue
-        metrics_path = Path(inference_dir) / "metrics.json"
-        if metrics_path.exists():
-            return metrics_path
-    return None
+    pack_cfg = (
+        getattr(publication_config, "pack_model", None)
+        if publication_config is not None
+        else None
+    )
+    if pack_cfg is None:
+        return []
+
+    selected = pack_cfg.get("results")
+    if not selected:
+        return []
+
+    paths = [_result_file(value) for value in selected]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        raise RuntimeError(
+            "Selected publication result(s) do not exist: " + ", ".join(missing)
+        )
+    return paths
+
+
+def _resolve_results(publication_config: DictConfig | None) -> Path | None:
+    """Return the primary explicitly selected publication result, if any."""
+    paths = _resolve_result_paths(publication_config)
+    return paths[0] if paths else None
 
 
 def _build_results_table(results_path: Path | None) -> str:
@@ -442,8 +463,8 @@ def _build_results_note(results_path: Path | None, results_section: str) -> str:
     if results_path is None:
         return (
             "## Results\n\n"
-            "Metrics were not bundled. Run the `measure` stage before "
-            "`pack_model` to include evaluation results.\n"
+            "Metrics were not bundled. Select a completed metrics leaf in "
+            "`pack_model.results` to include evaluation results.\n"
         )
     return (
         "## Results\n\n"
@@ -588,6 +609,10 @@ def pack_model(
         exp_dir = recipe_root / exp_dir
     exp_dir = exp_dir.resolve()
 
+    # Validate selected metrics before touching an existing bundle. A missing
+    # leaf must not destroy a previously completed pack when overwrite is set.
+    result_paths = _resolve_result_paths(publication_config)
+
     # Create (or recreate) the output directory
     out_dir = Path(getattr(pack_cfg, "out_dir", exp_dir / "model_pack"))
     if not out_dir.is_absolute():
@@ -610,8 +635,23 @@ def pack_model(
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
-    # Build the ignore filter from config excludes
+    # Build the ignore filter from config excludes. Publication metadata is
+    # control/provenance state, not a model artifact, so never copy its root
+    # back into a bundle when meta_dir lives under exp_dir.
     excludes = [out_dir.name, "__pycache__"]
+    meta_dir_value = getattr(pack_cfg, "meta_dir", None)
+    if meta_dir_value:
+        meta_dir = Path(meta_dir_value)
+        if not meta_dir.is_absolute():
+            meta_dir = recipe_root / meta_dir
+        try:
+            meta_relative = meta_dir.resolve().relative_to(exp_dir)
+        except ValueError:
+            pass
+        else:
+            if meta_relative.parts:
+                excludes.append(meta_relative.parts[0])
+
     exclude_cfg = getattr(pack_cfg, "exclude", None)
     if exclude_cfg:
         excludes += (
@@ -693,12 +733,28 @@ def pack_model(
         _write_bundle_config(config, dest, recipe_root, copied_sources, out_dir)
         yaml_files[meta_key] = dest.relative_to(out_dir).as_posix()
 
-    # Copy metrics.json if found under inference_dir
-    results_path = _resolve_results(
-        publication_config, metrics_config, inference_config
-    )
-    if results_path and results_path.exists():
-        shutil.copy2(results_path, out_dir / results_path.name)
+    # Publication is a selection over metrics leaves, not another linear child.
+    # Keep the primary result at the bundle root for leaderboard compatibility;
+    # retain any additional selected results under results/.
+    results_path = result_paths[0] if result_paths else None
+    if results_path is not None:
+        primary_dest = out_dir / "metrics.json"
+        shutil.copy2(results_path, primary_dest)
+        files["metrics"] = primary_dest.relative_to(out_dir).as_posix()
+
+        used_names = set()
+        for index, extra in enumerate(result_paths[1:], start=1):
+            base = re.sub(r"[^A-Za-z0-9_.-]+", "_", extra.parent.name) or "metrics"
+            label = base
+            suffix = 2
+            while label in used_names:
+                label = f"{base}_{suffix}"
+                suffix += 1
+            used_names.add(label)
+            dest = out_dir / "results" / f"{index:02d}_{label}" / "metrics.json"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(extra, dest)
+            files[f"metrics_{index}"] = dest.relative_to(out_dir).as_posix()
 
     # Render and write README.md from the template copied in above
     if template_path is not None:
@@ -712,7 +768,7 @@ def pack_model(
         if not context.get("results_section"):
             logger.warning(
                 "README will not include a rendered results table. "
-                "Run the measure stage before pack_model to bundle metrics.json."
+                "Select a completed metrics leaf in pack_model.results."
             )
         readme_text = _render_readme(template_path.read_text(encoding="utf-8"), context)
         (out_dir / "README.md").write_text(readme_text, encoding="utf-8")

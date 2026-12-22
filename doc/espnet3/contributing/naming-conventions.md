@@ -202,6 +202,7 @@ Config keys and path-related fields should also use snake_case:
 
 - `training_config`
 - `inference_dir`
+- `metrics_dir`
 - `output_keys`
 - `stage_log_mapping`
 
@@ -319,7 +320,7 @@ Good:
 ```python
 stage_log_mapping = {
     "infer": "inference_config.inference_dir",
-    "measure": "metrics_config.inference_dir",
+    "measure": "metrics_config.metrics_dir",
 }
 ```
 

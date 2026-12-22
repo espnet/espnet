@@ -7,6 +7,4 @@
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 
-inference_dir: ${exp_dir}/inference
-
 # The metrics and their `inputs` come from egs3/TEMPLATE/esp2_lid/conf/metrics.yaml.

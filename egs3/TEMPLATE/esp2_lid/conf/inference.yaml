@@ -1,7 +1,8 @@
 # Default LID inference settings.
+# recipe_dir/data_dir are available even for pretrained/zero-shot standalone
+# inference. exp_dir is inherited from a selected training node, or must be
+# supplied explicitly by the standalone recipe/CLI.
 recipe_dir: .
-exp_tag: null
-exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 dataset:
@@ -39,4 +40,4 @@ provider:
   _target_: espnet3.systems.base.inference_provider.InferenceProvider
 runner:
   _target_: espnet3.systems.esp2_lid.src.inference_runner.ESP2LIDInferenceRunner
-stats_dir: ${recipe_dir}/exp/stats
+stats_dir: ${exp_dir}/stats

@@ -15,10 +15,13 @@ class ESP2EnhSystem(BaseSystem):
         training_config=None,
         inference_config=None,
         metrics_config=None,
+        *,
+        configs=None,
         **kwargs,
     ) -> None:
         """Initialize the enhancement system with stage-specific configurations."""
         super().__init__(
+            configs=configs,
             training_config=training_config,
             inference_config=inference_config,
             metrics_config=metrics_config,

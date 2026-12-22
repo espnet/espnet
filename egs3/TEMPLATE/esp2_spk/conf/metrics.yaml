@@ -14,15 +14,8 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass `--training_config`, `--inference_config`, and `--metrics_config`
-# - `run.py` copies the experiment identity and `inference_dir` here
-#
-# For a standalone `measure`, set either `exp_tag` or a concrete `exp_dir`
-# below, and add `inference_dir` unless `--inference_config` provides it.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+metrics_dir: ${inference_dir}/${self_name:}
 
 ##########################################################
 #                    METRIC DEFINITION                   #

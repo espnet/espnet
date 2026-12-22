@@ -10,6 +10,8 @@ from espnet3.systems.snoar.src.data.manifest import (
 )
 from espnet3.systems.snoar.src.model import SNOARModel
 from espnet3.systems.snoar.system import SNOARSystem, resolve_last_checkpoint
+from espnet3.utils.stage_configs import resolve_stage_configs
+from espnet3.utils.stages_utils import run_stages
 
 from .conftest import tiny_net
 
@@ -60,10 +62,15 @@ def test_export_stage_writes_the_teacher(tmp_path):
             "export": {"checkpoint": str(ckpt), "out_dir": str(tmp_path / "out")},
         }
     )
-    out = SNOARSystem(training_config=cfg).export()
+    configs = {"training": cfg}
+    stages, keys, _ = resolve_stage_configs(SNOARSystem, ["export"], configs, {})
+    system = SNOARSystem(configs=configs, resolved_configs=(stages, keys))
+    run_stages(system, ["export"])
+    out = tmp_path / "out"
     meta = OmegaConf.load(out / "snoar.yaml")
     assert meta.readout == "dnf" and meta.mode == "dnf"
     assert (out / "model.pth").is_file() and (out / "config.yaml").is_file()
+    assert (out / "export.yaml").is_file() and (out / "export.done").is_file()
 
 
 def test_export_after_resume_takes_the_newest_last_checkpoint(tmp_path):

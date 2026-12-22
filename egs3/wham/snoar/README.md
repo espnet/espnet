@@ -122,8 +122,9 @@ python run.py --stages train export --training_config conf/training_snoar_superv
 python run.py --stages train export --training_config conf/training_snoar_supervised_fisher_bsrnn.yaml
 python run.py --stages train export --training_config conf/training_remixit_dnf.yaml
 
-# enhance tt and score SI-SDR / PESQ (wb) / STOI; set exp_tag in both configs
+# enhance tt and score SI-SDR / PESQ (wb) / STOI
 python run.py --stages infer measure \
+  --exp-dir exp/snoar_dnf \
   --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
 ```
 

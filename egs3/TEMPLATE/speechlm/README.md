@@ -29,6 +29,8 @@ For inference, each recipe dataset declares `fields` using `espnet3.contract.Fie
 - `measure`: Compute configured evaluation metrics over inference outputs.
 - `pack_model` and `upload_model`: Package an exported checkpoint (`train.yaml` + `model.pt`) and model card into a portable ESPnet3 bundle loadable with `espnet3.publication.InferenceModel.from_pretrained()` / `InferenceModel.from_packed()`, and upload it to Hugging Face Hub.
 
+The training directory contains `train_stage.yaml` with the resolved ESPnet3 stage settings and `train.yaml` with the native SpeechLM configuration used to load the checkpoint. Inference runs live under the selected experiment, and each evaluation writes `measure.yaml` and `metrics.json` under its inference run. Add completed evaluation directories to `pack_model.results` to publish their scores.
+
 Standalone SpeechLM CLI commands are also available under `espnet3 speechlm`:
 
 - `espnet3 speechlm train`

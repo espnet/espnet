@@ -331,6 +331,7 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
     # Release files discovery and ambiguity messages
     (tmp_path / "model.pt").write_bytes(b"")
     (tmp_path / "train_x.yaml").write_text("job_type: speechlm\n")
+    (tmp_path / "train_stage.yaml").write_text("exp_dir: exp/run\n")
     (tmp_path / "meta.yaml").write_text(
         "schema_version: 1\nfiles: {}\n"
         "yaml_files:\n  inference_config: conf/inference.yaml\n"

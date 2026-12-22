@@ -63,6 +63,7 @@ def test_training_scaffold_leaves_the_codec_to_the_recipe() -> None:
 def test_inference_defaults_wire_audiocoding_to_the_codec_runner() -> None:
     """The template owns the backend, the runner, input_key and the contract."""
     config = load_default_config("inference.yaml", PACKAGE)
+    config.exp_dir = load_default_config("training.yaml", PACKAGE).exp_dir
     assert config.model._target_ == "espnet2.bin.gan_codec_inference.AudioCoding"
     assert config.model.train_config == f"{config.exp_dir}/config.yaml"
     assert config.model.model_file == f"{config.exp_dir}/last.ckpt"
@@ -97,7 +98,10 @@ def test_recipe_overlay_keeps_the_template_runner_and_contract(tmp_path: Path) -
         "      data_src_args: {split: test, inference: true}\n",
         encoding="utf-8",
     )
-    config = load_and_merge_config(overlay, "inference.yaml", default_package=PACKAGE)
+    config = load_and_merge_config(
+        overlay, "inference.yaml", default_package=PACKAGE, resolve=False
+    )
+    config.exp_dir = load_default_config("training.yaml", PACKAGE).exp_dir
     assert config.model._target_ == "espnet2.bin.gan_codec_inference.AudioCoding"
     assert config.model.model_file == f"{config.exp_dir}/last.ckpt"
     assert config.dataset.test[0].name == "test"
@@ -140,11 +144,12 @@ def test_demo_defaults_build_the_widgets_from_the_contract() -> None:
 def test_publication_defaults_pack_a_lean_bundle() -> None:
     """The bundle registers `last.ckpt`, the file inference reads, and nothing else."""
     config = load_default_config("publication.yaml", PACKAGE)
+    config.exp_dir = load_default_config("training.yaml", PACKAGE).exp_dir
     assert config.pack_model.out_dir == f"{config.exp_dir}/model_pack"
     assert config.pack_model.files.model_file == f"{config.exp_dir}/last.ckpt"
-    # The two configs resolve `${exp_dir}` on their own, so compare the file
-    # each one names relative to its own experiment directory.
+    # Both stages inherit the same training directory.
     inference = load_default_config("inference.yaml", PACKAGE)
-    assert inference.model.model_file == f"{inference.exp_dir}/last.ckpt"
+    inference.exp_dir = config.exp_dir
+    assert inference.model.model_file == config.pack_model.files.model_file
     for pattern in ("last.ckpt", "**/step*.ckpt", "**/epoch*.ckpt", "**/*.log"):
         assert pattern in list(config.pack_model.exclude)
