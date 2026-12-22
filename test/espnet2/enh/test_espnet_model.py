@@ -13,6 +13,7 @@ from espnet2.enh.loss.criterions.time_domain import MultiResL1SpecLoss, SISNRLos
 from espnet2.enh.loss.wrappers.fixed_order import FixedOrderSolver
 from espnet2.enh.loss.wrappers.multilayer_pit_solver import MultiLayerPITSolver
 from espnet2.enh.loss.wrappers.pit_solver import PITSolver
+from espnet2.enh.separator.abs_separator import AbsSeparator
 from espnet2.enh.separator.conformer_separator import ConformerSeparator
 from espnet2.enh.separator.dc_crn_separator import DC_CRNSeparator
 from espnet2.enh.separator.dccrn_separator import DCCRNSeparator
@@ -233,6 +234,100 @@ def test_criterion_behavior_dereverb(loss_type, num_spk):
         "dereverb_ref1": dereverb_ref[0],
     }
     loss, stats, weight = enh_model(**kwargs)
+
+
+@pytest.mark.parametrize("training", [True, False])
+def test_noise_mask_loss_beamformer(training):
+    # In the training stage, the beamformer predicts "mask_noise1" but not "noise1"
+    beamformer = NeuralBeamformer(
+        input_dim=17,
+        loss_type="mask_mse",
+        num_spk=1,
+        use_wpe=False,
+        use_beamformer=True,
+        blayers=1,
+        bunits=2,
+        bprojs=2,
+        badim=2,
+        ref_channel=0,
+        use_noise_mask=True,
+    )
+    criterions = [
+        FrequencyDomainMSE(compute_on_mask=True, mask_type="PSM"),
+        FrequencyDomainMSE(compute_on_mask=True, mask_type="PSM", is_noise_loss=True),
+    ]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=beamformer,
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c) for c in criterions],
+    )
+    enh_model.train(training)
+
+    loss, stats, _ = enh_model(
+        speech_mix=torch.randn(2, 300, 2),
+        speech_mix_lengths=torch.LongTensor([300, 200]),
+        speech_ref1=torch.randn(2, 300, 2),
+        noise_ref1=torch.randn(2, 300, 2),
+    )
+    assert torch.isfinite(stats[criterions[1].name])
+    assert torch.isclose(loss, sum(stats[c.name] for c in criterions))
+    if training:
+        loss.backward()
+
+
+class _IdentitySeparator(AbsSeparator):
+    """Return the input as the speech, noise and dereverberated speech."""
+
+    def __init__(self, single_channel_output):
+        super().__init__()
+        self.ref_channel = 1
+        self.single_channel_output = single_channel_output
+
+    def forward(self, input, ilens, additional=None):
+        if input.dim() == 4 and self.single_channel_output:
+            input = input[:, :, self.ref_channel]
+        return [input], ilens, {"noise1": input, "dereverb1": input}
+
+    @property
+    def num_spk(self):
+        return 1
+
+
+@pytest.mark.parametrize("option", ["normalize_variance", "normalize_variance_per_ch"])
+@pytest.mark.parametrize(
+    "num_ch, single_channel_output", [(1, True), (2, True), (2, False)]
+)
+def test_normalize_variance_scale(option, num_ch, single_channel_output):
+    # All outputs equal the input mixture, so every loss is zero
+    # if and only if the outputs have the same scale as the references
+    criterions = [
+        FrequencyDomainMSE(),
+        FrequencyDomainMSE(is_noise_loss=True),
+        FrequencyDomainMSE(is_dereverb_loss=True),
+    ]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=_IdentitySeparator(single_channel_output),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c) for c in criterions],
+        **{option: True},
+    )
+    enh_model.eval()
+
+    mix = torch.randn(2, 320, num_ch) * torch.tensor([5.0, 10.0])[:num_ch]
+    mix = mix.squeeze(-1)
+    _, stats, _ = enh_model(
+        speech_mix=mix,
+        speech_mix_lengths=torch.LongTensor([320, 320]),
+        speech_ref1=mix,
+        noise_ref1=mix,
+        dereverb_ref1=mix,
+    )
+    for c in criterions:
+        assert stats[c.name] < 1e-6, (c.name, stats[c.name])
 
 
 @pytest.mark.parametrize("category, category_weight", [(0, 1.0), (1, 0.5), (2, 2.0)])
