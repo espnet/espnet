@@ -52,7 +52,6 @@ class Balancer:
         for name, loss in losses.items():
             # Compute partial derivative of the less with respect to the input.
             (grad,) = autograd.grad(loss, [input], retain_graph=True, allow_unused=True)
-            print("name,: ", name, loss, grad, flush=True)
             if self.per_batch_item:
                 # We do not average the gradient over the batch dimension.
                 dims = tuple(range(1, grad.dim()))
