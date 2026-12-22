@@ -50,14 +50,20 @@ def test_frontend_backward(fs, frontend_conf, multilayer_feature, layer):
     feats.sum().backward()
 
 
+@pytest.mark.parametrize(
+    "upstream, name",
+    [("hf_wav2vec2_custom", "Wav2Vec2"), ("hf_hubert_custom", "Hubert")],
+)
 @pytest.mark.parametrize("stable_layer_norm", [True, False])
-def test_last_hidden_state_is_the_encoder_output(tmp_path, stable_layer_norm):
+def test_last_hidden_state_is_the_encoder_output(
+    tmp_path, upstream, name, stable_layer_norm
+):
     """The last layer feature includes the final layer norm of the encoder."""
     transformers = pytest.importorskip("transformers")
     version = Version(transformers.__version__)
     if stable_layer_norm and Version("5.16") <= version < Version("5.18"):
         pytest.skip("These versions do not read config.tie_last_hidden_states")
-    config = transformers.Wav2Vec2Config(
+    config = getattr(transformers, f"{name}Config")(
         hidden_size=8,
         num_hidden_layers=2,
         num_attention_heads=2,
@@ -70,12 +76,12 @@ def test_last_hidden_state_is_the_encoder_output(tmp_path, stable_layer_norm):
         do_stable_layer_norm=stable_layer_norm,
         feat_extract_norm="layer",
     )
-    transformers.Wav2Vec2Model(config).save_pretrained(tmp_path)
+    getattr(transformers, f"{name}Model")(config).save_pretrained(tmp_path)
     transformers.Wav2Vec2FeatureExtractor(return_attention_mask=True).save_pretrained(
         tmp_path
     )
     frontend = S3prlFrontend(
-        frontend_conf=dict(upstream="hf_wav2vec2_custom", path_or_url=str(tmp_path))
+        frontend_conf=dict(upstream=upstream, path_or_url=str(tmp_path))
     ).eval()
     with torch.no_grad():
         output = frontend.upstream.upstream.model(

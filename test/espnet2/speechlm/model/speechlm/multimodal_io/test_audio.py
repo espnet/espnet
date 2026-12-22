@@ -698,6 +698,29 @@ class TestContinuousAudioIO:
         )
         assert io.d_model == config.audio_config.output_dim
 
+    @pytest.mark.parametrize(
+        "model_tag", ["Qwen/Qwen2.5-Omni-7B", "Qwen/Qwen3-Omni-30B-A3B-Instruct"]
+    )
+    def test_encode_batch_with_the_transformers_encoder(self, model_tag):
+        """The real audio tower gives find_length frames and ignores padding."""
+        pytest.importorskip("transformers")
+        config = _tiny_thinker_config(model_tag)
+        config.audio_config.n_window = 50
+        config.audio_config.n_window_infer = 100
+        with _hub_stubs(config):
+            io = ContinuousAudioIO(
+                encoder_hf_model_tag=model_tag, dtype="float32", load_pretrained=False
+            ).eval()
+        batch = torch.randn(2, 100, config.audio_config.num_mel_bins)
+        lengths = torch.tensor([100, 60])
+        with torch.no_grad():
+            features = io.encode_batch(batch, lengths)
+            alone = io.encode_batch(batch[1:, :60], lengths[1:])
+        assert [tuple(value.shape) for value in features] == [
+            (int(length), io.feature_dim()) for length in io.find_length(None, lengths)
+        ]
+        torch.testing.assert_close(features[1], alone[0], atol=1e-5, rtol=1e-4)
+
     def test_with_weights_still_loads_the_omni_model(self):
         """Training starts from the pretrained encoder, so the default fetches."""
         transformers = pytest.importorskip("transformers")
