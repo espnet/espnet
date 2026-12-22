@@ -235,6 +235,31 @@ def test_criterion_behavior_dereverb(loss_type, num_spk):
     loss, stats, weight = enh_model(**kwargs)
 
 
+@pytest.mark.parametrize("category, category_weight", [(0, 1.0), (1, 0.5), (2, 2.0)])
+def test_category_weights(category, category_weight):
+    criterions = [SISNRLoss(), FrequencyDomainL1(), FrequencyDomainMSE()]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=RNNSeparator(input_dim=17, layer=1, unit=10, num_spk=1),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c, weight=0.1) for c in criterions],
+        categories=["a", "b", "c"],
+        category_weights=[1.0, 0.5, 2.0],
+    )
+    enh_model.train()
+
+    loss, stats, _ = enh_model(
+        speech_mix=torch.randn(2, 300),
+        speech_mix_lengths=torch.LongTensor([300, 200]),
+        speech_ref1=torch.randn(2, 300),
+        utt2category=torch.tensor([category, category]),
+    )
+    name = ["a", "b", "c"][category]
+    unweighted = sum(0.1 * stats[f"{c.name}_{name}"] for c in criterions)
+    assert torch.isclose(loss, category_weight * unweighted)
+
+
 @pytest.mark.parametrize(
     "encoder, decoder",
     [
