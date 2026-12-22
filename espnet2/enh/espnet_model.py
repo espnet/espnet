@@ -571,8 +571,6 @@ class ESPnetEnhancementModel(AbsESPnetModel):
             else:
                 raise NotImplementedError("Unsupported loss type: %s" % str(criterion))
 
-            loss += l * loss_wrapper.weight
-
             # rename the loss keys with a category prefix
             if (
                 self.categories
@@ -588,10 +586,15 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                         s[criterion.name + "_" + c] = s.pop(criterion.name)
                     else:
                         s[criterion.name + "_" + c] = torch.full_like(loss, np.nan)
+                category_idx = category[0].item()
             else:
-                idx = 0
+                category_idx = 0
             stats.update(s)
-            loss *= self.category_weights[idx] if self.category_weights else 1.0
+
+            category_weight = (
+                self.category_weights[category_idx] if self.category_weights else 1.0
+            )
+            loss += l * loss_wrapper.weight * category_weight
 
             if perm is None and "perm" in o:
                 perm = o["perm"]
