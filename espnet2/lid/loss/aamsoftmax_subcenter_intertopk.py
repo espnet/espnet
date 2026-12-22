@@ -48,7 +48,8 @@ def _margin_logits(
         phi = torch.where(cosine > module.th, phi, cosine - module.mmm)
 
     if module.k_top > 0:
-        _, top_k_index = torch.topk(cosine - 2 * one_hot, module.k_top)
+        k_top = min(module.k_top, cosine.size(1))
+        _, top_k_index = torch.topk(cosine - 2 * one_hot, k_top)
         top_k_one_hot = input.new_zeros(cosine.size()).scatter_(1, top_k_index, 1)
         # Targets are selected once the non-targets run out; never penalize them
         top_k_one_hot = top_k_one_hot * (1.0 - one_hot)

@@ -69,7 +69,7 @@ def _expected_loss(loss_module, emb, label, margin, penalty, k_top):
     return torch.nn.functional.cross_entropy(loss_module.scale * logits, label)
 
 
-@pytest.mark.parametrize("k_top", [1, 2, NCLASSES - 1, NCLASSES])
+@pytest.mark.parametrize("k_top", [1, 2, NCLASSES - 1, NCLASSES, NCLASSES + 1])
 @pytest.mark.parametrize("margin, penalty", [(0.2, 0.06), (0.3, 0.09), (0.0, 0.0)])
 def test_penalty_is_applied_from_the_start(margin, penalty, k_top):
     """The configured penalty reaches the k_top hardest negatives without update()."""

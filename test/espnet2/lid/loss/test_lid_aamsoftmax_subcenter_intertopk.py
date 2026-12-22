@@ -35,7 +35,7 @@ class _CaptureCE(torch.nn.CrossEntropyLoss):
         return super().forward(logits, label)
 
 
-@pytest.mark.parametrize("k_top", [5, 8])
+@pytest.mark.parametrize("k_top", [5, 8, 9])
 @pytest.mark.parametrize("easy_margin", [False, True])
 def test_hard_labels_match_upstream(easy_margin, k_top):
     """Integer labels reproduce the upstream margin logits bit for bit."""
