@@ -392,3 +392,22 @@ def test_mask_sequence_var_length():
         .to(torch.long)
     )
     assert torch.all(num_keep_expected == kept.sum(dim=1))
+
+
+@pytest.mark.parametrize("use_flash_attn", [False, True])
+def test_attention_dropout_only_in_training(use_flash_attn):
+    attention = MultiheadAttention(
+        embed_dim=8,
+        num_heads=2,
+        dropout=0.5,
+        self_attention=True,
+        use_flash_attn=use_flash_attn,
+    )
+    x = torch.randn(6, 2, 8)
+
+    def attend():
+        return attention(x, x, x, need_weights=False)[0]
+
+    assert not torch.equal(attend(), attend())
+    attention.eval()
+    assert torch.equal(attend(), attend())
