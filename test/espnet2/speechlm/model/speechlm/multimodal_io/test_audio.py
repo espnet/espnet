@@ -669,8 +669,12 @@ class TestContinuousAudioIO:
         thinker_class = getattr(transformers, _THINKERS[model_tag])
         model_class = getattr(transformers, _OMNI_MODELS[model_tag])
 
-        reference = thinker_class._from_config(config)
-        del reference.model, reference.visual, reference.lm_head
+        # The keys that released checkpoints use, whichever module holds the tower
+        reference = type(
+            ContinuousAudioIO._audio_tower_owner(
+                thinker_class._from_config(config)
+            ).audio_tower
+        )._from_config(config.audio_config)
 
         with (
             _hub_stubs(config),
@@ -684,13 +688,13 @@ class TestContinuousAudioIO:
 
         built = io.model.state_dict()
         assert {k: v.shape for k, v in built.items()} == {
-            k: v.shape for k, v in reference.state_dict().items()
+            f"audio_tower.{k}": v.shape for k, v in reference.state_dict().items()
         }
         assert not any(t.is_meta for t in io.model.parameters())
         assert not any(t.is_meta for t in io.model.buffers())
         torch.testing.assert_close(
             io.model.audio_tower.positional_embedding.positional_embedding,
-            reference.audio_tower.positional_embedding.positional_embedding,
+            reference.positional_embedding.positional_embedding,
         )
         assert io.d_model == config.audio_config.output_dim
 
@@ -700,6 +704,7 @@ class TestContinuousAudioIO:
         model_tag = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
         config = _tiny_thinker_config(model_tag)
         thinker = getattr(transformers, _THINKERS[model_tag])._from_config(config)
+        audio_tower = ContinuousAudioIO._audio_tower_owner(thinker).audio_tower
         model_class = getattr(transformers, _OMNI_MODELS[model_tag])
 
         with (
@@ -713,7 +718,8 @@ class TestContinuousAudioIO:
             io = ContinuousAudioIO(encoder_hf_model_tag=model_tag, dtype="float32")
 
         fetched.assert_called_once()
-        assert io.model is thinker
+        assert io.model.audio_tower is audio_tower
+        assert [name for name, _ in io.model.named_children()] == ["audio_tower"]
 
     def test_find_length_qwen25(self):
         io = self._make_continuous_io("Qwen/Qwen2.5-Omni-7B")
@@ -781,15 +787,10 @@ class TestContinuousAudioIOEncoderLoading:
 
     def _fake_omni(self):
         """A stand-in for the checkpoint, with the parts _init_encoder drops."""
-        thinker = types.SimpleNamespace(
-            model=object(),
-            visual=object(),
-            lm_head=object(),
-            audio_tower=types.SimpleNamespace(
-                config=types.SimpleNamespace(output_dim=2048)
-            ),
-        )
-        thinker.to = lambda device: thinker
+        thinker = torch.nn.Module()
+        for name in ("model", "visual", "lm_head", "audio_tower"):
+            setattr(thinker, name, torch.nn.Module())
+        thinker.audio_tower.config = types.SimpleNamespace(output_dim=2048)
         return types.SimpleNamespace(thinker=thinker)
 
     def test_the_feature_extractor_comes_without_the_video_one(self):

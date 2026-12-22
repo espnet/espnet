@@ -12,7 +12,10 @@ from espnet2.asr.frontend.abs_frontend import AbsFrontend
 from espnet2.asr.frontend.s3prl import S3prlFrontend
 from espnet2.asr.specaug.abs_specaug import AbsSpecAug
 from espnet2.layers.abs_normalize import AbsNormalize
-from espnet2.lid.conditioned_layer import Lang2VecConditionedLayer
+from espnet2.lid.conditioned_layer import (
+    Lang2VecConditionedLayer,
+    use_conditioned_hidden_states,
+)
 from espnet2.spk.loss.abs_loss import AbsLoss
 from espnet2.spk.pooling.abs_pooling import AbsPooling
 from espnet2.spk.projector.abs_projector import AbsProjector
@@ -180,6 +183,7 @@ class ESPnetLIDModel(AbsESPnetModel):
             self.frontend.wrap_upstream_layer(
                 f"upstream.model.encoder.layers.{index}", wrapper
             )
+        upstream.register_forward_hook(use_conditioned_hidden_states)
 
     @property
     def conditioned_layers(self):

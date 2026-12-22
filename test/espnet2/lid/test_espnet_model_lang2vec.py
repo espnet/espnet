@@ -156,6 +156,29 @@ def test_projection_sharing_and_gradients(tiny_geolid):
     assert first.layer.attention.q_proj.weight.grad is not None
 
 
+def test_hidden_states_include_the_condition(tiny_geolid):
+    """The SSL features are the conditioned values that the next layer receives."""
+    _, model, _ = tiny_geolid
+    model.eval()
+    first, second = model.conditioned_layers
+    inputs, unconditioned = [], []
+    second.register_forward_pre_hook(lambda module, args: inputs.append(args[0]))
+    first.layer.register_forward_hook(
+        lambda module, args, output: unconditioned.append(
+            output[0] if isinstance(output, tuple) else output
+        )
+    )
+    with torch.no_grad():
+        output = model.frontend.upstream.upstream.model(
+            torch.randn(2, 1600), output_hidden_states=True
+        )
+    assert len(output.hidden_states) == 3
+    torch.testing.assert_close(output.hidden_states[1], inputs[0])
+    assert not torch.allclose(output.hidden_states[1], unconditioned[0])
+    torch.testing.assert_close(output.hidden_states[2], output.last_hidden_state)
+    assert all(layer.conditioned_out is None for layer in (first, second))
+
+
 def test_stock_gradient_checkpointing(tiny_geolid):
     _, model, _ = tiny_geolid
     model.train()

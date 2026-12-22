@@ -657,11 +657,12 @@ class ContinuousAudioIO(BaseIO):
             else:
                 thinker = self._thinker_without_weights(thinker_class)
 
-            # Remove unnecessary components, keep only audio tower
-            del thinker.model  # Remove language model
-            del thinker.visual  # Remove vision components
-            del thinker.lm_head  # Remove output head
-            self.model = thinker.to(self.device)
+            # Keep only the audio tower
+            encoder = self._audio_tower_owner(thinker)
+            for name, _ in list(encoder.named_children()):
+                if name != "audio_tower":
+                    delattr(encoder, name)
+            self.model = encoder.to(self.device)
 
             # Load processor for audio preprocessing. AutoFeatureExtractor
             # rather than AutoProcessor: an omni checkpoint's processor also
@@ -687,6 +688,16 @@ class ContinuousAudioIO(BaseIO):
                 f"Encoder choice {self.encoder_choice} not implemented"
             )
 
+    @staticmethod
+    def _audio_tower_owner(thinker):
+        """Return the module that holds ``audio_tower`` as a direct child.
+
+        It is the thinker itself up to transformers 5.20 and ``thinker.model``
+        from 5.21. Keeping only this module gives the parameters the same names,
+        ``audio_tower.*``, with both, so existing checkpoints still load.
+        """
+        return thinker if hasattr(thinker, "audio_tower") else thinker.model
+
     def _thinker_without_weights(self, thinker_class):
         """Build the omni model's thinker from its config alone.
 
@@ -703,7 +714,8 @@ class ContinuousAudioIO(BaseIO):
         kwargs = dict(attn_implementation=self.attn_implementation, dtype=self.dtype)
         with torch.device("meta"):
             thinker = thinker_class._from_config(config.thinker_config, **kwargs)
-        thinker.audio_tower = type(thinker.audio_tower)._from_config(
+        encoder = self._audio_tower_owner(thinker)
+        encoder.audio_tower = type(encoder.audio_tower)._from_config(
             config.thinker_config.audio_config, **kwargs
         )
         return thinker
