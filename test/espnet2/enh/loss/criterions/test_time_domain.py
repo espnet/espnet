@@ -68,3 +68,16 @@ def test_multi_res_l1_spec_loss_forward_backward(
     loss = criterion(ref, inf)
     loss.sum().backward()
     assert loss.shape == (batch,), "Invlid loss shape with " + criterion.name
+
+
+@pytest.mark.parametrize("name", [None, "my_loss"])
+@pytest.mark.parametrize(
+    "criterion_class", [CISDRLoss, MultiResL1SpecLoss, SISNRLoss, TimeDomainL1]
+)
+def test_criterion_name(criterion_class, name):
+    speech = criterion_class(name=name).name
+    assert name is None or speech == name
+    assert criterion_class(name=name, is_noise_loss=True).name == speech + "_noise"
+    assert (
+        criterion_class(name=name, is_dereverb_loss=True).name == speech + "_dereverb"
+    )
