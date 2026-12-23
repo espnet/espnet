@@ -59,10 +59,21 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         quantizer_target_bandwidth: List[float] = [3.0, 6.0],
         param_share: bool = True,
     ):
-        """Initialize WaveRVQSoundStream Generator.
+        """Initialize the iterative SoundStream generator.
 
         Args:
-            TODO(jiatong)
+            sample_rate: Input waveform sampling rate, in Hz.
+            hidden_dim: Dimension of the encoder output.
+            quantizer_codebook_dim: Codebook vector dimension. None uses hidden_dim.
+                When the dimensions match, the projections are identities and
+                reconstruction gradients to the encoder scale with the active
+                quantizer count, changing their balance with commitment gradients.
+            quantizer_n_q: Maximum number of quantizers per waveform iteration.
+            quantizer_n_iter: Number of waveform-residual iterations.
+            quantizer_target_bandwidth: Training bandwidth options in kb/s per
+                iteration. A value of -1 uses all quantizers in each iteration.
+            param_share: Share encoder and decoder weights across iterations.
+                Each iteration has its own quantizer in either configuration.
         """
         super().__init__()
 

@@ -140,10 +140,19 @@ class WaveRVQSoundStream(AbsGANCodec):
         use_loss_balancer: bool = False,
         balance_ema_decay: float = 0.99,
     ):
-        """Intialize SoundStream model.
+        """Initialize the WaveRVQ SoundStream codec for reconstruction.
+
+        The default codebook dimension is 128 to match the LRAC Challenge
+        baseline used in our experiments.
 
         Args:
-             TODO(jiatong)
+            apply_enhancement: Must be False for this codec's reconstruction path.
+            sampling_rate: Input waveform sampling rate, in Hz.
+            generator_params: Settings for WaveRVQSoundStreamGenerator, including
+                waveform iterations, quantizers per iteration, parameter sharing,
+                and per-iteration bandwidth targets.
+            discriminator_params: Settings for the SoundStream discriminator.
+            use_dual_decoder: Must be False.
         """
         if apply_enhancement:
             raise ValueError("WaveRVQ does not support apply_enhancement=True")
