@@ -146,6 +146,7 @@ def scoring(
     with DatadirWriter(output_dir) as writer:
         for n, key in enumerate(keys):
             logging.info(f"[{n}] Scoring {key}")
+            key_readers = inf_readers
             if not flexible_numspk:
                 ref_audios = [
                     read_audio(ref_reader, key, audio_format=ref_audio_format)
@@ -161,10 +162,10 @@ def scoring(
                     for ref_reader in ref_readers
                     if key in ref_reader.keys()
                 ]
+                key_readers = [r for r in inf_readers if key in r.keys()]
                 inf_audios = [
                     read_audio(inf_reader, key, audio_format=inf_audio_format)
-                    for inf_reader in inf_readers
-                    if key in inf_reader.keys()
+                    for inf_reader in key_readers
                 ]
             ref = np.array(ref_audios)
             inf = np.array(inf_audios)
@@ -186,12 +187,14 @@ def scoring(
                 eps = 0.000001
                 # if num_spk of ref > num_spk of inf
                 if ref.shape[0] > inf.shape[0]:
-                    p = np.full((ref.shape[0] - inf.shape[0], inf.shape[1]), eps)
+                    shape = (ref.shape[0] - inf.shape[0], inf.shape[1])
+                    p = np.full(shape, eps, dtype=inf.dtype)
                     inf = np.concatenate([inf, p])
                     num_spk = ref.shape[0]
                 # if num_spk of ref < num_spk of inf
                 elif ref.shape[0] < inf.shape[0]:
-                    p = np.full((inf.shape[0] - ref.shape[0], ref.shape[1]), eps)
+                    shape = (inf.shape[0] - ref.shape[0], ref.shape[1])
+                    p = np.full(shape, eps, dtype=ref.dtype)
                     ref = np.concatenate([ref, p])
                     num_spk = inf.shape[0]
                 else:
@@ -273,16 +276,22 @@ def scoring(
                 writer[f"SAR_spk{i + 1}"][key] = str(sar[i])
                 writer[f"SIR_spk{i + 1}"][key] = str(sir[i])
                 # save permutation assigned script file
-                if i < len(ref_scp):
+                # perm[i] can point at a padded estimate, which has no file
+                if i < len(ref_scp) and perm[i] < len(key_readers):
                     if inf_audio_format == "sound":
-                        writer[f"wav_spk{i + 1}"][key] = inf_readers[perm[i]].data[key]
+                        writer[f"wav_spk{i + 1}"][key] = key_readers[perm[i]].data[key]
                     elif inf_audio_format == "kaldi_ark":
                         # NOTE: SegmentsExtractor is not supported
-                        writer[f"wav_spk{i + 1}"][key] = inf_readers[
+                        writer[f"wav_spk{i + 1}"][key] = key_readers[
                             perm[i]
                         ].loader._dict[key]
                     else:
                         raise ValueError(f"Unknown audio format: {inf_audio_format}")
+
+    if flexible_numspk:
+        # enh.sh reads wav_spk<i> of every reference, also if it has no line
+        for i in range(len(ref_scp)):
+            Path(output_dir, f"wav_spk{i + 1}").touch()
 
 
 def get_parser():

@@ -114,3 +114,57 @@ def test_scoring_pesq_keeps_sample_rate(tmp_path, monkeypatch):
     # 2 utterances x 2 speakers
     assert pesq_calls == [(16000, 8000, 8000, "wb")] * 4
     assert stoi_rates == [48000] * 8
+
+
+@pytest.mark.parametrize(
+    "num_ref, num_inf, missing, expected",
+    [
+        (2, 3, None, ["inf0", "inf1"]),
+        # no estimate is left for the third reference
+        (3, 2, None, ["inf0", "inf1", None]),
+        # the first estimate file lacks the utterance
+        (2, 3, 0, ["inf2", "inf1"]),
+    ],
+)
+def test_scoring_flexible_numspk(tmp_path, num_ref, num_inf, missing, expected):
+    rng = np.random.default_rng(0)
+    signals = rng.integers(-3000, 3000, (3, 8000), dtype=np.int16)
+    scps = {}
+    for name, num in (("ref", num_ref), ("inf", num_inf)):
+        scps[name] = []
+        for spk in range(num):
+            p = tmp_path / f"{name}{spk}.scp"
+            w = SoundScpWriter(tmp_path / f"{name}{spk}", p)
+            key = "b" if name == "inf" and spk == missing else "a"
+            # estimate i is a noisy copy of reference i
+            noise = rng.integers(-30, 30, 8000, dtype=np.int16)
+            w[key] = 8000, signals[spk] + (noise if name == "inf" else 0)
+            w.close()
+            scps[name].append(str(p))
+    (tmp_path / "keys").write_text("a\n")
+    out = tmp_path / "output"
+
+    scoring(
+        output_dir=str(out),
+        dtype="float32",
+        log_level="INFO",
+        key_file=str(tmp_path / "keys"),
+        ref_scp=scps["ref"],
+        inf_scp=scps["inf"],
+        ref_channel=0,
+        flexible_numspk=True,
+        is_tse=False,
+        use_dnsmos=False,
+        dnsmos_args={},
+        use_pesq=False,
+    )
+
+    num_scored = max(num_ref, num_inf - (missing is not None))
+    for spk in range(num_scored):
+        assert (out / f"SI_SNR_spk{spk + 1}").read_text().startswith("a ")
+    for spk, name in enumerate(expected):
+        wav_spk = (out / f"wav_spk{spk + 1}").read_text().split()
+        if name is None:
+            assert wav_spk == []
+        else:
+            assert wav_spk[1].startswith(str(tmp_path / name))
