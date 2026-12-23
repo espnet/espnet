@@ -107,6 +107,20 @@ def test_tf_dpcl_loss_criterion_forward(loss_type):
     assert loss.shape == (batch,), "Invalid loss shape with " + criterion.name
 
 
+@pytest.mark.parametrize("name", [None, "my_loss"])
+@pytest.mark.parametrize(
+    "criterion_class",
+    [FrequencyDomainAbsCoherence, FrequencyDomainL1, FrequencyDomainMSE],
+)
+def test_criterion_name(criterion_class, name):
+    speech = criterion_class(name=name).name
+    assert name is None or speech == name
+    assert criterion_class(name=name, is_noise_loss=True).name == speech + "_noise"
+    assert (
+        criterion_class(name=name, is_dereverb_loss=True).name == speech + "_dereverb"
+    )
+
+
 @pytest.mark.parametrize("num_spk", [2, 3, 4])
 def test_tf_dpcl_loss_with_silent_frames(num_spk):
     """Bins that are zero for every speaker count for the last speaker only."""

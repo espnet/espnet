@@ -125,7 +125,6 @@ class FrequencyDomainLoss(AbsEnhLoss, ABC):
         self, name, only_for_test=False, is_noise_loss=False, is_dereverb_loss=False
     ):
         super().__init__()
-        self._name = name
         # only used during validation
         self._only_for_test = only_for_test
         # only used to calculate the noise-related loss
@@ -136,6 +135,11 @@ class FrequencyDomainLoss(AbsEnhLoss, ABC):
             raise ValueError(
                 "`is_noise_loss` and `is_dereverb_loss` cannot be True at the same time"
             )
+        if is_noise_loss and "noise" not in name:
+            name = name + "_noise"
+        if is_dereverb_loss and "dereverb" not in name:
+            name = name + "_dereverb"
+        self._name = name
 
     def create_mask_label(self, mix_spec, ref_spec, noise_spec=None):
         return _create_mask_label(

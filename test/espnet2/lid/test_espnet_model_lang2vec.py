@@ -156,6 +156,88 @@ def test_projection_sharing_and_gradients(tiny_geolid):
     assert first.layer.attention.q_proj.weight.grad is not None
 
 
+def test_hidden_states_include_the_condition(tiny_geolid):
+    """The SSL features are the conditioned values that the next layer receives."""
+    _, model, _ = tiny_geolid
+    model.eval()
+    first, second = model.conditioned_layers
+    inputs, unconditioned = [], []
+    second.register_forward_pre_hook(lambda module, args: inputs.append(args[0]))
+    first.layer.register_forward_hook(
+        lambda module, args, output: unconditioned.append(
+            output[0] if isinstance(output, tuple) else output
+        )
+    )
+    with torch.no_grad():
+        output = model.frontend.upstream.upstream.model(
+            torch.randn(2, 1600), output_hidden_states=True
+        )
+    assert len(output.hidden_states) == 3
+    torch.testing.assert_close(output.hidden_states[1], inputs[0])
+    assert not torch.allclose(output.hidden_states[1], unconditioned[0])
+    torch.testing.assert_close(output.hidden_states[2], output.last_hidden_state)
+    assert all(layer.conditioned_out is None for layer in (first, second))
+
+
+@pytest.mark.parametrize("stable_layer_norm", [True, False])
+@pytest.mark.parametrize("add_adapter", [True, False])
+def test_last_hidden_state_includes_the_condition(stable_layer_norm, add_adapter):
+    """The last state is the encoder output, also when an adapter follows it."""
+    transformers = pytest.importorskip("transformers")
+    from espnet2.lid.conditioned_layer import (
+        Lang2VecConditionedLayer,
+        use_conditioned_hidden_states,
+    )
+    from espnet2.spk.encoder.identity_encoder import IdentityEncoder
+    from espnet2.spk.pooling.mean_pooling import MeanPooling
+
+    config = transformers.Wav2Vec2Config(
+        hidden_size=8,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        intermediate_size=16,
+        conv_dim=[8],
+        conv_stride=[320],
+        conv_kernel=[400],
+        num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=2,
+        do_stable_layer_norm=stable_layer_norm,
+        feat_extract_norm="layer",
+        add_adapter=add_adapter,
+    )
+    model = transformers.Wav2Vec2Model(config).eval()
+    model.encoder.layers[-1] = Lang2VecConditionedLayer(
+        layer=model.encoder.layers[-1],
+        encoder=IdentityEncoder(input_size=8),
+        pooling=MeanPooling(input_size=8),
+        projector=torch.nn.Identity(),
+        prediction=torch.nn.Linear(8, 3),
+        conditioning_layer=torch.nn.Linear(3, 8),
+    )
+    model.register_forward_hook(use_conditioned_hidden_states)
+    encoded = []
+    model.encoder.register_forward_hook(
+        lambda module, args, output: encoded.append(output[0])
+    )
+    with torch.no_grad():
+        output = model(torch.randn(2, 16000), output_hidden_states=True)
+    torch.testing.assert_close(output.hidden_states[-1], encoded[0])
+
+
+def test_failed_forward_releases_the_layer_outputs(tiny_geolid):
+    _, model, _ = tiny_geolid
+
+    def fail(module, args):
+        raise RuntimeError("failed layer")
+
+    first, second = model.conditioned_layers
+    second.register_forward_pre_hook(fail)
+    with pytest.raises(RuntimeError, match="failed layer"):
+        model.extract_feats(torch.randn(2, 1600), torch.tensor([1600, 980]))
+    assert first.conditioned_out is None
+    assert first.intermediate_out is None
+
+
 def test_stock_gradient_checkpointing(tiny_geolid):
     _, model, _ = tiny_geolid
     model.train()
