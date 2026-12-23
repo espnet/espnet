@@ -130,7 +130,7 @@ class DANSeparator(AbsSeparator):
             attractor = v_y / (sum_y + 1e-8)
         else:
             # K-means for batch
-            centers = tf_embedding[:, : self._num_spk, :].detach()
+            centers = tf_embedding[:, : self._num_spk, :].detach().clone()
             dist = torch.empty(B, T * F, self._num_spk, device=tf_embedding.device)
             last_label = torch.zeros(B, T * F, device=tf_embedding.device)
             while True:

@@ -126,3 +126,16 @@ def test_dan_separator_output():
         for n in range(num_spk):
             assert "mask_spk{}".format(n + 1) in others
             assert specs[n].shape == others["mask_spk{}".format(n + 1)].shape
+
+
+def test_dan_separator_clustering_keeps_embeddings():
+    model = DANSeparator(input_dim=5, layer=1, unit=8)
+    model.eval()
+    embeddings = []
+    model.nonlinear.register_forward_hook(
+        lambda module, inputs, output: embeddings.extend([output, output.clone()])
+    )
+
+    model(torch.rand(2, 10, 5), torch.tensor([10, 8]))
+
+    torch.testing.assert_close(embeddings[0], embeddings[1], rtol=0, atol=0)
