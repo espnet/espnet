@@ -1,0 +1,140 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# Tiny fixture model: TDT with an auxiliary CTC loss.
+#   python run.py --stages create_dataset train_tokenizer collect_stats train \
+#       --training_config conf/training_tdt.yaml
+task:
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# Each entry below is a dataset reference consumed by `DataOrganizer`.
+# - `data_src` is omitted, so ESPnet3 loads `${recipe_dir}/dataset/__init__.py`
+#   and instantiates its exported recipe dataset class.
+# - `data_src_args` is passed directly to `Dataset(...)`.
+# - top-level keys such as `transform` stay in organizer space and are not
+#   forwarded to `Dataset(...)`.
+#
+# Dataset splits:
+#   train:
+#     - split="train" from the recipe dataset
+#   valid:
+#     - split="valid" from the recipe dataset
+# Notes:
+#   - actual data sources are defined via `${recipe_dir}`
+dataset:
+  train:
+    - data_src_args:
+        split: train
+  valid:
+    - data_src_args:
+        split: valid
+  preprocessor:
+    _target_: espnet2.train.preprocessor.CommonPreprocessor
+    token_type: bpe
+    token_list: ${tokenizer.save_path}/tokens.txt
+    bpemodel: ${tokenizer.save_path}/bpe.model
+    text_cleaner:
+
+create_dataset:
+  recipe_dir: ${recipe_dir}
+
+##########################################################
+#                   TOKENIZER SETTING                    #
+##########################################################
+tokenizer:
+  vocab_size: 30
+  character_coverage: 1.0
+  model_type: bpe
+  save_path: ${data_dir}/${tokenizer.model_type}_${tokenizer.vocab_size}
+  text_builder:
+    func: egs3.mini_an4.esp2_asr.src.tokenizer.gather_training_text
+    manifest_path: ${data_dir}/manifest/train.tsv
+
+##########################################################
+#                      MODEL SETTING                     #
+##########################################################
+model:
+  _target_: espnet3.systems.transducer.src.model.TransducerModel
+  _convert_: all
+  token_list: ${tokenizer.save_path}/tokens.txt
+
+  frontend:
+    _target_: espnet2.asr.frontend.default.DefaultFrontend
+    n_fft: 512
+    win_length: 400
+    hop_length: 160
+
+  normalize:
+    _target_: espnet2.layers.utterance_mvn.UtteranceMVN
+
+  encoder:
+    _target_: espnet2.asr_transducer.encoder.encoder.Encoder
+    _partial_: true
+    body_conf:
+      - block_type: conformer
+        hidden_size: 2
+        linear_size: 4
+        heads: 2
+        conv_mod_kernel_size: 3
+
+  decoder:
+    _target_: espnet2.asr_transducer.decoder.rnn_decoder.RNNDecoder
+    _partial_: true
+    embed_size: 4
+    hidden_size: 4
+
+  joint_network:
+    _target_: espnet2.asr_transducer.joint_network.JointNetwork
+    _partial_: true
+    joint_space_size: 4
+
+  losses:
+    tdt:
+      _target_: espnet3.systems.transducer.src.losses.tdt.TDTLoss
+      durations: [0, 1, 2, 3, 4]
+      sigma: 0.05
+      omega: 0.0
+    ctc:
+      _target_: espnet3.systems.transducer.src.losses.ctc.CTCLoss
+      weight: 0.3
+
+##########################################################
+#            OPTIMIZER & SCHEDULER SETTING               #
+##########################################################
+optimizer:
+  lr: 0.005
+
+scheduler:
+  warmup_steps: 100
+
+##########################################################
+#                OTHER TRAINING SETTING                  #
+##########################################################
+best_model_criterion:
+  - - valid/loss
+    - 1
+    - min
+
+collect_stats_train_mode: false
+
+##########################################################
+#                   DATALOADER SETTING                   #
+##########################################################
+dataloader:
+  train:
+    iter_factory:
+      batches:
+        type: sorted
+        batch_size: 2
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+trainer:
+  log_every_n_steps: 1
+  max_epochs: 1
+  limit_train_batches: 1
+  limit_val_batches: 1
+  strategy: auto
