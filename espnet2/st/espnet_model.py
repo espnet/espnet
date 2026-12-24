@@ -316,6 +316,7 @@ class ESPnetSTModel(AbsESPnetModel):
                 cer_asr_att,
                 wer_asr_att,
                 hs_dec_asr,
+                dec_asr_lengths,
             ) = self._calc_asr_att_loss(
                 asr_encoder_out,
                 asr_encoder_out_lens,
@@ -355,7 +356,8 @@ class ESPnetSTModel(AbsESPnetModel):
             speech_lens = None
 
         if self.use_multidecoder:
-            dec_asr_lengths = src_text_lengths + 1
+            # hs_dec_asr follows the sequence the ASR decoder was fed, which is
+            # the CTC hypothesis rather than src_text when CTC sampling is on.
             st_encoder_out, st_encoder_out_lens, _ = self.md_encoder(
                 hs_dec_asr, dec_asr_lengths
             )
@@ -618,16 +620,27 @@ class ESPnetSTModel(AbsESPnetModel):
         if self.training and self.ctc_sample_rate > 0:
             if random.uniform(0, 1) < self.ctc_sample_rate:
                 ys_hat = self.ctc.argmax(encoder_out).data
-                ys_hat = [[x[0] for x in groupby(ys)] for ys in ys_hat]
-                ys_hat = [[x for x in filter(lambda x: x != 0, ys)] for ys in ys_hat]
+                # Greedy CTC path of each utterance, read only over its own
+                # frames: the padded frames of a batch are not part of it.
+                ys_hat = [
+                    [x[0] for x in groupby(ys[:olen].tolist())]
+                    for ys, olen in zip(ys_hat, encoder_out_lens.tolist())
+                ]
+                ys_hat = [[x for x in ys if x != 0] for ys in ys_hat]
                 for i, ys in enumerate(ys_hat):
                     if len(ys) == 0:
-                        ys_hat[i] = [x for x in ys_pad[i] if x != -1]
+                        ys_hat[i] = ys_pad[i, : ys_pad_lens[i]].tolist()
                 ys_pad_lens = torch.tensor(
                     [len(x) for x in ys_hat], device=encoder_out.device
                 )
-                ys_pad = [torch.tensor(ys, device=encoder_out.device) for ys in ys_pad]
-                ys_pad = pad_sequence(ys_pad, batch_first=True, padding_value=-1)
+                # The decoder is fed the CTC hypothesis, not the reference.
+                ys_pad = [
+                    torch.tensor(ys, dtype=torch.long, device=encoder_out.device)
+                    for ys in ys_hat
+                ]
+                ys_pad = pad_sequence(
+                    ys_pad, batch_first=True, padding_value=self.ignore_id
+                )
 
                 # skip the loss
                 skip_loss = True
@@ -639,7 +652,7 @@ class ESPnetSTModel(AbsESPnetModel):
 
         # 1. Forward decoder
         if return_hs:
-            decoder_out, _, hs_dec_asr = self.extra_asr_decoder(
+            (decoder_out, hs_dec_asr), _ = self.extra_asr_decoder(
                 encoder_out, encoder_out_lens, ys_in_pad, ys_in_lens, return_hs=True
             )
         else:
@@ -649,7 +662,7 @@ class ESPnetSTModel(AbsESPnetModel):
             )
 
         if skip_loss:
-            return 0.0, None, None, None, hs_dec_asr
+            return 0.0, None, None, None, hs_dec_asr, ys_in_lens
 
         # 2. Compute attention loss
         loss_att = self.criterion_asr(decoder_out, ys_out_pad)
@@ -666,7 +679,7 @@ class ESPnetSTModel(AbsESPnetModel):
             ys_hat = decoder_out.argmax(dim=-1)
             cer_att, wer_att = self.asr_error_calculator(ys_hat.cpu(), ys_pad.cpu())
 
-        return loss_att, acc_att, cer_att, wer_att, hs_dec_asr
+        return loss_att, acc_att, cer_att, wer_att, hs_dec_asr, ys_in_lens
 
     def _calc_asr_ctc_loss(
         self,
