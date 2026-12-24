@@ -260,6 +260,7 @@ def test_utt_batch_beam_search_length_normalization_does_not_count_the_primer():
     x = torch.zeros(2, 10, 2)
     with torch.no_grad():
         nbests = search(x=x, x_lengths=torch.tensor([10, 10]), maxlenratio=-3)
+    assert len(nbests) == len(primers)
     for nbest, primer in zip(nbests, primers):
         assert nbest[0].yseq.tolist() == primer + [1, 4]
 

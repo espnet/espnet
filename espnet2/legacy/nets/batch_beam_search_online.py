@@ -258,14 +258,18 @@ class BatchBeamSearchOnline(BatchBeamSearch):
                         )
                     )
 
-                # hold_n
-                if self.hold_n > 0 and self.running_hyps.length[0] > 2:
+                # hold_n: withhold the last generated tokens, never the primer
+                n_hold = min(
+                    self.hold_n,
+                    self.running_hyps.yseq.shape[1] - self._primer_length(),
+                )
+                if n_hold > 0 and self.running_hyps.length[0] > 2:
                     self.running_hyps = BatchHypothesis(
                         score=self.running_hyps.score,
                         scores=self.running_hyps.scores,
                         states=self.running_hyps.states,
-                        length=self.running_hyps.length - self.hold_n,
-                        yseq=self.running_hyps.yseq[:, : -self.hold_n],
+                        length=self.running_hyps.length - n_hold,
+                        yseq=self.running_hyps.yseq[:, :-n_hold],
                         hs=[],
                     )
                     if self.token_list is not None:
