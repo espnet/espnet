@@ -13,7 +13,7 @@ TGT = ["<blank>", "a", "b", "c", "d", "<sos/eos>"]
 SRC = ["<blank>", "x", "y", "z", "w", "v", "<sos/eos>"]
 
 
-def _md_model(ctc_sample_rate):
+def _md_model(ctc_sample_rate, asr_dec_cls=TransformerDecoder):
     """A multi-decoder ST model laid out like the must_c_v2 ctcsamp recipe."""
     enc = TransformerEncoder(
         8, output_size=16, attention_heads=2, linear_units=16, num_blocks=1
@@ -29,8 +29,12 @@ def _md_model(ctc_sample_rate):
     dec = TransformerMDDecoder(
         len(TGT), 16, attention_heads=2, linear_units=16, num_blocks=1
     )
-    asr_dec = TransformerDecoder(
-        len(SRC), 16, attention_heads=2, linear_units=16, num_blocks=1
+    asr_kwargs = {}
+    if asr_dec_cls is TransformerMDDecoder:
+        # The ASR decoder is not given the speech, so no speech attention.
+        asr_kwargs["use_speech_attn"] = False
+    asr_dec = asr_dec_cls(
+        len(SRC), 16, attention_heads=2, linear_units=16, num_blocks=1, **asr_kwargs
     )
     return ESPnetSTModel(
         vocab_size=len(TGT),
@@ -126,10 +130,13 @@ def test_ctc_sampling_falls_back_to_the_reference_for_an_empty_hypothesis():
     assert seen["ys_in_lens"].tolist() == [2, 3]
 
 
+# transformer_md is also registered as an extra_asr_decoder; its return_hs
+# form is (x, olens, hs) rather than ((x, hs), olens).
+@pytest.mark.parametrize("asr_dec_cls", [TransformerDecoder, TransformerMDDecoder])
 @pytest.mark.parametrize("ctc_sample_rate", [0.0, 1.0])
-def test_multi_decoder_forward_with_ctc_sampling(ctc_sample_rate):
+def test_multi_decoder_forward_with_ctc_sampling(ctc_sample_rate, asr_dec_cls):
     torch.manual_seed(0)
-    model = _md_model(ctc_sample_rate)
+    model = _md_model(ctc_sample_rate, asr_dec_cls)
     model.train()
     _fix_ctc_path(model, [0, 1, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 

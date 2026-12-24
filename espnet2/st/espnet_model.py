@@ -652,9 +652,15 @@ class ESPnetSTModel(AbsESPnetModel):
 
         # 1. Forward decoder
         if return_hs:
-            (decoder_out, hs_dec_asr), _ = self.extra_asr_decoder(
+            dec_ret = self.extra_asr_decoder(
                 encoder_out, encoder_out_lens, ys_in_pad, ys_in_lens, return_hs=True
             )
+            if len(dec_ret) == 3:
+                # TransformerMDDecoder returns (x, olens, hs)
+                decoder_out, _, hs_dec_asr = dec_ret
+            else:
+                # BaseTransformerDecoder returns ((x, hs), olens)
+                (decoder_out, hs_dec_asr), _ = dec_ret
         else:
             hs_dec_asr = None
             decoder_out, _ = self.extra_asr_decoder(
