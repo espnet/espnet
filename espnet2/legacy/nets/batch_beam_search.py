@@ -1227,10 +1227,12 @@ class BatchBeamSearch(BeamSearch):
     def _nbest(self, ended: List[Hypothesis]) -> List[Hypothesis]:
         """Sort the finished hypotheses of one utterance."""
         if self.normalize_length:
-            # NOTE (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             return sorted(
-                ended, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended, key=lambda x: x.score / (len(x.yseq) - n_primer), reverse=True
             )
         return sorted(ended, key=lambda x: x.score, reverse=True)
 

@@ -474,10 +474,14 @@ class BatchBeamSearchOnline(BatchBeamSearch):
     def assemble_hyps(self, ended_hyps):
         """Assemble the hypotheses."""
         if self.normalize_length:
-            # Note (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             nbest_hyps = sorted(
-                ended_hyps, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended_hyps,
+                key=lambda x: x.score / (len(x.yseq) - n_primer),
+                reverse=True,
             )
         else:
             nbest_hyps = sorted(ended_hyps, key=lambda x: x.score, reverse=True)
