@@ -53,6 +53,15 @@ class S3prlFrontend(AbsFrontend):
         if getattr(upstream.upstream, "model", None):
             if getattr(upstream.upstream.model, "feature_grad_mult", None) is not None:
                 upstream.upstream.model.feature_grad_mult = 1.0
+            # Make the last hidden state of the wav2vec2 family last_hidden_state.
+            # transformers 5.16 dropped the final layer norm from it
+            # (huggingface/transformers#51416); 5.18 and later read this option.
+            # An adapter would change the shape of last_hidden_state.
+            config = getattr(upstream.upstream.model, "config", None)
+            if hasattr(config, "do_stable_layer_norm") and not getattr(
+                config, "add_adapter", False
+            ):
+                config.tie_last_hidden_states = True
         upstream.eval()
 
         if layer != -1:

@@ -440,6 +440,36 @@ def test_a_stream_that_reads_ahead_equals_the_whole_recording(
     assert max(held) <= (rf + look_ahead + 1) * 128 + 512 + chunk
 
 
+@pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize("seconds", [0.05, 0.5])
+def test_finish_returns_frames_waiting_for_look_ahead(tmp_path, rate, seconds):
+    vad = _dual_mode_model(tmp_path)
+    look_ahead = vad.max_look_ahead
+    speech = (np.random.default_rng(25).normal(size=int(seconds * rate)) * 0.1).astype(
+        np.float32
+    )
+    reference = speech if rate == FS else resample_whole(speech, FS, rate)
+    whole = vad.probabilities(reference, FS, look_ahead)
+    stream = vad.stream(look_ahead=look_ahead)
+    chunk = rate // 50
+    ready = np.concatenate(
+        [
+            stream.accept(speech[start : start + chunk], rate)
+            for start in range(0, len(speech), chunk)
+        ]
+    )
+    assert len(ready) < len(whole)
+
+    tail = stream.finish()
+
+    assert len(tail) == len(whole) - len(ready)
+    np.testing.assert_allclose(np.concatenate([ready, tail]), whole, atol=1e-5)
+    np.testing.assert_allclose(stream.all_probabilities(), whole, atol=1e-5)
+    assert stream.finish().size == 0
+    with pytest.raises(RuntimeError, match="stream has finished"):
+        stream.accept(speech[:chunk], rate)
+
+
 def test_a_stream_refuses_more_look_ahead_than_the_encoder_has(tmp_path):
     vad = _dual_mode_model(tmp_path)
     with pytest.raises(ValueError, match="look_ahead"):
