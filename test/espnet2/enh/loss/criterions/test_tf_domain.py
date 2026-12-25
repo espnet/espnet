@@ -49,6 +49,8 @@ def test_irm_is_target_to_total_energy_ratio(num_spk):
     # Only the first speaker is active in the first frame.
     for spec in ref_spec[1:] + [noise_spec]:
         spec[:, 0] = 0
+    # A fixed magnitude, so that EPS is negligible there.
+    ref_spec[0][:, 0] = 1
     mix_spec = sum(ref_spec) + noise_spec
 
     masks = _create_mask_label(
