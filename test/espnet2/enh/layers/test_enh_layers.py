@@ -4,6 +4,7 @@ import torch
 import torch_complex.functional as FC
 from torch_complex.tensor import ComplexTensor
 
+from espnet2.enh.layers import beamformer, beamformer_th
 from espnet2.enh.layers.beamformer import (
     generalized_eigenvalue_decomposition,
     get_rtf,
@@ -165,3 +166,21 @@ def test_gev_phase_correction():
     norm = gev_phase_correction(mat)
     norm_th = gev_phase_correction(mat_th)
     assert np.allclose(norm.numpy(), norm_th.numpy())
+
+
+@pytest.mark.parametrize("module", [beamformer, beamformer_th])
+def test_gev_phase_correction_aligns_adjacent_frequencies(module):
+    torch.random.manual_seed(0)
+    vector = torch.randn(2, 9, 4, dtype=torch.cdouble)
+
+    corrected = module.gev_phase_correction(vector)
+
+    # https://github.com/fgnt/nn-gev/blob/master/fgnt/beamforming.py#L169
+    expected = vector.clone()
+    for f in range(1, vector.size(1)):
+        inner = (expected[:, f] * expected[:, f - 1].conj()).sum(-1, keepdim=True)
+        expected[:, f] *= torch.exp(-1j * inner.angle())
+    assert torch.allclose(corrected, expected)
+
+    inner = (corrected[:, 1:] * corrected[:, :-1].conj()).sum(-1)
+    assert torch.allclose(inner.angle(), torch.zeros(2, 8, dtype=torch.double))

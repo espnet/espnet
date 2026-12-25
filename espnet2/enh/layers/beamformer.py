@@ -683,14 +683,12 @@ def gev_phase_correction(vector):
     Returns:
         w: Phase corrected beamforming vectors
     """
-    B, F, C = vector.shape
-    correction = torch.empty_like(vector.real)
-    for f in range(F):
-        correction[:, f, :] = torch.exp(
-            (vector[:, f, :] * vector[:, f - 1, :].conj())
-            .sum(dim=-1, keepdim=True)
-            .angle()
-        )
+    # Phase difference between each frequency bin and the previous one
+    phase_diff = (
+        (vector[:, 1:] * vector[:, :-1].conj()).sum(dim=-1, keepdim=True).angle()
+    )
+    # The previous bin is itself rotated, so its correction has to be added
+    correction = torch.nn.functional.pad(phase_diff.cumsum(dim=1), (0, 0, 1, 0))
     if isinstance(vector, ComplexTensor):
         correction = ComplexTensor(torch.cos(correction), -torch.sin(correction))
     else:
