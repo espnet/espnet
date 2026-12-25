@@ -5,9 +5,9 @@ stores the recording, channel, start time and duration of its audio, so the
 dataset reads the audio through the cut. The serialized reference is stored
 in the cut as ``sot_text``. It has the text of every speaker in the group,
 with the speaker-change symbol between speakers and Whisper timestamp tokens
-around each segment. Each item has the cut id as ``utt_id``, which inference
-uses to name its outputs. The preprocessor removes ``utt_id`` before
-training.
+around each segment. In ``inference`` mode each item also carries the cut id
+as ``utt_id``, which inference uses to name its outputs; training samples do
+not carry it, so the model and preprocessor never see it.
 """
 
 from __future__ import annotations
@@ -98,24 +98,28 @@ class AmiSotDataset(BaseDataset):
 
     Args:
         split: Split name, for example ``"test"``.
+        inference: Add ``utt_id`` to each sample. Inference needs it to name
+            its outputs; training cannot take it, because ``CommonCollateFn``
+            stacks every value and a str has no dtype.
 
     Examples:
-        >>> dataset = AmiSotDataset(split="test")  # doctest: +SKIP
+        >>> dataset = AmiSotDataset(split="test", inference=True)  # doctest: +SKIP
         >>> sorted(dataset[0])  # doctest: +SKIP
         ['speech', 'text', 'text_ctc', 'text_prev', 'utt_id']
     """
 
     fields = (
-        Field("utt_id", "text"),
+        Field("utt_id", "text", optional=True),
         Field("speech", "audio"),
         Field("text", "text"),
         Field("text_prev", "text"),
         Field("text_ctc", "text"),
     )
 
-    def __init__(self, split: str) -> None:
+    def __init__(self, split: str, inference: bool = False) -> None:
         """Read the split's cuts once and keep them in memory."""
         self.split = split
+        self.inference = bool(inference)
         self._cuts = load_cuts(split)
         self._na = _CONFIG["na_symbol"]
 
@@ -130,9 +134,9 @@ class AmiSotDataset(BaseDataset):
             idx: Position in cut order.
 
         Returns:
-            The cut's id as ``utt_id``, ``speech`` as a float32 mono waveform
-            at 16 kHz, and the three text fields ``text``, ``text_prev`` and
-            ``text_ctc``.
+            ``speech`` as a float32 mono waveform at 16 kHz, the three text
+            fields ``text``, ``text_prev`` and ``text_ctc``, and, in
+            ``inference`` mode, the cut's id as ``utt_id``.
 
         Raises:
             ValueError: If the audio of the cut is not 16 kHz mono. The
@@ -149,8 +153,7 @@ class AmiSotDataset(BaseDataset):
                 f"{cut.sampling_rate} Hz, but this recipe needs 16 kHz mono "
                 "audio"
             )
-        return {
-            "utt_id": cut.id,
+        sample = {
             "speech": np.asarray(array[0], dtype=np.float32),
             "text": (cut.custom or {}).get(_SOT_TEXT_FIELD, ""),
             # This recipe uses no previous text and trains with ctc_weight
@@ -158,3 +161,6 @@ class AmiSotDataset(BaseDataset):
             "text_prev": self._na,
             "text_ctc": self._na,
         }
+        if self.inference:
+            sample["utt_id"] = cut.id
+        return sample

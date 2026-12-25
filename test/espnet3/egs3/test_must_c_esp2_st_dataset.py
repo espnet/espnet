@@ -13,7 +13,10 @@ import yaml
 from datasets import Dataset as HFDataset
 
 from egs3.must_c.esp2_st.dataset import builder
-from egs3.must_c.esp2_st.dataset.dataset import _assert_cache_language
+from egs3.must_c.esp2_st.dataset.dataset import (
+    _assert_cache_language,
+    _require_hf_cache,
+)
 
 RECIPE_DIR = Path(builder.__file__).resolve().parents[1]
 
@@ -143,6 +146,20 @@ def _build_cache(root, tgt_lang, with_language=True):
             data["tgt_lang"] = [tgt_lang]
         HFDataset.from_dict(data).save_to_disk(str(index / split))
     return {"enabled": True, "backend": "hf", "cache_dir": str(root)}
+
+
+def test_require_hf_cache_reads_an_environment_only_cache(tmp_path, monkeypatch):
+    """`cache=None` still reads a cache selected only through EGS3_HF_CACHE_DIR.
+
+    _require_hf_cache's "is a cache configured" check must resolve the
+    environment variable first; checking cache.get("enabled") on a bare
+    `None` would reject this case before _load_hf_cache ever ran.
+    """
+    root = tmp_path / "en_de"
+    _build_cache(root, "de")
+    monkeypatch.setenv("EGS3_HF_CACHE_DIR", str(root))
+    cached = _require_hf_cache(None, str(tmp_path), "train", "de")
+    assert len(cached) == 1
 
 
 def test_is_built_refuses_a_cache_built_for_another_pair(tmp_path):

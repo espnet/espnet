@@ -461,7 +461,11 @@ def deemphasis(waveform, sample_rate: int, coeff: float = 0.97):
     """
     a_coeffs = waveform.new_tensor([1.0, -coeff])
     b_coeffs = waveform.new_tensor([1.0, 0.0])
-    return torchaudio.functional.lfilter(waveform, a_coeffs=a_coeffs, b_coeffs=b_coeffs)
+    # lfilter clips to [-1, 1] by default, but this filter amplifies low
+    # frequencies up to 1 / (1 - coeff) times, so speech would be distorted
+    return torchaudio.functional.lfilter(
+        waveform, a_coeffs=a_coeffs, b_coeffs=b_coeffs, clamp=False
+    )
 
 
 def clipping(

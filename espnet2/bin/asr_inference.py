@@ -692,12 +692,14 @@ class Speech2Text:
                 + "\n"
             )
         else:
-            if hasattr(self.beam_search.nn_dict, "decoder"):
-                if isinstance(self.beam_search.nn_dict.decoder, S4Decoder):
-                    # Setup: required for S4 autoregressive generation
-                    for module in self.beam_search.nn_dict.decoder.modules():
-                        if hasattr(module, "setup_step"):
-                            module.setup_step()
+            # BeamSearchTimeSync has no nn_dict
+            nn_dict = getattr(self.beam_search, "nn_dict", None)
+            decoder = getattr(nn_dict, "decoder", None)
+            if isinstance(decoder, S4Decoder):
+                # Setup: required for S4 autoregressive generation
+                for module in decoder.modules():
+                    if hasattr(module, "setup_step"):
+                        module.setup_step()
             nbest_hyps = self.beam_search(
                 x=enc, maxlenratio=self.maxlenratio, minlenratio=self.minlenratio
             )

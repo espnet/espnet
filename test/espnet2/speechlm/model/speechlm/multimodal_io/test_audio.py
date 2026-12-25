@@ -669,8 +669,12 @@ class TestContinuousAudioIO:
         thinker_class = getattr(transformers, _THINKERS[model_tag])
         model_class = getattr(transformers, _OMNI_MODELS[model_tag])
 
-        reference = thinker_class._from_config(config)
-        del reference.model, reference.visual, reference.lm_head
+        # The keys that released checkpoints use, whichever module holds the tower
+        reference = type(
+            ContinuousAudioIO._audio_tower_owner(
+                thinker_class._from_config(config)
+            ).audio_tower
+        )._from_config(config.audio_config)
 
         with (
             _hub_stubs(config),
@@ -684,15 +688,38 @@ class TestContinuousAudioIO:
 
         built = io.model.state_dict()
         assert {k: v.shape for k, v in built.items()} == {
-            k: v.shape for k, v in reference.state_dict().items()
+            f"audio_tower.{k}": v.shape for k, v in reference.state_dict().items()
         }
         assert not any(t.is_meta for t in io.model.parameters())
         assert not any(t.is_meta for t in io.model.buffers())
         torch.testing.assert_close(
             io.model.audio_tower.positional_embedding.positional_embedding,
-            reference.audio_tower.positional_embedding.positional_embedding,
+            reference.positional_embedding.positional_embedding,
         )
         assert io.d_model == config.audio_config.output_dim
+
+    @pytest.mark.parametrize(
+        "model_tag", ["Qwen/Qwen2.5-Omni-7B", "Qwen/Qwen3-Omni-30B-A3B-Instruct"]
+    )
+    def test_encode_batch_with_the_transformers_encoder(self, model_tag):
+        """The real audio tower gives find_length frames and ignores padding."""
+        pytest.importorskip("transformers")
+        config = _tiny_thinker_config(model_tag)
+        config.audio_config.n_window = 50
+        config.audio_config.n_window_infer = 100
+        with _hub_stubs(config):
+            io = ContinuousAudioIO(
+                encoder_hf_model_tag=model_tag, dtype="float32", load_pretrained=False
+            ).eval()
+        batch = torch.randn(2, 100, config.audio_config.num_mel_bins)
+        lengths = torch.tensor([100, 60])
+        with torch.no_grad():
+            features = io.encode_batch(batch, lengths)
+            alone = io.encode_batch(batch[1:, :60], lengths[1:])
+        assert [tuple(value.shape) for value in features] == [
+            (int(length), io.feature_dim()) for length in io.find_length(None, lengths)
+        ]
+        torch.testing.assert_close(features[1], alone[0], atol=1e-5, rtol=1e-4)
 
     def test_with_weights_still_loads_the_omni_model(self):
         """Training starts from the pretrained encoder, so the default fetches."""
@@ -700,6 +727,7 @@ class TestContinuousAudioIO:
         model_tag = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
         config = _tiny_thinker_config(model_tag)
         thinker = getattr(transformers, _THINKERS[model_tag])._from_config(config)
+        audio_tower = ContinuousAudioIO._audio_tower_owner(thinker).audio_tower
         model_class = getattr(transformers, _OMNI_MODELS[model_tag])
 
         with (
@@ -713,7 +741,8 @@ class TestContinuousAudioIO:
             io = ContinuousAudioIO(encoder_hf_model_tag=model_tag, dtype="float32")
 
         fetched.assert_called_once()
-        assert io.model is thinker
+        assert io.model.audio_tower is audio_tower
+        assert [name for name, _ in io.model.named_children()] == ["audio_tower"]
 
     def test_find_length_qwen25(self):
         io = self._make_continuous_io("Qwen/Qwen2.5-Omni-7B")
@@ -781,15 +810,10 @@ class TestContinuousAudioIOEncoderLoading:
 
     def _fake_omni(self):
         """A stand-in for the checkpoint, with the parts _init_encoder drops."""
-        thinker = types.SimpleNamespace(
-            model=object(),
-            visual=object(),
-            lm_head=object(),
-            audio_tower=types.SimpleNamespace(
-                config=types.SimpleNamespace(output_dim=2048)
-            ),
-        )
-        thinker.to = lambda device: thinker
+        thinker = torch.nn.Module()
+        for name in ("model", "visual", "lm_head", "audio_tower"):
+            setattr(thinker, name, torch.nn.Module())
+        thinker.audio_tower.config = types.SimpleNamespace(output_dim=2048)
         return types.SimpleNamespace(thinker=thinker)
 
     def test_the_feature_extractor_comes_without_the_video_one(self):

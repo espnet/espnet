@@ -96,6 +96,7 @@ from espnet2.utils.types import (
     str_or_int,
     str_or_none,
 )
+from espnet2.utils.untrusted_bundle import check_bundle_config, check_bundle_file
 from espnet2.utils.yaml_no_alias_safe_dump import yaml_no_alias_safe_dump
 
 try:
@@ -1402,7 +1403,7 @@ class AbsTask(ABC):
             p = Path(sys.argv[0]).name
             print(file=sys.stderr)
             print(
-                f"{p}: error: the following arguments are required: " f"{required}",
+                f"{p}: error: the following arguments are required: {required}",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -1505,7 +1506,6 @@ class AbsTask(ABC):
             processes = []
             mp = torch.multiprocessing.get_context("spawn")
             for i in range(args.ngpu):
-
                 # Each process is assigned a file to write tracebacks to.  We
                 # use the file being non-empty to indicate an exception
                 # occurred (vs an expected shutdown).  Note: this previously
@@ -1665,7 +1665,7 @@ class AbsTask(ABC):
             output_dir.mkdir(parents=True, exist_ok=True)
             with (output_dir / "config.yaml").open("w", encoding="utf-8") as f:
                 logging.info(
-                    f'Saving the configuration in {output_dir / "config.yaml"}'
+                    f"Saving the configuration in {output_dir / 'config.yaml'}"
                 )
                 yaml_no_alias_safe_dump(vars(args), f, indent=4, sort_keys=False)
 
@@ -2063,6 +2063,60 @@ class AbsTask(ABC):
         cls, args: argparse.Namespace, iter_options: IteratorOptions, mode: str
     ) -> AbsIterFactory:
 
+        if iter_options.batch_type not in BATCH_TYPES:
+            valid_types = ", ".join(BATCH_TYPES)
+            valid_iterator_type = getattr(args, "valid_iterator_type", None)
+            valid_batch_type = getattr(args, "valid_batch_type", None)
+            args_batch_type = getattr(args, "batch_type", None)
+            iter_arg = (
+                "valid_iterator_type"
+                if mode == "valid" and valid_iterator_type is not None
+                else "iterator_type"
+            )
+            inherited_from_train = (
+                mode == "valid"
+                and valid_batch_type is None
+                and args_batch_type is not None
+                and iter_options.batch_type == args_batch_type
+            )
+            if inherited_from_train:
+                msg = (
+                    f"[{mode}] batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence' "
+                    "(inherited from --batch_type because --valid_batch_type "
+                    "is not set). Please set --valid_batch_type to one of "
+                    f"{valid_types}"
+                )
+            elif (
+                mode == "valid"
+                and valid_batch_type is not None
+                and iter_options.batch_type == valid_batch_type
+            ):
+                msg = (
+                    f"[{mode}] valid_batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence'. "
+                    f"Please specify --valid_batch_type in {valid_types}"
+                )
+            elif (
+                mode != "valid"
+                and args_batch_type is not None
+                and iter_options.batch_type == args_batch_type
+            ):
+                msg = (
+                    f"[{mode}] batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence'. "
+                    f"Please specify --batch_type in {valid_types}"
+                )
+            else:
+                msg = (
+                    f"[{mode}] batch_type='{iter_options.batch_type}' is not "
+                    f"compatible with {iter_arg}='sequence'. "
+                    f"Please specify batch_type in {valid_types}"
+                )
+            if mode != "valid" and iter_options.batch_type in CATEGORY_BATCH_TYPES:
+                msg += ", or set --iterator_type category"
+            raise ValueError(msg + ".")
+
         utt2category_file = (
             Path(iter_options.data_path_and_name_and_type[0][0]).parent / "utt2category"
         )
@@ -2247,8 +2301,9 @@ class AbsTask(ABC):
             return sequence_iter_factory
         else:
             raise ValueError(
-                f"batch_type={iter_options.batch_type} is not supported"
-                f"Please specify batch_type in {CATEGORY_BATCH_TYPES.keys()}, "
+                f"batch_type={iter_options.batch_type} is not supported "
+                "when iterator_type=category. "
+                f"Please specify batch_type in {', '.join(CATEGORY_BATCH_TYPES)}, "
                 "unsorted."
             )
 
@@ -2863,8 +2918,14 @@ class AbsTask(ABC):
             config_file = Path(config_file)
 
         logging.info("config file: {}".format(config_file))
+        # Read the paths the untrusted-bundle check resolved, so the files
+        # checked are the files read.
+        config_file = check_bundle_file(config_file)
+        if model_file is not None:
+            model_file = check_bundle_file(model_file)
         with config_file.open("r", encoding="utf-8") as f:
             args = yaml.safe_load(f)
+        check_bundle_config(args, config_file)
         args = argparse.Namespace(**args)
         if model_file is not None:
             # only when a checkpoint is about to overwrite the parameters;

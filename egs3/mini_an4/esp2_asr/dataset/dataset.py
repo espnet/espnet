@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -82,6 +83,9 @@ def _read_manifest(manifest_path: Path) -> list[ManifestEntry]:
 class MiniAn4Dataset(BaseDataset):
     """Mini AN4 dataset that returns ``{"speech", "text"}`` samples.
 
+    Each sibling recipe supplies its builder, data directory, and split
+    manifest paths from its own config.
+
     Examples:
         >>> dataset = MiniAn4Dataset(split="train")
         >>> sample = dataset[0]
@@ -91,6 +95,21 @@ class MiniAn4Dataset(BaseDataset):
 
     fields = (Field("speech", "audio"), Field("text", "text"))
 
+    @classmethod
+    def _builder_cls(cls) -> type:
+        """Return this recipe's own builder; a sibling recipe overrides this."""
+        return MiniAn4Builder
+
+    @classmethod
+    def _data_path(cls) -> str:
+        """Return this recipe's own ``data_path``; a sibling overrides this."""
+        return _BUILDER_CFG["data_path"]
+
+    @classmethod
+    def _split_manifest_paths(cls) -> Mapping[str, str]:
+        """Return the manifest paths configured for this recipe."""
+        return _SPLIT_MANIFEST_PATHS
+
     def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
         """Load the split's examples from the recipe's data directory."""
         self.split = split
@@ -99,19 +118,24 @@ class MiniAn4Dataset(BaseDataset):
             if recipe_dir is not None
             else Path(__file__).resolve().parents[1]
         )
-        self.dataset_dir = recipe_root / _BUILDER_CFG["data_path"]
+        self.dataset_dir = recipe_root / type(self)._data_path()
 
-        builder = MiniAn4Builder()
-        if not builder.is_source_prepared(recipe_dir=recipe_root):
-            builder.prepare_source(recipe_dir=recipe_root)
-        if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
-
-        if split not in _SPLIT_MANIFEST_PATHS:
-            known = ", ".join(sorted(_SPLIT_MANIFEST_PATHS))
+        manifest_paths = self._split_manifest_paths()
+        if split not in manifest_paths:
+            known = ", ".join(sorted(manifest_paths))
             raise ValueError(f"Unknown split '{split}'. Expected one of: {known}")
 
-        manifest_path = self.dataset_dir / _SPLIT_MANIFEST_PATHS[split]
+        # The create_dataset stage (BaseSystem.create_dataset) prepares the
+        # source and builds the manifests; building it here instead would let
+        # concurrent DataLoader workers race to build it at once.
+        builder = type(self)._builder_cls()()
+        if not builder.is_built(recipe_dir=recipe_root):
+            raise RuntimeError(
+                "mini_an4 dataset is not built yet. Run --stages create_dataset "
+                "first."
+            )
+
+        manifest_path = self.dataset_dir / manifest_paths[split]
         if not manifest_path.is_file():
             raise FileNotFoundError(f"Manifest not found: {manifest_path}")
 

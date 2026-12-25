@@ -1,7 +1,8 @@
 # Prepare additional LID datasets
 
-Run these commands from the ESPnet repository root. Each script writes
-16 kHz audio and `<output-dir>/<split>/manifest.tsv`.
+With ESPnet installed, run these commands from the recipe directory that
+contains `run.py`. Each script writes 16 kHz audio and
+`<output-dir>/<split>/manifest.tsv`.
 
 FLEURS and ML-SUPERB require `huggingface_hub`, `hf_xet`, and `pyarrow`;
 VoxPopuli requires `fsspec` and `aiohttp`.
@@ -11,23 +12,23 @@ export HF_XET_HIGH_PERFORMANCE=1
 
 # FLEURS
 python -m egs3.voxlingua107.esp2_lid.src.fleurs_corpus \
-  --source-dir /corpora/fleurs --output-dir egs3/voxlingua107/esp2_lid/data/fleurs \
+  --source-dir /corpora/fleurs --output-dir data/fleurs \
   --languages ja_jp en_us --splits test
 
 # ML-SUPERB 2.0
 python -m egs3.voxlingua107.esp2_lid.src.ml_superb2_corpus \
-  --source-dir /corpora/ml_superb2 --output-dir egs3/voxlingua107/esp2_lid/data/ml_superb2 \
+  --source-dir /corpora/ml_superb2 --output-dir data/ml_superb2 \
   --splits dev dev_dialect
 
 # VoxPopuli
 python -m egs3.voxlingua107.esp2_lid.src.voxpopuli_corpus \
-  --source-dir /corpora/voxpopuli --output-dir egs3/voxlingua107/esp2_lid/data/voxpopuli \
+  --source-dir /corpora/voxpopuli --output-dir data/voxpopuli \
   --languages en --splits test
 
 # Babel: supply locally obtained LDC data
 python -m egs3.voxlingua107.esp2_lid.src.babel_corpus \
   --source-dir /corpora/babel/conversational/dev \
-  --language asm --split dev --output-dir egs3/voxlingua107/esp2_lid/data/babel_asm
+  --language asm --split dev --output-dir data/babel_asm
 ```
 
 Babel's source directory must contain `audio/` and `transcription/`.
@@ -36,8 +37,9 @@ Use `--help` for supported languages, splits, and other options.
 
 ## Evaluation and training
 
-From the LID recipe directory, set `prepared_name` and `prepared_manifest`
-in `conf/inference_prepared.yaml`, then evaluate:
+The defaults in `conf/inference_prepared.yaml` evaluate the FLEURS test split
+prepared above. To evaluate another split, update `prepared_name` and
+`prepared_manifest` before running:
 
 ```bash
 python run.py --stages infer measure \

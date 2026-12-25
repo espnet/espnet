@@ -56,13 +56,24 @@ and tests. For audio metrics that VERSA provides (SI-SNR/SDR, PESQ, STOI,
 pseudo-MOS), configure the shared `espnet3.components.metrics.versa.VersaMetric`
 in the recipe's `metrics.yaml` instead of adding a System-specific metric.
 
-Every metric class must inherit the current `BaseMetric` and support both uses:
+Inherit from `BaseMetric`. Implement `update()` to accumulate a batch and
+`compute()` to return scores from the accumulated state. Register metric
+state with `add_state()` so `reset()` clears it. Training callbacks can call
+`update()` and `compute()` directly on in-memory batches.
 
-1. The inherited `__call__` reads the declared SCP inputs for the `measure`
-   stage, updates metric state, and returns the computed values.
-2. `update` and `compute` work independently on in-memory batches so a training
-   callback can accumulate and calculate the same metric without SCP files.
-   Register state through the base contract so `reset` clears it correctly.
+For SCP-based scoring in `measure`, use the inherited `__call__()`. It reads
+the SCP inputs and converts values declared as `number` to floats before
+passing them to `update()`.
+
+Use `write_artifacts()` for reports written after scoring. If a report needs
+utterance IDs, read them from the original SCP files with
+`self.iter_inputs(self._scored_data, "hyp")`, where `"hyp"` is an example
+input alias.
+
+Override `__call__()` only if scoring itself needs the output directory.
+For example, `VersaMetric` sets the directory before `compute()` launches
+the external scorer, which writes its results there. Explain the reason
+for the override in the subclass docstring.
 
 Test the SCP-based call and incremental updates against the same expected
 results, including multiple batches and reset between independent runs.

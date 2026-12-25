@@ -39,7 +39,7 @@ dataset:
         # Matches dataset/config.yaml's default; spelled out because the
         # pair decides which cache this reads.
         tgt_lang: de
-        return_utt_id: true
+        inference: true
     - name: tst-HE
       data_src_args:
         <<: *infer_args

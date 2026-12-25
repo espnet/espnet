@@ -8,11 +8,7 @@ import sys
 
 import pytest
 
-from espnet3.bin.clone.command import (
-    _copy_recipe,
-    add_arguments,
-    run,
-)
+from espnet3.bin.clone.command import _copy_recipe, add_arguments, run
 
 
 def test_copy_recipe_copies_allowed_recipe_source(fake_recipe, tmp_path):
