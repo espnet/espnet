@@ -457,7 +457,7 @@ class CategoryDatasetPowerSampler(AbsSampler):
             dataset_utts = set(self.dataset2utt[dataset])
             for category in self.dataset_category_probs[dataset].keys():
                 category_utts = set(self.category2utt[category])
-                common_utts = list(category_utts.intersection(dataset_utts))
+                common_utts = sorted(category_utts.intersection(dataset_utts))
                 self.random_state.shuffle(common_utts)  # P(x | l, d) = 1 / k_ld
                 self.dataset_category_utts[dataset][category] = common_utts
 
