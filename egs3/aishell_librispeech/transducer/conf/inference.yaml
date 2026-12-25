@@ -1,0 +1,38 @@
+##########################################################
+#                   INFERENCE SETTING                    #
+##########################################################
+# Label-looping decoding with the 5k BPE model of both languages.
+#   python run.py --stages infer measure \
+#       --training_config conf/training_pruned_rnnt.yaml \
+#       --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+dataset:
+  test:
+    - name: aishell_test
+      data_src: egs3.aishell_librispeech.transducer.dataset
+      data_src_args:
+        corpus: aishell
+        split: test
+        dump_root: ${omniio_dump_root}
+    - name: librispeech_test_clean
+      data_src: egs3.aishell_librispeech.transducer.dataset
+      data_src_args:
+        corpus: librispeech
+        split: test-clean
+        dump_root: ${omniio_dump_root}
+    - name: librispeech_test_other
+      data_src: egs3.aishell_librispeech.transducer.dataset
+      data_src_args:
+        corpus: librispeech
+        split: test-other
+        dump_root: ${omniio_dump_root}
+
+model:
+  token_type: bpe
+  bpemodel: ${recipe_dir}/data/bpe_5000/bpe.model
+  search:
+    _target_: espnet3.systems.transducer.src.search.label_looping.LabelLoopingSearch
+    window: 4
+
+batch_size: 16

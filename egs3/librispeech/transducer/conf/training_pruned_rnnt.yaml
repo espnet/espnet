@@ -1,0 +1,223 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# LibriSpeech 960h, 5000 BPE units, Conformer encoder, pruned RNN-T loss with
+# the Triton kernels (needs a CUDA build of torch) and an auxiliary CTC loss.
+#   python run.py --stages train_tokenizer train \
+#       --training_config conf/training_pruned_rnnt.yaml
+#
+# The data is read from an omniio dump (see README.md), which records the
+# length of every utterance: no collect_stats stage is needed, because the
+# batches are planned from those lengths and the features are normalized per
+# utterance.
+task:
+
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+dataset:
+  train:
+    - data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: train-clean-100
+        dump_root: ${omniio_dump_root}
+        total_shards: ${num_device}
+        dist_world_size: ${num_device}
+    - data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: train-clean-360
+        dump_root: ${omniio_dump_root}
+        total_shards: ${num_device}
+        dist_world_size: ${num_device}
+    - data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: train-other-500
+        dump_root: ${omniio_dump_root}
+        total_shards: ${num_device}
+        dist_world_size: ${num_device}
+  valid:
+    - data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: dev-clean
+        dump_root: ${omniio_dump_root}
+    - data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: dev-other
+        dump_root: ${omniio_dump_root}
+  preprocessor:
+    _target_: espnet2.train.preprocessor.CommonPreprocessor
+    train: true
+    token_type: bpe
+    token_list: ${tokenizer.save_path}/tokens.txt
+    bpemodel: ${tokenizer.save_path}/bpe.model
+    text_cleaner:
+    fs: 16000
+
+##########################################################
+#                   TOKENIZER SETTING                    #
+##########################################################
+tokenizer:
+  vocab_size: 5000
+  character_coverage: 1.0
+  model_type: bpe
+  save_path: ${data_dir}/${tokenizer.model_type}_${tokenizer.vocab_size}
+  text_builder:
+    func: egs3.librispeech_100.esp2_asr.dataset.omniio.tokenizer.gather_training_text
+    dump_root: ${omniio_dump_root}
+    # Every transcript of the three training splits.
+    query: |
+      SELECT id, path AS text_path, start_byte AS text_start,
+             end_byte - start_byte AS text_size
+      FROM read_parquet([
+        'text/librispeech/train-clean-100/metadata.parquet',
+        'text/librispeech/train-clean-360/metadata.parquet',
+        'text/librispeech/train-other-500/metadata.parquet'
+      ])
+      ORDER BY id
+
+##########################################################
+#                      MODEL SETTING                     #
+##########################################################
+# The architecture follows
+# egs2/librispeech_100/asr1/conf/tuning/train_asr_transducer_conformer_e15_linear1024.yaml.
+model:
+  _target_: espnet3.systems.transducer.src.model.TransducerModel
+  _convert_: all
+  token_list: ${tokenizer.save_path}/tokens.txt
+
+  frontend:
+    _target_: espnet2.asr.frontend.default.DefaultFrontend
+    n_fft: 512
+    win_length: 400
+    hop_length: 160
+
+  specaug:
+    _target_: espnet2.asr.specaug.specaug.SpecAug
+    apply_time_warp: true
+    time_warp_window: 5
+    time_warp_mode: bicubic
+    apply_freq_mask: true
+    freq_mask_width_range: [0, 27]
+    num_freq_mask: 2
+    apply_time_mask: true
+    time_mask_width_ratio_range: [0.0, 0.05]
+    num_time_mask: 5
+
+  normalize:
+    _target_: espnet2.layers.utterance_mvn.UtteranceMVN
+
+  encoder:
+    _target_: espnet2.asr_transducer.encoder.encoder.Encoder
+    _partial_: true
+    main_conf:
+      pos_wise_act_type: swish
+      conv_mod_act_type: swish
+      pos_enc_dropout_rate: 0.1
+    input_conf:
+      vgg_like: false
+      subsampling_factor: 4
+      conv_size: 256
+    body_conf:
+      - block_type: conformer
+        num_blocks: 15
+        hidden_size: 256
+        linear_size: 1024
+        heads: 4
+        dropout_rate: 0.1
+        pos_wise_dropout_rate: 0.1
+        att_dropout_rate: 0.1
+        conv_mod_kernel_size: 31
+
+  decoder:
+    _target_: espnet2.asr_transducer.decoder.rnn_decoder.RNNDecoder
+    _partial_: true
+    rnn_type: lstm
+    num_layers: 1
+    embed_size: 256
+    hidden_size: 256
+    dropout_rate: 0.1
+    embed_dropout_rate: 0.2
+
+  joint_network:
+    _target_: espnet2.asr_transducer.joint_network.JointNetwork
+    _partial_: true
+    joint_space_size: 320
+
+  losses:
+    rnnt:
+      _target_: espnet3.systems.transducer.src.losses.pruned.PrunedRNNTLoss
+      prune_range: 5
+      simple_loss_scale: 0.5
+      # In training batches: the pruned loss grows from 0.1 to 1 over them.
+      warmup_steps: 6000
+      max_joint_rows: 25000
+      kernels: true
+    ctc:
+      _target_: espnet3.systems.transducer.src.losses.ctc.CTCLoss
+      weight: 0.3
+
+##########################################################
+#            OPTIMIZER & SCHEDULER SETTING               #
+##########################################################
+optimizer:
+  _target_: torch.optim.Adam
+  lr: 0.002
+  weight_decay: 0.000001
+
+scheduler:
+  _target_: espnet2.schedulers.warmup_lr.WarmupLR
+  warmup_steps: 15000
+
+##########################################################
+#                OTHER TRAINING SETTING                  #
+##########################################################
+best_model_criterion:
+  - - valid/loss
+    - 5
+    - min
+
+##########################################################
+#                   DATALOADER SETTING                   #
+##########################################################
+dataloader:
+  train:
+    iter_factory:
+      num_workers: 8
+      batches:
+        type: numel
+        # Batch by the sample counts of the omniio dump instead of
+        # collect_stats shape files.
+        lengths_from_dataset: true
+        shape_files: []
+        batch_size: 16
+        # 16M samples is 1000 s of 16 kHz audio per minibatch; with gradient
+        # accumulation of 2, about 2000 s per optimizer update.
+        batch_bins: 16000000
+  valid:
+    iter_factory:
+      num_workers: 4
+      batches:
+        lengths_from_dataset: true
+        shape_files: []
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+trainer:
+  accumulate_grad_batches: 2
+  check_val_every_n_epoch: 1
+  gradient_clip_val: 5.0
+  log_every_n_steps: 100
+  max_epochs: 30
+  precision: bf16-mixed
+
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger
+    - _target_: lightning.pytorch.loggers.WandbLogger
+      project: espnet3-transducer-librispeech
+      name: ${exp_tag}
+      save_dir: ${exp_dir}

@@ -1,0 +1,34 @@
+##########################################################
+#                   INFERENCE SETTING                    #
+##########################################################
+#   python run.py --stages infer measure \
+#       --training_config conf/training_pruned_rnnt.yaml --inference_config conf/inference.yaml
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+dataset:
+  test:
+    - name: dev-clean
+      data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: dev-clean
+        dump_root: ${omniio_dump_root}
+    - name: dev-other
+      data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: dev-other
+        dump_root: ${omniio_dump_root}
+    - name: test-clean
+      data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: test-clean
+        dump_root: ${omniio_dump_root}
+    - name: test-other
+      data_src: egs3.librispeech_100.esp2_asr.dataset.omniio
+      data_src_args:
+        split: test-other
+        dump_root: ${omniio_dump_root}
+
+model:
+  bpemodel: ${recipe_dir}/data/bpe_5000/bpe.model
+  search:
+    _target_: espnet3.systems.transducer.src.search.greedy.GreedySearch

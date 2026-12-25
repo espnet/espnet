@@ -1,0 +1,187 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# AISHELL-1, character units, Conformer encoder, pruned RNN-T loss with the
+# Triton kernels (needs a CUDA build of torch) and an auxiliary CTC loss.
+#   python -m egs3.aishell.transducer.src.token_list
+#   python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
+task:
+
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+dataset:
+  train:
+    - data_src: egs3.aishell.transducer.dataset
+      data_src_args:
+        split: train
+        dump_root: ${omniio_dump_root}
+        total_shards: ${num_device}
+        dist_world_size: ${num_device}
+  valid:
+    - data_src: egs3.aishell.transducer.dataset
+      data_src_args:
+        split: dev
+        dump_root: ${omniio_dump_root}
+  preprocessor:
+    _target_: espnet2.train.preprocessor.CommonPreprocessor
+    train: true
+    token_type: char
+    token_list: ${token_list}
+    text_cleaner:
+    fs: 16000
+    # Speed perturbation on the fly (0.9, 1.0 or 1.1 with equal probability).
+    data_aug_prob: 0.667
+    data_aug_effects:
+      - [0.5, "speed_perturb", {"factor": 0.9}]
+      - [0.5, "speed_perturb", {"factor": 1.1}]
+
+# Written by `python -m egs3.aishell.transducer.src.token_list`.
+token_list: ${data_dir}/char/tokens.txt
+
+##########################################################
+#                      MODEL SETTING                     #
+##########################################################
+# The encoder width follows the Branchformer of
+# egs2/aishell/asr1 (256 dimensions, 4 heads, 2048 linear units).
+model:
+  _target_: espnet3.systems.transducer.src.model.TransducerModel
+  _convert_: all
+  token_list: ${token_list}
+
+  frontend:
+    _target_: espnet2.asr.frontend.default.DefaultFrontend
+    n_fft: 512
+    win_length: 400
+    hop_length: 160
+
+  specaug:
+    _target_: espnet2.asr.specaug.specaug.SpecAug
+    apply_time_warp: true
+    time_warp_window: 5
+    time_warp_mode: bicubic
+    apply_freq_mask: true
+    freq_mask_width_range: [0, 27]
+    num_freq_mask: 2
+    apply_time_mask: true
+    time_mask_width_ratio_range: [0.0, 0.05]
+    num_time_mask: 10
+
+  normalize:
+    _target_: espnet2.layers.utterance_mvn.UtteranceMVN
+
+  encoder:
+    _target_: espnet2.asr_transducer.encoder.encoder.Encoder
+    _partial_: true
+    main_conf:
+      pos_wise_act_type: swish
+      conv_mod_act_type: swish
+      pos_enc_dropout_rate: 0.1
+    input_conf:
+      vgg_like: false
+      subsampling_factor: 4
+      conv_size: 256
+    body_conf:
+      - block_type: conformer
+        num_blocks: 12
+        hidden_size: 256
+        linear_size: 2048
+        heads: 4
+        dropout_rate: 0.1
+        pos_wise_dropout_rate: 0.1
+        att_dropout_rate: 0.1
+        conv_mod_kernel_size: 31
+
+  decoder:
+    _target_: espnet2.asr_transducer.decoder.rnn_decoder.RNNDecoder
+    _partial_: true
+    rnn_type: lstm
+    num_layers: 1
+    embed_size: 256
+    hidden_size: 256
+    dropout_rate: 0.1
+    embed_dropout_rate: 0.2
+
+  joint_network:
+    _target_: espnet2.asr_transducer.joint_network.JointNetwork
+    _partial_: true
+    joint_space_size: 320
+
+  losses:
+    rnnt:
+      _target_: espnet3.systems.transducer.src.losses.pruned.PrunedRNNTLoss
+      prune_range: 5
+      simple_loss_scale: 0.5
+      # In training batches: the pruned loss grows from 0.1 to 1 over them.
+      warmup_steps: 2000
+      max_joint_rows: 25000
+      kernels: true
+    ctc:
+      _target_: espnet3.systems.transducer.src.losses.ctc.CTCLoss
+      weight: 0.3
+
+##########################################################
+#            OPTIMIZER & SCHEDULER SETTING               #
+##########################################################
+optimizer:
+  _target_: torch.optim.Adam
+  lr: 0.002
+  weight_decay: 0.000001
+
+scheduler:
+  _target_: espnet2.schedulers.warmup_lr.WarmupLR
+  warmup_steps: 15000
+
+##########################################################
+#                OTHER TRAINING SETTING                  #
+##########################################################
+best_model_criterion:
+  - - valid/loss
+    - 5
+    - min
+
+##########################################################
+#                   DATALOADER SETTING                   #
+##########################################################
+dataloader:
+  train:
+    iter_factory:
+      num_workers: 8
+      batches:
+        type: numel
+        # Batch by the sample counts of the omniio dump instead of
+        # collect_stats shape files.
+        lengths_from_dataset: true
+        shape_files: []
+        batch_size: 16
+        # 16M samples is 1000 s of 16 kHz audio per minibatch; with gradient
+        # accumulation of 2, about 2000 s per optimizer update.
+        batch_bins: 16000000
+  valid:
+    iter_factory:
+      num_workers: 4
+      batches:
+        lengths_from_dataset: true
+        shape_files: []
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+trainer:
+  accumulate_grad_batches: 1
+  check_val_every_n_epoch: 1
+  gradient_clip_val: 5.0
+  log_every_n_steps: 100
+  max_epochs: 90
+  precision: bf16-mixed
+
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger
+    - _target_: lightning.pytorch.loggers.WandbLogger
+      project: espnet3-transducer-aishell
+      name: ${exp_tag}
+      save_dir: ${exp_dir}

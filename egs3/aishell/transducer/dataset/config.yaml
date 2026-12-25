@@ -1,0 +1,26 @@
+dataset:
+  # One row per utterance of `$split` (train, dev or test), from the omniio
+  # audio dump of AISHELL-1 and the transcript file stored next to it. The dump
+  # records no blob paths, so they are built from `$root` (the dump root) and
+  # the blob index. Spaces between words are removed: the recipe models
+  # characters.
+  query: |
+    WITH transcript AS (
+      SELECT split_part(line, ' ', 1) AS utt,
+             regexp_replace(substr(line, strpos(line, ' ') + 1), '\s+', '', 'g')
+               AS text
+      FROM read_csv('audio/aishell_1/aishell_transcript_v0.8.txt',
+                    columns = {'line': 'VARCHAR'}, delim = '\t',
+                    header = false, quote = '')
+    )
+    SELECT a.id,
+           $root || '/audio/aishell_1/blob_' || a.bin_index || '.bin' AS speech_path,
+           a.start_byte AS speech_start,
+           a.end_byte - a.start_byte AS speech_size,
+           a.samples AS length,
+           t.text AS text
+    FROM read_parquet('audio/aishell_1/metadata.parquet') AS a
+    JOIN transcript AS t
+      ON t.utt = regexp_extract(a.id, '([^/]+)\.wav$', 1)
+    WHERE contains(a.id, '/' || $split || '/')
+    ORDER BY a.id
