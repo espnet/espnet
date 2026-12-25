@@ -39,7 +39,7 @@ test_sets="chime4_et05_simu_isolated_6ch_track dns20_tt_synthetic_no_reverb dns2
     --fs ${sample_rate} \
     --ngpu 4 \
     --ref_num 1 \
-    --enh_config conf/tuning/train_enh_muses_normalizeVar_dereverb_mem_refch0.yaml \
+    --enh_config conf/tuning/train_enh_uses_refch0_2mem.yaml \
     --use_dereverb_ref true \
     --use_noise_ref false \
     --max_wav_duration 50 \
