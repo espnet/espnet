@@ -1,13 +1,23 @@
+from functools import partial
+from types import SimpleNamespace
+
 import pytest
 import torch
 
 from espnet2.asr.ctc import CTC
 from espnet2.asr.decoder.transducer_decoder import TransducerDecoder
 from espnet2.asr.decoder.transformer_decoder import TransformerDecoder
+from espnet2.asr.discrete_asr_espnet_model import ESPnetDiscreteASRModel
 from espnet2.asr.encoder.conformer_encoder import ConformerEncoder
 from espnet2.asr.encoder.transformer_encoder import TransformerEncoder
 from espnet2.asr.espnet_model import ESPnetASRModel
 from espnet2.asr_transducer.joint_network import JointNetwork
+from espnet2.legacy.nets.e2e_asr_common import ErrorCalculator
+from espnet2.legacy.nets.e2e_mt_common import ErrorCalculator as MTErrorCalculator
+from espnet2.s2st.espnet_model import ESPnetS2STModel
+from espnet2.s2t.espnet_ctc_model import ESPnetS2TCTCModel
+from espnet2.s2t.espnet_model import ESPnetS2TModel
+from espnet2.st.espnet_model import ESPnetSTModel
 
 
 @pytest.mark.parametrize("encoder_arch", [TransformerEncoder, ConformerEncoder, None])
@@ -90,3 +100,45 @@ def test_espnet_model_transducer(encoder_arch, decoder_arch, multi_blank_duratio
     )
     loss, *_ = model(**inputs)
     loss.backward()
+
+
+@pytest.mark.parametrize(
+    "calc_ctc_loss, perfect_score",
+    [
+        (ESPnetASRModel._calc_ctc_loss, 0.0),
+        (ESPnetDiscreteASRModel._calc_ctc_loss, 0.0),
+        (ESPnetS2TModel._calc_ctc_loss, 0.0),
+        (ESPnetS2TCTCModel._calc_ctc_loss, 0.0),
+        (ESPnetSTModel._calc_asr_ctc_loss, 0.0),
+        (ESPnetSTModel._calc_mt_ctc_loss, 1.0),  # BLEU
+        (partial(ESPnetS2STModel._calc_ctc_loss, ctc_type="st"), 0.0),
+    ],
+)
+def test_ctc_validation_score_ignores_padded_frames(calc_ctc_loss, perfect_score):
+    token_list = ["<blank>", "<unk>", "a", "b", "c", "d", "<eos>"]
+    vocab_size = len(token_list)
+    ctc = CTC(odim=vocab_size, encoder_output_size=vocab_size)
+    torch.nn.init.eye_(ctc.ctc_lo.weight)
+    torch.nn.init.zeros_(ctc.ctc_lo.bias)
+    cer = ErrorCalculator(token_list, "<space>", "<blank>")
+    model = SimpleNamespace(
+        training=False,
+        na=1,
+        ctc=ctc,
+        st_ctc=ctc,
+        error_calculator=cer,
+        asr_error_calculator=cer,
+        mt_error_calculator=MTErrorCalculator(token_list, "<space>", "<blank>"),
+    )
+
+    # Both utterances are "abcd". The second one has 4 frames, then padding for
+    # which CTC predicts "ab": nothing trains the output there.
+    frames = torch.tensor([[2, 3, 4, 5, 0, 0], [2, 3, 4, 5, 2, 3]])
+    _, score = calc_ctc_loss(
+        model,
+        encoder_out=torch.nn.functional.one_hot(frames, vocab_size).float(),
+        encoder_out_lens=torch.tensor([6, 4]),
+        ys_pad=torch.tensor([[2, 3, 4, 5], [2, 3, 4, 5]]),
+        ys_pad_lens=torch.tensor([4, 4]),
+    )
+    assert score == perfect_score
