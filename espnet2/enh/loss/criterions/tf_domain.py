@@ -56,7 +56,9 @@ def _create_mask_label(mix_spec, ref_spec, noise_spec=None, mask_type="IAM"):
             res_spec = sum(n for i, n in enumerate(ref_spec) if i != idx)
             if noise_spec is not None:
                 res_spec += noise_spec
-            mask = (abs(r).pow(2) / (abs(res_spec).pow(2) + EPS)).pow(beta)
+            target_power = abs(r).pow(2)
+            res_power = abs(res_spec).pow(2)
+            mask = (target_power / (target_power + res_power + EPS)).pow(beta)
         elif mask_type == "IAM":
             mask = abs(r) / (abs(mix_spec) + EPS)
             mask = mask.clamp(min=0, max=1)
