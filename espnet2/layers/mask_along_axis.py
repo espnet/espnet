@@ -186,7 +186,9 @@ class MaskAlongAxisVariableMaxWidth(torch.nn.Module):
             spec: (Batch, Length, Freq)
         """
 
-        max_seq_len = spec.shape[self.dim]
+        # self.dim refers to (Batch, Length, Freq); skip the channel axis of
+        # (Batch, Channel, Length, Freq), which mask_along_axis folds into Batch.
+        max_seq_len = spec.shape[self.dim + spec.dim() - 3]
         min_mask_width = math.floor(max_seq_len * self.mask_width_ratio_range[0])
         min_mask_width = max([0, min_mask_width])
         max_mask_width = math.floor(max_seq_len * self.mask_width_ratio_range[1])

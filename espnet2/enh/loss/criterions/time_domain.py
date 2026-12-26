@@ -412,7 +412,7 @@ class MultiResL1SpecLoss(TimeDomainLoss):
         is_noise_loss=False,
         is_dereverb_loss=False,
     ):
-        _name = "TD_L1_loss" if name is None else name
+        _name = "l1_timedomain+magspec_loss" if name is None else name
         super().__init__(
             _name,
             only_for_test=only_for_test,
@@ -446,10 +446,6 @@ class MultiResL1SpecLoss(TimeDomainLoss):
 
         assert reduction in ("sum", "mean")
         self.reduction = reduction
-
-    @property
-    def name(self) -> str:
-        return "l1_timedomain+magspec_loss"
 
     def get_magnitude(self, stft, eps=1e-06):
         stft = torch.complex(stft[..., 0], stft[..., 1])

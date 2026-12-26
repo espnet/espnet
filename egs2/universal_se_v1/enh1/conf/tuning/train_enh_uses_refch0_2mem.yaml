@@ -113,7 +113,7 @@ criterions:
     wrapper_conf:
       weight: 1.0
   # The second criterion
-  - name: mr_l1_tfd_dereverb
+  - name: mr_l1_tfd
     conf:
       window_sz: [256, 512, 768, 1024]
       hop_sz: null

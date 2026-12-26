@@ -28,7 +28,9 @@ exp_dir: ${recipe_dir}/exp/${exp_tag}
 # The default metric is the WER of the hypothesis. SOT recipes replace this
 # list with the utterance-group metrics in espnet3/systems/esp2_s2t/metrics/,
 # as egs3/ami/esp2_s2t/conf/metrics.yaml does. Those metrics need the
-# speaker-change symbol that the checkpoint was trained with.
+# speaker-change symbol that the checkpoint was trained with. OWSM recipes
+# replace it with the CER, WER and TER of `s2t.sh` in
+# espnet3/systems/esp2_s2t/metrics/error_rate.py.
 metrics:
   - metric:
       _target_: espnet3.systems.esp2_asr.metrics.wer.WER

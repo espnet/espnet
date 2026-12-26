@@ -9,7 +9,7 @@ from espnet2.enh.encoder.null_encoder import NullEncoder
 from espnet2.enh.encoder.stft_encoder import STFTEncoder
 from espnet2.enh.espnet_model import ESPnetEnhancementModel
 from espnet2.enh.loss.criterions.tf_domain import FrequencyDomainL1, FrequencyDomainMSE
-from espnet2.enh.loss.criterions.time_domain import SISNRLoss
+from espnet2.enh.loss.criterions.time_domain import MultiResL1SpecLoss, SISNRLoss
 from espnet2.enh.loss.wrappers.fixed_order import FixedOrderSolver
 from espnet2.enh.loss.wrappers.multilayer_pit_solver import MultiLayerPITSolver
 from espnet2.enh.loss.wrappers.pit_solver import PITSolver
@@ -233,6 +233,90 @@ def test_criterion_behavior_dereverb(loss_type, num_spk):
         "dereverb_ref1": dereverb_ref[0],
     }
     loss, stats, weight = enh_model(**kwargs)
+
+
+@pytest.mark.parametrize("category, category_weight", [(0, 1.0), (1, 0.5), (2, 2.0)])
+def test_category_weights(category, category_weight):
+    criterions = [SISNRLoss(), FrequencyDomainL1(), FrequencyDomainMSE()]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=RNNSeparator(input_dim=17, layer=1, unit=10, num_spk=1),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c, weight=0.1) for c in criterions],
+        categories=["a", "b", "c"],
+        category_weights=[1.0, 0.5, 2.0],
+    )
+    enh_model.train()
+
+    loss, stats, _ = enh_model(
+        speech_mix=torch.randn(2, 300),
+        speech_mix_lengths=torch.LongTensor([300, 200]),
+        speech_ref1=torch.randn(2, 300),
+        utt2category=torch.tensor([category, category]),
+    )
+    name = ["a", "b", "c"][category]
+    unweighted = sum(0.1 * stats[f"{c.name}_{name}"] for c in criterions)
+    assert torch.isclose(loss, category_weight * unweighted)
+
+
+@pytest.mark.parametrize(
+    "criterion_class, criterion_conf",
+    [
+        (SISNRLoss, {}),
+        (MultiResL1SpecLoss, {}),
+        (FrequencyDomainMSE, {}),
+        (FrequencyDomainMSE, {"compute_on_mask": True, "mask_type": "PSM"}),
+        (FrequencyDomainL1, {}),
+    ],
+)
+@pytest.mark.parametrize("num_spk", [1, 2])
+def test_speech_and_dereverb_losses(criterion_class, criterion_conf, num_spk):
+    # The separator predicts one dereverberated signal for each speaker, and only
+    # for the categories whose name ends with "_both"
+    separator = USESSeparator(
+        input_dim=17,
+        num_spk=num_spk,
+        enc_channels=8,
+        bottleneck_size=4,
+        num_blocks=2,
+        num_spatial_blocks=1,
+        segment_size=8,
+        memory_size=2,
+        memory_types=2,
+        hidden_size=4,
+        att_heads=1,
+        ch_att_dim=4,
+    )
+    criterions = [
+        criterion_class(**criterion_conf),
+        criterion_class(**criterion_conf, is_dereverb_loss=True),
+    ]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder_bultin_complex,
+        separator=separator,
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c) for c in criterions],
+        categories=["1ch", "1ch_both"],
+    )
+    enh_model.train()
+    kwargs = {
+        "speech_mix": torch.randn(2, 300),
+        "speech_mix_lengths": torch.LongTensor([300, 200]),
+        **{f"speech_ref{i + 1}": torch.randn(2, 300) for i in range(num_spk)},
+        **{f"dereverb_ref{i + 1}": torch.randn(2, 300) for i in range(num_spk)},
+    }
+    speech_loss, dereverb_loss = [c.name for c in criterions]
+
+    loss, stats, _ = enh_model(**kwargs, utt2category=torch.tensor([0, 0]))
+    assert torch.isclose(loss, stats[f"{speech_loss}_1ch"])
+    assert torch.isnan(stats[f"{dereverb_loss}_1ch"])
+
+    loss, stats, _ = enh_model(**kwargs, utt2category=torch.tensor([1, 1]))
+    assert torch.isclose(
+        loss, stats[f"{speech_loss}_1ch_both"] + stats[f"{dereverb_loss}_1ch_both"]
+    )
 
 
 @pytest.mark.parametrize(
