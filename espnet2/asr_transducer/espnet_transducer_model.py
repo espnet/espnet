@@ -568,7 +568,9 @@ class ESPnetASRTransducerModel(AbsESPnetModel):
 
         """
         ctc_in = self.ctc_lin(
-            torch.nn.functional.dropout(encoder_out, p=self.ctc_dropout_rate)
+            torch.nn.functional.dropout(
+                encoder_out, p=self.ctc_dropout_rate, training=self.training
+            )
         )
         ctc_in = torch.log_softmax(ctc_in.transpose(0, 1), dim=-1)
 
