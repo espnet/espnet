@@ -101,11 +101,18 @@ class ESPnetGANCodecModel(AbsGANESPnetModel):
         elif audio.dim() == 2:
             audio = audio.unsqueeze(1)
 
-        return self.codec.generator.encoder(audio)
+        encoder = self.codec.generator.encoder
+        if isinstance(encoder, torch.nn.ModuleList):
+            raise NotImplementedError(
+                "Continuous encoding requires a single encoder. "
+                "For WaveRVQ, set param_share=True."
+            )
+        return encoder(audio)
 
     def decode(
         self,
         codes: torch.Tensor,
+        **kwargs,
     ):
         """Codec Decoding Process.
 
@@ -115,7 +122,7 @@ class ESPnetGANCodecModel(AbsGANESPnetModel):
         Returns:
             Tensor: Generated waveform (B, 1, n_sample)
         """
-        return self.codec.decode(codes)
+        return self.codec.decode(codes, **kwargs)
 
     def decode_continuous(
         self,
@@ -129,7 +136,13 @@ class ESPnetGANCodecModel(AbsGANESPnetModel):
         Returns:
             Tensor: Generated waveform (B, 1, n_sample)
         """
-        return self.codec.generator.decoder(z)
+        decoder = self.codec.generator.decoder
+        if isinstance(decoder, torch.nn.ModuleList):
+            raise NotImplementedError(
+                "Continuous decoding requires a single decoder. "
+                "For WaveRVQ, set param_share=True."
+            )
+        return decoder(z)
 
     def collect_feats(
         self,
@@ -147,3 +160,11 @@ class ESPnetGANCodecModel(AbsGANESPnetModel):
         """
 
         return {}
+
+    def reconstruct(self, audio: torch.Tensor, **kwargs):
+        """Reconstruct audio with its original sample length."""
+        if audio.dim() == 1:
+            audio = audio.view(1, 1, -1)
+        elif audio.dim() == 2:
+            audio = audio.unsqueeze(1)
+        return self.codec.reconstruct(audio, **kwargs)
