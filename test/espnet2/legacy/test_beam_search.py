@@ -1,3 +1,4 @@
+import logging
 from argparse import Namespace
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import pytest
 import torch
 
 from espnet2.legacy.nets.batch_beam_search import BatchBeamSearch
+from espnet2.legacy.nets.batch_beam_search_online_sim import BatchBeamSearchOnlineSim
 from espnet2.legacy.nets.beam_search import BeamSearch, Hypothesis
 from espnet2.legacy.nets.scorer_interface import BatchScorerInterface
 from espnet2.legacy.nets.scorers.ctc import CTCPrefixScorer
@@ -373,6 +375,32 @@ def test_length_normalization_does_not_count_the_primer(search_class, primer):
     n_primer = 1 if primer is None else len(primer)
     assert best.yseq.tolist()[n_primer:] == [1, 4]
     assert float(best.score) == pytest.approx(-1.3)
+
+
+@pytest.mark.parametrize(
+    "search_class", [BeamSearch, BatchBeamSearch, BatchBeamSearchOnlineSim]
+)
+@pytest.mark.parametrize("primer", [None, [4, 1, 2]])
+def test_logs_do_not_count_the_primer(search_class, primer, caplog):
+    """The logged normalized score and the length warning leave the primer out.
+
+    The best hypothesis is one token and <eos> after the primer, with a score
+    of -1.3: -0.65 per token. With a primer of 3 tokens it was logged as -0.26,
+    and its one token was reported to reach the maximum length of 3.
+    """
+    search = step_search(search_class)
+    search.block_size = search.hop_size = search.look_ahead = None
+    search.set_hyp_primer(primer)
+    with torch.no_grad(), caplog.at_level(logging.INFO):
+        search(torch.zeros(10, 2), maxlenratio=0.3)
+    assert "normalized log probability: -0.65" in caplog.text
+    assert "== max output length" not in caplog.text
+
+    # with a maximum length of 1 the same hypothesis does reach it
+    caplog.clear()
+    with torch.no_grad(), caplog.at_level(logging.INFO):
+        search(torch.zeros(10, 2), maxlenratio=0.1)
+    assert "best hypo length: 1 == max output length: 1" in caplog.text
 
 
 class FramePosteriors(torch.nn.Module):

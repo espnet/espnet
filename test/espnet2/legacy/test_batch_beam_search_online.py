@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 import torch
 
@@ -157,3 +159,12 @@ def test_hold_n_does_not_trim_the_primer():
         assert hyp.yseq[: len(primer)].tolist() == primer
         assert len(hyp.yseq) > len(primer)
         assert torch.isfinite(torch.as_tensor(hyp.score))
+
+
+def test_assemble_hyps_logs_the_score_without_the_primer(caplog):
+    """The logged normalized score divides by the tokens after the primer."""
+    beam = build_beam_search(block_size=0)  # a primer of 2 tokens
+    hyp = Hypothesis(yseq=torch.tensor([SOS, SOS, 1, EOS]), score=-1.0)
+    with caplog.at_level(logging.INFO):
+        beam.assemble_hyps([hyp])
+    assert "normalized log probability: -0.50" in caplog.text

@@ -583,12 +583,14 @@ class BeamSearch(torch.nn.Module):
 
         # report the best result
         best = nbest_hyps[0]
+        # tokens after the primer, <eos> included, as `normalize_length` counts
+        n_generated = len(best.yseq) - self._primer_length()
         for k, v in best.scores.items():
             logger.info(
                 f"{v:6.2f} * {self.weights[k]:3} = {v * self.weights[k]:6.2f} for {k}"
             )
         logger.info(f"total log probability: {best.score:.2f}")
-        logger.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
+        logger.info(f"normalized log probability: {best.score / n_generated:.2f}")
         logger.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
         if self.token_list is not None:
             logger.info(
@@ -596,10 +598,10 @@ class BeamSearch(torch.nn.Module):
                 + "".join([self.token_list[x] for x in best.yseq[1:-1]])
                 + "\n"
             )
-        if best.yseq[1:-1].shape[0] == maxlen:
+        if n_generated - 1 == maxlen:
             logger.warning(
                 "best hypo length: {} == max output length: {}".format(
-                    best.yseq[1:-1].shape[0], maxlen
+                    n_generated - 1, maxlen
                 )
             )
             logger.warning(
