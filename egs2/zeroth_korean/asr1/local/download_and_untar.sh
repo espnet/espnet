@@ -64,7 +64,7 @@ for file in $LMList; do
     log $file already exist
   else
     log "Linking "$file
-    ln -s "$dir/$file" "$local_lm_dir/$file"
+    ln -sf "$dir/$file" "$local_lm_dir/$file"
   fi
 done
 log "all the files (lexicon, LM, segment model) are ready"

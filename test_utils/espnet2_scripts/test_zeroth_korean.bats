@@ -25,3 +25,11 @@ check_links() {
 @test "Zeroth links resources from an absolute corpus path" {
     check_links "$PWD/downloads"
 }
+
+@test "Zeroth replaces dangling links left by an earlier run" {
+    mkdir -p data/local/lm
+    for file in downloads/zeroth*; do
+        ln -s "$PWD/missing/${file##*/}" "data/local/lm/${file##*/}"
+    done
+    check_links "$PWD/downloads"
+}
