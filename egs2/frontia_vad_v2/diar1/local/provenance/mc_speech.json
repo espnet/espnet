@@ -1,0 +1,52 @@
+{
+ "checked": "2026-12-04",
+ "input": "https://www.openslr.org/142/",
+ "host": "manual",
+ "doi": "",
+ "access": "open",
+ "upstream_mentions": [
+  "single speaker reading, recorded 2021-22 for the author's master's thesis; OpenSLR page: Texts are in public domain (source of texts not named)"
+ ],
+ "content_mentions": [
+  "24,018 Polish clips, >22 h, one file mcspeech.tar.gz 4.6 GB"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [],
+ "text_files_read": [],
+ "file_urls": [
+  "https://openslr.elda.org/resources/142/mcspeech.tar.gz"
+ ],
+ "verdict": "ALLOW",
+ "verdict_reason": "CC0 1.0 on OpenSLR 142. Single-speaker recordings made 2021-22 for the author's master's thesis; texts stated to be public domain (source not named). No archive README read.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "traced_upstream": [
+  "MC Speech -> author's own recordings of public-domain texts (OpenSLR 142 page) -> CC0 1.0"
+ ],
+ "pages_opened": [
+  "https://www.openslr.org/142/"
+ ],
+ "record": "https://www.openslr.org/142/",
+ "title": "The MC Speech Dataset (OpenSLR SLR142)",
+ "creators": [
+  "Mateusz Czyżnikiewicz"
+ ],
+ "date": "2022",
+ "licence_statements": [
+  {
+   "where": "OpenSLR 142 page",
+   "text": "License: CC0 1.0",
+   "cls": "permissive"
+  }
+ ],
+ "keys": [
+  "prefix:https://openslr.elda.org/resources/142/",
+  "prefix:https://openslr.magicdatatech.com/resources/142/",
+  "prefix:https://us.openslr.org/resources/142/",
+  "prefix:https://www.openslr.org/resources/142/"
+ ],
+ "licence_classes": [
+  "permissive"
+ ],
+ "conflict": false,
+ "no_licence": false
+}
