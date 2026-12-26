@@ -156,3 +156,6 @@ def test_multi_decoder_forward_with_ctc_sampling(ctc_sample_rate, asr_dec_cls):
     )
     assert torch.isfinite(loss)
     loss.backward()
+    # DDP needs a gradient for every parameter, also on a sampled step.
+    no_grad = [n for n, p in model.named_parameters() if p.grad is None]
+    assert no_grad == []

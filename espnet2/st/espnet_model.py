@@ -668,7 +668,10 @@ class ESPnetSTModel(AbsESPnetModel):
             )
 
         if skip_loss:
-            return 0.0, None, None, None, hs_dec_asr, ys_in_lens
+            # A zero loss that depends on decoder_out gives the output layer a
+            # zero gradient. DDP raises an error for parameters without one.
+            loss_att = (decoder_out * 0.0).sum()
+            return loss_att, None, None, None, hs_dec_asr, ys_in_lens
 
         # 2. Compute attention loss
         loss_att = self.criterion_asr(decoder_out, ys_out_pad)
