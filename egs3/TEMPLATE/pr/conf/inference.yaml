@@ -1,0 +1,118 @@
+##########################################################
+#                   INFERENCE SETTING                    #
+##########################################################
+# Quick usage:
+#   python run.py --stages infer --inference_config conf/inference.yaml
+#
+# Kept deliberately sparse so a recipe's own inference.yaml never has to undo a
+# default. Fill `dataset.test` and the model's checkpoint settings in the
+# recipe.
+
+##########################################################
+#                    PATHS AND OUTPUTS                   #
+##########################################################
+recipe_dir: .
+# `launch()` copies `exp_tag`/`exp_dir` from the training config when one is
+# passed. A recipe that only scores a pretrained model must set `exp_tag` here
+# instead, otherwise there is no experiment identity to write under.
+exp_tag:
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+data_dir: ${recipe_dir}/data
+inference_dir: ${exp_dir}/${self_name:}
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# Each entry's `name` becomes a subdirectory of `${inference_dir}` and is the
+# test-set name `measure` scores.
+dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  test:
+  preprocessor:
+
+##########################################################
+#                  PARALLELIZATION SETTING               #
+##########################################################
+parallel:
+  env: local
+  n_workers: 1
+
+##########################################################
+#                    MODEL AND OUTPUT                    #
+##########################################################
+# `model` is instantiated with an injected `device` and called with the field
+# named by `input_key`; the shared inference contract below validates inputs
+# and outputs around it. PhoneticXeus's CNN frontend normalizes over the whole
+# input tensor, so a batched result would depend on what it was batched with;
+# keep `batch_size: null` for this model family.
+model:
+  _target_: espnet3.systems.pr.src.phonetic_xeus.PhoneticXeus
+  model_id: changelinglab/PhoneticXeus
+  frontend_conf:
+    norm_mode: layer_norm
+    conv_mode: standard
+    bias: true
+    normalize_audio: true
+    normalize_output: false
+    fs: 16k
+  preencoder_output_size: 1024
+  encoder_conf:
+    output_size: 1024
+    attention_heads: 8
+    attention_layer_type: selfattn
+    pos_enc_layer_type: conv
+    rel_pos_type: latest
+    cgmlp_linear_units: 4096
+    cgmlp_conv_kernel: 31
+    use_linear_after_conv: false
+    gate_activation: identity
+    num_blocks: 19
+    dropout_rate: 0.1
+    positional_dropout_rate: 0.1
+    attention_dropout_rate: 0.1
+    input_layer: null
+    layer_drop_rate: 0.0
+    linear_units: 4096
+    positionwise_layer_type: linear
+    macaron_ffn: true
+    use_ffn: true
+    merge_conv_kernel: 31
+  interctc_layer_idx:
+    - 4
+    - 8
+    - 12
+  interctc_use_conditioning: true
+  ctc_conf:
+    dropout_rate: 0.0
+    ctc_type: builtin
+    zero_infinity: true
+input_key: speech
+batch_size: null
+
+# `input_key` must match the contract's declared input names. `hyp` is the
+# concatenated IPA transcript the metrics score; `tokens` keeps the model's own
+# phone boundaries for inspection.
+contract:
+  inputs:
+    speech:
+      kind: audio
+      label: Input Audio
+      sample_rate: 16000
+      channels: 1
+  outputs:
+    hyp:
+      kind: text
+      label: Phone Hypothesis
+    tokens:
+      kind: text
+      label: Model Tokens
+
+##########################################################
+#               PROVIDER AND RUNNER SETTING              #
+##########################################################
+provider:
+  _target_: espnet3.systems.base.inference_provider.InferenceProvider
+runner:
+  _target_: espnet3.systems.pr.src.inference_runner.PRInferenceRunner
