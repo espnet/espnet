@@ -36,8 +36,8 @@ def _margin_logits(
     """Return the scaled ArcFace + Inter-TopK logits, as in the upstream forward.
 
     ``one_hot`` (same shape and dtype as ``cosine``) may have several 1s per
-    row; each receives the angular margin. ``module.k_top`` should not exceed
-    the number of non-target classes.
+    row; each receives the angular margin. If ``module.k_top`` exceeds the
+    number of non-target classes, all of them get the penalty.
     """
     sine = sine_from_cosine(cosine)
     phi = cosine * module.cos_m - sine * module.sin_m  # cos(theta + m)
@@ -48,8 +48,11 @@ def _margin_logits(
         phi = torch.where(cosine > module.th, phi, cosine - module.mmm)
 
     if module.k_top > 0:
-        _, top_k_index = torch.topk(cosine - 2 * one_hot, module.k_top)
+        k_top = min(module.k_top, cosine.size(1))
+        _, top_k_index = torch.topk(cosine - 2 * one_hot, k_top)
         top_k_one_hot = input.new_zeros(cosine.size()).scatter_(1, top_k_index, 1)
+        # Targets are selected once the non-targets run out; never penalize them
+        top_k_one_hot = top_k_one_hot * (1.0 - one_hot)
         output = (
             (one_hot * phi)
             + (top_k_one_hot * phi_mp)

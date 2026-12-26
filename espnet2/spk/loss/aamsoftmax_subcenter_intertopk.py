@@ -35,7 +35,8 @@ class ArcMarginProduct_intertopk_subcenter(AbsLoss):
         margin: Angular margin for positive samples
         easy_margin: Whether to use easy margin variant
         K: Number of sub-centers per class
-        mp: Margin penalty for hard negative samples
+        mp: Margin penalty for hard negative samples when ``margin`` is 0.2; it
+            scales with ``margin``, so margin=0.3 and mp=0.06 give 0.09
         k_top: Number of hardest negative samples to penalize
         do_lm: Whether to enable Large Margin Fine-tuning mode
     """
@@ -72,34 +73,23 @@ class ArcMarginProduct_intertopk_subcenter(AbsLoss):
         self.weight = nn.Parameter(torch.FloatTensor(self.K * nclasses, nout))
         nn.init.xavier_uniform_(self.weight)
 
-        # Pre-computed trigonometric values for angular margin
         self.easy_margin = easy_margin
-        self.cos_m = math.cos(margin)
-        self.sin_m = math.sin(margin)
-        self.th = math.cos(math.pi - margin)  # Threshold for easy_margin
-        self.mm = math.sin(math.pi - margin) * margin  # For numerical stability
-        self.mmm = 1.0 + math.cos(math.pi - margin)  # Enhanced continuity term
-
-        # Store margin for updates
-        self.m = self.margin
-
-        # Pre-computed values for hard sample penalty (initially 0)
-        self.cos_mp = math.cos(0.0)
-        self.sin_mp = math.sin(0.0)
+        # Pre-compute the trigonometric values for the margin and the penalty
+        self.update(margin)
 
         self.ce = nn.CrossEntropyLoss()
 
     def update(self, margin: float = 0.2):
-        r"""Update margin and related trigonometric values during training."""
+        r"""Set the margin and the trigonometric values derived from it."""
 
         self.margin = margin
 
         self.cos_m = math.cos(margin)
         self.sin_m = math.sin(margin)
-        self.th = math.cos(math.pi - margin)
-        self.mm = math.sin(math.pi - margin) * margin
+        self.th = math.cos(math.pi - margin)  # Threshold for easy_margin
+        self.mm = math.sin(math.pi - margin) * margin  # For numerical stability
         self.m = self.margin
-        self.mmm = 1.0 + math.cos(math.pi - margin)
+        self.mmm = 1.0 + math.cos(math.pi - margin)  # Enhanced continuity term
 
         # Adaptive hard sample margin: scales with main margin
         if margin > 0.001:
@@ -172,8 +162,11 @@ class ArcMarginProduct_intertopk_subcenter(AbsLoss):
 
         if self.k_top > 0:
             # Find top-k hardest negative samples (excluding ground truth class)
-            _, top_k_index = torch.topk(cosine - 2 * one_hot, self.k_top)
+            k_top = min(self.k_top, cosine.size(1))
+            _, top_k_index = torch.topk(cosine - 2 * one_hot, k_top)
             top_k_one_hot = input.new_zeros(cosine.size()).scatter_(1, top_k_index, 1)
+            # With k_top >= nclasses the target is selected too; never penalize it
+            top_k_one_hot = top_k_one_hot * (1.0 - one_hot)
 
             output = (
                 (one_hot * phi)  # Ground truth: apply positive margin
