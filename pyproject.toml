@@ -291,7 +291,7 @@ speechlm = [
   "sortedcontainers",
   "pyarrow",
   "psutil",
-  "transformers==5.14.1",
+  "transformers==5.25.0",
   "huggingface-hub",
   "joblib",
   "polars",

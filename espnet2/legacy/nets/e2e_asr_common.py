@@ -92,12 +92,13 @@ class ErrorCalculator(object):
         else:
             self.idx_space = None
 
-    def __call__(self, ys_hat, ys_pad, is_ctc=False):
+    def __call__(self, ys_hat, ys_pad, is_ctc=False, ys_hat_lens=None):
         """Calculate sentence-level WER/CER score.
 
         :param torch.Tensor ys_hat: prediction (batch, seqlen)
         :param torch.Tensor ys_pad: reference (batch, seqlen)
         :param bool is_ctc: calculate CER score for CTC
+        :param torch.Tensor ys_hat_lens: prediction lengths for CTC (batch,)
         :return: sentence-level WER score
         :rtype float
         :return: sentence-level CER score
@@ -105,7 +106,7 @@ class ErrorCalculator(object):
         """
         cer, wer = None, None
         if is_ctc:
-            return self.calculate_cer_ctc(ys_hat, ys_pad)
+            return self.calculate_cer_ctc(ys_hat, ys_pad, ys_hat_lens)
         elif not self.report_cer and not self.report_wer:
             return cer, wer
 
@@ -117,11 +118,12 @@ class ErrorCalculator(object):
             wer = self.calculate_wer(seqs_hat, seqs_true)
         return cer, wer
 
-    def calculate_cer_ctc(self, ys_hat, ys_pad):
+    def calculate_cer_ctc(self, ys_hat, ys_pad, ys_hat_lens=None):
         """Calculate sentence-level CER score for CTC.
 
         :param torch.Tensor ys_hat: prediction (batch, seqlen)
         :param torch.Tensor ys_pad: reference (batch, seqlen)
+        :param torch.Tensor ys_hat_lens: prediction lengths (batch,)
         :return: average sentence-level CER score
         :rtype float
         """
@@ -129,6 +131,8 @@ class ErrorCalculator(object):
 
         cers, char_ref_lens = [], []
         for i, y in enumerate(ys_hat):
+            if ys_hat_lens is not None:
+                y = y[: ys_hat_lens[i]]
             y_hat = [x[0] for x in groupby(y)]
             y_true = ys_pad[i]
             seq_hat, seq_true = [], []
