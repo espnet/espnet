@@ -9,8 +9,10 @@ from espnet2.legacy.nets.beam_search import BeamSearch
 
 pytest.importorskip("kenlm")
 
-from espnet2.legacy.nets.scorers.ngram import NgramFullScorer  # noqa: E402
-from espnet2.legacy.nets.scorers.ngram import NgramPartScorer
+from espnet2.legacy.nets.scorers.ngram import (  # noqa: E402
+    NgramFullScorer,
+    NgramPartScorer,
+)
 
 ARPA = str(Path(__file__).with_name("test.arpa"))
 WORDS = ["<blank>", "<unk>", "I", "like", "apple", "<eos>"]
