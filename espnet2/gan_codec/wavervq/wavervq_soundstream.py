@@ -159,7 +159,6 @@ class WaveRVQSoundStream(AbsGANCodec):
         if use_dual_decoder:
             raise ValueError("WaveRVQ does not support use_dual_decoder=True")
         super().__init__()
-        self.apply_enhancement = apply_enhancement
         generator_params = {**generator_params, "sample_rate": sampling_rate}
         self.generator = WaveRVQSoundStreamGenerator(**generator_params)
         self.discriminator = SoundStreamDiscriminator(**discriminator_params)
@@ -175,7 +174,6 @@ class WaveRVQSoundStream(AbsGANCodec):
         mel_loss_params = {**mel_loss_params, "fs": sampling_rate}
         if self.use_mel_loss:
             self.mel_loss = MultiScaleMelSpectrogramLoss(**mel_loss_params)
-        self.use_dual_decoder = use_dual_decoder
         self.lambda_quantization = lambda_quantization
         self.lambda_reconstruct = lambda_reconstruct
         self.lambda_commit = lambda_commit
@@ -242,9 +240,7 @@ class WaveRVQSoundStream(AbsGANCodec):
             if cached_audio is audio and cached_generator_turn != generator_turn:
                 return outputs
 
-        outputs = self.generator(
-            audio.unsqueeze(1), use_dual_decoder=self.use_dual_decoder
-        )
+        outputs = self.generator(audio.unsqueeze(1))
         if use_cache:
             self._cache = (audio, generator_turn, outputs)
         return outputs
