@@ -106,23 +106,45 @@ def download_url(
     dst_path: Path,
     logger: logging.Logger | None = None,
     step_percent: int = 5,
+    resume: bool = False,
+    timeout: float = 600,
 ) -> None:
     """Download a URL to a local path with progress logging.
 
-    This uses `urllib.request.urlretrieve` and logs progress at fixed
-    percentage intervals (default: every 5%). The destination directory
+    By default this uses `urllib.request.urlretrieve` and logs progress at
+    fixed percentage intervals (default: every 5%). The destination directory
     is created if needed.
+
+    With ``resume=True`` the download can be interrupted and run again: a
+    file that already has the server's size is kept, and a shorter one is
+    continued with an HTTP Range request. A server that ignores the Range
+    header gets the file from the start, so a partial file is never appended
+    to the wrong offset. Use it for archives large enough that a job may hit
+    its walltime partway through.
 
     Args:
         url (str): The URL to download.
         dst_path (Path): Destination file path.
         logger (logging.Logger | None): Logger to emit progress messages.
-            If None, messages are printed to stdout.
+            If None, messages go to this module's logger.
         step_percent (int): Percentage step for progress logging.
+        resume (bool): Keep a complete ``dst_path`` and continue a partial
+            one instead of downloading from the start.
+        timeout (float): Seconds to wait on the connection when ``resume``
+            is set. A stalled transfer then fails instead of hanging.
 
     Raises:
         URLError: If the download fails.
         HTTPError: If the server returns an error response.
+        OSError: If, with ``resume``, the downloaded file does not have the
+            size the server reported.
+
+    Examples:
+        >>> download_url(  # doctest: +SKIP
+        ...     "https://openslr.trmal.net/resources/12/dev-clean.tar.gz",
+        ...     Path("download/dev-clean.tar.gz"),
+        ...     resume=True,
+        ... )
     """
     dst_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -134,8 +156,68 @@ def download_url(
 
     _log(logger, f"Start download: {dst_path.name}")
     _log(logger, f"Target directory: {dst_path.parent.resolve()}")
-    urllib.request.urlretrieve(url, dst_path, reporthook=progress)
+    if resume:
+        _download_resumably(url, dst_path, progress, logger, timeout)
+    else:
+        urllib.request.urlretrieve(url, dst_path, reporthook=progress)
     _log(logger, f"Download completed: {dst_path.name}")
+
+
+def _fetch_remote_size(url: str, timeout: float) -> int | None:
+    """Return the server's Content-Length for ``url``, or None if it is unknown."""
+    request = urllib.request.Request(url, method="HEAD")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            length = response.headers.get("Content-Length")
+    except OSError as error:
+        logging.getLogger(__name__).warning("HEAD %s failed: %s", url, error)
+        return None
+    return int(length) if length else None
+
+
+def _download_resumably(
+    url: str,
+    dst_path: Path,
+    progress: DownloadProgress,
+    logger: logging.Logger | None,
+    timeout: float,
+) -> None:
+    """Download ``url`` to ``dst_path``, keeping or continuing what is there."""
+    expected = _fetch_remote_size(url, timeout)
+    have = dst_path.stat().st_size if dst_path.is_file() else 0
+    if expected is not None and have == expected:
+        _log(logger, f"Already complete: {dst_path.name} ({have} bytes)")
+        return
+
+    headers = {}
+    mode = "wb"
+    if have and expected is not None and have < expected:
+        headers["Range"] = f"bytes={have}-"
+        mode = "ab"
+        _log(logger, f"Resuming {dst_path.name} at {have} of {expected} bytes")
+    else:
+        have = 0
+
+    chunk_size = 1 << 20
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        if mode == "ab" and response.status != 206:
+            _log(logger, f"{url} ignored the Range header; restarting")
+            mode, have = "wb", 0
+        with dst_path.open(mode) as handle:
+            written = have
+            while True:
+                block = response.read(chunk_size)
+                if not block:
+                    break
+                handle.write(block)
+                written += len(block)
+                if expected:
+                    progress(written // chunk_size, chunk_size, expected)
+
+    size = dst_path.stat().st_size
+    if expected is not None and size != expected:
+        raise OSError(f"{dst_path} is {size} bytes, expected {expected}")
 
 
 def extract_targz(
