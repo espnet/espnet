@@ -221,19 +221,20 @@ SUBSAMPLE = {"conv2d1": 1, "conv2d2": 2, "conv2d": 4, "conv2d6": 6, "conv2d8": 8
 def _frame_rate(s2t_train_args) -> Tuple[Optional[int], Optional[float]]:
     """The audio sample rate and the encoder's output frames per second.
 
-    Only the long-form paths need these, and only a config that names its
-    frontend's rate, hop and input layer can give them, so a config that does
-    not gets (None, None) rather than a KeyError at construction.
+    Streaming needs the frontend rate even if the hop length or encoder
+    subsampling factor is unknown. Only buffered CTC needs both rates.
     """
     frontend = getattr(s2t_train_args, "frontend_conf", None) or {}
     encoder = getattr(s2t_train_args, "encoder_conf", None) or {}
     sample_rate = frontend.get("fs")
     hop_length = frontend.get("hop_length")
     subsample = SUBSAMPLE.get(encoder.get("input_layer"))
-    if sample_rate is None or hop_length is None or subsample is None:
+    if sample_rate is None:
         return None, None
     if isinstance(sample_rate, str):
         sample_rate = humanfriendly.parse_size(sample_rate)
+    if hop_length is None or subsample is None:
+        return sample_rate, None
     return sample_rate, sample_rate / hop_length / subsample
 
 
@@ -640,10 +641,6 @@ class Speech2Text:
                 "search. Please use --batch_size 1."
             )
 
-        # The sample rate and the encoder's frame rate, which the long-form
-        # paths need to line chunks up with what the model was trained on.
-        # Both are None when the config does not say - a configuration that
-        # decodes utterance by utterance never needs them.
         self.sample_rate, self.frames_per_sec = _frame_rate(s2t_train_args)
 
     def _build_hyp_primer(
@@ -1241,6 +1238,10 @@ class Speech2Text:
             raise ValueError(
                 "this model has no CTC head, so there are no CTC posteriors to read"
             )
+        if self.frames_per_sec is None:
+            raise RuntimeError(
+                "buffered CTC decoding requires a known encoder frame rate"
+            )
         speech = self.read_audio(speech)
 
         buffer_len_in_secs = self.preprocessor_conf["speech_length"]
@@ -1405,7 +1406,7 @@ class Speech2Text:
         speech = self.read_audio(speech)
         if self.sample_rate is None:
             raise RuntimeError(
-                "this config does not say what sample rate and hop length the "
+                "this config does not say what sample rate the "
                 "model was trained with, so a long recording cannot be lined "
                 "up with what it expects"
             )

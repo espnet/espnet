@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 
 from espnet2.bin.asr_align import (
     CTCSegmentation,
@@ -160,3 +161,21 @@ def test_the_script_writes_a_segments_file(asr_config_file, tmp_path):
         assert 0.0 <= float(start) <= float(end)
         assert float(score) < 0.0
         assert words[0] == "THE" if name == "utt1" else words[0] == "ON"
+
+
+@pytest.mark.parametrize("array", [np.zeros, torch.zeros])
+def test_alignment_resamples_to_the_model_rate(asr_config_file, monkeypatch, array):
+    aligner = CTCSegmentation(asr_train_config=asr_config_file, min_window_size=10)
+    seen = []
+
+    def get_lpz(speech):
+        seen.append(len(speech))
+        n_tokens = len(aligner.token_list)
+        return np.full((100, n_tokens), -np.log(n_tokens), dtype=np.float32)
+
+    monkeypatch.setattr(aligner, "get_lpz", get_lpz)
+
+    segments = aligner(array(24000), "utt_a A\n", fs=24000)
+    assert segments.config.index_duration == pytest.approx(0.01)
+    aligner(array(16000), "utt_a A\n")
+    assert seen == [16000, 16000]

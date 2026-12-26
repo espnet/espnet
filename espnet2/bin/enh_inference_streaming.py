@@ -10,6 +10,7 @@ import humanfriendly
 import numpy as np
 import torch
 import yaml
+from torchaudio.functional import resample
 from typeguard import typechecked
 
 from espnet2.bin.enh_inference import (
@@ -33,11 +34,18 @@ EPS = torch.finfo(torch.get_default_dtype()).eps
 class SeparateSpeechStreaming:
     """SeparateSpeechStreaming class. Separate a small audio chunk in streaming.
 
+    Set model_fs only when the model's training rate is known. The task's
+    sample_rate can contain a default unrelated to the training audio.
+
     Examples:
         >>> import soundfile
         >>> separate_speech = SeparateSpeechStreaming("enh_config.yml", "enh.pth")
-        >>> audio, rate = soundfile.read("speech.wav")
-        >>> lengths = torch.LongTensor(audio.shape[-1])
+        >>> audio, rate = soundfile.read("speech.wav", dtype="float32")
+        >>> wav = torch.from_numpy(audio).unsqueeze(0)
+        >>> model_rate = separate_speech.sample_rate or rate
+        >>> if rate != model_rate:
+        ...     wav = resample(wav, rate, model_rate)
+        >>> lengths = torch.tensor([wav.shape[-1]])
         >>> speech_sim_chunks = separate_speech.frame(wav)
         >>> output_chunks = [[] for ii in range(separate_speech.num_spk)]
         >>>
@@ -48,7 +56,7 @@ class SeparateSpeechStreaming:
         >>>
         >>> separate_speech.reset()
         >>> waves = [
-        >>>     separate_speech.merge(chunks, length)
+        >>>     separate_speech.merge(chunks, lengths)
         >>>     for chunks in output_chunks ]
     """
 
@@ -62,7 +70,10 @@ class SeparateSpeechStreaming:
         device: str = "cpu",
         dtype: str = "float32",
         enh_s2t_task: bool = False,
+        model_fs: Optional[int] = None,
     ):
+        if model_fs is not None and model_fs <= 0:
+            raise ValueError("the model sample rate must be positive")
 
         task = EnhancementTask if not enh_s2t_task else EnhS2TTask
 
@@ -108,6 +119,7 @@ class SeparateSpeechStreaming:
         self.enh_train_args = enh_train_args
         self.enh_model = enh_model
         self.num_spk = enh_model.num_spk
+        self.sample_rate = model_fs
 
         task = "enhancement" if self.num_spk == 1 else "separation"
 
@@ -135,17 +147,24 @@ class SeparateSpeechStreaming:
     @torch.no_grad()
     @typechecked
     def __call__(
-        self, speech_mix: Union[torch.Tensor, np.ndarray], fs: int = 8000
+        self, speech_mix: Union[torch.Tensor, np.ndarray], fs: Optional[int] = None
     ) -> List[torch.Tensor]:
         """Inference
 
         Args:
             speech_mix: Input speech data (Batch, Nsamples [, Channels])
-            fs: sample rate
+            fs: Rate of this already framed chunk. Defaults to the model rate.
+                Resample the continuous signal before framing it if needed.
         Returns:
             [separated_audio1, separated_audio2, ...]
 
         """
+
+        if fs is not None and self.sample_rate is not None and fs != self.sample_rate:
+            raise ValueError(
+                f"Streaming separation expects {self.sample_rate} Hz, got {fs} Hz. "
+                "Resample the continuous audio before framing."
+            )
 
         # Input as audio signal
         if isinstance(speech_mix, np.ndarray):
@@ -226,6 +245,7 @@ def inference(
     ref_channel: Optional[int],
     output_format: str,
     enh_s2t_task: bool,
+    model_fs: Optional[int] = None,
 ):
     if batch_size > 1:
         raise NotImplementedError("batch decoding is not implemented")
@@ -254,11 +274,15 @@ def inference(
         device=device,
         dtype=dtype,
         enh_s2t_task=enh_s2t_task,
+        model_fs=model_fs,
     )
     separate_speech = SeparateSpeechStreaming.from_pretrained(
         model_tag=model_tag,
         **separate_speech_kwargs,
     )
+    model_rate = separate_speech.sample_rate or fs
+    if fs <= 0:
+        raise ValueError("the sample rate must be positive")
 
     # 3. Build data-iterator
     loader = EnhancementTask.build_streaming_iterator(
@@ -278,13 +302,13 @@ def inference(
     )
 
     # 4. Start dataset for-loop
-    output_dir = Path(output_dir).expanduser().resolve()
+    output_path = Path(output_dir).expanduser().resolve()
     writers = []
     for i in range(separate_speech.num_spk):
         writers.append(
             SoundScpWriter(
-                f"{output_dir}/wavs/{i + 1}",
-                f"{output_dir}/spk{i + 1}.scp",
+                f"{output_path}/wavs/{i + 1}",
+                f"{output_path}/spk{i + 1}.scp",
                 format=output_format,
             )
         )
@@ -300,6 +324,9 @@ def inference(
         batch = {k: v for k, v in batch.items() if not k.endswith("_lengths")}
 
         speech = batch["speech_mix"]
+        source_samples = speech.size(1)
+        if fs != model_rate:
+            speech = resample(speech.movedim(1, -1), fs, model_rate).movedim(-1, 1)
         lengths = speech.new_full(
             [batch_size], dtype=torch.long, fill_value=speech.size(1)
         )
@@ -311,7 +338,7 @@ def inference(
         # the main loop for streaming processing
         for chunk in speech_sim_chunks:
             # process a single chunk
-            output = separate_speech(chunk, fs=fs)
+            output = separate_speech(chunk)
             for channel in range(separate_speech.num_spk):
                 # append processed chunks to ouput channels
                 output_chunks[channel].append(output[channel])
@@ -321,6 +348,8 @@ def inference(
 
         # merge chunks
         waves = [separate_speech.merge(chunks, lengths) for chunks in output_chunks]
+        if fs != model_rate:
+            waves = [resample(w, model_rate, fs)[..., :source_samples] for w in waves]
 
         waves = [
             (w / abs(w).max(dim=1, keepdim=True)[0] * 0.9).cpu().numpy() for w in waves
@@ -365,7 +394,16 @@ def get_parser():
         help="Data type",
     )
     parser.add_argument(
-        "--fs", type=humanfriendly_or_none, default=8000, help="Sampling rate"
+        "--fs",
+        type=humanfriendly_or_none,
+        default=8000,
+        help="Input and output sampling rate",
+    )
+    parser.add_argument(
+        "--model_fs",
+        type=humanfriendly_or_none,
+        default=None,
+        help="Model sampling rate. Omit to keep the input rate without resampling.",
     )
     parser.add_argument(
         "--num_workers",
