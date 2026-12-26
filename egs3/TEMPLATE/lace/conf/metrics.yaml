@@ -16,7 +16,7 @@
 #   reference waveform is the data's, so it is read from the data, into
 #   `<test_name>/dataset/wav_path.scp` on first use.
 #
-# LACE recipes use the shared VersaMetric for scoring. See
+# LACE recipes use the shared Versa for scoring. See
 # `egs3/libritts/lace/conf/metrics.yaml` for an example with signal metrics and
 # pseudo-MOS predictors. Each entry declares its input bindings alongside
 # `metric` so `infer` can write just the model outputs.
