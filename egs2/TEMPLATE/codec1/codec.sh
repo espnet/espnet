@@ -23,6 +23,27 @@ min() {
   done
   echo "${a}"
 }
+# Build each decoding condition without changing the unswept default path.
+codec_inference_condition() {
+    if [[ "$2" != default && ! "$2" =~ ^(-1|[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?)$ ]]; then
+        log "Invalid target bandwidth: $2"; return 1
+    fi
+    if [[ "$3" != default && ! "$3" =~ ^[0-9]+$ ]]; then
+        log "Invalid target iteration: $3"; return 1
+    fi
+    inference_tag=$1
+    condition_args=""
+    if [ "$2" != default ]; then
+        condition_args+="--target_bandwidth $2 "
+    fi
+    if [ "$3" != default ]; then
+        condition_args+="--target_iter $3 "
+    fi
+    if [ "$2" != default ] || [ "$3" != default ]; then
+        inference_tag+="_${2}kbps_${3}iters"
+    fi
+    return 0
+}
 SECONDS=0
 
 # General configuration
@@ -65,6 +86,8 @@ num_splits=1       # Number of splitting for codec corpus.
 inference_config="" # Config for decoding.
 inference_args=""   # Arguments for decoding (e.g., "--threshold 0.75").
                     # Note that it will overwrite args in inference config.
+target_bandwidths="" # Optional space-separated bandwidths to evaluate.
+target_iters=""      # Optional space-separated waveform iteration counts.
 inference_tag=""    # Suffix for decoding directory.
 inference_model=train.total_count.best.pth # Model path for decoding.
                                    # e.g.
@@ -138,6 +161,8 @@ Options:
     --inference_args    # Arguments for decoding, (default="${inference_args}").
                         # e.g., --inference_args "--threshold 0.75"
                         # Note that it will overwrite args in inference config.
+    --target_bandwidths # Optional list, e.g. "-1 3"; default uses inference config.
+    --target_iters      # Optional list, e.g. "1 2 3"; default uses inference config.
     --inference_tag     # Suffix for decoding directory (default="${inference_tag}").
     --inference_model   # Model path for decoding (default=${inference_model}).
     --download_model    # Download a model from Model Zoo and use it for decoding (default="${download_model}").
@@ -483,6 +508,10 @@ if ! "${skip_eval}"; then
             _type=sound
         fi
 
+        _base_inference_tag=${inference_tag}
+        for _bandwidth in ${target_bandwidths:-default}; do
+        for _iteration in ${target_iters:-default}; do
+            codec_inference_condition "${_base_inference_tag}" "${_bandwidth}" "${_iteration}"
         log "Generate '${codec_exp}/${inference_tag}/run.sh'. You can resume the process from stage 6 using this script"
         mkdir -p "${codec_exp}/${inference_tag}"; echo "${run_args} --stage 6 \"\$@\"; exit \$?" > "${codec_exp}/${inference_tag}/run.sh"; chmod +x "${codec_exp}/${inference_tag}/run.sh"
 
@@ -518,14 +547,25 @@ if ! "${skip_eval}"; then
                     --model_file "${codec_exp}"/"${inference_model}" \
                     --train_config "${codec_exp}"/config.yaml \
                     --output_dir "${_logdir}"/output.JOB \
-                    ${_opts} ${inference_args} || { cat $(grep -l -i error "${_logdir}"/codec_inference.*.log) ; exit 1; }
+                    ${_opts} ${inference_args} ${condition_args} || { cat $(grep -l -i error "${_logdir}"/codec_inference.*.log) ; exit 1; }
 
             # 3. Concatenates the output files from each jobs
-            if [ -e "${_logdir}/output.${_nj}/codes" ]; then
-                mkdir -p "${_dir}"/codes
+            if [ -e "${_logdir}/output.${_nj}/codec" ]; then
+                mkdir -p "${_dir}"/codec
                 for i in $(seq "${_nj}"); do
-                     cat "${_logdir}/output.${i}/codes/feats.scp"
-                done | LC_ALL=C sort -k1 > "${_dir}/codes/feats.scp"
+                     cat "${_logdir}/output.${i}/codec/codec.scp"
+                done | LC_ALL=C sort -k1 > "${_dir}/codec/codec.scp"
+                # Keep decoding metadata with the aggregated token index.
+                _metadata="${_logdir}/output.1/codec/metadata.json"
+                if [ -f "${_metadata}" ]; then
+                    for i in $(seq "${_nj}"); do
+                        if ! cmp -s "${_metadata}" "${_logdir}/output.${i}/codec/metadata.json"; then
+                            log "Inconsistent codec metadata in inference job ${i}"
+                            exit 1
+                        fi
+                    done
+                    cp "${_metadata}" "${_dir}/codec/metadata.json"
+                fi
             fi
             if [ -e "${_logdir}/output.${_nj}/wav" ]; then
                 mkdir -p "${_dir}"/wav
@@ -538,6 +578,9 @@ if ! "${skip_eval}"; then
                 done | LC_ALL=C sort -k1 > "${_dir}/wav/wav.scp"
             fi
         done
+        done
+        done
+        inference_tag=${_base_inference_tag}
     fi
 
     if [ ${stage} -le 7 ] && [ ${stop_stage} -ge 7 ]; then
@@ -551,6 +594,10 @@ if ! "${skip_eval}"; then
             _ngpu=0
         fi
 
+        _base_inference_tag=${inference_tag}
+        for _bandwidth in ${target_bandwidths:-default}; do
+        for _iteration in ${target_iters:-default}; do
+            codec_inference_condition "${_base_inference_tag}" "${_bandwidth}" "${_iteration}"
         for dset in ${test_sets}; do
             _data="${data_feats}/${dset}"
             _gt_wavscp="${_data}/wav.scp"
@@ -602,6 +649,9 @@ if ! "${skip_eval}"; then
         # 5. Show results
         echo "Result saved at ${_scoredir}/avg_result.txt"
         cat "${_scoredir}/avg_result.txt"
+        done
+        done
+        inference_tag=${_base_inference_tag}
 
     fi
 else

@@ -21,6 +21,7 @@ from espnet2.gan_codec.shared.discriminator.msmpmb_discriminator import (
     MultiScaleMultiPeriodMultiBandDiscriminator,
 )
 from espnet2.gan_codec.shared.encoder.seanet import SEANetEncoder
+from espnet2.gan_codec.shared.inference import CodecInferenceMixin
 from espnet2.gan_codec.shared.loss.freq_loss import MultiScaleMelSpectrogramLoss
 from espnet2.gan_codec.shared.quantizer.residual_vq import ResidualVectorQuantizer
 from espnet2.gan_tts.hifigan.loss import (
@@ -464,7 +465,7 @@ class DAC(AbsGANCodec):
         return self.generator.decode(x)
 
 
-class DACGenerator(nn.Module):
+class DACGenerator(CodecInferenceMixin, nn.Module):
     """DAC generator module."""
 
     @typechecked
@@ -546,6 +547,7 @@ class DACGenerator(nn.Module):
         self.target_bandwidths = quantizer_target_bandwidth
         self.sample_rate = sample_rate
         self.frame_rate = math.ceil(sample_rate / np.prod(encdec_ratios))
+        self.downsample_rate = int(np.prod(encdec_ratios))
 
         # Initialize decoder
         self.decoder = SEANetDecoder(
