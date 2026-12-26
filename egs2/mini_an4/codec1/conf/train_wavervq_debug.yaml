@@ -1,0 +1,179 @@
+# Tiny WaveRVQ configuration for codec integration tests.
+codec: wavervq_soundstream
+codec_conf:
+  sampling_rate: 16000
+  generator_params:
+    hidden_dim: 8
+    encdec_channels: 1
+    encdec_n_filters: 2
+    encdec_n_residual_layers: 1
+    encdec_ratios:
+    - 8
+    - 5
+    - 4
+    - 2
+    encdec_activation: ELU
+    encdec_activation_params:
+      alpha: 1.0
+    encdec_norm: weight_norm
+    encdec_kernel_size: 7
+    encdec_residual_kernel_size: 7
+    encdec_last_kernel_size: 7
+    encdec_dilation_base: 2
+    encdec_causal: false
+    encdec_pad_mode: reflect
+    encdec_true_skip: false
+    encdec_compress: 2
+    encdec_lstm: 1
+    decoder_trim_right_ratio: 1.0
+    decoder_final_activation: null
+    decoder_final_activation_params: null
+    quantizer_n_q: 2
+    quantizer_bins: 16
+    quantizer_decay: 0.99
+    quantizer_kmeans_init: false
+    quantizer_kmeans_iters: 5
+    quantizer_threshold_ema_dead_code: 2
+    quantizer_target_bandwidth:
+    - -1
+    quantizer_n_iter: 2
+    quantizer_codebook_dim: 4
+    param_share: true
+  discriminator_params:
+    scales: 3
+    scale_downsample_pooling: AvgPool1d
+    scale_downsample_pooling_params:
+      kernel_size: 4
+      stride: 2
+      padding: 2
+    scale_discriminator_params:
+      in_channels: 1
+      out_channels: 1
+      kernel_sizes:
+      - 15
+      - 41
+      - 5
+      - 3
+      channels: 128
+      max_downsample_channels: 1024
+      max_groups: 16
+      bias: true
+      downsample_scales:
+      - 2
+      - 2
+      - 4
+      - 4
+      - 1
+      nonlinear_activation: LeakyReLU
+      nonlinear_activation_params:
+        negative_slope: 0.1
+    scale_follow_official_norm: false
+    complexstft_discriminator_params:
+      in_channels: 1
+      channels: 32
+      strides:
+      - - 1
+        - 2
+      - - 2
+        - 2
+      - - 1
+        - 2
+      - - 2
+        - 2
+      - - 1
+        - 2
+      - - 2
+        - 2
+      chan_mults:
+      - 1
+      - 2
+      - 4
+      - 4
+      - 8
+      - 8
+      n_fft: 1024
+      hop_length: 256
+      win_length: 1024
+      stft_normalized: false
+  generator_adv_loss_params:
+    average_by_discriminators: false
+    loss_type: mse
+  discriminator_adv_loss_params:
+    average_by_discriminators: false
+    loss_type: mse
+  use_feat_match_loss: true
+  feat_match_loss_params:
+    average_by_discriminators: false
+    average_by_layers: false
+    include_final_outputs: true
+  use_mel_loss: true
+  mel_loss_params:
+    range_start: 6
+    range_end: 11
+    window: hann
+    n_mels: 80
+    fmin: 0
+    fmax: null
+    log_base: null
+  lambda_quantization: 1.0
+  lambda_commit: 1.0
+  lambda_reconstruct: 1.0
+  lambda_adv: 0.1
+  lambda_mel: 45.0
+  lambda_feat_match: 10.0
+  cache_generator_outputs: true
+optim: adamw
+optim_conf:
+  lr: 0.0002
+  betas:
+  - 0.8
+  - 0.99
+  eps: 1.0e-09
+  weight_decay: 0.0
+scheduler: exponentiallr
+scheduler_conf:
+  gamma: 0.999875
+optim2: adamw
+optim2_conf:
+  lr: 0.0002
+  betas:
+  - 0.8
+  - 0.99
+  eps: 1.0e-09
+  weight_decay: 0.0
+scheduler2: exponentiallr
+scheduler2_conf:
+  gamma: 0.999875
+generator_first: true
+num_iters_per_epoch: 1
+max_epoch: 1
+accum_grad: 1
+batch_size: 2
+batch_type: unsorted
+iterator_type: chunk
+chunk_length: 16000
+num_cache_chunks: 64
+grad_clip: -1
+grad_noise: false
+sort_in_batch: descending
+sort_batch: descending
+num_workers: 1
+use_amp: false
+log_interval: 1
+keep_nbest_models: 1
+num_att_plot: 0
+seed: 777
+patience: null
+unused_parameters: true
+best_model_criterion:
+- - valid
+  - mel_loss
+  - min
+- - train
+  - mel_loss
+  - min
+- - train
+  - total_count
+  - max
+cudnn_deterministic: false
+cudnn_benchmark: false

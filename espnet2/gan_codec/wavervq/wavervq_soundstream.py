@@ -176,8 +176,6 @@ class WaveRVQSoundStream(AbsGANCodec):
         if self.use_mel_loss:
             self.mel_loss = MultiScaleMelSpectrogramLoss(**mel_loss_params)
         self.use_dual_decoder = use_dual_decoder
-        if self.use_dual_decoder:
-            assert self.use_mel_loss, "only use dual decoder with Mel loss"
         self.lambda_quantization = lambda_quantization
         self.lambda_reconstruct = lambda_reconstruct
         self.lambda_commit = lambda_commit
@@ -268,26 +266,18 @@ class WaveRVQSoundStream(AbsGANCodec):
         batch_size = audio.size(0)
         input_audio = audio
         audio = audio.unsqueeze(1)
-        if self.apply_enhancement:
-            ref_audio = kwargs["speech_ref1"].unsqueeze(1)
-            assert (
-                audio.shape == ref_audio.shape
-            ), "Length mismatch between input and reference audio"
-        else:
-            ref_audio = audio
-        audio_hat, codec_commit_loss, quantization_loss, audio_hat_real = (
+        audio_hat, codec_commit_loss, quantization_loss, _ = (
             self._get_generator_outputs(input_audio, generator_turn=True)
         )
         p_hat = self.discriminator(audio_hat)
         with torch.no_grad():
-            p = self.discriminator(ref_audio)
+            p = self.discriminator(audio)
         adv_loss = self.generator_adv_loss(p_hat)
         adv_loss = adv_loss * self.lambda_adv
         codec_commit_loss = codec_commit_loss * self.lambda_commit
         codec_quantization_loss = quantization_loss * self.lambda_quantization
         reconstruct_loss = (
-            self.generator_reconstruct_loss(ref_audio, audio_hat)
-            * self.lambda_reconstruct
+            self.generator_reconstruct_loss(audio, audio_hat) * self.lambda_reconstruct
         )
         codec_loss = codec_commit_loss + codec_quantization_loss
         loss = adv_loss + codec_loss + reconstruct_loss
@@ -304,15 +294,10 @@ class WaveRVQSoundStream(AbsGANCodec):
             loss = loss + feat_match_loss
             stats.update(feat_match_loss=feat_match_loss.item())
         if self.use_mel_loss:
-            mel_loss = self.mel_loss(audio_hat, ref_audio)
+            mel_loss = self.mel_loss(audio_hat, audio)
             mel_loss = self.lambda_mel * mel_loss
             loss = loss + mel_loss
             stats.update(mel_loss=mel_loss.item())
-            if self.use_dual_decoder:
-                mel_loss_real = self.mel_loss(audio_hat_real, ref_audio)
-                mel_loss_real = self.lambda_mel * mel_loss_real
-                loss = loss + mel_loss_real
-                stats.update(mel_loss_real=mel_loss_real.item())
         stats.update(loss=loss.item())
         if self.loss_balancer is not None and self.training:
             balanced_losses = {}
@@ -331,8 +316,6 @@ class WaveRVQSoundStream(AbsGANCodec):
                 )
                 stats.update(norm_stats)
                 loss = sum(balanced_loss.values()) + codec_loss
-            if self.use_mel_loss and self.use_dual_decoder:
-                loss = loss + mel_loss_real
         loss, stats, weight = force_gatherable((loss, stats, batch_size), loss.device)
         return {"loss": loss, "stats": stats, "weight": weight, "optim_idx": 0}
 
@@ -353,18 +336,11 @@ class WaveRVQSoundStream(AbsGANCodec):
         batch_size = audio.size(0)
         input_audio = audio
         audio = audio.unsqueeze(1)
-        if self.apply_enhancement:
-            ref_audio = kwargs["speech_ref1"].unsqueeze(1)
-            assert (
-                audio.shape == ref_audio.shape
-            ), "Length mismatch between input and reference audio"
-        else:
-            ref_audio = audio
         audio_hat, _, _, _ = self._get_generator_outputs(
             input_audio, generator_turn=False
         )
         p_hat = self.discriminator(audio_hat.detach())
-        p = self.discriminator(ref_audio)
+        p = self.discriminator(audio)
         real_loss, fake_loss = self.discriminator_adv_loss(p_hat, p)
         loss = real_loss + fake_loss
         stats = dict(

@@ -21,6 +21,7 @@ from espnet2.gan_codec.shared.discriminator.stft_discriminator import (
     ComplexSTFTDiscriminator,
 )
 from espnet2.gan_codec.shared.encoder.seanet import SEANetEncoder
+from espnet2.gan_codec.shared.inference import CodecInferenceMixin
 from espnet2.gan_codec.shared.loss.freq_loss import MultiScaleMelSpectrogramLoss
 from espnet2.gan_codec.shared.loss.loss_balancer import Balancer
 from espnet2.gan_codec.shared.quantizer.residual_vq import ResidualVectorQuantizer
@@ -493,7 +494,7 @@ class SoundStream(AbsGANCodec):
         return self.generator.decode(x)
 
 
-class SoundStreamGenerator(nn.Module):
+class SoundStreamGenerator(CodecInferenceMixin, nn.Module):
     """SoundStream generator module."""
 
     @typechecked
@@ -571,6 +572,7 @@ class SoundStreamGenerator(nn.Module):
         self.target_bandwidths = quantizer_target_bandwidth
         self.sample_rate = sample_rate
         self.frame_rate = math.ceil(sample_rate / np.prod(encdec_ratios))
+        self.downsample_rate = int(np.prod(encdec_ratios))
 
         # Initialize decoder
         self.decoder = SEANetDecoder(

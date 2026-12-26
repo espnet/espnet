@@ -44,3 +44,20 @@ class AbsGANCodec(ABC, torch.nn.Module):
     ) -> torch.Tensor:
         """Return decoded waveform from codecs."""
         raise NotImplementedError
+
+    def reconstruct(self, x: torch.Tensor, **kwargs) -> torch.Tensor:
+        """Encode/decode arbitrary-length audio and remove frame padding.
+
+        This inference-only convenience method leaves codec training unchanged.
+        Iterative codecs can override it to reuse intermediate reconstructions.
+        """
+        if x.ndim != 3 or any(size == 0 for size in x.shape):
+            raise ValueError(
+                "audio must have nonempty (batch, channels, samples) shape"
+            )
+        if kwargs.pop("target_iter", None) not in (None, 0, 1):
+            raise ValueError("non-iterative codecs only accept target_iter 0 or 1")
+        length = x.size(-1)
+        stride = int(self.meta_info()["frame_shift"])
+        padded = torch.nn.functional.pad(x, (0, (-length) % stride))
+        return self.decode(self.encode(padded, **kwargs))[..., :length]
