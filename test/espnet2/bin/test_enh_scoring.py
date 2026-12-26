@@ -123,13 +123,18 @@ def test_scoring_pesq_keeps_sample_rate(tmp_path, monkeypatch):
         (2, 3, None, ["inf0", "inf1"]),
         # no estimate is left for the third reference
         (3, 2, None, ["inf0", "inf1", None]),
+        (2, 1, None, ["inf0", None]),
         # the first estimate file lacks the utterance
         (2, 3, 0, ["inf2", "inf1"]),
     ],
 )
 def test_scoring_flexible_numspk(tmp_path, num_ref, num_inf, missing, expected):
-    rng = np.random.default_rng(0)
-    signals = rng.integers(-3000, 3000, (3, 8000), dtype=np.int16)
+    # Low-frequency signals with a changing level, as in speech. White noise
+    # does not show a wrong assignment.
+    rng = np.random.default_rng(8)
+    signals = np.cumsum(rng.standard_normal((3, 4000)), axis=1)
+    signals = signals / signals.std(axis=1, keepdims=True)
+    signals = signals * np.repeat(rng.uniform(100, 3000, (3, 10)), 400, axis=1)
     scps = {}
     for name, num in (("ref", num_ref), ("inf", num_inf)):
         scps[name] = []
@@ -137,9 +142,11 @@ def test_scoring_flexible_numspk(tmp_path, num_ref, num_inf, missing, expected):
             p = tmp_path / f"{name}{spk}.scp"
             w = SoundScpWriter(tmp_path / f"{name}{spk}", p)
             key = "b" if name == "inf" and spk == missing else "a"
-            # estimate i is a noisy copy of reference i
-            noise = rng.integers(-30, 30, 8000, dtype=np.int16)
-            w[key] = 8000, signals[spk] + (noise if name == "inf" else 0)
+            signal = signals[spk]
+            if name == "inf":
+                # estimate i is reference i with a part of the other speakers
+                signal = signal + 0.3 * (signals[:num_ref].sum(axis=0) - signal)
+            w[key] = 8000, signal.astype(np.int16)
             w.close()
             scps[name].append(str(p))
     (tmp_path / "keys").write_text("a\n")
@@ -160,14 +167,18 @@ def test_scoring_flexible_numspk(tmp_path, num_ref, num_inf, missing, expected):
         use_pesq=False,
     )
 
-    num_scored = max(num_ref, num_inf - (missing is not None))
-    for spk in range(num_scored):
-        assert (out / f"SI_SNR_spk{spk + 1}").read_text().startswith("a ")
+    num_diff = num_ref - (num_inf - (missing is not None))
+    assert (out / "num_missing_spk").read_text() == f"a {max(num_diff, 0)}\n"
+    assert (out / "num_extra_spk").read_text() == f"a {max(-num_diff, 0)}\n"
+    assert not (out / f"SI_SNR_spk{num_ref + 1}").exists()
     for spk, name in enumerate(expected):
+        si_snr = (out / f"SI_SNR_spk{spk + 1}").read_text().split()
         wav_spk = (out / f"wav_spk{spk + 1}").read_text().split()
         if name is None:
-            assert wav_spk == []
+            # a missing speaker has files without a line for this utterance
+            assert si_snr == wav_spk == []
         else:
+            assert si_snr[0] == "a"
             assert wav_spk[1].startswith(str(tmp_path / name))
 
 
