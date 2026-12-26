@@ -22,7 +22,11 @@ class Ngrambase(ABC):
             token_list: token list from dict or model.json
 
         """
-        self.chardict = [x if x != "<eos>" else "</s>" for x in token_list]
+        # KenLM names the end of a sentence "</s>". Most recipes call that token
+        # "<sos/eos>", some "<eos>".
+        self.chardict = [
+            "</s>" if x in ("<eos>", "<sos/eos>") else x for x in token_list
+        ]
         self.charlen = len(self.chardict)
         self.lm = kenlm.LanguageModel(ngram_model)
         self.tmpkenlmstate = kenlm.State()
