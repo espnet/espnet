@@ -2,8 +2,6 @@
 
 import torch
 
-from espnet2.legacy.nets.pytorch_backend.nets_utils import pad_list
-
 DEFAULT_TIME_WARP_MODE = "bicubic"
 
 
@@ -11,7 +9,7 @@ def time_warp(x: torch.Tensor, window: int = 80, mode: str = DEFAULT_TIME_WARP_M
     """Time warping using torch.interpolate.
 
     Args:
-        x: (Batch, Time, Freq)
+        x: (Batch, Time, Freq) or (Batch, Channel, Time, Freq)
         window: time warp parameter
         mode: Interpolate mode
     """
@@ -67,7 +65,7 @@ class TimeWarp(torch.nn.Module):
         """Forward function.
 
         Args:
-            x: (Batch, Time, Freq)
+            x: (Batch, Time, Freq) or (Batch, Channel, Time, Freq)
             x_lengths: (Batch,)
         """
 
@@ -76,14 +74,17 @@ class TimeWarp(torch.nn.Module):
             y = time_warp(x, window=self.window, mode=self.mode)
         else:
             # FIXME(kamo): I have no idea to batchify Timewarp
+            lengths = [int(le) for le in x_lengths]
             ys = []
-            for i in range(x.size(0)):
+            for i, length in enumerate(lengths):
+                # The time axis is the second last one with and without channels
                 _y = time_warp(
-                    x[i][None, : x_lengths[i]],
+                    x[i : i + 1, ..., :length, :],
                     window=self.window,
                     mode=self.mode,
                 )[0]
-                ys.append(_y)
-            y = pad_list(ys, 0.0)
+                pad = (0, 0, 0, max(lengths) - length)
+                ys.append(torch.nn.functional.pad(_y, pad))
+            y = torch.stack(ys)
 
         return y, x_lengths
