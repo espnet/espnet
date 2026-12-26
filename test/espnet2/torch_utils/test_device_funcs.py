@@ -109,3 +109,43 @@ def test_to_device_dataclass_init_false():
 
 def test_speechlm_uses_the_same_to_device():
     assert speechlm_data.to_device is to_device
+
+
+def test_to_device_dataclass_keeps_init_false_value():
+    @dataclasses.dataclass
+    class Counted:
+        x: torch.Tensor
+        count: int = dataclasses.field(init=False, default=0)
+        late: torch.Tensor = dataclasses.field(init=False)
+
+    obj = Counted(torch.ones(1, dtype=torch.float64))
+    out = to_device(obj, "cpu", dtype=torch.float32)
+    assert not hasattr(out, "late")
+
+    obj.count = 5
+    obj.late = torch.ones(2, dtype=torch.float64)
+    out = to_device(obj, "cpu", dtype=torch.float32)
+    assert out.count == 5
+    assert out.late.dtype == torch.float32
+    assert obj.x.dtype == obj.late.dtype == torch.float64
+
+
+def test_to_device_dataclass_does_not_call_the_constructor():
+    @dataclasses.dataclass(init=False)
+    class CustomInit:
+        x: torch.Tensor
+
+        def __init__(self, value):
+            self.x = value
+
+    @dataclasses.dataclass
+    class RequiredInitVar:
+        x: torch.Tensor
+        scale: dataclasses.InitVar[int]
+
+    x = torch.ones(1, dtype=torch.float64)
+    for obj in (CustomInit(x), RequiredInitVar(x, 2)):
+        out = to_device(obj, "cpu", dtype=torch.float32)
+        assert type(out) is type(obj)
+        assert out.x.dtype == torch.float32
+        assert obj.x is x

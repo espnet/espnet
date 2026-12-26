@@ -1,6 +1,7 @@
 import dataclasses
 import gc
 import warnings
+from copy import copy as shallow_copy
 
 import numpy as np
 import torch
@@ -13,15 +14,15 @@ def to_device(data, device=None, dtype=None, non_blocking=False, copy=False):
             k: to_device(v, device, dtype, non_blocking, copy) for k, v in data.items()
         }
     elif dataclasses.is_dataclass(data) and not isinstance(data, type):
-        return type(data)(
-            **{
-                f.name: to_device(
+        # Keep the state of the object without calling its constructor.
+        moved = shallow_copy(data)
+        for f in dataclasses.fields(data):
+            if hasattr(data, f.name):
+                value = to_device(
                     getattr(data, f.name), device, dtype, non_blocking, copy
                 )
-                for f in dataclasses.fields(data)
-                if f.init
-            }
-        )
+                object.__setattr__(moved, f.name, value)  # also if frozen
+        return moved
     # maybe namedtuple. I don't know the correct way to judge namedtuple.
     elif isinstance(data, tuple) and type(data) is not tuple:
         return type(data)(
