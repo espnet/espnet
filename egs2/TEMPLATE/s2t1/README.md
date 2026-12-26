@@ -115,7 +115,7 @@ See also:
 
 ### 9. Ngram LM training
 
-N-gram-based LM model training stage.
+N-gram-based LM model training stage. The text is split into the same tokens as the S2T model (e.g. BPE), because the n-gram model scores these tokens in decoding.
 
 
 ### 10. S2T statistics collection

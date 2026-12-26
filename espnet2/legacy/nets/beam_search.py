@@ -230,6 +230,13 @@ class BeamSearch(torch.nn.Module):
         """Return how many tokens every hypothesis starts from."""
         return 1 if self.hyp_primer is None else len(self.hyp_primer)
 
+    def _log_unk_rate(self, best: Hypothesis, tag: str = "") -> None:
+        """Log the ratio of unknown tokens for the scorers that report it."""
+        token_ids = best.yseq[self._primer_length() : -1].tolist()
+        for d in chain(self.full_scorers.values(), self.part_scorers.values()):
+            if hasattr(d, "log_unk_rate"):
+                d.log_unk_rate(token_ids, tag)
+
     def init_hyp(self, x: torch.Tensor) -> List[Hypothesis]:
         """Get an initial hypothesis data.
 
@@ -586,6 +593,7 @@ class BeamSearch(torch.nn.Module):
         logger.info(f"total log probability: {best.score:.2f}")
         logger.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
         logger.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
+        self._log_unk_rate(best)
         if self.token_list is not None:
             logger.info(
                 "best hypo: "

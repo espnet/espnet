@@ -498,6 +498,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         logging.info(f"total log probability: {best.score:.2f}")
         logging.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
         logging.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
+        self._log_unk_rate(best)
         if self.token_list is not None:
             logging.info(
                 "best hypo: "

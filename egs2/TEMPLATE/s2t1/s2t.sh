@@ -499,7 +499,10 @@ if [ -z "${lm_exp}" ]; then
     lm_exp="${expdir}/lm_${lm_tag}"
 fi
 if [ -z "${ngram_exp}" ]; then
-    ngram_exp="${expdir}/ngram"
+    ngram_exp="${expdir}/ngram_${token_type}"
+    if [ "${token_type}" = bpe ]; then
+        ngram_exp+="${nbpe}"
+    fi
 fi
 
 
@@ -1159,7 +1162,16 @@ fi
 if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ] && ! [[ " ${skip_stages} " =~ [[:space:]]9[[:space:]] ]]; then
     log "Stage 9: Ngram Training: train_set=${data_feats}/lm_train.txt"
     mkdir -p ${ngram_exp}
-    cut -f 2- -d " " ${data_feats}/lm_train.txt | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
+    # The n-gram model scores the tokens of the S2T model, so it is trained on them
+    ${python} -m espnet2.bin.tokenize_text \
+        --token_type "${token_type}" \
+        --bpemodel "${bpemodel}" \
+        --non_linguistic_symbols "${nlsyms_txt}" \
+        --cleaner "${cleaner}" \
+        --g2p "${g2p}" \
+        --field 2- \
+        --input "${data_feats}/lm_train.txt" --output - \
+        | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
     build_binary -s ${ngram_exp}/${ngram_num}gram.arpa ${ngram_exp}/${ngram_num}gram.bin
 fi
 
