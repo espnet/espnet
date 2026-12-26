@@ -31,4 +31,4 @@ dataset:
 model:
   bpemodel: ${recipe_dir}/data/bpe_5000/bpe.model
   search:
-    _target_: espnet3.systems.transducer.src.search.greedy.TDTGreedySearch
+    _target_: espnet3.systems.transducer.src.search.label_looping.LabelLoopingSearch

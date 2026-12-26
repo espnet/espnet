@@ -30,13 +30,19 @@ python run.py --stages infer measure \
 
 ## Results
 
-WER / CER (%), 30 epochs, average of the 5 best checkpoints, label-looping
-decoding (ALSD with beam 5 where noted).
+WER / CER (%), average of the 5 best checkpoints.
 
-| Model | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- |
-| RNN-T | 3.12 / 1.13 | 8.03 / 3.74 | 3.21 / 1.11 | 7.96 / 3.60 |
-| RNN-T, ALSD | 3.23 / 1.34 | 7.88 / 3.71 | 3.43 / 1.34 | 7.89 / 3.59 |
-| TDT | 3.28 / 1.17 | 8.51 / 3.92 | 3.41 / 1.17 | 8.33 / 3.67 |
+256 dimensions, 30 epochs:
 
-The 512-dimensional config has no reported result yet.
+| Model | Decoding config | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- | --- |
+| RNN-T | `inference.yaml` | 3.12 / 1.13 | 8.03 / 3.74 | 3.21 / 1.11 | 7.96 / 3.60 |
+| RNN-T | `inference_alsd.yaml` | 3.23 / 1.34 | 7.88 / 3.71 | 3.43 / 1.34 | 7.89 / 3.59 |
+| TDT | `inference_tdt.yaml` | 3.28 / 1.17 | 8.51 / 3.92 | 3.41 / 1.17 | 8.33 / 3.67 |
+
+512 dimensions with speed perturbation, 90 epochs
+(`training_pruned_rnnt_e12_d512_sp.yaml`):
+
+| Model | Decoding config | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- | --- |
+| RNN-T | `inference_wind.yaml` | 2.29 / 0.82 | 5.90 / 2.65 | 2.59 / 0.88 | 5.87 / 2.51 |
