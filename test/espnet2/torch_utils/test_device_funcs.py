@@ -4,6 +4,7 @@ from typing import NamedTuple
 import pytest
 import torch
 
+from espnet2.speechlm.utils import data as speechlm_data
 from espnet2.torch_utils.device_funcs import force_gatherable, to_device
 
 x = torch.tensor(10)
@@ -104,3 +105,7 @@ def test_to_device_dataclass_init_false():
     assert isinstance(out, DerivedData)
     assert out.x.dtype == torch.float32
     assert out.numel == 2
+
+
+def test_speechlm_uses_the_same_to_device():
+    assert speechlm_data.to_device is to_device
