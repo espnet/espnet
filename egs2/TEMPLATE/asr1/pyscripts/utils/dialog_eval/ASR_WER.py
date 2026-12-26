@@ -10,6 +10,22 @@ from pyscripts.utils.dialog_eval.model_cache import (
 from espnet2.sds.utils.utils import int2float
 
 
+def _format_error_rate(counts: dict, prefix: str) -> str:
+    judge_tokens = (
+        counts[f"{prefix}_insert"]
+        + counts[f"{prefix}_replace"]
+        + counts[f"{prefix}_equal"]
+    )
+    if not judge_tokens:
+        return "N/A"
+    errors = (
+        counts[f"{prefix}_delete"]
+        + counts[f"{prefix}_insert"]
+        + counts[f"{prefix}_replace"]
+    )
+    return f"{errors / judge_tokens * 100:.2f}"
+
+
 def handle_espnet_ASR_WER(
     ASR_audio_output: Tuple[int, np.ndarray], ASR_transcript: str
 ) -> str:
@@ -35,8 +51,9 @@ def handle_espnet_ASR_WER(
 
     Returns:
         str:
-            A formatted string showing the WER and CER percentages
-            for ESPnet, OWSM, and Whisper. Example output:
+            WER and CER percentages for ESPnet, OWSM, and Whisper. A rate is
+            displayed as "N/A" when its judge produced no reference tokens.
+            Example output:
 
             "ESPnet WER: 10.50
              ESPnet CER: 7.20
@@ -78,24 +95,8 @@ def handle_espnet_ASR_WER(
         ASR_transcript,
         ASR_audio_output[0],
     )
-    espnet_wer = (
-        dict1["espnet_wer_delete"]
-        + dict1["espnet_wer_insert"]
-        + dict1["espnet_wer_replace"]
-    ) / (
-        dict1["espnet_wer_insert"]
-        + dict1["espnet_wer_replace"]
-        + dict1["espnet_wer_equal"]
-    )
-    espnet_cer = (
-        dict1["espnet_cer_delete"]
-        + dict1["espnet_cer_insert"]
-        + dict1["espnet_cer_replace"]
-    ) / (
-        dict1["espnet_cer_insert"]
-        + dict1["espnet_cer_replace"]
-        + dict1["espnet_cer_equal"]
-    )
+    espnet_wer = _format_error_rate(dict1, "espnet_wer")
+    espnet_cer = _format_error_rate(dict1, "espnet_cer")
     score_modules_owsm = {
         "module": owsm_levenshtein_metric,
         "args": owsm_wer_args(),
@@ -106,12 +107,8 @@ def handle_espnet_ASR_WER(
         ASR_transcript,
         ASR_audio_output[0],
     )
-    owsm_wer = (
-        dict1["owsm_wer_delete"] + dict1["owsm_wer_insert"] + dict1["owsm_wer_replace"]
-    ) / (dict1["owsm_wer_insert"] + dict1["owsm_wer_replace"] + dict1["owsm_wer_equal"])
-    owsm_cer = (
-        dict1["owsm_cer_delete"] + dict1["owsm_cer_insert"] + dict1["owsm_cer_replace"]
-    ) / (dict1["owsm_cer_insert"] + dict1["owsm_cer_replace"] + dict1["owsm_cer_equal"])
+    owsm_wer = _format_error_rate(dict1, "owsm_wer")
+    owsm_cer = _format_error_rate(dict1, "owsm_cer")
     score_modules_whisper = {
         "module": whisper_levenshtein_metric,
         "args": whisper_wer_args(),
@@ -122,29 +119,13 @@ def handle_espnet_ASR_WER(
         ASR_transcript,
         ASR_audio_output[0],
     )
-    whisper_wer = (
-        dict1["whisper_wer_delete"]
-        + dict1["whisper_wer_insert"]
-        + dict1["whisper_wer_replace"]
-    ) / (
-        dict1["whisper_wer_insert"]
-        + dict1["whisper_wer_replace"]
-        + dict1["whisper_wer_equal"]
-    )
-    whisper_cer = (
-        dict1["whisper_cer_delete"]
-        + dict1["whisper_cer_insert"]
-        + dict1["whisper_cer_replace"]
-    ) / (
-        dict1["whisper_cer_insert"]
-        + dict1["whisper_cer_replace"]
-        + dict1["whisper_cer_equal"]
-    )
+    whisper_wer = _format_error_rate(dict1, "whisper_wer")
+    whisper_cer = _format_error_rate(dict1, "whisper_cer")
     return (
-        f"ESPnet WER: {espnet_wer * 100:.2f}\n"
-        f"ESPnet CER: {espnet_cer * 100:.2f}\n"
-        f"OWSM WER: {owsm_wer * 100:.2f}\n"
-        f"OWSM CER: {owsm_cer * 100:.2f}\n"
-        f"Whisper WER: {whisper_wer * 100:.2f}\n"
-        f"Whisper CER: {whisper_cer * 100:.2f}"
+        f"ESPnet WER: {espnet_wer}\n"
+        f"ESPnet CER: {espnet_cer}\n"
+        f"OWSM WER: {owsm_wer}\n"
+        f"OWSM CER: {owsm_cer}\n"
+        f"Whisper WER: {whisper_wer}\n"
+        f"Whisper CER: {whisper_cer}"
     )
