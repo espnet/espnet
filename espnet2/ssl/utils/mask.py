@@ -92,11 +92,12 @@ class Masking(nn.Module):
                 no_overlap=self.no_mask_overlap,
                 min_space=self.mask_min_space,
             )
+            mask_indices = mask_indices.to(x.device)
             # change dtype of mask_embedding to x for mixed-precision training.
             # see https://github.com/pytorch/audio/issues/2847 for details.
             x[mask_indices] = self.mask_embedding.to(x.dtype)
         else:
-            mask_indices = None
+            mask_indices = torch.zeros((B, T), dtype=torch.bool, device=x.device)
 
         if self.mask_channel_prob > 0:
             mask_channel_indices = _compute_mask_indices(
@@ -115,7 +116,10 @@ class Masking(nn.Module):
             )
             x[mask_channel_indices] = 0
 
-        return x, {"mask_m": mask_indices, "mask_u": ~mask_indices}
+        mask_u = ~mask_indices
+        if padding_mask is not None:
+            mask_u = mask_u & ~padding_mask.to(mask_u.device)
+        return x, {"mask_m": mask_indices, "mask_u": mask_u}
 
 
 def _compute_mask_indices(
@@ -185,7 +189,7 @@ def _compute_mask_indices(
             lengths = torch.normal(mask_length, mask_other, size=(num_mask,))
             lengths = torch.maximum(torch.ones(1), torch.round(lengths)).int()
         elif mask_type == "poisson":
-            lengths = torch.poisson(mask_length, size=(num_mask,))
+            lengths = torch.poisson(torch.full((num_mask,), float(mask_length)))
             lengths = torch.round(lengths).int()
         else:
             raise Exception(f"unknown mask selection: {mask_type}")
@@ -197,7 +201,11 @@ def _compute_mask_indices(
             mask_idc = []
 
             def arrange(s, e, length, keep_length):
-                span_start = torch.randint(s, e - length, size=(1,))
+                if e - s == length:
+                    # The span fills the interval, so it can only start at s.
+                    span_start = torch.full((1,), int(s))
+                else:
+                    span_start = torch.randint(s, e - length, size=(1,))
                 mask_idc.extend(span_start + i for i in range(length))
 
                 new_parts = []
