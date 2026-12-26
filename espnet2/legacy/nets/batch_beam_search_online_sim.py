@@ -226,10 +226,14 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
                 process_idx += 1
 
         if self.normalize_length:
-            # Note (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             nbest_hyps = sorted(
-                ended_hyps, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended_hyps,
+                key=lambda x: x.score / (len(x.yseq) - n_primer),
+                reverse=True,
             )
         else:
             nbest_hyps = sorted(ended_hyps, key=lambda x: x.score, reverse=True)
@@ -248,12 +252,14 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
 
         # report the best result
         best = nbest_hyps[0]
+        # tokens after the primer, <eos> included, as `normalize_length` counts
+        n_generated = len(best.yseq) - self._primer_length()
         for k, v in best.scores.items():
             logging.info(
                 f"{v:6.2f} * {self.weights[k]:3} = {v * self.weights[k]:6.2f} for {k}"
             )
         logging.info(f"total log probability: {best.score:.2f}")
-        logging.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
+        logging.info(f"normalized log probability: {best.score / n_generated:.2f}")
         logging.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
         if self.token_list is not None:
             logging.info(
@@ -261,10 +267,10 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
                 + "".join([self.token_list[x] for x in best.yseq[1:-1]])
                 + "\n"
             )
-        if best.yseq[1:-1].shape[0] == x.shape[0]:
+        if n_generated - 1 == maxlen:
             logging.warning(
                 "best hypo length: {} == max output length: {}".format(
-                    best.yseq[1:-1].shape[0], maxlen
+                    n_generated - 1, maxlen
                 )
             )
             logging.warning(

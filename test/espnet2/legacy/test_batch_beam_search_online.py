@@ -1,8 +1,11 @@
+import logging
+
 import pytest
 import torch
 
 from espnet2.legacy.nets.batch_beam_search_online import BatchBeamSearchOnline
 from espnet2.legacy.nets.beam_search import Hypothesis
+from espnet2.legacy.nets.scorer_interface import BatchScorerInterface
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
 
 VOCAB_SIZE = 5
@@ -106,3 +109,62 @@ def test_process_one_block_not_final_adds_ended_hyps_to_block_result():
 
     assert nbest[0] is earlier
     assert beam.ended_hyps == [earlier]  # a non-final block does not add to it
+
+
+class _ScriptedScorer(BatchScorerInterface):
+    """Prefer token 0, or <eos> once the first input frame is flagged with 1."""
+
+    def score(self, y, state, x):
+        raise NotImplementedError
+
+    def batch_score(self, ys, states, xs):
+        scores = torch.full((ys.shape[0], VOCAB_SIZE), -10.0)
+        token = EOS if float(xs[0, 0, 0]) == 1.0 else 0
+        scores[:, token] = -1.0
+        return scores, states
+
+
+def test_hold_n_does_not_trim_the_primer():
+    """hold_n withholds generated tokens only, never part of the primer.
+
+    A non-final chunk ends on a repetition with [primer, 0]; holding back 2
+    tokens used to cut the primer to 3 tokens, and the hypothesis that ended
+    in the next chunk then had no generated length, so normalize_length
+    divided its score by zero.
+    """
+    primer = [SOS, 1, 2, 3]
+    beam = BatchBeamSearchOnline(
+        beam_size=1,
+        vocab_size=VOCAB_SIZE,
+        weights={"decoder": 1.0},
+        scorers={"decoder": _ScriptedScorer()},
+        sos=SOS,
+        eos=EOS,
+        token_list=[str(i) for i in range(VOCAB_SIZE)],
+        hyp_primer=primer,
+        block_size=0,
+        incremental_decode=True,
+        hold_n=2,
+        time_sync=False,
+        normalize_length=True,
+    )
+    beam(torch.zeros(6, 3), maxlenratio=0.0, minlenratio=0.0, is_final=False)
+    assert beam.running_hyps.yseq[0].tolist() == primer
+
+    x = torch.zeros(6, 3)
+    x[0, 0] = 1.0
+    nbest = beam(x, maxlenratio=0.0, minlenratio=0.0, is_final=True)
+    assert len(nbest) > 0
+    for hyp in nbest:
+        assert hyp.yseq[: len(primer)].tolist() == primer
+        assert len(hyp.yseq) > len(primer)
+        assert torch.isfinite(torch.as_tensor(hyp.score))
+
+
+def test_assemble_hyps_logs_the_score_without_the_primer(caplog):
+    """The logged normalized score divides by the tokens after the primer."""
+    beam = build_beam_search(block_size=0)  # a primer of 2 tokens
+    hyp = Hypothesis(yseq=torch.tensor([SOS, SOS, 1, EOS]), score=-1.0)
+    with caplog.at_level(logging.INFO):
+        beam.assemble_hyps([hyp])
+    assert "normalized log probability: -0.50" in caplog.text

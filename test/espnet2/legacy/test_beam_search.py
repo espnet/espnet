@@ -1,3 +1,4 @@
+import logging
 from argparse import Namespace
 from pathlib import Path
 
@@ -5,7 +6,10 @@ import numpy
 import pytest
 import torch
 
+from espnet2.legacy.nets.batch_beam_search import BatchBeamSearch
+from espnet2.legacy.nets.batch_beam_search_online_sim import BatchBeamSearchOnlineSim
 from espnet2.legacy.nets.beam_search import BeamSearch, Hypothesis
+from espnet2.legacy.nets.scorer_interface import BatchScorerInterface
 from espnet2.legacy.nets.scorers.ctc import CTCPrefixScorer
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
 from espnet2.lm.transformer_lm import TransformerLM
@@ -310,6 +314,93 @@ def test_end_detection_is_not_delayed_by_a_primer():
 
     assert first_detection([4]) == first_detection([4, 1, 2, 3]) == 6
     assert first_detection([4] + [1] * 99) == 6
+
+
+class StepScorer(BatchScorerInterface, torch.nn.Module):
+    """Score the n-th step after the primer with ``STEPS[n]``, whatever the tokens.
+
+    Stopping at once scores -1.0 for one token (<eos>), -1.0 per token.
+    Emitting token 1 first scores -0.1 - 1.2 = -1.3 for two tokens, -0.65 per
+    token, so the two-token hypothesis is the best when normalized by length.
+    """
+
+    STEPS = torch.tensor(
+        [
+            [-10.0, -0.1, -10.0, -10.0, -1.0],
+            [-10.0, -5.0, -10.0, -10.0, -1.2],
+            [-10.0, -10.0, -10.0, -10.0, -0.1],
+        ]
+    )
+
+    def init_state(self, x):
+        return 0
+
+    def score(self, y, state, x):
+        return self.STEPS[min(state, 2)].to(x.dtype), state + 1
+
+    def batch_score(self, ys, states, xs):
+        scores = torch.stack([self.STEPS[min(s, 2)] for s in states])
+        return scores.to(xs.dtype), [s + 1 for s in states]
+
+
+def step_search(search_class):
+    search = search_class(
+        scorers={"decoder": StepScorer()},
+        weights={"decoder": 1.0},
+        beam_size=2,
+        vocab_size=5,
+        sos=4,
+        eos=4,
+        normalize_length=True,
+        pre_beam_score_key=None,
+    )
+    search.eval()
+    return search
+
+
+@pytest.mark.parametrize("search_class", [BeamSearch, BatchBeamSearch])
+@pytest.mark.parametrize("primer", [None, [4, 1], [4, 1, 2, 3], [4] + [1] * 30])
+def test_length_normalization_does_not_count_the_primer(search_class, primer):
+    """normalize_length divides by the tokens generated, not by the primer.
+
+    The primer starts every hypothesis with a score of 0.0. Counting it in the
+    length made the normalized score of a short hypothesis look better than it
+    is, so with an S2T or Whisper primer, or a text prompt, the search picked
+    the one-token hypothesis instead of the two-token one it picks without.
+    """
+    search = step_search(search_class)
+    search.set_hyp_primer(primer)
+    with torch.no_grad():
+        best = search(torch.zeros(10, 2), maxlenratio=-3)[0]
+    n_primer = 1 if primer is None else len(primer)
+    assert best.yseq.tolist()[n_primer:] == [1, 4]
+    assert float(best.score) == pytest.approx(-1.3)
+
+
+@pytest.mark.parametrize(
+    "search_class", [BeamSearch, BatchBeamSearch, BatchBeamSearchOnlineSim]
+)
+@pytest.mark.parametrize("primer", [None, [4, 1, 2]])
+def test_logs_do_not_count_the_primer(search_class, primer, caplog):
+    """The logged normalized score and the length warning leave the primer out.
+
+    The best hypothesis is one token and <eos> after the primer, with a score
+    of -1.3: -0.65 per token. With a primer of 3 tokens it was logged as -0.26,
+    and its one token was reported to reach the maximum length of 3.
+    """
+    search = step_search(search_class)
+    search.block_size = search.hop_size = search.look_ahead = None
+    search.set_hyp_primer(primer)
+    with torch.no_grad(), caplog.at_level(logging.INFO):
+        search(torch.zeros(10, 2), maxlenratio=0.3)
+    assert "normalized log probability: -0.65" in caplog.text
+    assert "== max output length" not in caplog.text
+
+    # with a maximum length of 1 the same hypothesis does reach it
+    caplog.clear()
+    with torch.no_grad(), caplog.at_level(logging.INFO):
+        search(torch.zeros(10, 2), maxlenratio=0.1)
+    assert "best hypo length: 1 == max output length: 1" in caplog.text
 
 
 class FramePosteriors(torch.nn.Module):
