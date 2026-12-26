@@ -55,12 +55,16 @@ LMList="\
   zeroth_lexicon \
   zeroth_morfessor.seg"
 
+if [[ $dir != /* ]]; then
+  dir="$PWD/$dir"
+fi
+
 for file in $LMList; do
   if [ -f $local_lm_dir/$file ]; then
     log $file already exist
   else
     log "Linking "$file
-    ln -s $PWD/$dir/$file $local_lm_dir/$file
+    ln -s "$dir/$file" "$local_lm_dir/$file"
   fi
 done
 log "all the files (lexicon, LM, segment model) are ready"
