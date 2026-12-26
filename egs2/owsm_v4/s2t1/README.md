@@ -208,3 +208,89 @@ The [ESPnet vLLM fork](https://github.com/espnet/vllm) runs encoder-decoder OWSM
   pdf="https://arxiv.org/pdf/2309.13876",
 }
 ```
+
+## Optional Miles RL stage
+
+Stage 18 adds native WER GRPO using the unchanged Miles library and persistent
+SGLang rollout. The main configurations are
+`conf/rl_miles_wer_1gpu.yaml` (one H100, collocated) and
+`conf/rl_miles_wer_2gpu_async.yaml` (one learner plus one rollout H100).
+Both use 32 prompts × 8 candidates and five default updates.
+
+Prepare independent LibriSpeech train/dev splits with the ordinary data recipe,
+then follow the shared [prepare/train/evaluate guide](../../../espnet2/rl/README.md)
+and [environment setup](../../../espnet2/rl/ENVIRONMENT.md). The canonical entry
+is `python -m espnet2.bin.rl_train`; the recipe stage forwards to it:
+
+```bash
+./run.sh --stage 18 --wav-scp /path/to/train/wav.scp --text /path/to/train/text \
+  --train-config /path/to/owsm/config.yaml --checkpoint /path/to/owsm/model.pth
+```
+
+For combined supervised/RL execution, explicitly include 18 in the stage range
+and pass separate `--rl-wav-scp`, `--rl-text`, `--rl-train-config` and
+`--rl-checkpoint` options. Ordinary supervised execution stays unchanged; if it
+fails, RL is not started. A prepared `--rl-manifest` can replace data conversion.
+The original model configuration/checkpoint is always explicit.
+
+OWSM base keeps reference/Adam/native scoring on the learner GPU. The declared
+rollout memory fraction bounds its collocated engine. The optional
+`conf/rl_miles_wer_vllm.yaml` is an advanced backend with its own source,
+interpreter and acceptance requirements. OWSM-CTC needs a separate policy.
+One-/two-H100 200-update runs establish an engineering path, without a demonstrated
+held-out WER improvement; new checkpoints/layouts need their own acceptance.
+Those runs used earlier frozen revisions. Three-update one- and two-GPU runs of
+the current code matched the revision before the refactor within run-to-run GPU
+nondeterminism, and the evaluator's greedy and sampled outputs were identical;
+the 200-update runs have not been repeated.
+
+`conf/rl_miles_longform_wer_1gpu.yaml` and
+`conf/rl_miles_longform_wer_2gpu_async.yaml` train the `longform_wer` reward.
+OWSM v4 reads a fixed audio window and raises on longer audio instead of
+truncating it, so long-form items must fit that window. Measured on OWSM v4 and
+LibriSpeech: the window is 30 seconds, utterances average 12.75 s, so
+`--concatenate 8` produces 114-second items that cannot be read, and a 200-word
+floor is unreachable — 30 seconds caps a reference at roughly 84 words. Packing
+two or three utterances per item reaches about 70 words, which is still 2-3x the
+single-utterance baseline and is enough to expose the early-stop and looping
+failures this reward separates. Genuinely long-form audio needs a family without
+a fixed window, or explicit offline segmentation; that is not what this reward
+alone buys. `local/pack_longform.py` packs items by a duration budget; the
+[shared guide](../../../espnet2/rl/README.md) shows its use.
+
+## RL results
+
+OWSM v4 base on LibriSpeech, 200 GRPO updates per run on one GPU. "Before" is
+update 0 and "after" is update 200, scored on the same held-out items; training and
+held-out speakers are disjoint. Sampled rows draw 4 hypotheses per item (top_p 1.0,
+top_k -1, seed 0) and report pooled corpus WER. Temperature 1.0 is the setting the
+training reward samples at. The long-form run packs utterances into items of at most
+29 seconds (2015 training items, 633 held-out items).
+
+| Config | Held-out set | Decoding | WER before | WER after | Paired change |
+| --- | --- | --- | ---: | ---: | --- |
+| `conf/rl_miles_wer_1gpu.yaml` | 2674 utterances, 53877 reference words | greedy | 4.0036% | 4.0128% | +0.0093 pp, 95% CI [-0.0667, +0.0857], Wilcoxon p=0.738 |
+| same | same | sampled, T=0.3 | 4.201% | 4.083% | -0.118 pp |
+| same | same | sampled, T=0.6 | 4.496% | 4.377% | -0.119 pp |
+| same | same | sampled, T=1.0 | 26.5252% | 9.5454% | -16.98 pp, 95% CI [-17.36, -16.60] |
+| `conf/rl_miles_longform_wer_1gpu.yaml` | 633 packed items, 45568 reference words | greedy | 3.6758% | 3.6605% | -0.0154 pp, 95% CI [-0.095, +0.071], Wilcoxon p=0.738 |
+| same | same | sampled, T=0.3 | 3.825% | 3.741% | -0.084 pp |
+| same | same | sampled, T=0.6 | 4.170% | 3.992% | -0.177 pp |
+| same | same | sampled, T=1.0 | 33.179% | 9.655% | -23.524 pp |
+
+What this shows: under temperature-1.0 sampling, pooled WER falls at every one of
+the five checkpoints (updates 0, 50, 100, 150, 200) on both tasks. A second
+200-update short-utterance run reached 9.397% against 9.545%, and a second sampling
+seed moved the short-utterance numbers by 0.13-0.63 pp. On the packed set,
+hypotheses that failed to terminate under sampling went from 10 to 0.
+
+What this does not show: any improvement in greedy decoding. Greedy WER is unchanged
+on both tasks (460 of the 633 packed items transcribe identically before and after),
+because the base model's most likely output was already correct and RL concentrated
+the sampling distribution onto that unchanged output. The worst of the 4 draws
+improved most (-28.50 pp short, -41.37 pp packed) and the best improved least
+(-7.93 pp, -12.36 pp); on the packed set greedy decoding after RL (3.6605%) is still
+better than the best of 4 samples (5.916%). The gain is also confined to the training
+temperature: at T=0.3 and T=0.6 the base model's sampled WER was already 1.04-1.13
+times its greedy WER and RL changed it by 0.08-0.18 pp. These runs are therefore not
+evidence of a WER gain at any decoding setting one would deploy.
