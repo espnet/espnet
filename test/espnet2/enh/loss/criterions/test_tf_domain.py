@@ -119,3 +119,21 @@ def test_criterion_name(criterion_class, name):
     assert (
         criterion_class(name=name, is_dereverb_loss=True).name == speech + "_dereverb"
     )
+
+
+@pytest.mark.parametrize("num_spk", [2, 3, 4])
+def test_tf_dpcl_loss_with_silent_frames(num_spk):
+    """Bins that are zero for every speaker count for the last speaker only."""
+    criterion = FrequencyDomainDPCL(loss_type="dpcl")
+    inf = torch.rand(2, 10 * 20, 8)
+    ref = [torch.rand(2, 10, 20) for _ in range(num_spk)]
+    for r in ref:
+        r[1, 6:] = 0
+
+    dominant = torch.stack(ref).argmax(0)
+    dominant[1, 6:] = num_spk - 1
+    target = torch.nn.functional.one_hot(dominant, num_spk).view(2, -1, num_spk).float()
+    affinity_error = inf @ inf.transpose(1, 2) - target @ target.transpose(1, 2)
+    expected = affinity_error.pow(2).sum(dim=(1, 2))
+
+    torch.testing.assert_close(criterion(ref, inf), expected, rtol=1e-3, atol=1e-3)

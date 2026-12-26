@@ -333,8 +333,9 @@ class FrequencyDomainDPCL(FrequencyDomainLoss):
             for i in range(num_spk):
                 flags = [abs_ref[i] >= n for n in abs_ref]
                 mask = reduce(lambda x, y: x * y, flags)
-                mask = mask.int() * i
-                r += mask
+                # Assign instead of adding up, so that bins where speakers tie
+                # (e.g., zero padding) still belong to exactly one speaker
+                r[mask] = i
             r = r.contiguous().flatten().long()
             re = F.one_hot(r, num_classes=num_spk)
             re = re.contiguous().view(B, -1, num_spk)
