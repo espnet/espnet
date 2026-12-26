@@ -59,7 +59,7 @@ class WaveRVQSoundStream(AbsGANCodec):
             "decoder_trim_right_ratio": 1.0,
             "decoder_final_activation": None,
             "decoder_final_activation_params": None,
-            "quantizer_codebook_dim": 128,
+            "quantizer_codebook_dim": 24,
             "quantizer_n_q": 4,
             "quantizer_n_iter": 1,
             "strides": [5, 4, 3, 2, 2],
@@ -142,8 +142,8 @@ class WaveRVQSoundStream(AbsGANCodec):
     ):
         """Initialize the WaveRVQ SoundStream codec for reconstruction.
 
-        The default codebook dimension is 128 to match the LRAC Challenge
-        baseline used in our experiments.
+        The default codebook dimension of 24 matches the SoundStream
+        experiments in Section IV-C of the WaveRVQ paper.
 
         Args:
             apply_enhancement: Must be False for this codec's reconstruction path.

@@ -47,7 +47,7 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         decoder_trim_right_ratio: float = 1.0,
         decoder_final_activation: Optional[str] = None,
         decoder_final_activation_params: Optional[dict] = None,
-        quantizer_codebook_dim: Optional[int] = None,
+        quantizer_codebook_dim: Optional[int] = 24,
         quantizer_n_q: int = 8,
         quantizer_n_iter: int = 1,
         strides: List[int] = [5, 4, 3, 2, 2],
@@ -64,7 +64,8 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         Args:
             sample_rate: Input waveform sampling rate, in Hz.
             hidden_dim: Dimension of the encoder output.
-            quantizer_codebook_dim: Codebook vector dimension. None uses hidden_dim.
+            quantizer_codebook_dim: Codebook vector dimension. Defaults to 24.
+                Pass None to use hidden_dim.
                 When the dimensions match, the projections are identities and
                 reconstruction gradients to the encoder scale with the active
                 quantizer count, changing their balance with commitment gradients.
@@ -127,9 +128,6 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
                 ]
             )
 
-        # codebook_dim in ResidualVectorQuantizer has a default value
-        # of 512. If not provided it will always take that value
-        # irrespective of hidden_dim
         quantizer_codebook_dim = (
             quantizer_codebook_dim if quantizer_codebook_dim is not None else hidden_dim
         )
