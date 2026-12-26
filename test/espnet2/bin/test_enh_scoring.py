@@ -2,6 +2,7 @@ from argparse import ArgumentParser
 
 import numpy as np
 import pytest
+from scipy.signal import lfilter
 
 from espnet2.bin.enh_scoring import get_parser, main, scoring
 from espnet2.fileio.sound_scp import SoundScpWriter
@@ -168,3 +169,49 @@ def test_scoring_flexible_numspk(tmp_path, num_ref, num_inf, missing, expected):
             assert wav_spk == []
         else:
             assert wav_spk[1].startswith(str(tmp_path / name))
+
+
+@pytest.mark.parametrize("speakers, seed", [([2, 0], 3), ([1], 1)])
+def test_scoring_flexible_numspk_assignment(tmp_path, speakers, seed):
+    # The estimates contain the other speakers at -10 dB. With low-frequency
+    # signals, as in speech, the constant padding of the missing estimates can
+    # reach a higher SIR than a real estimate.
+    rng = np.random.default_rng(seed)
+    noise = lfilter([1], [1, -1.8, 0.83], rng.standard_normal((3, 8800)))[:, 800:]
+    ref = noise * np.repeat(rng.random((3, 10)) ** 2 + 0.05, 800, axis=1)
+    ref *= 3000 / ref.std(axis=1, keepdims=True)
+    inf = [ref[i] + 0.224 * (ref.sum(axis=0) - ref[i]) for i in speakers]
+
+    scps = {}
+    for name, signals in (("ref", ref), ("inf", inf)):
+        scps[name] = []
+        for spk, signal in enumerate(signals):
+            p = tmp_path / f"{name}{spk}.scp"
+            w = SoundScpWriter(tmp_path / f"{name}{spk}", p)
+            w["a"] = 8000, signal.astype(np.int16)
+            w.close()
+            scps[name].append(str(p))
+    out = tmp_path / "output"
+
+    scoring(
+        output_dir=str(out),
+        dtype="float32",
+        log_level="INFO",
+        key_file=scps["ref"][0],
+        ref_scp=scps["ref"],
+        inf_scp=scps["inf"],
+        ref_channel=0,
+        flexible_numspk=True,
+        is_tse=False,
+        use_dnsmos=False,
+        dnsmos_args={},
+        use_pesq=False,
+    )
+
+    for spk in range(3):
+        wav_spk = (out / f"wav_spk{spk + 1}").read_text().split()
+        if spk in speakers:
+            assert wav_spk[1].startswith(str(tmp_path / f"inf{speakers.index(spk)}"))
+            assert float((out / f"SI_SNR_spk{spk + 1}").read_text().split()[1]) > 5
+        else:
+            assert wav_spk == []

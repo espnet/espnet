@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from mir_eval.separation import bss_eval_sources
 from pystoi import stoi
+from scipy.optimize import linear_sum_assignment
 from typeguard import typechecked
 
 from espnet2.enh.loss.criterions.time_domain import SISNRLoss
@@ -46,6 +47,40 @@ def read_audio(reader, key, audio_format="sound"):
         return reader[key]
     else:
         raise ValueError(f"Unknown audio format: {audio_format}")
+
+
+def assign_estimates(ref: np.ndarray, inf: np.ndarray) -> np.ndarray:
+    """Assign estimates to references if their numbers differ.
+
+    The padding is not part of the comparison, because a constant signal can
+    reach a high SIR and take the place of a real estimate.
+
+    Args:
+        ref: real references (num_ref, num_samples)
+        inf: real estimates (num_inf, num_samples)
+
+    Returns:
+        perm: perm[i] is the index of the estimate for reference i. Indices of
+            missing references or estimates belong to the padding that is
+            appended to `ref` or `inf`.
+    """
+    # SDR of each estimate for each reference. The SIR is infinite if there is
+    # only one reference.
+    sdr = np.stack(
+        [
+            bss_eval_sources(
+                ref, np.tile(est, (len(ref), 1)), compute_permutation=False
+            )[0]
+            for est in inf
+        ],
+        axis=1,
+    )
+    ref_idx, inf_idx = linear_sum_assignment(sdr, maximize=True)
+    num_spk = max(sdr.shape)
+    perm = np.full(num_spk, -1)
+    perm[ref_idx] = inf_idx
+    perm[perm < 0] = np.setdiff1d(np.arange(num_spk), inf_idx)
+    return perm
 
 
 @typechecked
@@ -179,9 +214,12 @@ def scoring(
                 # multi-channel reference and output
                 ref = ref[..., ref_channel]
                 inf = inf[..., ref_channel]
+            perm = None
             if not flexible_numspk:
                 assert ref.shape == inf.shape, (ref.shape, inf.shape)
             else:
+                if ref.shape[0] != inf.shape[0] and not is_tse:
+                    perm = assign_estimates(ref, inf)
                 # epsilon value to avoid divergence
                 # caused by zero-value, e.g., log(0)
                 eps = 0.000001
@@ -200,9 +238,14 @@ def scoring(
                 else:
                     num_spk = ref.shape[0]
 
-            sdr, sir, sar, perm = bss_eval_sources(
-                ref, inf, compute_permutation=not is_tse
-            )
+            if perm is None:
+                sdr, sir, sar, perm = bss_eval_sources(
+                    ref, inf, compute_permutation=not is_tse
+                )
+            else:
+                sdr, sir, sar, _ = bss_eval_sources(
+                    ref, inf[perm], compute_permutation=False
+                )
 
             for i in range(num_spk):
                 stoi_score = stoi(ref[i], inf[int(perm[i])], fs_sig=sample_rate)
