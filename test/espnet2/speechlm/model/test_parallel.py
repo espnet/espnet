@@ -181,6 +181,7 @@ class _MockContinuousIO(AbsIO):
     def __init__(self, feat_dim=80):
         super().__init__(modality="audio", is_discrete=False)
         self._feat_dim = feat_dim
+        self.proj = nn.Linear(feat_dim, feat_dim)
 
     def num_stream(self):
         return None
@@ -387,6 +388,15 @@ class TestFromPretrained:
         assert "continuous_audio" in model.adaptor
         assert isinstance(model.adaptor["continuous_audio"], nn.Linear)
         assert model.adaptor["continuous_audio"].in_features == 80
+
+        model.train(True)
+        assert not model.multimodal_io_dict["discrete_audio"].training
+        assert model.multimodal_io_dict["continuous_audio"].training
+
+        for p in model.multimodal_io_dict["continuous_audio"].parameters():
+            p.requires_grad = False
+        model.train(True)
+        assert not model.multimodal_io_dict["continuous_audio"].training
 
     def test_tie_word_embeddings(self, model_components):
         """tie_word_embeddings=True shares embed_tokens weight with lm_head."""
