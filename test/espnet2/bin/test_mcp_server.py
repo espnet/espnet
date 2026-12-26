@@ -1,5 +1,6 @@
 import asyncio
 import importlib
+import re
 import warnings
 from types import SimpleNamespace
 
@@ -49,6 +50,35 @@ def test_tools_are_listed_with_their_docs():
     assert tools["align"].input_schema["required"] == ["audio_path", "utterances"]
     assert tools["synthesize"].input_schema["required"] == ["text", "output_path"]
     assert "ISO 639-3" in tools["transcribe"].description
+
+
+def test_instructions_name_every_tool_and_what_it_needs():
+    instructions = mcp_server.build_server().instructions
+    # every "name: what it does" entry, once, so that a tool added to TOOLS
+    # without a line here is caught, and a line for a tool that is gone
+    labels = re.findall(r"(?:^|\. )([a-z]+): ", instructions)
+    assert sorted(labels) == sorted(tool.__name__ for tool in mcp_server.TOOLS)
+    assert (
+        "describe and render need a running Bagpiper server "
+        "(ESPNET_MCP_BAGPIPER_URL)." in instructions
+    )
+    assert (
+        "synthesize, enhance and render can replace a file already at "
+        "output_path." in instructions
+    )
+
+
+def test_only_describe_is_read_only():
+    tools = {t.name: t for t in asyncio.run(mcp_server.build_server().list_tools())}
+    for name, tool in tools.items():
+        assert tool.annotations is not None, name
+        # the others may download a checkpoint or update the model cache
+        assert tool.annotations.read_only_hint is (name == "describe"), name
+        # left to the MCP default, which counts them as destructive
+        assert tool.annotations.destructive_hint is None, name
+    for name in ("synthesize", "enhance", "render"):
+        description = " ".join(tools[name].description.split())
+        assert "a file already there is replaced" in description, name
 
 
 class FakeASR:
