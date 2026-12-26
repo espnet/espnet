@@ -1,0 +1,140 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# Quick usage:
+#   python run.py --stages train --training_config conf/training.yaml
+#
+# This is the shared default merged under every SVS recipe's training config.
+# The model is left to the recipe; the optimizer and scheduler defaults are
+# those of the egs2 GAN SVS configs (e.g.
+# egs2/acesinger/svs1/conf/tuning/train_visinger2.yaml).
+
+##########################################################
+#                  SYSTEM AND PATH SETTING               #
+##########################################################
+num_device: 1
+num_nodes: 1
+
+# The ESPnet2 task that builds the model from `model` (a copy of
+# espnet2.tasks.gan_svs.GANSVSTask).
+task: espnet3.systems.esp2_gan_svs.task.GANSVSTask
+
+recipe_dir: .
+data_dir: ${recipe_dir}/data
+exp_tag: ${self_name:}
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+stats_dir: ${exp_dir}/stats
+inference_dir: ${exp_dir}/inference
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+dataset:
+  _target_: espnet3.components.data.data_organizer.DataOrganizer
+  _recursive_: false
+  recipe_dir: ${recipe_dir}
+  train:
+  valid:
+  test:
+  # ESPnet2's SVSPreprocessor, taking the dataset's integer singer id.
+  # A recipe sets its token list, `fs` and `hop_length`.
+  preprocessor:
+    _target_: espnet3.systems.esp2_gan_svs.src.preprocessor.SVSPreprocessor
+    token_type: phn
+
+##########################################################
+#                      MODEL SETTING                     #
+##########################################################
+model:
+
+##########################################################
+#            OPTIMIZER & SCHEDULER SETTING               #
+##########################################################
+# Single optimizer path:
+optimizer:
+scheduler:
+scheduler_interval:
+scheduler_monitor:
+
+# Named optimizers of the GAN SVS models (VISinger): one for the generator
+# and one for the discriminator, each stepped on its own turn.
+optimizers:
+  generator:
+    optimizer:
+      _target_: torch.optim.AdamW
+      lr: 2.0e-4
+      betas: [0.8, 0.99]
+      eps: 1.0e-9
+      weight_decay: 0.0
+    params: generator
+  discriminator:
+    optimizer:
+      _target_: torch.optim.AdamW
+      lr: 2.0e-4
+      betas: [0.8, 0.99]
+      eps: 1.0e-9
+      weight_decay: 0.0
+    params: discriminator
+schedulers:
+  generator:
+    scheduler:
+      _target_: torch.optim.lr_scheduler.ExponentialLR
+      gamma: 0.998
+    interval: epoch
+  discriminator:
+    scheduler:
+      _target_: torch.optim.lr_scheduler.ExponentialLR
+      gamma: 0.998
+    interval: epoch
+
+##########################################################
+#                OTHER TRAINING SETTING                  #
+##########################################################
+# Keep the 5 checkpoints with the best validation generator loss; their
+# average is written as `valid.generator.loss.ave_5best.pth`.
+best_model_criterion:
+  - - valid/generator/loss
+    - 5
+    - min
+
+# Random seed used by collect_stats/train.
+seed: 777
+
+# Also dump the features returned by `model.collect_feats()` during
+# collect_stats under `${stats_dir}/<split>/collect_feats/`.
+write_collected_feats: false
+
+# Extra model initialization mode forwarded to ESPnet's initializer.
+init:
+
+##########################################################
+#                   PARALLELIZATION SETTING              #
+##########################################################
+parallel:
+  env: local
+  n_workers: 1
+
+##########################################################
+#                   DATALOADER SETTING                   #
+##########################################################
+dataloader:
+
+##########################################################
+#                    TRAINER SETTING                     #
+##########################################################
+# These settings map to `lightning.Trainer(...)`, except `gan`, which sets
+# the turns of the GAN trainer: the discriminator goes first unless
+# `generator_first` is true, and `skip_discriminator_prob` skips its turn.
+trainer:
+  accelerator: auto
+  devices: ${num_device}
+  num_nodes: ${num_nodes}
+  strategy: auto
+  gan:
+    generator_first: false
+    skip_discriminator_prob: 0.0
+
+##########################################################
+#                      FIT SETTING                       #
+##########################################################
+fit:

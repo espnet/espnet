@@ -1,0 +1,22 @@
+builder:
+  # Hugging Face dataset holding the segmented ACE-Opencpop corpus.
+  hf_repo_id: espnet/ace-opencpop-segments
+  dataset_path: downloads/ace-opencpop-segments
+  data_path: data
+  # Where `build` saves each split, under data_path.
+  hf_dataset_dir: hf
+  # Songs skipped from the training split, as in egs2/acesinger/svs1
+  # (local/data_prep.py drops every segment of song 2026).
+  skip_songs:
+    - "2026"
+  num_workers: 16
+  # Recipe split -> Hub split.
+  splits:
+    train: train
+    valid: validation
+    test: test
+
+dataset:
+  # Sampling rate the Dataset resamples the singing to. The Hub audio is
+  # 48 kHz; egs2/acesinger/svs1 trains at 44.1 kHz and so does this recipe.
+  fs: 44100

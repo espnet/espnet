@@ -1,0 +1,36 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Merged over egs3/TEMPLATE/esp2_gan_svs/conf/metrics.yaml. Only `mcd_f0` is
+# scored: SingMOS downloads its model, which the integration test avoids. Two
+# VERSA processes cover the sharded path. The numbers only show that
+# `measure` runs.
+dataset:
+  test:
+    - name: test
+
+# The recorded singing is written as 16 kHz wav files for VERSA.
+dataset_artifacts:
+  singing:
+    type: wav
+    sample_rate: 16000
+
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_gan_svs.metrics.versa.ShardedVersaMetric
+      score_config:
+        - name: mcd_f0
+          f0min: 40
+          f0max: 800
+          dtw: true
+      outputs:
+        - mcd
+        - f0rmse
+        - f0corr
+      wav_key: wav
+      ref_key: ref
+      use_gpu: false
+      nj: 2
+    inputs:
+      wav: wav
+      ref: dataset:singing
