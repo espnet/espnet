@@ -75,16 +75,13 @@ class TimeWarp(torch.nn.Module):
         else:
             # FIXME(kamo): I have no idea to batchify Timewarp
             lengths = [int(le) for le in x_lengths]
-            ys = []
+            y = x.new_zeros(*x.shape[:-2], max(lengths), x.shape[-1])
             for i, length in enumerate(lengths):
                 # The time axis is the second last one with and without channels
-                _y = time_warp(
+                y[i, ..., :length, :] = time_warp(
                     x[i : i + 1, ..., :length, :],
                     window=self.window,
                     mode=self.mode,
                 )[0]
-                pad = (0, 0, 0, max(lengths) - length)
-                ys.append(torch.nn.functional.pad(_y, pad))
-            y = torch.stack(ys)
 
         return y, x_lengths
