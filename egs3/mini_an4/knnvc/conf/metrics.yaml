@@ -1,0 +1,21 @@
+##########################################################
+#           METRIC SCORING FOR THE mini_an4 SMOKE        #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# The metric comes from egs3/TEMPLATE/knnvc/conf/metrics.yaml: VERSA transcribes
+# the converted audio (`wav.scp`) and scores it against the source transcript,
+# which the conversion items carry as `text` (from an4's
+# `etc/an4_train.transcription`) and `measure` reads as `dataset:text`. Note
+# three things before running it here:
+#
+# - it downloads whisper base, which is why `measure` is not part of the stage
+#   list ci/test_integration_espnet3.sh runs for this recipe;
+# - this recipe's vocoder is a few seconds of training on a stub encoder, so
+#   the score says nothing about knnvc. It checks that the stage runs;
+# - VERSA (with faster-whisper and asteroid-filterbanks) must be installed; it
+#   also scores UTMOS and speaker similarity.
