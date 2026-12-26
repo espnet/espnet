@@ -128,6 +128,13 @@ class DiscreteAudioIO(AbsIO):
         self._init_codec(codec_choice, codec_hf_model_tag, codec_max_token_per_frame)
         self._init_ssl(ssl_choice, ssl_hf_model_tag)
         self._init_sanity_check()
+        self.eval()
+
+    def train(self, mode: bool = True) -> "DiscreteAudioIO":
+        """Keep frozen discrete audio tokenizers permanently in eval mode."""
+        if not isinstance(mode, bool):
+            raise ValueError("training mode is expected to be boolean")
+        return super().train(False)
 
     def _init_codec(
         self,

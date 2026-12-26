@@ -219,3 +219,27 @@ def test_with_left_context_pads_numpy_and_tensors(as_tensor):
     np.testing.assert_array_equal(out[1:], np.arange(1, 9).reshape(4, 2))
     inside = np.asarray(ChunkIterFactory._with_left_context(v, 3, 2, 2))
     np.testing.assert_array_equal(inside, np.arange(3, 11).reshape(4, 2))
+
+
+def _iterate_one_clip(length, chunk_length, shuffle):
+    iter_factory = ChunkIterFactory(
+        dataset=SpeechLabelDataset({"r": length}),
+        batches=[["r"]],
+        batch_size=1,
+        chunk_length=chunk_length,
+        collate_fn=CommonCollateFn(),
+    )
+    return [b["speech"] for _, b in iter_factory.build_iter(1, shuffle=shuffle)]
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+@pytest.mark.parametrize("chunk_length", [4, "4,8"])
+def test_clip_as_long_as_the_chunk_is_one_chunk(chunk_length, shuffle):
+    chunks = _iterate_one_clip(4, chunk_length, shuffle)
+    assert len(chunks) == 1
+    np.testing.assert_array_equal(chunks[0].numpy(), [[1, 2, 3, 4]])
+
+
+def test_clip_shorter_than_every_chunk_is_discarded(caplog):
+    assert _iterate_one_clip(3, "4,8", False) == []
+    assert "shorter than any candidates of chunk-length" in caplog.text
