@@ -5,6 +5,7 @@ import pytest
 
 from espnet2.train.preprocessor import (
     CommonPreprocessor,
+    EnhPreprocessor,
     LIDMultiLabelPreprocessor,
     LIDSoftLabelPreprocessor,
     Qwen2AudioPreprocessor,
@@ -363,3 +364,24 @@ def test_s2t_preprocessor_speech_length_none_keeps_the_length(
     np.testing.assert_array_equal(
         out["speech"].reshape(-1)[: min(n_in, n_out)], speech[:n_out]
     )
+
+
+@pytest.mark.parametrize("train", [True, False])
+@pytest.mark.parametrize(
+    "value, low, high", [("0.5", 0.5, 0.5), (0.5, 0.5, 0.5), ("0.5_0.9", 0.5, 0.9)]
+)
+def test_enh_preprocessor_speech_volume_normalize(train, value, low, high):
+    preprocessor = EnhPreprocessor(train=train, speech_volume_normalize=value)
+    speech = np.random.default_rng(0).uniform(-0.1, 0.1, 8000).astype(np.float32)
+
+    out = preprocessor("utt", {"speech_mix": speech, "speech_ref1": speech / 2})
+
+    peak = np.abs(out["speech_mix"]).max()
+    assert low - 1e-6 <= peak <= high + 1e-6
+    # the references are scaled by the same factor as the mixture
+    np.testing.assert_allclose(out["speech_ref1"], out["speech_mix"] / 2, rtol=1e-5)
+
+
+def test_enh_preprocessor_invalid_speech_volume_normalize():
+    with pytest.raises(ValueError, match="Format error"):
+        EnhPreprocessor(train=True, speech_volume_normalize="0.1_0.5_1.0")
