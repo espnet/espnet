@@ -1,0 +1,69 @@
+# Decoding LibriSpeech dev.
+#
+# Defaults come from egs3/TEMPLATE/esp2_s2t/conf/inference.yaml. This file
+# swaps in the long-form backend, which decodes a whole recording and returns
+# its utterances, so the contract gains `segments` beside the joined `hyp`.
+
+model:
+  _target_: espnet3.systems.esp2_s2t.src.longform.backend.S2TLongFormBackend
+  _recursive_: false
+  # Timestamps make decoding about 10x slower; see S2TLongFormBackend.
+  predict_time: false
+  model:
+    _target_: espnet2.bin.s2t_inference.Speech2Text
+    s2t_train_config: ${exp_dir}/config.yaml
+    # Named after best_model_criterion, which every training_* config
+    # sets to valid/loss. valid.acc.ave.pth is never written.
+    s2t_model_file: ${exp_dir}/valid.loss.ave.pth
+    beam_size: 5
+    ctc_weight: 0.0
+    maxlenratio: 0.0
+    nbest: 1
+
+runner:
+  _target_: espnet3.systems.esp2_s2t.src.longform.inference_runner.S2TLongFormInferenceRunner
+
+input_key: [speech, language, task]
+# `segments` is a list, which the infer stage cannot write to an SCP file.
+output_keys: [hyp]
+batch_size: 4
+
+contract:
+  inputs:
+    speech:
+      kind: audio
+      label: Input Audio
+      sample_rate: 16000
+      rate_policy: resample
+      channels: 1
+    language:
+      kind: text
+      label: Language
+      optional: true
+    task:
+      kind: text
+      label: Task
+      optional: true
+  outputs:
+    hyp:
+      kind: text
+      label: Transcription
+    segments:
+      kind: segments
+      label: Segments
+
+cache:
+  cache_dir: ${oc.env:OWSM_CACHE,${recipe_dir}/data/hf}
+
+# `transform` prompts each utterance from its own tags; without it the whole
+# set would be decoded as whatever task the checkpoint defaults to.
+dataset:
+  test:
+    - name: librispeech_dev
+      data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: dev
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
+      transform:
+        _target_: espnet3.systems.esp2_s2t.src.prompts.PromptFromTags

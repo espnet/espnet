@@ -105,3 +105,20 @@ def test_CategoryChunkIterFactory_uses_actual_lengths():
         speech = batch["speech"]
         assert speech.ndim == 2
         assert not (speech == 0).all(dim=1).any()
+
+
+def test_CategoryChunkIterFactory_chunk_length_boundary(caplog):
+    """A clip as long as the chunk is one chunk; a shorter one is discarded."""
+    iter_factory = CategoryChunkIterFactory(
+        dataset=LongShortDataset(),
+        batches=[["short"]],
+        batch_size=1,
+        chunk_length=3,
+        collate_fn=CommonCollateFn(),
+    )
+    batches = list(iter_factory.build_iter(0))
+    assert [b["speech"].shape for _, b in batches] == [(1, 3)]
+
+    iter_factory.chunk_lengths = [4]
+    assert list(iter_factory.build_iter(0)) == []
+    assert "shorter than any candidates of chunk-length" in caplog.text
