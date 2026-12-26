@@ -1,8 +1,10 @@
 import pytest
 import torch
+import torchaudio.compliance.kaldi as ta_kaldi
 
 from espnet2.beats.utils import (
     beats_frontend,
+    compute_kaldi_fbank,
     forward_padding_mask_conv,
     freeze_conv_module,
     kmeans,
@@ -34,6 +36,31 @@ def test_beats_forntent():
     fbank_mean = 2.0
     fbank_std = 3.0
     _ = beats_frontend(source, fbank_mean, fbank_std)
+
+
+@pytest.mark.parametrize("num_samples", [16000, 160000, 400])
+def test_compute_kaldi_fbank_matches_per_row_kaldi(num_samples):
+    torch.manual_seed(0)
+    waveforms = (torch.rand(3, num_samples) * 2 - 1) * 2**15
+    expected = [
+        ta_kaldi.fbank(
+            row.unsqueeze(0),
+            num_mel_bins=128,
+            sample_frequency=16000,
+            frame_length=25,
+            frame_shift=10,
+        )
+        for row in waveforms
+    ]
+    actual = compute_kaldi_fbank(waveforms)
+    assert actual.shape == (3, expected[0].shape[0], 128)
+    for row_actual, row_expected in zip(actual, expected):
+        torch.testing.assert_close(row_actual, row_expected, rtol=1e-4, atol=1e-4)
+
+
+def test_compute_kaldi_fbank_rejects_shorter_than_one_frame():
+    with pytest.raises(ValueError, match="at least 400 samples"):
+        compute_kaldi_fbank(torch.zeros(2, 399))
 
 
 def test_forward_padding_mask_conv():

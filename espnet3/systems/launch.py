@@ -151,6 +151,11 @@ def launch(
         demo_config=configs.get("demo"),
         log=logger,
     )
+    # A system may copy values between its role configs before they are
+    # resolved (BaseSystem._prepare_configs).
+    prepare_configs = getattr(system_cls, "_prepare_configs", None)
+    if prepare_configs is not None:
+        prepare_configs(configs, logger)
     # TODO(config_fix): removed by the upcoming config fix PR
     validate_experiment_context(
         training_config=configs.get("training"),

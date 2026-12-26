@@ -192,6 +192,10 @@ SSL:
           - "espnet2/bin/beats_*"
           - "egs2/*/ssl1/**"
           - "egs2/*/hubert1/**"
+          - "espnet3/systems/esp2_beats/**"
+          - "test/espnet3/systems/esp2_beats/**"
+          - "egs3/*/esp2_beats/**"
+          - "test/egs3/*/esp2_beats/**"
 
 SLM:
   - changed-files:
