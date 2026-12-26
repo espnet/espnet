@@ -1291,7 +1291,7 @@ fi
 
 
 packed_model="${mt_exp}/${mt_exp##*/}_${inference_mt_model%.*}.zip"
-if ! "${skip_upload}"; then
+if ! "${skip_packing}"; then
     if [ ${stage} -le 13 ] && [ ${stop_stage} -ge 13 ]; then
         log "Stage 13: Pack model: ${packed_model}"
 
