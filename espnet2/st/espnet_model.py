@@ -682,7 +682,9 @@ class ESPnetSTModel(AbsESPnetModel):
         cer_ctc = None
         if not self.training and self.asr_error_calculator is not None:
             ys_hat = self.ctc.argmax(encoder_out).data
-            cer_ctc = self.asr_error_calculator(ys_hat.cpu(), ys_pad.cpu(), is_ctc=True)
+            cer_ctc = self.asr_error_calculator(
+                ys_hat.cpu(), ys_pad.cpu(), is_ctc=True, ys_hat_lens=encoder_out_lens
+            )
         return loss_ctc, cer_ctc
 
     def _calc_mt_ctc_loss(
@@ -699,7 +701,9 @@ class ESPnetSTModel(AbsESPnetModel):
         bleu_ctc = None
         if not self.training and self.mt_error_calculator is not None:
             ys_hat = self.st_ctc.argmax(encoder_out).data
-            bleu_ctc = self.mt_error_calculator(ys_hat.cpu(), ys_pad.cpu(), is_ctc=True)
+            bleu_ctc = self.mt_error_calculator(
+                ys_hat.cpu(), ys_pad.cpu(), is_ctc=True, ys_hat_lens=encoder_out_lens
+            )
         return loss_ctc, bleu_ctc
 
     def _calc_st_transducer_loss(
