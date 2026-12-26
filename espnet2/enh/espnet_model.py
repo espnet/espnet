@@ -14,6 +14,7 @@ from espnet2.enh.encoder.abs_encoder import AbsEncoder
 from espnet2.enh.loss.criterions.tf_domain import FrequencyDomainLoss
 from espnet2.enh.loss.criterions.time_domain import TimeDomainLoss
 from espnet2.enh.loss.wrappers.abs_wrapper import AbsLossWrapper
+from espnet2.enh.loss.wrappers.dpcl_solver import DPCLSolver
 from espnet2.enh.separator.abs_separator import AbsSeparator
 from espnet2.enh.separator.bsrnn_separator import BSRNNSeparator
 from espnet2.enh.separator.dan_separator import DANSeparator
@@ -548,11 +549,22 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 else:
                     # compute on spectrum
                     tf_ref = [self.encoder(sr, speech_lengths, fs=fs)[0] for sr in sref]
+                    if spre is None and not isinstance(loss_wrapper, DPCLSolver):
+                        raise ValueError(
+                            "Predicted signals are required for the loss on the "
+                            f"spectrum: {criterion.name}"
+                        )
                     # for models like SVoice that output multiple lists of
                     # separated signals
-                    pre_is_multi_list = isinstance(spre[0], (list, tuple))
+                    pre_is_multi_list = spre is not None and isinstance(
+                        spre[0], (list, tuple)
+                    )
                     with torch.no_grad() if zero_weight else contextlib.ExitStack():
-                        if pre_is_multi_list:
+                        if spre is None:
+                            # DPCLSeparator only predicts the embeddings in the
+                            # training stage, which DPCLSolver takes from `others`
+                            tf_pre = None
+                        elif pre_is_multi_list:
                             tf_pre = [
                                 [
                                     self.encoder(sp, speech_lengths, fs=fs)[0]

@@ -8,14 +8,20 @@ from espnet2.enh.encoder.conv_encoder import ConvEncoder
 from espnet2.enh.encoder.null_encoder import NullEncoder
 from espnet2.enh.encoder.stft_encoder import STFTEncoder
 from espnet2.enh.espnet_model import ESPnetEnhancementModel
-from espnet2.enh.loss.criterions.tf_domain import FrequencyDomainL1, FrequencyDomainMSE
+from espnet2.enh.loss.criterions.tf_domain import (
+    FrequencyDomainDPCL,
+    FrequencyDomainL1,
+    FrequencyDomainMSE,
+)
 from espnet2.enh.loss.criterions.time_domain import MultiResL1SpecLoss, SISNRLoss
+from espnet2.enh.loss.wrappers.dpcl_solver import DPCLSolver
 from espnet2.enh.loss.wrappers.fixed_order import FixedOrderSolver
 from espnet2.enh.loss.wrappers.multilayer_pit_solver import MultiLayerPITSolver
 from espnet2.enh.loss.wrappers.pit_solver import PITSolver
 from espnet2.enh.separator.conformer_separator import ConformerSeparator
 from espnet2.enh.separator.dc_crn_separator import DC_CRNSeparator
 from espnet2.enh.separator.dccrn_separator import DCCRNSeparator
+from espnet2.enh.separator.dpcl_separator import DPCLSeparator
 from espnet2.enh.separator.dprnn_separator import DPRNNSeparator
 from espnet2.enh.separator.dptnet_separator import DPTNetSeparator
 from espnet2.enh.separator.ineube_separator import iNeuBe
@@ -370,6 +376,49 @@ def test_single_channel_model(encoder, decoder, separator, training, loss_wrappe
         **{"speech_ref{}".format(i + 1): speech_refs[i] for i in range(2)},
     }
     loss, stats, weight = enh_model(**kwargs)
+
+
+def _build_dpcl_model(loss_wrapper):
+    return ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=DPCLSeparator(input_dim=17, layer=1, unit=10, dropout=0.0),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[loss_wrapper],
+    )
+
+
+@pytest.mark.parametrize("training", [True, False])
+@pytest.mark.parametrize("loss_type", ["dpcl", "mdc"])
+def test_dpcl(training, loss_type):
+    criterion = FrequencyDomainDPCL(loss_type=loss_type)
+    enh_model = _build_dpcl_model(DPCLSolver(criterion=criterion))
+    enh_model.train(training)
+    inputs = torch.randn(2, 300)
+    ilens = torch.LongTensor([300, 200])
+    speech_refs = [torch.randn(2, 300), torch.randn(2, 300)]
+
+    loss, stats, _ = enh_model(
+        speech_mix=inputs,
+        speech_mix_lengths=ilens,
+        speech_ref1=speech_refs[0],
+        speech_ref2=speech_refs[1],
+    )
+
+    feature, flens = stft_encoder(inputs, ilens)
+    embedding = enh_model.separator(feature, flens)[2]["tf_embedding"]
+    spectra = [stft_encoder(ref, ilens)[0] for ref in speech_refs]
+    torch.testing.assert_close(loss[0], criterion(spectra, embedding).mean())
+    loss.backward()
+    assert enh_model.separator.linear.weight.grad.abs().sum() > 0
+
+
+def test_dpcl_with_spectrum_loss():
+    enh_model = _build_dpcl_model(PITSolver(criterion=FrequencyDomainMSE()))
+    enh_model.train()
+    speech = torch.randn(2, 300)
+    with pytest.raises(ValueError, match="Predicted signals are required"):
+        enh_model(speech_mix=speech, speech_ref1=speech, speech_ref2=speech)
 
 
 @pytest.mark.parametrize("training", [True, False])
