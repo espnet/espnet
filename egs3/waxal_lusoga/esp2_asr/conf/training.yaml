@@ -1,0 +1,223 @@
+##########################################################
+#                    TRAINING SETTING                    #
+##########################################################
+# Hybrid CTC/attention E-Branchformer trained from scratch on about 39.5 h of
+# Lusoga (train_clean). Adapted from egs3/librispeech_100/esp2_asr
+# (conf/tuning/training_e_branchformer.yaml, 100 h of English); the changes
+# for the smaller, agglutinative corpus are commented where they are made.
+#
+#   python run.py --stages create_dataset train_tokenizer collect_stats \
+#     --training_config conf/training.yaml
+#   python run.py --stages train --training_config conf/training.yaml
+#
+# Run train in its own invocation: collect_stats removes model.normalize from
+# the loaded config, so a train stage in the same invocation would use
+# utterance_mvn instead of global_mvn.
+#
+# Everything not set here is inherited from
+# egs3/TEMPLATE/esp2_asr/conf/training.yaml.
+
+task: espnet3.systems.esp2_asr.task.ASRTask
+
+##########################################################
+#                 DATASET CREATION SETTING               #
+##########################################################
+# Directory of the 8 pinned files, shared by the builder and every dataset
+# entry (the manifests point into these files). When unset: $WAXAL_LUSOGA,
+# else <recipe_dir>/download. Missing files are downloaded there and verified
+# by sha256 (dataset/config.yaml). Set the same value in the inference
+# configs.
+source_dir:
+
+# Options passed to every DatasetBuilder method (dataset/builder.py).
+#   manifest_dir: where the manifests go (default <recipe_dir>/data/manifests).
+#   num_workers:  decoding processes (default in dataset/config.yaml).
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  source_dir: ${source_dir}
+  manifest_dir: ${data_dir}/manifests
+  num_workers:
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# `data_src` is omitted, so ${recipe_dir}/dataset/__init__.py is used. Only
+# the clean splits are used for training and tuning; the test splits
+# (test_clean, test_official) belong to the inference config.
+dataset:
+  train:
+    - data_src_args:
+        split: train_clean
+        manifest_dir: ${data_dir}/manifests
+        source_dir: ${source_dir}
+  valid:
+    - data_src_args:
+        split: valid_clean
+        manifest_dir: ${data_dir}/manifests
+        source_dir: ${source_dir}
+  preprocessor:
+    _target_: espnet2.train.preprocessor.CommonPreprocessor
+    token_type: bpe
+    token_list: ${tokenizer.save_path}/tokens.txt
+    bpemodel: ${tokenizer.save_path}/bpe.model
+    # Transcripts are already normalized by dataset/filters.py.
+    text_cleaner:
+    fs: 16000
+    # Speed perturbation 0.9 / 1.1, as in LibriSpeech-100: more useful, not
+    # less, with 40 h of data.
+    data_aug_prob: 0.667
+    data_aug_effects:
+      - - 0.5
+        - speed_perturb
+        - factor: 0.9
+      - - 0.5
+        - speed_perturb
+        - factor: 1.1
+
+##########################################################
+#                   TOKENIZER SETTING                    #
+##########################################################
+# BPE trained on train_clean transcripts only (dataset/text.py refuses any
+# other split). 500 instead of LibriSpeech's 5000: train_clean has 162k words
+# and 24.5k word types, 65% of them seen once (Lusoga is agglutinative), so a
+# 5000-unit vocabulary would hold many units seen only a handful of times.
+# To tune on valid_clean: 256 / 500 / 1000.
+tokenizer:
+  vocab_size: 500
+  character_coverage: 1.0
+  model_type: bpe
+  save_path: ${data_dir}/${tokenizer.model_type}_${tokenizer.vocab_size}
+  # The training text goes next to its tokenizer, so another vocab_size or
+  # model_type gets its own text file instead of finding the first one.
+  train_file: ${tokenizer.save_path}/train.txt
+  text_builder:
+    func: egs3.waxal_lusoga.esp2_asr.dataset.text.gather_training_text
+    manifest_dir: ${data_dir}/manifests
+    split: train_clean
+
+##########################################################
+#                     MODEL SETTING                      #
+##########################################################
+# The LibriSpeech-100 E-Branchformer encoder (12 blocks, 256 dims) is kept: it
+# is already ESPnet's small-data configuration. The decoder's feed-forward
+# size is halved (2048 -> 1024) and dropout raised to 0.15 in both encoder and
+# decoder, because there is 2.5x less data to fit.
+model:
+  vocab_size: ${tokenizer.vocab_size}
+  token_list: ${tokenizer.save_path}/tokens.txt
+  encoder: e_branchformer
+  encoder_conf:
+    output_size: 256
+    attention_heads: 4
+    attention_layer_type: rel_selfattn
+    pos_enc_layer_type: rel_pos
+    rel_pos_type: latest
+    cgmlp_linear_units: 1024
+    cgmlp_conv_kernel: 31
+    use_linear_after_conv: false
+    gate_activation: identity
+    num_blocks: 12
+    dropout_rate: 0.15
+    positional_dropout_rate: 0.15
+    attention_dropout_rate: 0.15
+    input_layer: conv2d
+    layer_drop_rate: 0.0
+    linear_units: 1024
+    positionwise_layer_type: linear
+    use_ffn: true
+    macaron_ffn: true
+    merge_conv_kernel: 31
+  decoder: transformer
+  decoder_conf:
+    attention_heads: 4
+    linear_units: 1024
+    num_blocks: 6
+    dropout_rate: 0.15
+    positional_dropout_rate: 0.15
+    self_attention_dropout_rate: 0.15
+    src_attention_dropout_rate: 0.15
+    layer_drop_rate: 0.0
+  normalize: global_mvn
+  normalize_conf:
+    stats_file: ${stats_dir}/train/feats_stats.npz
+  model_conf:
+    ctc_weight: 0.3
+    lsm_weight: 0.1
+    length_normalized_loss: false
+  frontend: default
+  frontend_conf:
+    n_fft: 512
+    win_length: 400
+    hop_length: 160
+  specaug: null  # off: with it, training did not learn on this data (8-epoch ablation, 2026-12-09)
+  specaug_conf:
+    apply_time_warp: true
+    time_warp_window: 5
+    time_warp_mode: bicubic
+    apply_freq_mask: true
+    freq_mask_width_range: [0, 27]
+    num_freq_mask: 2
+    apply_time_mask: true
+    time_mask_width_ratio_range: [0.0, 0.05]
+    num_time_mask: 5
+
+##########################################################
+#                  OPTIMIZATION SETTING                  #
+##########################################################
+# Peak learning rate as in LibriSpeech-100. Warm-up shortened from 15000 to
+# 3000 updates: with 248 updates per epoch (see dataloader), 15000 would
+# take about 60 epochs; 3000 is about 12.
+optimizer:
+  _target_: torch.optim.Adam
+  lr: 0.002
+  weight_decay: 0.000001
+scheduler:
+  _target_: espnet2.schedulers.warmup_lr.WarmupLR
+  warmup_steps: 3000
+
+# Checkpoint selection on valid_clean only; the 10 best are averaged.
+best_model_criterion:
+  - - valid/acc
+    - 10
+    - max
+
+collect_stats_train_mode: false
+
+parallel:
+  env: local
+  n_workers: 1
+
+# Clips are 15 to 45 s long (mean 23 s). batch_bins counts feature frames
+# times 80 mel bins: 4.5M bins = 56k frames = about 560 s of audio per batch
+# (about 24 clips), so an epoch of train_clean is 248 batches.
+# LibriSpeech-100 uses 3.8M bins with 4 accumulated batches (about 1900 s per
+# update, about 190 updates per epoch on 100 h); here one batch is one update.
+# 4.5M leaves memory headroom on a 46 GB GPU (6.4M and 5.4M peaked at 43 and
+# 45 GB in nvidia-smi with speed perturbation).
+dataloader:
+  train:
+    iter_factory:
+      num_workers: 4
+      batches:
+        type: numel
+        shape_files:
+          - ${stats_dir}/train/feats_shape
+        batch_size: 16
+        batch_bins: 4500000
+
+# 66 epochs (about 16.4k updates) instead of LibriSpeech's 200: the corpus
+# is smaller and the 10-best average on valid_clean guards against
+# over-fitting. The reported run was planned for 100 epochs and stopped after
+# epoch 66 because validation had plateaued since about epoch 35; WarmupLR
+# does not depend on max_epochs, so 66 reproduces the reported run.
+trainer:
+  accumulate_grad_batches: 1
+  check_val_every_n_epoch: 1
+  gradient_clip_val: 5.0
+  log_every_n_steps: 20
+  max_epochs: 66
+  precision: bf16-mixed
+  logger:
+    - _target_: lightning.pytorch.loggers.TensorBoardLogger
+      save_dir: ${exp_dir}/tensorboard
+      name: tb_logger

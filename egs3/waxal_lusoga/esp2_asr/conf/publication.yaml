@@ -1,0 +1,43 @@
+##########################################################
+#                  PUBLICATION SETTING                   #
+##########################################################
+# Pack the trained model with its test results, then upload it:
+#
+#   python run.py --stages pack_model --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml \
+#       --publication_config conf/publication.yaml
+#   python run.py --stages upload_model --training_config conf/training.yaml \
+#       --publication_config conf/publication.yaml
+#
+# Run infer and measure with conf/inference.yaml first: pack_model bundles the
+# test metrics.json of that inference directory into the model card.
+
+pack_model:
+  out_dir: ${exp_dir}/model_pack
+  allow_overwrite: false
+  inference_dir: ${inference_dir}
+  include_model_detail: false
+  # This recipe's card: licence, data flags and both test sets.
+  readme: ${config_path:../src/hf_model_readme.md}
+  include:
+    - dataset
+    # Global mean-variance statistics of the training features (train_clean
+    # only); the model's normalize layer loads them.
+    - ${recipe_dir}/exp/stats/train/feats_stats.npz
+    - ${data_dir}/**/bpe.model
+    - ${data_dir}/**/bpe.vocab
+    - ${data_dir}/**/tokens.txt
+  exclude:
+    - inference
+    - inference_*
+    - last.ckpt
+    - "**/step*.ckpt"
+    - "**/epoch*.ckpt"
+    - "**/*.log"
+    - "**/tensorboard/**"
+
+upload_model:
+  # Set to the Hugging Face repository before uploading.
+  hf_repo: AIvry/waxal_lusoga_esp2_asr_e_branchformer
+  private: false
+  update: false
