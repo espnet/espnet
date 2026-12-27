@@ -184,3 +184,31 @@ def test_gev_phase_correction_aligns_adjacent_frequencies(module):
 
     inner = (corrected[:, 1:] * corrected[:, :-1].conj()).sum(-1)
     assert torch.allclose(inner.angle(), torch.zeros(2, 8, dtype=torch.double))
+
+
+@pytest.mark.parametrize("module", [beamformer, beamformer_th])
+def test_gev_phase_correction_leading_dimensions(module):
+    torch.random.manual_seed(0)
+    vector = torch.randn(2, 3, 9, 4, dtype=torch.cdouble)
+    expected = torch.stack([module.gev_phase_correction(v) for v in vector])
+    assert torch.allclose(module.gev_phase_correction(vector), expected)
+
+
+@pytest.mark.parametrize("module", [beamformer, beamformer_th])
+def test_get_gev_vector_corrects_the_phase_only_for_evd(module):
+    torch.random.manual_seed(0)
+    x = torch.randn(2, 2, 9, 4, 20, dtype=torch.cdouble)
+    psd_noise, psd_speech = x @ x.conj().transpose(-1, -2)
+
+    # power: only the length is normalized
+    vector = module.get_gev_vector(
+        psd_noise, psd_speech, mode="power", iterations=2, diagonal_loading=False
+    )
+    phi = torch.linalg.solve(psd_noise, psd_speech)
+    expected = (phi @ phi)[..., 0]
+    assert torch.allclose(vector, expected / expected.norm(dim=-1, keepdim=True))
+
+    # evd: adjacent frequencies are aligned
+    vector = module.get_gev_vector(psd_noise, psd_speech, mode="evd")
+    inner = (vector[..., 1:, :] * vector[..., :-1, :].conj()).sum(-1)
+    assert torch.allclose(inner.angle(), torch.zeros(2, 8, dtype=torch.double))
