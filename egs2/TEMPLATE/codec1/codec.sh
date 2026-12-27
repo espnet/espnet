@@ -28,7 +28,7 @@ codec_inference_condition() {
     if [[ "$2" != default && ! "$2" =~ ^(-1|[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?)$ ]]; then
         log "Invalid target bandwidth: $2"; return 1
     fi
-    if [[ "$3" != default && ! "$3" =~ ^[0-9]+$ ]]; then
+    if [[ "$3" != default && ! "$3" =~ ^0*[1-9][0-9]*$ ]]; then
         log "Invalid target iteration: $3"; return 1
     fi
     inference_tag=$1

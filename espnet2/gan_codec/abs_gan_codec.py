@@ -55,8 +55,11 @@ class AbsGANCodec(ABC, torch.nn.Module):
             raise ValueError(
                 "audio must have nonempty (batch, channels, samples) shape"
             )
-        if kwargs.pop("target_iter", None) not in (None, 0, 1):
-            raise ValueError("non-iterative codecs only accept target_iter 0 or 1")
+        target_iter = kwargs.pop("target_iter", None)
+        if target_iter is not None and (
+            type(target_iter) is not int or target_iter != 1
+        ):
+            raise ValueError("non-iterative codecs only accept target_iter=None or 1")
         length = x.size(-1)
         stride = int(self.meta_info()["frame_shift"])
         padded = torch.nn.functional.pad(x, (0, (-length) % stride))

@@ -27,7 +27,13 @@ from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
 from espnet2.utils.pretrained import download_pretrained
-from espnet2.utils.types import float_or_none, str2bool, str2triple_str, str_or_none
+from espnet2.utils.types import (
+    float_or_none,
+    int_or_none,
+    str2bool,
+    str2triple_str,
+    str_or_none,
+)
 
 
 class AudioCoding:
@@ -47,7 +53,7 @@ class AudioCoding:
         device: Union[str, torch.device] = "cpu",
         seed: int = 777,
         always_fix_seed: bool = False,
-        target_iter: Optional[float] = None,
+        target_iter: Optional[int] = None,
     ):
         """Initialize AudioCoding module."""
 
@@ -65,14 +71,23 @@ class AudioCoding:
         self.seed = seed
         self.always_fix_seed = always_fix_seed
 
-        decode_conf = {}
+        self.decode_conf = {}
         if isinstance(self.codec, (SoundStream, DAC, WaveRVQSoundStream)):
-            decode_conf["target_bw"] = target_bandwidth
+            self.decode_conf["target_bw"] = target_bandwidth
+        self.decode_conf = self._resolve_decode_conf({"target_iter": target_iter})
+
+    def _resolve_decode_conf(
+        self, override: Optional[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        cfg = {**self.decode_conf, **(override or {})}
+        target_iter = cfg.get("target_iter")
+        if target_iter is not None and type(target_iter) is not int:
+            raise ValueError("target_iter must be an integer")
         if isinstance(self.codec, WaveRVQSoundStream):
-            decode_conf["target_iter"] = target_iter
-        elif target_iter not in (None, 0, 1):
-            raise ValueError("non-iterative codecs only accept target_iter 0 or 1")
-        self.decode_conf = decode_conf
+            return cfg
+        if cfg.pop("target_iter", None) not in (None, 1):
+            raise ValueError("non-iterative codecs only accept target_iter=None or 1")
+        return cfg
 
     @torch.no_grad()
     @typechecked
@@ -90,10 +105,7 @@ class AudioCoding:
         batch = dict(audio=audio)
         batch = to_device(batch, self.device)
         # overwrite the decode configs if provided
-        cfg = self.decode_conf
-        if decode_conf is not None:
-            cfg = self.decode_conf.copy()
-            cfg.update(decode_conf)
+        cfg = self._resolve_decode_conf(decode_conf)
 
         # inference
         if self.always_fix_seed:
@@ -127,15 +139,17 @@ class AudioCoding:
         codes: Union[torch.Tensor, np.ndarray, None] = None,
         decode_conf: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, torch.Tensor]:
-        """Decode codes; set target_iter to the count used by WaveRVQ encode."""
+        """Decode codes using the iteration count selected during WaveRVQ encoding.
+
+        Saved token metadata omits per-utterance sample counts. The decoded
+        waveform can retain trailing frame padding.
+        """
 
         assert codes is not None, "Codes are invalid, input a valid one"
 
         batch = dict(codes=codes)
         batch = to_device(batch, self.device)
-        cfg = self.decode_conf.copy()
-        if decode_conf is not None:
-            cfg.update(decode_conf)
+        cfg = self._resolve_decode_conf(decode_conf)
         kwargs = {}
         if isinstance(self.codec, WaveRVQSoundStream):
             kwargs["target_iter"] = cfg.get("target_iter")
@@ -195,7 +209,7 @@ def inference(
     encode_only: bool,
     always_fix_seed: bool,
     allow_variable_data_keys: bool,
-    target_iter: Optional[float] = None,
+    target_iter: Optional[int] = None,
     reconstruct_only: bool = False,
 ):
     """Run speech coding inference."""
@@ -419,15 +433,22 @@ def get_parser():
     )
     group.add_argument(
         "--target_iter",
-        type=float_or_none,
+        type=int_or_none,
         default=None,
-        help="WaveRVQ iteration count (positive integer; None uses all iterations)",
+        help=(
+            "WaveRVQ iteration count (positive integer; None uses all iterations). "
+            "Non-iterative codecs accept None or 1."
+        ),
     )
     group.add_argument(
         "--encode_only",
         type=str2bool,
         default=False,
-        help="Whether to only do encoding.",
+        help=(
+            "Save codec tokens without reconstructing audio. WaveRVQ token metadata "
+            "omits the original sample count, so decoding saved tokens may retain "
+            "trailing frame padding."
+        ),
     )
     group.add_argument(
         "--always_fix_seed",

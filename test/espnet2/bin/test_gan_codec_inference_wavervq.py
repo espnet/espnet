@@ -15,7 +15,12 @@ import numpy as np
 import torch
 from torch import nn
 
-from espnet2.bin.gan_codec_inference import AudioCoding, GANCodecTask, inference
+from espnet2.bin.gan_codec_inference import (
+    AudioCoding,
+    GANCodecTask,
+    get_parser,
+    inference,
+)
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
 from espnet2.gan_codec.wavervq.soundstream_generator import WaveRVQSoundStreamGenerator
 from espnet2.gan_codec.wavervq.wavervq_soundstream import WaveRVQSoundStream
@@ -77,6 +82,21 @@ class TestWaveRVQAudioCoding(unittest.TestCase):
         self.assertEqual(output["resyn_audio"].shape, (36,))
         self.assertEqual(reconstructed.shape, (33,))
         torch.testing.assert_close(output["resyn_audio"][:33], reconstructed)
+
+    def test_cli_target_iteration_is_an_integer(self):
+        parser = get_parser()
+        args = [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "wav.scp,audio,sound",
+        ]
+        self.assertIsNone(parser.parse_args(args).target_iter)
+        parsed = parser.parse_args([*args, "--target_iter", "2"])
+        self.assertIs(type(parsed.target_iter), int)
+        self.assertEqual(parsed.target_iter, 2)
+        with self.assertRaises(SystemExit):
+            parser.parse_args([*args, "--target_iter", "1.5"])
 
     @torch.no_grad()
     def test_encode_skips_final_decoder(self):
@@ -178,6 +198,7 @@ class TestWaveRVQAudioCoding(unittest.TestCase):
             codes = np.load(path / "utterance.npy")
             coding = AudioCoding()  # No remembered iteration or bandwidth options.
             decoded = coding.decode(codes, decode_conf=metadata)["resyn_audio"]
+            self.assertEqual(decoded.size(-1), 36)
             with torch.no_grad():
                 expected = self.model.reconstruct(
                     self.audio, target_bw=self.bandwidth, target_iter=2
