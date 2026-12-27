@@ -93,6 +93,20 @@ def test_deemphasis():
     _ = deemphasis(audio, sr, coeff=0.97)
 
 
+def test_deemphasis_does_not_clip():
+    """The output follows y[i] = x[i] + coeff * y[i - 1], also beyond [-1, 1]."""
+    audio = 0.3 * torch.sin(2 * torch.pi * 150 * torch.arange(1000) / 8000)
+    expected = audio.clone()
+    for i in range(1, len(expected)):
+        expected[i] += 0.97 * expected[i - 1]
+    assert expected.abs().max() > 1
+
+    ret = deemphasis(audio, 8000, coeff=0.97)
+
+    torch.testing.assert_close(ret, expected, atol=1e-4, rtol=1e-4)
+    torch.testing.assert_close(preemphasis(ret, 8000, coeff=0.97), audio)
+
+
 def test_clipping():
     audio = torch.randn(1000)
     sr = 8000

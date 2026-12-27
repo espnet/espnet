@@ -464,9 +464,9 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                     )
                 signal_ref = dereverb_speech_ref
                 signal_pre = [
-                    others["dereverb{}".format(n + 1)]
-                    for n in range(self.num_noise_type)
-                    if "dereverb{}".format(n + 1) in others
+                    others["dereverb{}".format(spk + 1)]
+                    for spk in range(num_spk if num_spk else self.num_spk)
+                    if "dereverb{}".format(spk + 1) in others
                 ]
                 if len(signal_pre) == 0:
                     signal_pre = None
@@ -474,20 +474,28 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 signal_ref = speech_ref
                 signal_pre = speech_pre
 
+            has_dereverb_mask = (
+                is_dereverb_loss
+                and getattr(criterion, "compute_on_mask", False)
+                and "mask_dereverb1" in others
+            )
+            if (
+                signal_pre is None
+                and (is_noise_loss or is_dereverb_loss)
+                and not has_dereverb_mask
+            ):
+                # Skip loss computation for noise/dereverb-specific losses
+                # if no noise/dereverb signals are predicted for this batch
+                if category is not None:
+                    for idx, c in self.categories.items():
+                        stats[criterion.name + "_" + c] = torch.full_like(loss, np.nan)
+                else:
+                    stats[criterion.name] = torch.full_like(loss, np.nan)
+                continue
+
             zero_weight = loss_wrapper.weight == 0.0
             if isinstance(criterion, TimeDomainLoss):
                 if signal_pre is None:
-                    if is_noise_loss or is_dereverb_loss:
-                        # Skip loss computation for noise/dereverb-specific losses
-                        # if no noise/dereverb signals are predicted for this batch
-                        if category is not None:
-                            for idx, c in self.categories.items():
-                                stats[criterion.name + "_" + c] = torch.full_like(
-                                    loss, np.nan
-                                )
-                        else:
-                            stats[criterion.name] = torch.full_like(loss, np.nan)
-                        continue
                     raise ValueError(
                         "Predicted waveform is required for time-domain loss."
                     )
@@ -563,8 +571,6 @@ class ESPnetEnhancementModel(AbsESPnetModel):
             else:
                 raise NotImplementedError("Unsupported loss type: %s" % str(criterion))
 
-            loss += l * loss_wrapper.weight
-
             # rename the loss keys with a category prefix
             if (
                 self.categories
@@ -580,10 +586,15 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                         s[criterion.name + "_" + c] = s.pop(criterion.name)
                     else:
                         s[criterion.name + "_" + c] = torch.full_like(loss, np.nan)
+                category_idx = category[0].item()
             else:
-                idx = 0
+                category_idx = 0
             stats.update(s)
-            loss *= self.category_weights[idx] if self.category_weights else 1.0
+
+            category_weight = (
+                self.category_weights[category_idx] if self.category_weights else 1.0
+            )
+            loss += l * loss_wrapper.weight * category_weight
 
             if perm is None and "perm" in o:
                 perm = o["perm"]
