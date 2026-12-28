@@ -56,7 +56,9 @@ def _create_mask_label(mix_spec, ref_spec, noise_spec=None, mask_type="IAM"):
             res_spec = sum(n for i, n in enumerate(ref_spec) if i != idx)
             if noise_spec is not None:
                 res_spec += noise_spec
-            mask = (abs(r).pow(2) / (abs(res_spec).pow(2) + EPS)).pow(beta)
+            target_power = abs(r).pow(2)
+            res_power = abs(res_spec).pow(2)
+            mask = (target_power / (target_power + res_power + EPS)).pow(beta)
         elif mask_type == "IAM":
             mask = abs(r) / (abs(mix_spec) + EPS)
             mask = mask.clamp(min=0, max=1)
@@ -125,7 +127,6 @@ class FrequencyDomainLoss(AbsEnhLoss, ABC):
         self, name, only_for_test=False, is_noise_loss=False, is_dereverb_loss=False
     ):
         super().__init__()
-        self._name = name
         # only used during validation
         self._only_for_test = only_for_test
         # only used to calculate the noise-related loss
@@ -136,6 +137,11 @@ class FrequencyDomainLoss(AbsEnhLoss, ABC):
             raise ValueError(
                 "`is_noise_loss` and `is_dereverb_loss` cannot be True at the same time"
             )
+        if is_noise_loss and "noise" not in name:
+            name = name + "_noise"
+        if is_dereverb_loss and "dereverb" not in name:
+            name = name + "_dereverb"
+        self._name = name
 
     def create_mask_label(self, mix_spec, ref_spec, noise_spec=None):
         return _create_mask_label(
