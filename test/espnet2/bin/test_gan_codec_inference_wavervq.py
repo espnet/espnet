@@ -28,15 +28,6 @@ from test.espnet2.gan_codec.test_wavervq_generator import generator_args
 
 
 class TestWaveRVQAudioCoding(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.threads = torch.get_num_threads()
-        torch.set_num_threads(1)
-
-    @classmethod
-    def tearDownClass(cls):
-        torch.set_num_threads(cls.threads)
-
     def setUp(self):
         torch.manual_seed(9)
         args = generator_args()

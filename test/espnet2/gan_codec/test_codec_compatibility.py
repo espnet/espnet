@@ -32,14 +32,6 @@ PIPELINE = ROOT / "egs2/TEMPLATE/codec1/codec.sh"
 MINI_AN4_RECIPE = ROOT / "egs2/mini_an4/codec1"
 
 
-@pytest.fixture(autouse=True)
-def single_thread():
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(threads)
-
-
 @pytest.mark.parametrize("cls", [SoundStream, Encodec, DAC])
 def test_baseline_reconstruction_and_cli(cls):
     params = generator_args()
