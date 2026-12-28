@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from espnet2.sds.vad.frontia_vad import FrontiaVADModel
+from test.espnet2.utils.test_streaming_resampler import resample_whole
 
 FS = 16000
 HOP = 128
@@ -490,8 +491,6 @@ def test_tiny_model_scores_other_rates_as_their_16k_resampling(tmp_path, rate, c
     The frame scores equal those of the whole recording resampled to 16 kHz
     at once, whatever the chunk length.
     """
-    import soxr
-
     from espnet2.sds.vad.frontia_vad import FrontiaFrameVAD
 
     detector = _tiny_detector(tmp_path)
@@ -501,10 +500,9 @@ def test_tiny_model_scores_other_rates_as_their_16k_resampling(tmp_path, rate, c
     streamed = np.concatenate(
         [frame_vad.accept(x[i : i + step], rate) for i in range(0, len(x), step)]
     )
-    whole = detector.probabilities(soxr.resample(x, rate, FS), FS)
-    # The stream resampler (soxr HQ) holds back up to ~120 ms at these rates
-    # (measured), so the stream has up to 15 frames fewer.
-    assert len(whole) - 15 <= len(streamed) <= len(whole)
+    whole = detector.probabilities(resample_whole(x, FS, rate), FS)
+    assert frame_vad.window_s == pytest.approx(detector.n_fft / FS + 32 / min(FS, rate))
+    assert len(whole) - 1 <= len(streamed) <= len(whole)
     np.testing.assert_allclose(streamed, whole[: len(streamed)], atol=1e-4)
 
 

@@ -50,6 +50,8 @@ parallel:
 ##########################################################
 # A recipe sets the checkpoint and its decoding options under `model`. SOT
 # recipes use espnet3.systems.esp2_s2t.src.sot.s2t_inference.Speech2Text here.
+# A recipe that decodes recordings longer than one 30 s window, such as OWSM,
+# uses espnet3.systems.esp2_s2t.src.longform.backend.S2TLongFormBackend.
 model:
   _target_: espnet2.bin.s2t_inference.Speech2Text
 
@@ -80,6 +82,9 @@ provider:
   _target_: espnet3.systems.base.inference_provider.InferenceProvider
 # SOT recipes use SotInferenceRunner from
 # espnet3.systems.esp2_s2t.src.sot.inference_runner, which keeps the timestamps
-# and speaker-change symbols in `hyp`.
+# and speaker-change symbols in `hyp`. With S2TLongFormBackend, recipes use
+# S2TLongFormInferenceRunner from
+# espnet3.systems.esp2_s2t.src.longform.inference_runner, which also returns
+# `segments`, so such a recipe adds `segments` to `contract.outputs`.
 runner:
   _target_: espnet3.systems.esp2_s2t.src.inference_runner.ESP2S2TInferenceRunner

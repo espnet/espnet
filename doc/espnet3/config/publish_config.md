@@ -235,10 +235,7 @@ import soundfile as sf
 
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained(
-    "espnet/your-model-tag",
-    trust_user_code=True,
-)
+model = InferenceModel.from_pretrained("espnet/your-model-tag")
 
 audio, sample_rate = sf.read("sample.wav", dtype="float32")
 result = model(audio)

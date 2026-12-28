@@ -30,7 +30,7 @@ class CommonCollateFn:
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value})"
+            f"int_pad_value={self.int_pad_value})"
         )
 
     def __call__(
@@ -271,7 +271,7 @@ class HuBERTCollateFn(CommonCollateFn):
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value}, "
+            f"int_pad_value={self.int_pad_value}, "
             f"label_downsampling={self.label_downsampling}, "
             f"pad_value={self.pad}, rand_crop={self.rand_crop}) "
         )

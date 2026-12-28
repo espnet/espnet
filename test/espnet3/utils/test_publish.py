@@ -1066,17 +1066,21 @@ def test_pack_model_readme_recipe_line_uses_renamed_path(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("extra_config", "needs_trust"),
+    "extra_config",
     [
-        ({}, False),
-        ({"output_fn": "src.output.format_output"}, True),
-        ({"contract": {"imports": ["src.kinds"]}}, True),
-        ({"model": {"_target_": "builtins.dict"}}, True),
-        ({"provider": "src.provider.CustomProvider"}, True),
+        {},
+        {"output_fn": "src.output.format_output"},
+        {"contract": {"imports": ["src.kinds"]}},
+        {"model": {"_target_": "builtins.dict"}},
+        {"provider": "src.provider.CustomProvider"},
     ],
 )
-def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_trust):
-    """The generated example follows the same policy as InferenceModel."""
+def test_pack_model_readme_never_sets_trust_user_code(tmp_path, extra_config):
+    """The example leaves trust_user_code at its default False.
+
+    Trusting a bundle's publisher is the reader's decision; a bundle that
+    needs it is refused by InferenceModel with an error that says so.
+    """
     recipe_dir = tmp_path / "recipe"
     exp_dir = recipe_dir / "exp"
     exp_dir.mkdir(parents=True)
@@ -1102,8 +1106,8 @@ def test_pack_model_readme_matches_trust_policy(tmp_path, extra_config, needs_tr
         inference_config=inference_config,
     )
     readme = (out_dir / "README.md").read_text(encoding="utf-8")
-    args = '"example/model"' + (", trust_user_code=True" if needs_trust else "")
-    assert f"InferenceModel.from_pretrained({args})" in readme
+    assert 'InferenceModel.from_pretrained("example/model")' in readme
+    assert "trust_user_code" not in readme
 
 
 # ---------------------------------------------------------------------------

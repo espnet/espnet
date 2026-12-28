@@ -4,6 +4,7 @@ Source code from:
 https://github.com/clovaai/voxceleb_trainer/blob/master/tuneThreshold.py
 """
 
+import math
 from operator import itemgetter
 
 import numpy
@@ -57,6 +58,17 @@ def tuneThresholdfromScore(scores, labels, target_fa, target_fr=None):
 # Creates a list of false-negative rates, a list of false-positive rates
 # and a list of decision thresholds that give those error-rates.
 def ComputeErrorRates(scores, labels):
+    # A NaN score sorts unpredictably, so the error rates (and the minDCF
+    # derived from them) would silently depend on the trial order.  Reject
+    # non-finite scores up front, naming the first offending trial.
+    for index, score in enumerate(scores):
+        if not math.isfinite(score):
+            raise ValueError(
+                f"scores[{index}] is not finite: {score!r}. "
+                "Speaker verification scores must be finite to compute "
+                "error rates."
+            )
+
     # Sort the scores from smallest to largest, and also get the corresponding
     # indexes of the sorted scores.  We will treat the sorted scores as the
     # thresholds at which the the error-rates are evaluated.
@@ -99,6 +111,19 @@ def ComputeErrorRates(scores, labels):
     # true positive rate.  Subtract these quantities from 1 to
     # get the false positive rates.
     fprs = [1 - x / float(fprs_norm) for x in fprs]
+
+    # Tied scores cannot be separated by any threshold, so only the last
+    # position of each run of equal scores is an achievable operating point.
+    # Keeping the positions inside a run would let the minDCF depend on the
+    # order of the trials.
+    keep = [
+        i
+        for i in range(len(thresholds))
+        if i == len(thresholds) - 1 or thresholds[i + 1] != thresholds[i]
+    ]
+    fnrs = [fnrs[i] for i in keep]
+    fprs = [fprs[i] for i in keep]
+    thresholds = tuple(thresholds[i] for i in keep)
     return fnrs, fprs, thresholds
 
 

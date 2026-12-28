@@ -1,0 +1,26 @@
+##########################################################
+#         BAGPIPER SPEECHLM: PUBLICATION CONFIG          #
+##########################################################
+# Inherits defaults from egs3/TEMPLATE/speechlm/conf/publication.yaml.
+# Export a completed DCP checkpoint before packing:
+#   espnet3 speechlm export-checkpoint \
+#     --checkpoint-dir exp/<exp_tag>/checkpoints/step_<N> \
+#     --output exp/<exp_tag>/model.pt
+#
+# Then pack (pointing BAGPIPER_MODEL at the exported exp_dir so the bundle
+# rewrites model.tag_or_dir to ${recipe_dir}/exp/<exp_tag>):
+#   BAGPIPER_MODEL=exp/bagpiper_lora python run.py --stages pack_model \
+#     --training_config conf/training_lora.yaml \
+#     --inference_config conf/inference.yaml \
+#     --publication_config conf/publication.yaml
+
+pack_model:
+  exclude:
+    - checkpoints
+    - loader_state
+    - wandb
+    - inference
+    - inference_*
+    - understanding
+    - generation
+    - "**/*.log"

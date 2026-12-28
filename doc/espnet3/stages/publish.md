@@ -120,7 +120,7 @@ from espnet3.publication import InferenceModel
 model = InferenceModel.from_packed("exp/my_run/model_pack")
 
 # From a model uploaded to Hugging Face Hub via upload_model:
-model = InferenceModel.from_pretrained("espnet/my-model", trust_user_code=True)
+model = InferenceModel.from_pretrained("espnet/my-model")
 
 result = model(audio_array)
 batch_result = model.forward_batch([audio_a, audio_b])
@@ -141,8 +141,10 @@ classification, codec), `InferenceProvider`, and the runners that format their
 outputs. Hydra calls every `_target_` with arguments the bundle chooses, and
 ESPnet3 system backends such as F5-TTS, LACE and SNOAR rebuild their models
 from further bundled configs, so their bundles load only with
-`trust_user_code=True`. `pack_model` writes that flag into the README usage
-example of such a bundle. The `dataset` block of `inference.yaml` is removed
+`trust_user_code=True`. The README usage example `pack_model` writes never
+sets the flag: trusting a bundle's publisher is the reader's decision, and
+`InferenceModel` refuses a bundle that needs it with an error that says how to
+load it. The `dataset` block of `inference.yaml` is removed
 before an untrusted bundle is built, since `InferenceModel` never uses it.
 Hydra `_args_` and `_partial_` are refused. While the model is built,
 every training config and model file the ESPnet2 backend reads, including the

@@ -918,7 +918,7 @@ X-Vector is provided by kaldi and pretrained with VoxCeleb corpus.
 You can find example configs of the above models in:
 
 - [`egs2/vctk/tts1/conf/tuning`](../../vctk/tts1/conf/tuning).
-- [`egs2/libritts/tts1/conf/tuning`](../../vctk/libritts/conf/tuning).
+- [`egs2/libritts/tts1/conf/tuning`](../../libritts/tts1/conf/tuning).
 
 And now we support other toolkit's speaker embeddings:
 Please check the following options.
