@@ -404,3 +404,36 @@ def test_partial_ngram_keeps_the_same_context_as_full_ngram(primer, scorer_name)
     scores, _ = search.score_partial(hyp, torch.arange(len(tokens)), x)
     expected, _ = full.score(hyp.yseq, full.init_state(x), x)
     torch.testing.assert_close(scores[scorer_name], expected)
+
+
+@pytest.mark.parametrize("scorer_type", ["full", "part"])
+@pytest.mark.parametrize("eos_symbol", ["<eos>", "<sos/eos>"])
+def test_ngram_scores_the_end_of_a_sentence(eos_symbol, scorer_type):
+    """The end-of-sentence token must be scored as KenLM's "</s>".
+
+    "<sos/eos>", the name in most recipes, used to be looked up as it is and
+    got the score of an unknown word, so the search did not stop.
+    """
+    kenlm = pytest.importorskip("kenlm")
+    from espnet2.legacy.nets.scorers.ngram import NgramFullScorer, NgramPartScorer
+
+    words = ["I", "like", "apple", "you", "love", "coffee"]
+    tokens = ["<blank>", "<unk>", *words, eos_symbol]
+    eos = len(tokens) - 1
+    path = str(Path(__file__).with_name("test.arpa"))
+    scorer_class = {"full": NgramFullScorer, "part": NgramPartScorer}[scorer_type]
+    search = BeamSearch(
+        scorers={"ngram": scorer_class(path, tokens)},
+        weights={"ngram": 1.0},
+        beam_size=4,
+        vocab_size=len(tokens),
+        sos=eos,
+        eos=eos,
+        pre_beam_score_key=None,
+    )
+    with torch.no_grad():
+        best = search(torch.zeros(8, 2))[0]
+    sentence = [tokens[i] for i in best.yseq[1:-1]]
+    assert sentence == ["I", "like", "apple"]
+    expected = kenlm.LanguageModel(path).score(" ".join(sentence), bos=True, eos=True)
+    numpy.testing.assert_allclose(float(best.score), expected, atol=1e-5)
