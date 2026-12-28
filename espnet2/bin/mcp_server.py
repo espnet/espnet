@@ -153,6 +153,20 @@ def _existing_file(path: str) -> Path:
     return p
 
 
+@contextlib.contextmanager
+def _bagpiper_errors():
+    """Relay why a Bagpiper request failed.
+
+    The client raises RuntimeError when no server is listening or when the
+    server returns an HTTP error, and a request that times out or loses its
+    connection raises OSError.
+    """
+    try:
+        yield
+    except (OSError, RuntimeError) as e:
+        raise ToolError(str(e)) from e
+
+
 def _say(model, audio_path: str, task: str, language: str) -> str:
     """Decode a recording directly with the native speech-to-text backend."""
     path = _existing_file(audio_path)
@@ -419,7 +433,7 @@ def describe(audio_path: str, prompt: str = "What sound is in this audio?") -> s
         downloaded, and an unreachable server is reported as such.
     """
     path = _existing_file(audio_path)
-    with _quiet_stdout():
+    with _quiet_stdout(), _bagpiper_errors():
         return _bagpiper().describe(str(path), prompt=prompt)
 
 
@@ -444,7 +458,8 @@ def render(scene: str, output_path: str) -> str:
         The model chooses its own output mode and may answer with text
         alone, which is reported rather than written.
     """
-    audio, text = _bagpiper().render(scene)
+    with _bagpiper_errors():
+        audio, text = _bagpiper().render(scene)
     if audio is None:
         raise ToolError(
             "The model answered with text and no audio: "
