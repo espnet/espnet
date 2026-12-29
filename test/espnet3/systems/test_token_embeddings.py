@@ -31,9 +31,11 @@ def test_expand_token_embeddings(tmp_path, system, padding_idx, frozen):
         dtype=torch.float64,
         max_norm=2.0,
         norm_type=1.0,
-        scale_grad_by_freq=True,
+        scale_grad_by_freq=not frozen,
+        sparse=frozen,
     ).requires_grad_(not frozen)
 
+    embedding.eval()
     _, updated, expanded = module.add_special_tokens(
         tokenizer, converter, embedding, ["<intent>", "<speaker>"], insert_after="<unk>"
     )
@@ -44,7 +46,9 @@ def test_expand_token_embeddings(tmp_path, system, padding_idx, frozen):
     assert expanded.padding_idx == updated.token_list.index(tokens[padding_idx])
     assert expanded.max_norm == embedding.max_norm
     assert expanded.norm_type == embedding.norm_type
-    assert expanded.scale_grad_by_freq
+    assert expanded.scale_grad_by_freq == embedding.scale_grad_by_freq
+    assert expanded.sparse == embedding.sparse
+    assert expanded.training == embedding.training
     for i, token in enumerate(tokens):
         assert torch.equal(
             expanded.weight[updated.token_list.index(token)], embedding.weight[i]
