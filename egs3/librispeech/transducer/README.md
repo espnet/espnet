@@ -1,48 +1,77 @@
-# LibriSpeech 960h transducer recipe
+# LibriSpeech transducer recipe
 
-Conformer encoder, LSTM prediction network and pruned RNN-T or TDT loss with a
-CTC loss on the encoder, on 5000 BPE units.
+The 960h training set: a Conformer encoder, an LSTM prediction network and a
+pruned RNN-T or TDT loss with a CTC loss on the encoder, on 5000 BPE units.
 
-## Data
+## Data Preparation
 
-The configs read the omniio dumps of `train-clean-100`, `train-clean-360`,
-`train-other-500`, the dev sets and the test sets under `$OMNIIO_DUMP_ROOT`
-(`audio/librispeech/<split>/` and `text/librispeech/<split>/`). This recipe
-does not build them. LibriSpeech is distributed at
-<https://www.openslr.org/12/> under CC BY 4.0.
-
-## Run
+LibriSpeech is distributed at <https://www.openslr.org/12/> under CC BY 4.0.
+Download and extract `train-clean-100`, `train-clean-360`, `train-other-500`,
+`dev-clean`, `dev-other`, `test-clean` and `test-other`. Then, in this
+directory, dump them to omniio blobs:
 
 ```bash
 . ./path.sh
-python run.py --stages train_tokenizer collect_stats train \
+export OMNIIO_DUMP_ROOT=/path/to/omniio
+python -m egs3.librispeech.transducer.src.dump --source_dir /path/to/LibriSpeech
+```
+
+The configs read `audio/librispeech/<split>/` and `text/librispeech/<split>/`
+under `$OMNIIO_DUMP_ROOT`. A dump of this layout that already exists can be used
+as it is.
+
+## Commands
+
+Run in this directory after `. ./path.sh`. The configs set `kernels: true` in
+the pruned losses, so training needs a CUDA device and a CUDA build of torch,
+which includes `triton`; set `kernels: false` to run the losses in PyTorch.
+
+```bash
+python run.py --stages train_tokenizer collect_stats \
     --training_config conf/training_pruned_rnnt.yaml
+# A separate call: collect_stats drops the normalization from its config.
+python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
 python run.py --stages infer measure \
     --training_config conf/training_pruned_rnnt.yaml \
     --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
 ```
 
-| Training config | Encoder |
-| --- | --- |
-| `training_pruned_rnnt.yaml` | 12 blocks, 256 dims |
-| `training_pruned_tdt.yaml` | 12 blocks, 256 dims |
-| `training_pruned_rnnt_e12_d512_sp.yaml` | 12 blocks, 512 dims, speed perturbation |
+The batches are planned from the lengths in the dump, so `collect_stats` can be
+left out. For the other models, replace the configs as listed under Results.
 
 ## Results
 
-WER / CER (%), average of the 5 best checkpoints.
+WER / CER (%). Each model is the average of the 5 checkpoints with the lowest
+validation loss (`valid.loss.ave_5best.pth`), which the inference configs load.
+The runs used the training config of their section; their logs are
+`exp/<config name>/train.log` and are not part of the repository. No pretrained
+model is published. The numbers come from development versions of this system
+and have not been reproduced with the current code.
 
-256 dimensions, 30 epochs:
+### RNN-T, 256 dimensions, 30 epochs
 
-| Model | Decoding config | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- | --- |
-| RNN-T | `inference.yaml` | 3.12 / 1.13 | 8.03 / 3.74 | 3.21 / 1.11 | 7.96 / 3.60 |
-| RNN-T | `inference_alsd.yaml` | 3.23 / 1.34 | 7.88 / 3.71 | 3.43 / 1.34 | 7.89 / 3.59 |
-| TDT | `inference_tdt.yaml` | 3.28 / 1.17 | 8.51 / 3.92 | 3.41 / 1.17 | 8.33 / 3.67 |
+- Training: `conf/training_pruned_rnnt.yaml`
+- Inference: `conf/inference.yaml` (label looping) or `conf/inference_alsd.yaml`
 
-512 dimensions with speed perturbation, 90 epochs
-(`training_pruned_rnnt_e12_d512_sp.yaml`):
+| Decoding config | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- |
+| `inference.yaml` | 3.12 / 1.13 | 8.03 / 3.74 | 3.21 / 1.11 | 7.96 / 3.60 |
+| `inference_alsd.yaml` | 3.23 / 1.34 | 7.88 / 3.71 | 3.43 / 1.34 | 7.89 / 3.59 |
 
-| Model | Decoding config | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- | --- |
-| RNN-T | `inference_wind.yaml` | 2.29 / 0.82 | 5.90 / 2.65 | 2.59 / 0.88 | 5.87 / 2.51 |
+### TDT, 256 dimensions, 30 epochs
+
+- Training: `conf/training_pruned_tdt.yaml`
+- Inference: `conf/inference_tdt.yaml`
+
+| Decoding config | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- |
+| `inference_tdt.yaml` | 3.28 / 1.17 | 8.51 / 3.92 | 3.41 / 1.17 | 8.33 / 3.67 |
+
+### RNN-T, 512 dimensions, speed perturbation, 90 epochs
+
+- Training: `conf/training_pruned_rnnt_e12_d512_sp.yaml`
+- Inference: `conf/inference_wind.yaml`
+
+| Decoding config | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- |
+| `inference_wind.yaml` | 2.29 / 0.82 | 5.90 / 2.65 | 2.59 / 0.88 | 5.87 / 2.51 |

@@ -25,6 +25,7 @@ dataset:
         split: test
 
 model:
+  model_file: ${exp_dir}/valid.loss.ave_1best.pth
   bpemodel: ${recipe_dir}/data/bpe_30/bpe.model
   search:
     _target_: espnet3.systems.transducer.src.search.greedy.TDTGreedySearch

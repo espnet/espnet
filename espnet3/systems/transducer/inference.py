@@ -22,6 +22,24 @@ class TransducerSpeech2Text:
         bpemodel: SentencePiece model for ``token_type: bpe``.
         device: Torch device.
 
+    A call returns the hypotheses of one utterance, best first, as
+    ``(text, tokens, token_ids, hypothesis)`` tuples; for a list of waveforms
+    it returns one such list per waveform. ``text`` is ``None`` with
+    ``token_type=None``. An utterance too short for the encoder gets an empty
+    list, so check it before indexing.
+
+    Examples:
+        >>> asr = TransducerSpeech2Text(  # doctest: +SKIP
+        ...     "exp/model.yaml",
+        ...     "exp/valid.loss.ave_5best.pth",
+        ...     search=LabelLoopingSearch(),
+        ...     bpemodel="data/bpe_5000/bpe.model",
+        ... )
+        >>> nbest = asr(waveform)  # doctest: +SKIP
+        >>> text = nbest[0][0] if nbest else ""  # doctest: +SKIP
+        >>> batch = asr([waveform, another])  # doctest: +SKIP
+        >>> texts = [n[0][0] if n else "" for n in batch]  # doctest: +SKIP
+
     """
 
     def __init__(

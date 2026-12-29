@@ -94,7 +94,7 @@ parallel:
 #   beam.BeamSearch           RNN-T models; search_type: default|tsd|alsd|maes
 #   label_looping.LabelLoopingSearch
 #                             RNN-T and TDT models, batched greedy. `window` > 1
-#                             (RNN-T only) is windowed inference (WIND). Set
+#                             is windowed inference (WIND). Set
 #                             `batch_size` above 1 to use the batching.
 model:
   _target_: espnet3.systems.transducer.inference.TransducerSpeech2Text

@@ -20,6 +20,8 @@ dataset:
         dump_root: ${omniio_dump_root}
 
 model:
+  # Average of the 5 best checkpoints, as in the README's results.
+  model_file: ${exp_dir}/valid.loss.ave_5best.pth
   token_type: char
   search:
     _target_: espnet3.systems.transducer.src.search.label_looping.LabelLoopingSearch

@@ -3,7 +3,8 @@
 ##########################################################
 # WIND: label looping that moves over a window of 4 frames (RNN-T).
 #   python run.py --stages infer measure \
-#       --training_config conf/training_pruned_rnnt.yaml --inference_config conf/inference_wind.yaml
+#       --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml \
+#       --inference_config conf/inference_wind.yaml --metrics_config conf/metrics.yaml
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
 
 dataset:
@@ -30,6 +31,8 @@ dataset:
         dump_root: ${omniio_dump_root}
 
 model:
+  # Average of the 5 best checkpoints, as in the README's results.
+  model_file: ${exp_dir}/valid.loss.ave_5best.pth
   bpemodel: ${recipe_dir}/data/bpe_5000/bpe.model
   search:
     _target_: espnet3.systems.transducer.src.search.label_looping.LabelLoopingSearch

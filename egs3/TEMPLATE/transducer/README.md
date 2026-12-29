@@ -42,7 +42,7 @@ keeps the size of a tile constant.
 | `greedy.GreedySearch` | RNN-T |
 | `beam.BeamSearch` (`default`, `tsd`, `alsd`, `maes`) | RNN-T |
 | `greedy.TDTGreedySearch` | TDT |
-| `label_looping.LabelLoopingSearch` | RNN-T and TDT, batched; `window` > 1 is WIND (RNN-T) |
+| `label_looping.LabelLoopingSearch` | RNN-T and TDT, batched; `window` > 1 is WIND |
 
 To add one, subclass `search.base.TransducerSearch`.
 

@@ -1,11 +1,15 @@
 """Tests for the configs of the LibriSpeech 960h transducer recipe."""
 
+import importlib
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile
 from hydra.utils import get_class
 
 import espnet3.systems.base.system  # noqa: F401  (registers the resolvers)
+from egs3.librispeech.transducer.src.dump import SPLITS, dump
 from espnet3.utils.config_utils import load_and_merge_config
 
 CONF = Path(__file__).parents[4] / "egs3/librispeech/transducer/conf"
@@ -47,3 +51,31 @@ def test_missing_config_is_an_error():
     """A config that does not exist is reported."""
     with pytest.raises(FileNotFoundError):
         _load("training_missing.yaml")
+
+
+def test_960h_config_reads_a_dump_of_the_raw_corpus(tmp_path):
+    """Every split and the tokenizer text of the config resolve in the dump."""
+    pytest.importorskip("omniio")
+    pytest.importorskip("duckdb")
+    for index, split in enumerate(SPLITS):
+        chapter = tmp_path / "raw" / split / "1" / "2"
+        chapter.mkdir(parents=True)
+        utt_id = f"1-2-{index:04d}"
+        soundfile.write(chapter / f"{utt_id}.flac", np.zeros(800), 16000)
+        (chapter / "1-2.trans.txt").write_text(f"{utt_id} {split.upper()}\n")
+
+    dump(tmp_path / "raw", tmp_path / "dump", num_workers=0)
+
+    config = _load("training_pruned_rnnt.yaml")
+    for entry in list(config.dataset.train) + list(config.dataset.valid):
+        split = entry.data_src_args.split
+        data_src = importlib.import_module(entry.data_src)
+        dataset = data_src.Dataset(split=split, dump_root=tmp_path / "dump")
+        assert dataset[0]["text"] == split.upper()
+        assert len(dataset[0]["speech"]) == 800
+    builder = config.tokenizer.text_builder
+    module, name = builder.func.rsplit(".", 1)
+    texts = getattr(importlib.import_module(module), name)(
+        dump_root=tmp_path / "dump", query=builder.query
+    )
+    assert sorted(texts) == [s.upper() for s in SPLITS if s.startswith("train")]

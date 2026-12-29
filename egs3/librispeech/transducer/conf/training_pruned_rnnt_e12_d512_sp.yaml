@@ -59,8 +59,12 @@ dataset:
     # much audio as the 3-way perturbed training set of ESPnet2.
     data_aug_prob: 0.667
     data_aug_effects:
-      - [0.5, "speed_perturb", {"factor": 0.9}]
-      - [0.5, "speed_perturb", {"factor": 1.1}]
+      - - 0.5
+        - speed_perturb
+        - factor: 0.9
+      - - 0.5
+        - speed_perturb
+        - factor: 1.1
 
 ##########################################################
 #                   TOKENIZER SETTING                    #

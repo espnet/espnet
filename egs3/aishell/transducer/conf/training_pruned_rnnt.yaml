@@ -35,8 +35,12 @@ dataset:
     # Speed perturbation on the fly (0.9, 1.0 or 1.1 with equal probability).
     data_aug_prob: 0.667
     data_aug_effects:
-      - [0.5, "speed_perturb", {"factor": 0.9}]
-      - [0.5, "speed_perturb", {"factor": 1.1}]
+      - - 0.5
+        - speed_perturb
+        - factor: 0.9
+      - - 0.5
+        - speed_perturb
+        - factor: 1.1
 
 # Written by `python -m egs3.aishell.transducer.src.token_list`.
 token_list: ${data_dir}/char/tokens.txt

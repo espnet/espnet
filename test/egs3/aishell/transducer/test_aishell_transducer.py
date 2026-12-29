@@ -10,6 +10,7 @@ pytest.importorskip("omniio")
 duckdb = pytest.importorskip("duckdb")
 
 from egs3.aishell.transducer.dataset import Dataset  # noqa: E402
+from egs3.aishell.transducer.src.dump import dump as dump_corpus  # noqa: E402
 from egs3.aishell.transducer.src.token_list import write_token_list  # noqa: E402
 
 
@@ -78,3 +79,26 @@ def test_write_token_list_needs_a_dump_root(tmp_path, monkeypatch):
     monkeypatch.delenv("OMNIIO_DUMP_ROOT", raising=False)
     with pytest.raises(ValueError):
         write_token_list(tmp_path / "tokens.txt")
+
+
+def test_dump_of_the_raw_corpus_is_read_by_the_dataset(tmp_path):
+    """The dump script writes what the dataset's query reads."""
+    corpus = tmp_path / "raw" / "data_aishell"
+    (corpus / "transcript").mkdir(parents=True)
+    lines = []
+    for split, name in (("train", "A1"), ("dev", "A2")):
+        wave_dir = corpus / "wav" / split / "S1"
+        wave_dir.mkdir(parents=True)
+        sf.write(wave_dir / f"{name}.wav", np.zeros(800), 16000)
+        lines.append(f"{name} 你 好\n")
+    (corpus / "transcript" / "aishell_transcript_v0.8.txt").write_text(
+        "".join(lines), encoding="utf-8"
+    )
+
+    dump_corpus(tmp_path / "raw", tmp_path / "dump", num_workers=0)
+
+    for split in ("train", "dev"):
+        dataset = Dataset(split, dump_root=tmp_path / "dump")
+        assert len(dataset) == 1
+        assert dataset[0]["text"] == "你好"
+        assert len(dataset[0]["speech"]) == 800

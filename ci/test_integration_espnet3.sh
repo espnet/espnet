@@ -93,6 +93,34 @@ rm -rf exp data
 
 cd "${cwd}" || exit
 
+# The transducer System's own stages, on CPU. RNN-T decodes from last.ckpt and
+# TDT from an averaged .pth, the two weight formats inference accepts.
+cd ./egs3/mini_an4/transducer || exit
+cp ../esp2_asr/downloads.tar.gz .
+gen_dummy_coverage
+echo "==== [ESPnet3] Transducer ===="
+source path.sh
+for variant in "training:inference:last.ckpt" \
+    "training_tdt:inference_tdt:valid.loss.ave_1best.pth"; do
+    IFS=: read -r train_name infer_name weights <<< "${variant}"
+    ${python} run.py \
+        --stages create_dataset train_tokenizer collect_stats \
+        --training_config "conf/${train_name}.yaml"
+    # A separate call: collect_stats drops the normalization from its config.
+    ${python} run.py --stages train --training_config "conf/${train_name}.yaml"
+    grep -q "UtteranceMVN" "exp/${train_name}/model.yaml"
+    test -f "exp/${train_name}/${weights}"
+    ${python} run.py \
+        --stages infer measure \
+        --training_config "conf/${train_name}.yaml" \
+        --inference_config "conf/${infer_name}.yaml" \
+        --metrics_config conf/metrics.yaml
+    test -s "exp/${train_name}/${infer_name}/metrics.json"
+done
+rm -rf exp data downloads downloads.tar.gz
+
+cd "${cwd}" || exit
+
 python3 -m pip install -e '.[cls]'
 
 cd ./egs3/mini_an4/esp2_cls || exit
