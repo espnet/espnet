@@ -175,8 +175,7 @@ collect_stats_train_mode: false
 ##########################################################
 parallel:
   env: local
-  # worker processes of collect_stats
-  n_workers: 16
+  n_workers: 1
 
 dataloader:
   train:
