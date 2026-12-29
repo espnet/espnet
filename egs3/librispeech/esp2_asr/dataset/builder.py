@@ -33,12 +33,26 @@ with resources.as_file(resources.files(__package__) / "config.yaml") as _path:
     _CFG = load_config_with_defaults(str(_path), resolve=False)["builder"]
 
 
-def _is_complete(blob_dir: Path, split: str) -> bool:
-    """Return whether ``blob_dir`` lists every utterance of ``split``."""
+def _read_ids(blob_dir: Path) -> set[str] | None:
+    """Return the utterance IDs of a blob, or None if it has no metadata."""
     metadata = blob_dir / "metadata.parquet"
     if not metadata.is_file():
-        return False
-    return parquet.read_metadata(metadata).num_rows == _CFG["splits"][split]
+        return None
+    return set(parquet.read_table(metadata, columns=["id"]).column("id").to_pylist())
+
+
+def _is_split_complete(root: Path, split: str) -> bool:
+    """Return whether audio and text list every utterance of ``split``.
+
+    The dataset joins the two on the utterance ID, so a row count alone would
+    let utterances drop out silently. Dumps without the ``.dump_complete``
+    marker are accepted when their IDs agree.
+    """
+    audio, text = (
+        _read_ids(get_blob_dir(root, modality, _CFG["corpus"], split))
+        for modality in ("audio", "text")
+    )
+    return audio is not None and audio == text and len(audio) == _CFG["splits"][split]
 
 
 class LibriSpeechOmniIOBuilder(DatasetBuilder):
@@ -72,13 +86,9 @@ class LibriSpeechOmniIOBuilder(DatasetBuilder):
         dump_root: str | Path | None = None,
         **_kwargs,
     ) -> bool:
-        """Return whether every split has finished audio and text blobs."""
+        """Return whether every split has matching audio and text blobs."""
         root = resolve_dump_root(dump_root)
-        return all(
-            _is_complete(get_blob_dir(root, modality, _CFG["corpus"], split), split)
-            for split in _CFG["splits"]
-            for modality in ("audio", "text")
-        )
+        return all(_is_split_complete(root, split) for split in _CFG["splits"])
 
     def build(
         self,
@@ -88,7 +98,12 @@ class LibriSpeechOmniIOBuilder(DatasetBuilder):
         num_workers: int | None = None,
         **_kwargs,
     ) -> None:
-        """Dump the audio and transcripts of every unfinished split."""
+        """Dump the audio and transcripts of every unfinished split.
+
+        Raises:
+            RuntimeError: If a full-sized dump holds different utterances in
+                audio and text. It is left untouched.
+        """
         root = resolve_dump_root(dump_root)
         download_dir = Path(recipe_dir).resolve() / "download"
         source = source_dir or os.environ.get("LIBRISPEECH")
@@ -98,9 +113,15 @@ class LibriSpeechOmniIOBuilder(DatasetBuilder):
                 modality: get_blob_dir(root, modality, _CFG["corpus"], split)
                 for modality in ("audio", "text")
             }
-            if all(_is_complete(path, split) for path in blob_dirs.values()):
+            if _is_split_complete(root, split):
                 logger.info("omniio dump of %s already exists; skipping", split)
                 continue
+            ids = [_read_ids(path) for path in blob_dirs.values()]
+            if all(x is not None and len(x) >= _CFG["splits"][split] for x in ids):
+                raise RuntimeError(
+                    f"Audio and text of {split} under {root} hold different "
+                    "utterances. Point OMNIIO_DUMP_ROOT at another directory."
+                )
             split_dir = Path(source) / split if source else None
             if split_dir is None or not split_dir.is_dir():
                 download_and_extract_if_needed(split, download_dir)
