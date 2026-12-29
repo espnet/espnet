@@ -250,6 +250,30 @@ def test_ter_two_chunks_equal_one_shot(tiny_bpemodel):
     assert one.compute() == two.compute()
 
 
+def test_wer_counts_speech_during_silence_as_insertions():
+    pytest.importorskip("jiwer")
+    metric = _wer()
+    metric.update(ref=["<eng><asr> hello", "<nospeech>"], hyp=["hello", "hi"])
+    assert metric.compute() == {"WER": 100.0}
+    assert metric.insertions == 1
+    assert metric.substitutions == 0
+
+
+@pytest.mark.parametrize("cls", [WER, CER, TER])
+def test_tag_only_rows_have_no_reference_units(cls, tiny_bpemodel):
+    pytest.importorskip("jiwer")
+    kwargs = {"bpemodel": tiny_bpemodel} if cls is TER else {}
+    metric = cls(nlsyms=NLSYMS, **kwargs)
+    metric.update(ref=["<nospeech>"], hyp=["<nospeech>"])
+    with pytest.raises(ValueError, match="nothing to score"):
+        metric.compute()
+
+    metric.update(ref=[ASR], hyp=["<nospeech>"])
+    assert metric.compute() == {metric.name: 100.0}
+    assert metric.deletions > 0
+    assert metric.substitutions == 0
+
+
 def test_nothing_to_score_raises():
     with pytest.raises(ValueError, match="nothing to score"):
         _wer().compute()
