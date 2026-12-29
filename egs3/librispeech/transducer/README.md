@@ -6,19 +6,20 @@ pruned RNN-T or TDT loss with a CTC loss on the encoder, on 5000 BPE units.
 ## Data Preparation
 
 LibriSpeech is distributed at <https://www.openslr.org/12/> under CC BY 4.0.
-Download and extract `train-clean-100`, `train-clean-360`, `train-other-500`,
-`dev-clean`, `dev-other`, `test-clean` and `test-other`. Then, in this
-directory, dump them to omniio blobs:
+The `create_dataset` stage dumps `train-clean-100`, `train-clean-360`,
+`train-other-500` and the dev and test sets to omniio blobs under
+`$OMNIIO_DUMP_ROOT` (`audio/librispeech/<split>/`, `text/librispeech/<split>/`).
+It reads the corpus from `$LIBRISPEECH`, or downloads it into `download/`:
 
 ```bash
 . ./path.sh
 export OMNIIO_DUMP_ROOT=/path/to/omniio
-python -m egs3.librispeech.transducer.src.dump --source_dir /path/to/LibriSpeech
+export LIBRISPEECH=/path/to/LibriSpeech  # omit to download
+python run.py --stages create_dataset \
+    --training_config conf/training_pruned_rnnt.yaml
 ```
 
-The configs read `audio/librispeech/<split>/` and `text/librispeech/<split>/`
-under `$OMNIIO_DUMP_ROOT`. A dump of this layout that already exists can be used
-as it is.
+Skip the stage if you already have a dump of this layout.
 
 ## Commands
 

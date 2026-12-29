@@ -1,3 +1,12 @@
+builder:
+  corpus: aishell_1
+  url: https://www.openslr.org/33/
+  # Directory holding data_aishell, if create_dataset gives no source_dir
+  source_env_var: AISHELL
+  transcript: aishell_transcript_v0.8.txt
+  # Blob.append worker processes
+  num_workers: 8
+
 dataset:
   # One row per utterance of `$split` (train, dev or test), from the omniio
   # audio dump of AISHELL-1 and the transcript file stored next to it. The dump

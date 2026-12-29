@@ -15,16 +15,18 @@ tar -xzf data_aishell.tgz
 cd data_aishell/wav && for f in *.tar.gz; do tar -xzf "$f"; done
 ```
 
-Then, in this directory, dump the audio and the transcript:
+Then, in this directory, the `create_dataset` stage dumps the audio and the
+transcript to `audio/aishell_1/` under `$OMNIIO_DUMP_ROOT`:
 
 ```bash
 . ./path.sh
 export OMNIIO_DUMP_ROOT=/path/to/omniio
-python -m egs3.aishell.transducer.src.dump --source_dir /path/holding/data_aishell
+export AISHELL=/path/holding/data_aishell
+python run.py --stages create_dataset \
+    --training_config conf/training_pruned_rnnt.yaml
 ```
 
-This writes `audio/aishell_1/` (metadata, blobs and
-`aishell_transcript_v0.8.txt`) under `$OMNIIO_DUMP_ROOT`.
+Skip the stage if you already have a dump of this layout.
 
 ## Commands
 

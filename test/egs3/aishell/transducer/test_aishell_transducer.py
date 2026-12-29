@@ -9,8 +9,7 @@ import soundfile as sf
 pytest.importorskip("omniio")
 duckdb = pytest.importorskip("duckdb")
 
-from egs3.aishell.transducer.dataset import Dataset  # noqa: E402
-from egs3.aishell.transducer.src.dump import dump as dump_corpus  # noqa: E402
+from egs3.aishell.transducer.dataset import Dataset, DatasetBuilder  # noqa: E402
 from egs3.aishell.transducer.src.token_list import write_token_list  # noqa: E402
 
 
@@ -81,8 +80,9 @@ def test_write_token_list_needs_a_dump_root(tmp_path, monkeypatch):
         write_token_list(tmp_path / "tokens.txt")
 
 
-def test_dump_of_the_raw_corpus_is_read_by_the_dataset(tmp_path):
-    """The dump script writes what the dataset's query reads."""
+def test_builder_dumps_what_the_dataset_reads(tmp_path, monkeypatch):
+    """A dump built from the raw corpus is complete and holds its splits."""
+    monkeypatch.delenv("AISHELL", raising=False)
     corpus = tmp_path / "raw" / "data_aishell"
     (corpus / "transcript").mkdir(parents=True)
     lines = []
@@ -94,9 +94,16 @@ def test_dump_of_the_raw_corpus_is_read_by_the_dataset(tmp_path):
     (corpus / "transcript" / "aishell_transcript_v0.8.txt").write_text(
         "".join(lines), encoding="utf-8"
     )
+    builder = DatasetBuilder()
+    paths = {"source_dir": tmp_path / "raw", "dump_root": tmp_path / "dump"}
+    assert builder.is_source_prepared(**paths)
+    assert not builder.is_built(**paths)
+    with pytest.raises(FileNotFoundError, match="openslr"):
+        builder.prepare_source()
 
-    dump_corpus(tmp_path / "raw", tmp_path / "dump", num_workers=0)
+    builder.build(**paths, num_workers=0)
 
+    assert builder.is_built(**paths)
     for split in ("train", "dev"):
         dataset = Dataset(split, dump_root=tmp_path / "dump")
         assert len(dataset) == 1

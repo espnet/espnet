@@ -9,7 +9,10 @@ import soundfile
 from hydra.utils import get_class
 
 import espnet3.systems.base.system  # noqa: F401  (registers the resolvers)
-from egs3.librispeech.transducer.src.dump import SPLITS, dump
+from egs3.librispeech.transducer.dataset.builder import (
+    SPLITS,
+    LibriSpeechOmniIOBuilder,
+)
 from espnet3.utils.config_utils import load_and_merge_config
 
 CONF = Path(__file__).parents[4] / "egs3/librispeech/transducer/conf"
@@ -53,7 +56,7 @@ def test_missing_config_is_an_error():
         _load("training_missing.yaml")
 
 
-def test_960h_config_reads_a_dump_of_the_raw_corpus(tmp_path):
+def test_960h_config_reads_what_its_builder_dumps(tmp_path, monkeypatch):
     """Every split and the tokenizer text of the config resolve in the dump."""
     pytest.importorskip("omniio")
     pytest.importorskip("duckdb")
@@ -64,8 +67,20 @@ def test_960h_config_reads_a_dump_of_the_raw_corpus(tmp_path):
         soundfile.write(chapter / f"{utt_id}.flac", np.zeros(800), 16000)
         (chapter / "1-2.trans.txt").write_text(f"{utt_id} {split.upper()}\n")
 
-    dump(tmp_path / "raw", tmp_path / "dump", num_workers=0)
+    monkeypatch.delenv("LIBRISPEECH", raising=False)
+    (tmp_path / "raw").rename(tmp_path / "LibriSpeech")
+    builder = LibriSpeechOmniIOBuilder()
+    paths = {
+        "recipe_dir": tmp_path / "recipe",
+        "source_dir": tmp_path / "LibriSpeech",
+        "dump_root": tmp_path / "dump",
+    }
+    assert builder.is_source_prepared(**paths)
+    assert not builder.is_built(**paths)
 
+    builder.build(**paths, num_workers=0)
+
+    assert builder.is_built(**paths)
     config = _load("training_pruned_rnnt.yaml")
     for entry in list(config.dataset.train) + list(config.dataset.valid):
         split = entry.data_src_args.split

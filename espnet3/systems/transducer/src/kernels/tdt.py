@@ -5,6 +5,9 @@ handles one utterance and holds a row of the lattice in registers. An emission
 of duration ``d`` leaves frame ``t`` for frame ``t + d``, so a row reads the
 ``d`` earlier rows back from memory; labels of duration 0 chain within the
 frame through the same scan of maps ``x -> logadd(x + m, c)``.
+
+This is optimized code written by Claude, sanity-checked by unit tests; see
+:mod:`espnet3.systems.transducer.src.kernels`.
 """
 
 from typing import Sequence
@@ -22,19 +25,28 @@ _LOG_ZERO = tl.constexpr(-1e30)
 
 @triton.jit
 def _logadd(a, b):
+    """Return ``log(exp(a) + exp(b))``, at least the floor of impossibility."""
     c = tl.maximum(a, b) + tl.log(1 + tl.exp(-tl.abs(a - b)))
     return tl.maximum(c, _LOG_ZERO)
 
 
 @triton.jit
 def _possible(x, mask):
-    # NaN compares false, so it counts as impossible here; the caller reports it.
+    """Return ``x`` in float64 where ``mask`` holds and it is above the floor.
+
+    NaN compares false, so it counts as impossible here; the caller reports it.
+
+    """
     return tl.where(mask & (x > _LOG_ZERO), x.to(tl.float64), _LOG_ZERO)
 
 
 @triton.jit
 def _then(m1, c1, m2, c2):
-    # Composition of two maps x -> logadd(x + m, c); the first is applied first.
+    """Compose two maps ``x -> logadd(x + m, c)``, the first applied first.
+
+    As in the lattice kernels; it chains the labels of duration 0 in a frame.
+
+    """
     a = c1 + m2
     c = tl.maximum(a, c2) + tl.log(1 + tl.exp(-tl.abs(a - c2)))
     return m1 + m2, tl.maximum(c, _LOG_ZERO)
@@ -56,6 +68,20 @@ def _forward_kernel(
     zero_index,
     BLOCK: tl.constexpr,
 ):
+    """TDT forward recursion of one utterance per program.
+
+    Row ``t`` of ``alpha`` (B, T + 1, U + 1) collects, for every duration ``d``, a
+    blank from ``(t - d, u)`` and a label from ``(t - d, u - 1)``, then chains the
+    labels of duration 0 within the frame. Writes the log-likelihood to ``total``.
+
+    Args:
+        label_ptr: (B, T, U + 1), padded by one column to the layout of blank.
+        duration_ptr: (B, T, U + 1, D) duration log-probabilities.
+        value_ptr: The ``D`` durations in frames.
+        zero_index: Index of duration 0, or -1 without it.
+        BLOCK: Smallest power of two holding ``positions``.
+
+    """
     b = tl.program_id(0).to(tl.int64)
     frames = tl.load(frame_ptr + b)
     labels = tl.load(length_ptr + b)
@@ -126,6 +152,13 @@ def _backward_kernel(
     count,
     BLOCK: tl.constexpr,
 ):
+    """TDT backward recursion of one utterance per program.
+
+    Writes ``beta`` (B, T + 1, U + 1) from the last frame to the first. Emissions
+    that would land after the last frame are dropped, so every path ends exactly
+    there.
+
+    """
     b = tl.program_id(0).to(tl.int64)
     frames = tl.load(frame_ptr + b)
     labels = tl.load(length_ptr + b)
@@ -170,6 +203,11 @@ def _backward_kernel(
 
 
 class _TDTLogLikelihood(torch.autograd.Function):
+    """Autograd wrapper of the two TDT kernels.
+
+    Gradients are the arc posteriors, summed over durations for the tokens.
+    """
+
     @staticmethod
     def forward(ctx, blank, label, duration, values, frame_lengths, label_lengths):
         batch, frames, positions = blank.shape

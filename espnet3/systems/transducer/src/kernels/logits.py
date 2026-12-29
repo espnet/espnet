@@ -1,4 +1,8 @@
-"""Blank and target log-probabilities without storing the whole softmax."""
+"""Blank and target log-probabilities without storing the whole softmax.
+
+This is optimized code written by Claude, sanity-checked by unit tests; see
+:mod:`espnet3.systems.transducer.src.kernels`.
+"""
 
 import torch
 import triton
@@ -21,6 +25,19 @@ def _forward_kernel(
     vocab,
     BLOCK: tl.constexpr,
 ):
+    """Normalize one row of logits per program, keeping two of its values.
+
+    The row is read ``BLOCK`` entries at a time with a running logsumexp, so the
+    softmax is never stored. Writes the log-normalizer, and the log-probabilities
+    of blank (ID 0) and of the target.
+
+    Args:
+        logit_ptr: (N, width) logits.
+        target_ptr: (N,) label IDs.
+        width: Outputs per row, which may exceed ``vocab``.
+        vocab: Outputs that are normalized.
+
+    """
     n = tl.program_id(0)
     # int64: rows times their width can exceed the int32 range.
     row = logit_ptr + n.to(tl.int64) * width
@@ -56,6 +73,13 @@ def _backward_kernel(
     vocab,
     BLOCK: tl.constexpr,
 ):
+    """Gradient of one row of logits per program.
+
+    For output ``v`` it is ``blank_grad * [v == 0] + label_grad * [v == target]
+    - (blank_grad + label_grad) * softmax(v)``, recomputed from the logits and the
+    saved normalizer. Columns from ``vocab`` on are left as they were.
+
+    """
     n = tl.program_id(0)
     start_of_row = n.to(tl.int64) * width
     offset = tl.arange(0, BLOCK)
@@ -74,6 +98,8 @@ def _backward_kernel(
 
 
 class _BlankAndTarget(torch.autograd.Function):
+    """Autograd wrapper of the two logit kernels; saves no softmax."""
+
     @staticmethod
     def forward(ctx, logits, targets, vocab):
         logits, targets = logits.contiguous(), targets.contiguous()

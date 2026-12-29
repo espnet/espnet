@@ -9,6 +9,9 @@ Labels chain within a frame:
 Each position is the map ``x -> logadd(x + m, c)``, and an associative scan
 composes these maps. Nothing is subtracted, so an impossible transition
 (``-inf`` or anything at or below ``-1e30``) costs no precision.
+
+This is optimized code written by Claude, sanity-checked by unit tests; see
+:mod:`espnet3.systems.transducer.src.kernels`.
 """
 
 import torch
@@ -25,7 +28,13 @@ _LOG_ZERO = tl.constexpr(-1e30)
 
 @triton.jit
 def _then(m1, c1, m2, c2):
-    # Composition of two maps x -> logadd(x + m, c); the first is applied first.
+    """Compose two maps ``x -> logadd(x + m, c)``, the first applied first.
+
+    The result is again such a map, with ``m = m1 + m2`` and
+    ``c = logadd(c1 + m2, c2)``. The composition is associative, which lets
+    ``tl.associative_scan`` solve a recursion along the label axis in parallel.
+
+    """
     a = c1 + m2
     c = tl.maximum(a, c2) + tl.log(1 + tl.exp(-tl.abs(a - c2)))
     return m1 + m2, tl.maximum(c, _LOG_ZERO)
@@ -44,6 +53,20 @@ def _forward_kernel(
     positions,
     BLOCK: tl.constexpr,
 ):
+    """Forward recursion of one utterance per program.
+
+    Reads the blank (B, T, U + 1) and label (B, T, U) log-probabilities row by
+    row, writes ``alpha`` (B, T, U + 1) in float64, the total log-likelihood to
+    ``total`` (B,), and 1 to ``nan`` (B,) if a value the utterance uses is NaN.
+
+    Args:
+        frame_ptr: Frames of each utterance.
+        length_ptr: Labels of each utterance.
+        max_frames: ``T``, for the row offsets.
+        positions: ``U + 1``.
+        BLOCK: Smallest power of two holding ``positions``.
+
+    """
     b = tl.program_id(0).to(tl.int64)
     frames = tl.load(frame_ptr + b)
     labels = tl.load(length_ptr + b)
@@ -87,6 +110,13 @@ def _backward_kernel(
     positions,
     BLOCK: tl.constexpr,
 ):
+    """Backward recursion of one utterance per program.
+
+    Writes ``beta`` (B, T + 1, U + 1) in float64, from the last frame of each
+    utterance to the first. The arguments are those of :func:`_forward_kernel`.
+    The arc posteriors, and so the gradients, are formed outside the kernel.
+
+    """
     b = tl.program_id(0).to(tl.int64)
     frames = tl.load(frame_ptr + b)
     labels = tl.load(length_ptr + b)
@@ -116,6 +146,11 @@ def _backward_kernel(
 
 
 class _LatticeLogLikelihood(torch.autograd.Function):
+    """Autograd wrapper of the two lattice kernels.
+
+    The gradient of an arc is its posterior, ``alpha * arc * beta / total``.
+    """
+
     @staticmethod
     def forward(ctx, blank, label, frame_lengths, label_lengths):
         blank, label = blank.contiguous(), label.contiguous()

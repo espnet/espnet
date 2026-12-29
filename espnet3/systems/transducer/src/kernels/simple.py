@@ -3,6 +3,9 @@
 The sum ``am[t] + lm[u]`` over every ``(t, u)`` is as large as the output of a
 joint network. The kernels read the two factors and never store it, in the
 forward pass or in the backward pass.
+
+This is optimized code written by Claude, sanity-checked by unit tests; see
+:mod:`espnet3.systems.transducer.src.kernels`.
 """
 
 import torch
@@ -20,7 +23,19 @@ _BLOCK = 1024
 def _forward_kernel(
     am_ptr, lm_ptr, norm_ptr, frames, positions, vocab, BLOCK: tl.constexpr
 ):
-    # One program per (utterance, frame, position).
+    """Normalize one ``(utterance, frame, position)`` per program.
+
+    Adds ``am[t]`` and ``lm[u]`` a block of the vocabulary at a time and keeps a
+    running logsumexp.
+
+    Args:
+        am_ptr: (B, T, V) frame scores.
+        lm_ptr: (B, S, V) label scores.
+        norm_ptr: (B, T, S) output.
+        frames: ``T``.
+        positions: ``S``.
+
+    """
     n = tl.program_id(0).to(tl.int64)
     frame = n // positions
     u = n % positions
@@ -54,8 +69,12 @@ def _am_gradient_kernel(
     vocab,
     BLOCK: tl.constexpr,
 ):
-    # One program per (utterance, frame) and block of the vocabulary:
-    # out[v] = sum_u grad[u] * softmax(am + lm[u])[v]
+    """Gradient of the frame scores, per ``(utterance, frame)`` and vocabulary block.
+
+    ``out[v] = sum_u grad[u] * softmax(am + lm[u])[v]``, with the softmax
+    recomputed from the saved normalizer.
+
+    """
     frame = tl.program_id(0).to(tl.int64)
     j = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
     valid = j < vocab
@@ -83,8 +102,11 @@ def _lm_gradient_kernel(
     vocab,
     BLOCK: tl.constexpr,
 ):
-    # One program per (utterance, position) and block of the vocabulary:
-    # out[v] = sum_t grad[t] * softmax(am[t] + lm)[v]
+    """Gradient of the label scores, per ``(utterance, position)`` and block.
+
+    ``out[v] = sum_t grad[t] * softmax(am[t] + lm)[v]``.
+
+    """
     row = tl.program_id(0).to(tl.int64)
     j = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
     valid = j < vocab
@@ -103,6 +125,8 @@ def _lm_gradient_kernel(
 
 
 class _SimpleLogNormalizer(torch.autograd.Function):
+    """Autograd wrapper of the three kernels of the simple joiner."""
+
     @staticmethod
     def forward(ctx, am, lm, known):
         am, lm = am.contiguous(), lm.contiguous()
