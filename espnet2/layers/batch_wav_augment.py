@@ -31,6 +31,8 @@ per utterance on the CPU in the data loader workers. For each utterance:
    limit between telephone and full band, as in recordings made or stored at a
    reduced bandwidth (e.g. 4-6 kHz meeting and earnings-call audio).
 7. Divide the utterance by its peak when the peak exceeds 1.
+8. With probability ``packet_loss_prob`` per packet, replace its samples with
+   zeros, including any partial final packet. No samples are removed.
 
 Rotating banks: with ``noise_pool`` (or ``music_pool``) instead of a fixed list, the
 bank is a capped subset of a larger pool (espnet2.layers.rotating_bank.Pool: hours per
@@ -210,6 +212,10 @@ class BatchWavAugment(torch.nn.Module):
             utterance; at most fs / 2 (8000 at 16 kHz, where the filter keeps the
             full band).
         lowpass_transition_hz: Width in Hz of its raised-cosine transition.
+        packet_loss_prob: Independent probability of losing each packet. Zero
+            disables packet loss. Lost packets are silenced without concealment.
+        packet_ms: Packet duration in milliseconds, rounded to the nearest
+            sample at fs. Packets start at the first sample of each input row.
         additive_weighting: How a recording of the noise or music bank is drawn.
             "file" (default): every recording equally likely, as
             CommonPreprocessor does. "duration": in proportion to its length,
@@ -254,9 +260,18 @@ class BatchWavAugment(torch.nn.Module):
         rotate_log: Optional[str] = None,
         rotate_pin_memory: bool = False,
         additive_weighting: str = "file",
+        packet_loss_prob: float = 0.0,
+        packet_ms: float = 20.0,
     ):
         """Check the options; the lists and pools are read at the first step."""
         super().__init__()
+        if not 0 <= packet_loss_prob <= 1:
+            raise ValueError(f"packet_loss_prob must be in [0, 1]: {packet_loss_prob}")
+        self.packet_loss_prob = packet_loss_prob
+        samples = int(fs) * packet_ms / 1000
+        if not np.isfinite(samples) or round(samples) < 1:
+            raise ValueError(f"packet_ms must give at least one sample: {packet_ms}")
+        self.packet_samples = round(samples)
         if noise_scp and noise_pool:
             raise ValueError("give noise_scp or noise_pool, not both")
         if music_scp and music_pool:
@@ -271,10 +286,11 @@ class BatchWavAugment(torch.nn.Module):
             and music_pool is None
             and telephone_apply_prob <= 0
             and lowpass_apply_prob <= 0
+            and packet_loss_prob == 0
         ):
             raise ValueError(
-                "give noise_scp, rir_scp, music_scp, telephone_apply_prob > 0 or "
-                "lowpass_apply_prob > 0"
+                "give noise_scp, rir_scp, music_scp, telephone_apply_prob > 0, "
+                "lowpass_apply_prob > 0 or packet_loss_prob > 0"
             )
         self.noise_scp = noise_scp
         self.noise_apply_prob = noise_apply_prob if (noise_scp or noise_pool) else 0.0
@@ -408,7 +424,9 @@ class BatchWavAugment(torch.nn.Module):
             f"telephone_companding_prob={self.telephone_companding_prob}, "
             f"lowpass_apply_prob={self.lowpass_apply_prob}, "
             f"lowpass_cutoff_range=({self.lowpass_cutoff_low}, "
-            f"{self.lowpass_cutoff_high})"
+            f"{self.lowpass_cutoff_high}), "
+            f"packet_loss_prob={self.packet_loss_prob}, "
+            f"packet_samples={self.packet_samples}"
         )
 
     def _load(self, kind: str) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -807,7 +825,7 @@ class BatchWavAugment(torch.nn.Module):
         rirs = rirs * ((pos >= lo[:, None]) & (pos < hi[:, None]))
         return full, self._convolve(spectrum, rirs, peak, t, n_fft)
 
-    def draw(self, lengths: torch.Tensor) -> Dict:
+    def draw(self, lengths: torch.Tensor, padded_length: Optional[int] = None) -> Dict:
         """Draw the random choices of a batch: what to apply, which and where.
 
         ``lengths`` (B,) holds the number of samples of each utterance. Returns a
@@ -816,7 +834,9 @@ class BatchWavAugment(torch.nn.Module):
         same for music (music_snr), and the telephone choices (telephone_apply,
         telephone_cutoff, telephone_highpass, telephone_compand,
         telephone_alaw), and the low-pass choices (lowpass_apply, lowpass_cutoff)
-        on the CPU. As in
+        on the CPU. When packet loss is enabled, packet_lost is a boolean
+        (B, packets) mask on the device of lengths. Passing padded_length
+        avoids reading the maximum length back from the device. As in
         CommonPreprocessor, the noise is cut for each utterance by its own
         length: a noise at least as long as the utterance starts at any offset
         where the whole utterance fits (n_len - length + 1 offsets); a shorter
@@ -883,6 +903,14 @@ class BatchWavAugment(torch.nn.Module):
             draws["lowpass_apply"] = apply
             draws["lowpass_cutoff"] = torch.empty(batch_size).uniform_(
                 self.lowpass_cutoff_low, self.lowpass_cutoff_high
+            )
+        if self.packet_loss_prob > 0:
+            if padded_length is None:
+                padded_length = int(lengths.max())
+            packets = (padded_length + self.packet_samples - 1) // self.packet_samples
+            draws["packet_lost"] = (
+                torch.rand(batch_size, packets, device=lengths.device)
+                < self.packet_loss_prob
             )
         return draws
 
@@ -1068,7 +1096,15 @@ class BatchWavAugment(torch.nn.Module):
 
         # As the preprocessor: divide by the peak when it exceeds 1.
         peak = (x[:, c:].abs() * valid[:, c:]).amax(1, keepdim=True)
-        return torch.where(peak > 1.0, x / peak.clamp(min=1e-30), x)
+        x = torch.where(peak > 1.0, x / peak.clamp(min=1e-30), x)
+        if "packet_lost" in draws:
+            lost = draws["packet_lost"].to(device)
+            # A fixed draw may cover only the valid part of a padded batch.
+            mask = lost.repeat_interleave(min(self.packet_samples, t), dim=1)
+            if mask.size(1) < t:
+                mask = torch.nn.functional.pad(mask, (0, t - mask.size(1)))
+            x = x.masked_fill(mask[:, :t], 0)
+        return x
 
     def forward(
         self, speech: torch.Tensor, speech_lengths: Optional[torch.Tensor] = None
@@ -1085,6 +1121,7 @@ class BatchWavAugment(torch.nn.Module):
             or self.music_apply_prob > 0
             or self.telephone_apply_prob > 0
             or self.lowpass_apply_prob > 0
+            or self.packet_loss_prob > 0
         )
         if augment:
             if speech.dim() != 2:
@@ -1116,7 +1153,12 @@ class BatchWavAugment(torch.nn.Module):
                 # The noise is cut on the host from offsets that depend on the
                 # lengths: one copy of the lengths to the host per batch.
                 lengths = lengths.cpu()
-            speech = self.apply(speech, valid, self.draw(lengths)).to(speech.dtype)
+            draws = (
+                self.draw(lengths, padded_length=t)
+                if self.packet_loss_prob > 0
+                else self.draw(lengths)
+            )
+            speech = self.apply(speech, valid, draws).to(speech.dtype)
             if self.pool_specs:
                 self._count_step()
         return self.remove_context(speech, speech_lengths)

@@ -1646,3 +1646,68 @@ def test_transition_hz_and_short_context_in_training_raise():
     aug = BatchWavAugment(telephone_apply_prob=1.0, context=100)
     with pytest.raises(ValueError, match="no samples after the context"):
         aug(torch.zeros(2, 100), torch.tensor([100, 100]))
+
+
+@pytest.mark.parametrize("fs", [8000, 16000, 48000])
+def test_packet_loss_matches_zero_filling_without_shifting_samples(fs):
+    aug = BatchWavAugment(fs=fs, packet_loss_prob=0.5)
+    packet = fs // 50  # 20 ms
+    lengths = torch.tensor([3 * packet + 1, 2 * packet - 1])
+    speech = torch.linspace(0.1, 0.9, 4 * packet + 5).repeat(2, 1)
+    valid = torch.arange(speech.size(1)) < lengths[:, None]
+    lost = torch.tensor([[False, True, False, True], [True, False, True, False]])
+    expected = speech * valid
+    expected[0, packet : 2 * packet] = 0
+    expected[0, 3 * packet :] = 0
+    expected[1, :packet] = 0
+    out = aug.apply(speech, valid, {"packet_lost": lost})
+    torch.testing.assert_close(out, expected)
+    for i, n in enumerate(lengths):
+        row = aug.apply(
+            speech[i : i + 1, :n],
+            valid[i : i + 1, :n],
+            {"packet_lost": lost[i : i + 1]},
+        )
+        torch.testing.assert_close(row[0], out[i, :n])
+
+
+def test_packet_loss_forward_and_eval():
+    aug = BatchWavAugment(packet_loss_prob=1.0, packet_ms=10)
+    lengths = torch.tensor([321, 90])
+    speech = torch.full((2, 321), 0.5, dtype=torch.float64)
+    assert aug.draw(lengths)["packet_lost"].shape == (2, 3)
+    out, out_lengths = aug(speech, lengths)
+    assert out_lengths is lengths
+    torch.testing.assert_close(out, torch.zeros_like(speech))
+    aug.eval()
+    assert aug(speech, lengths)[0] is speech
+    assert "packet_lost" not in BatchWavAugment(lowpass_apply_prob=1).draw(lengths)
+
+
+@pytest.mark.parametrize("prob", [-0.1, 1.1, float("nan")])
+def test_invalid_packet_loss_prob(prob):
+    with pytest.raises(ValueError, match="packet_loss_prob"):
+        BatchWavAugment(packet_loss_prob=prob)
+
+
+@pytest.mark.parametrize("ms", [0, -1, 0.001, float("inf")])
+def test_invalid_packet_duration(ms):
+    with pytest.raises(ValueError, match="packet_ms"):
+        BatchWavAugment(packet_loss_prob=0.1, packet_ms=ms)
+
+
+def test_packet_loss_composes_with_filter_and_preserves_context_timing():
+    torch.manual_seed(0)
+    lengths = torch.tensor([4177, 3700])
+    speech = torch.randn(2, 4177) * 0.1
+    aug = BatchWavAugment(lowpass_apply_prob=1.0, packet_loss_prob=0.5, context=127)
+    valid = torch.arange(speech.size(1)) < lengths[:, None]
+    draws = aug.draw(lengths)
+    lost = draws.pop("packet_lost")
+    filtered = aug.apply(speech, valid, draws)
+    expected = filtered.masked_fill(lost.repeat_interleave(320, dim=1)[:, :4177], 0)
+    actual = aug.apply(speech, valid, dict(draws, packet_lost=lost))
+    torch.testing.assert_close(actual, expected)
+    cropped, out_lengths = aug.remove_context(actual, lengths)
+    torch.testing.assert_close(cropped, expected[:, 127:])
+    torch.testing.assert_close(out_lengths, lengths - 127)
