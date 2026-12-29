@@ -7,7 +7,6 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
-import humanfriendly
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -41,6 +40,7 @@ from espnet2.torch_utils.quantization import quantize_dynamic
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
 from espnet2.utils.pretrained import download_pretrained
+from espnet2.utils.sample_rate import frontend_sample_rate
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
 # Alias for typing
@@ -226,13 +226,11 @@ def _frame_rate(s2t_train_args) -> Tuple[Optional[int], Optional[float]]:
     """
     frontend = getattr(s2t_train_args, "frontend_conf", None) or {}
     encoder = getattr(s2t_train_args, "encoder_conf", None) or {}
-    sample_rate = frontend.get("fs")
+    sample_rate = frontend_sample_rate(s2t_train_args)
     hop_length = frontend.get("hop_length")
     subsample = SUBSAMPLE.get(encoder.get("input_layer"))
     if sample_rate is None:
         return None, None
-    if isinstance(sample_rate, str):
-        sample_rate = humanfriendly.parse_size(sample_rate)
     if hop_length is None or subsample is None:
         return sample_rate, None
     return sample_rate, sample_rate / hop_length / subsample
@@ -1239,7 +1237,7 @@ class Speech2Text:
                 "this model has no CTC head, so there are no CTC posteriors to read"
             )
         if self.frames_per_sec is None:
-            raise RuntimeError(
+            raise ValueError(
                 "buffered CTC decoding requires a known encoder frame rate"
             )
         speech = self.read_audio(speech)

@@ -42,11 +42,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional, Sequence, Union
 
-import humanfriendly
 import numpy as np
 import torch
 
 from espnet2.utils.pretrained import ModelTagError, download_pretrained
+from espnet2.utils.sample_rate import frontend_sample_rate, parse_sample_rate
 
 
 @dataclass
@@ -301,10 +301,9 @@ class ForcedAligner:
         rate = getattr(self.model, "sample_rate", None)
         if not rate:
             asr_args = getattr(self.model, "asr_train_args", None)
-            frontend = getattr(asr_args, "frontend_conf", None) or {}
             preprocessor = getattr(self.model, "preprocessor_conf", None) or {}
-            rate = frontend.get("fs") or preprocessor.get("fs", 16000)
-        return humanfriendly.parse_size(rate) if isinstance(rate, str) else int(rate)
+            rate = frontend_sample_rate(asr_args) or preprocessor.get("fs", 16000)
+        return parse_sample_rate(rate)
 
     def _read(self, speech) -> np.ndarray:
         if hasattr(self.model, "read_audio"):

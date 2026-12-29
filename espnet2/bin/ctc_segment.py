@@ -31,7 +31,6 @@ import logging
 from pathlib import Path
 from typing import List, Optional, TextIO, Union
 
-import humanfriendly
 import numpy as np
 import soundfile
 import torch
@@ -353,12 +352,6 @@ class AbsCTCSegmentation:
             index_duration = samples_to_frames_ratio / self.model_sample_rate
         timing_cfg["index_duration"] = index_duration
         return timing_cfg
-
-    @staticmethod
-    def _frontend_rate(train_args) -> int:
-        frontend = getattr(train_args, "frontend_conf", None) or {}
-        rate = frontend.get("fs") or 16000
-        return humanfriendly.parse_size(rate) if isinstance(rate, str) else int(rate)
 
     def estimate_samples_to_frames_ratio(self, speech_len=215040):
         """Determine the ratio of encoded frames to sample points.

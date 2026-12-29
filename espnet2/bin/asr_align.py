@@ -39,6 +39,7 @@ from espnet2.bin.ctc_segment import (  # noqa: F401
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.tasks.asr import ASRTask
 from espnet2.torch_utils.device_funcs import to_device
+from espnet2.utils.sample_rate import frontend_sample_rate
 
 
 class CTCSegmentation(AbsCTCSegmentation):
@@ -144,7 +145,7 @@ class CTCSegmentation(AbsCTCSegmentation):
 
         self.asr_model = asr_model
         self.asr_train_args = asr_train_args
-        self.model_sample_rate = self._frontend_rate(asr_train_args)
+        self.model_sample_rate = frontend_sample_rate(asr_train_args) or 16000
         self.device = device
         self.dtype = dtype
         self.ctc = asr_model.ctc

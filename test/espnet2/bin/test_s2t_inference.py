@@ -9,6 +9,7 @@ import torch
 import yaml
 
 from espnet2.bin import cli
+from espnet2.bin.align import ForcedAligner
 from espnet2.bin.s2t_inference import Speech2Text, get_parser, inference, main
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.s2t import S2TTask
@@ -154,8 +155,23 @@ def test_stream_uses_frontend_rate_without_encoder_frame_rate(
     assert cli.main(["transcribe", str(audio), "--stream"]) == 0
     assert lengths == [8000]
     assert s2t.frames_per_sec is None
-    with pytest.raises(RuntimeError, match="encoder frame rate"):
+    with pytest.raises(ValueError, match="encoder frame rate"):
         s2t.ctc_log_probs(audio)
+
+
+def test_align_reports_an_unknown_encoder_frame_rate(
+    s2t_long_form_config_file, tmp_path, monkeypatch, capsys
+):
+    config = yaml.safe_load(s2t_long_form_config_file.read_text())
+    config["encoder_conf"]["input_layer"] = "conv1d2"
+    s2t_long_form_config_file.write_text(yaml.safe_dump(config))
+    s2t = Speech2Text(s2t_train_config=s2t_long_form_config_file, beam_size=1)
+    monkeypatch.setattr(cli, "_build", lambda *args: ForcedAligner(s2t))
+    audio = tmp_path / "audio.wav"
+    soundfile.write(audio, np.zeros(2000, dtype=np.float32), 2000)
+
+    assert cli.main(["align", str(audio), "--text", "a"]) == 1
+    assert "encoder frame rate" in capsys.readouterr().err
 
 
 @pytest.mark.execution_timeout(5)

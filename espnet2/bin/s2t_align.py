@@ -41,6 +41,7 @@ from espnet2.s2t.ctc_utils import buffered_frame_counts
 from espnet2.s2t.preprocessor_conf import train_preprocessor_conf
 from espnet2.tasks.s2t_ctc import S2TTask
 from espnet2.torch_utils.device_funcs import to_device
+from espnet2.utils.sample_rate import frontend_sample_rate
 
 
 class CTCSegmentation(AbsCTCSegmentation):
@@ -145,7 +146,7 @@ class CTCSegmentation(AbsCTCSegmentation):
 
         self.s2t_model = s2t_model
         self.s2t_train_args = s2t_train_args
-        self.model_sample_rate = self._frontend_rate(s2t_train_args)
+        self.model_sample_rate = frontend_sample_rate(s2t_train_args) or 16000
         self.device = device
         self.dtype = dtype
         self.ctc = s2t_model.ctc
