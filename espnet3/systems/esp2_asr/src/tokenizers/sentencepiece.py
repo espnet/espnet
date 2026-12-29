@@ -1,7 +1,6 @@
 """SentencePiece tokenizer utilities for ESPnet3 ASR."""
 
 import os
-import shutil
 from pathlib import Path
 from typing import List, Union
 
@@ -114,6 +113,7 @@ def train_sentencepiece(
 
     Raises:
         FileNotFoundError: If the specified `dump_text_path` does not exist.
+        FileExistsError: If the destination model or vocabulary exists.
         Exception: If the training of the SentencePiece model fails for any
             reason.
 
@@ -132,21 +132,23 @@ def train_sentencepiece(
         `prepare_sentences` function before calling this function.
         The output directory will be created if it does not already exist.
     """
-    # Please prepare sentences before running this function.
+    os.makedirs(save_path, exist_ok=True)
+    prefix = os.path.join(save_path, model_type)
+    for suffix in (".model", ".vocab"):
+        if os.path.exists(prefix + suffix):
+            raise FileExistsError(
+                f"SentencePiece output already exists: {prefix}{suffix}"
+            )
+
     spm.SentencePieceTrainer.Train(
         input=dump_text_path,
-        model_prefix=model_type,
+        model_prefix=prefix,
         model_type=model_type,
         vocab_size=vocab_size,
         character_coverage=character_coverage,
         user_defined_symbols=user_defined_symbols,
         input_sentence_size=100000000,
     )
-    if not os.path.exists(save_path):
-        os.makedirs(save_path)
-
-    shutil.move(f"{model_type}.model", save_path)
-    shutil.move(f"{model_type}.vocab", save_path)
 
     # create vocab file
     with open(os.path.join(save_path, f"{model_type}.vocab"), "r") as f:
