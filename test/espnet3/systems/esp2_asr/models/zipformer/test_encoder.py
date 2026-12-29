@@ -251,3 +251,21 @@ def test_causal_training_forward_runs():
     out.sum().backward()
     assert out.shape[:2] == (2, int(olens.max()))
     assert torch.isfinite(out).all()
+
+
+@pytest.mark.parametrize("saved_at", [13, 20])
+def test_resumed_schedules_match_an_unbroken_run(saved_at):
+    feats, lens = torch.randn(2, 60, 40), torch.tensor([60, 50])
+
+    def values(enc):
+        return [m.batch_count for m in enc.modules() if isinstance(m, ScheduledFloat)]
+
+    unbroken = _encoder().train()
+    for _ in range(saved_at):
+        unbroken(feats, lens)
+    resumed = _encoder().train()
+    resumed.load_state_dict(unbroken.state_dict())
+    unbroken(feats, lens)
+    resumed(feats, lens)
+
+    assert values(resumed) == values(unbroken)

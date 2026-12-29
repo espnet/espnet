@@ -166,6 +166,10 @@ class ZipformerEncoder(AbsEncoder):
         """Advance the batch counter and refresh every ``ScheduledFloat``."""
         if self._batch_count is None:
             self._batch_count = int(self.batch_idx_train)
+            # After a resume, restore the values an unbroken run holds here: the
+            # ones set at the last multiple of 10.
+            last = self._batch_count - self._batch_count % 10
+            set_batch_count(self, last * self.batch_count_scale)
         if self._batch_count % 10 == 0:
             set_batch_count(self, self._batch_count * self.batch_count_scale)
         self._batch_count += 1

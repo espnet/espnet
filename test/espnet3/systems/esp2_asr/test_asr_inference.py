@@ -1,4 +1,9 @@
+from pathlib import Path
+
+import numpy as np
 import pytest
+import torch
+from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from espnet2.bin.asr_inference import Speech2Text as ESPnet2Speech2Text
@@ -8,6 +13,7 @@ from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.inference_runner import InferenceRunner
 from espnet3.systems.esp2_asr.inference import Speech2Text
 from espnet3.systems.esp2_asr.task import ASRTask
+from espnet3.utils.task_utils import get_espnet_model
 
 
 def _output_fn(*, data, model_output, idx):
@@ -467,3 +473,54 @@ def test_speech2text_rebuilds_models_with_the_espnet3_task():
     assert issubclass(Speech2Text, ESPnet2Speech2Text)
     assert Speech2Text.task_class is ASRTask
     assert ESPnet2Speech2Text.task_class is ESPnet2ASRTask
+
+
+def test_recipe_speech2text_decodes_a_saved_zipformer(tmp_path):
+    """Rebuild a tiny Zipformer from its config and weights and decode audio."""
+    recipe = Path(__file__).parents[4] / "egs3/librispeech/esp2_asr"
+    target = OmegaConf.load(recipe / "conf/inference.yaml").model._target_
+    config = {
+        "token_list": ["<blank>", "<unk>", "a", "b", "<sos/eos>"],
+        "token_type": "char",
+        "bpemodel": None,
+        "input_size": None,
+        "init": None,
+        "frontend": "default",
+        "frontend_conf": {"fs": 16000, "n_mels": 40},
+        "specaug": None,
+        "normalize": None,
+        "encoder": "zipformer",
+        "encoder_conf": {
+            "downsampling_factor": [1, 2],
+            "encoder_dim": [32, 48],
+            "num_encoder_layers": [1, 1],
+            "encoder_unmasked_dim": 32,
+            "num_heads": 2,
+            "feedforward_dim": [48, 64],
+            "cnn_module_kernel": 15,
+            "query_head_dim": 8,
+            "pos_head_dim": 4,
+            "value_head_dim": 8,
+            "pos_dim": 16,
+        },
+        "decoder": "transformer",
+        "decoder_conf": {"attention_heads": 2, "linear_units": 32, "num_blocks": 1},
+        "ctc_conf": {},
+        "model_conf": {"ctc_weight": 0.3},
+    }
+    config_path = tmp_path / "config.yaml"
+    OmegaConf.save(OmegaConf.create(config), config_path)
+    model = get_espnet_model("espnet3.systems.esp2_asr.task.ASRTask", config)
+    torch.save(model.state_dict(), tmp_path / "model.pth")
+
+    speech2text = instantiate(
+        {"_target_": target},
+        asr_train_config=str(config_path),
+        asr_model_file=str(tmp_path / "model.pth"),
+        beam_size=2,
+        ctc_weight=0.3,
+    )
+    results = speech2text(np.random.default_rng(0).standard_normal(8000).astype("f4"))
+
+    assert speech2text.asr_model.encoder.__class__.__name__ == "ZipformerEncoder"
+    assert isinstance(results[0][0], str)

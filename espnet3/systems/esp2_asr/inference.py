@@ -12,17 +12,12 @@ class Speech2Text(_ESPnet2Speech2Text):
     """ESPnet2 ``Speech2Text`` that rebuilds the model with the ESPnet3 ASR task.
 
     Use it for models that only the ESPnet3 task registers, such as the
-    ``zipformer`` encoder. It takes the same arguments as the ESPnet2 class.
-
-    Args:
-        *args: Positional arguments of the ESPnet2 class.
-        **kwargs: Keyword arguments of the ESPnet2 class.
-
-    Returns:
-        A callable that decodes a waveform into n-best hypotheses.
+    ``zipformer`` encoder. Arguments, call signature and results are those of
+    ``espnet2.bin.asr_inference.Speech2Text``.
 
     Examples:
-        >>> model = Speech2Text("exp/config.yaml", "exp/model.pth")  # doctest: +SKIP
+        >>> speech2text = Speech2Text("config.yaml", "model.pth")  # doctest: +SKIP
+        >>> text, tokens, ids, hyp = speech2text(waveform)[0]  # doctest: +SKIP
     """
 
     task_class = ASRTask
