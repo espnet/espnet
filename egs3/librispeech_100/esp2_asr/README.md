@@ -236,3 +236,36 @@ the published E-Branchformer results above within run-to-run variation.
 #### Pretrained model
 
 No pretrained model has been published for this configuration.
+
+### ScaledAdam and MuonAdamW
+
+E-Branchformer and Conformer, 38.5 M parameters each, trained on one GPU for
+210 epochs with on-the-fly speed perturbation.
+
+| model | optimizer | training config |
+| --- | --- | --- |
+| E-Branchformer | ScaledAdam | `conf/tuning/training_e_branchformer_scaledadam.yaml` |
+| E-Branchformer | MuonAdamW | `conf/tuning/training_e_branchformer_muon.yaml` |
+| Conformer | ScaledAdam | `conf/tuning/training_conformer_scaledadam.yaml` |
+| Conformer | MuonAdamW | `conf/tuning/training_conformer_muon.yaml` |
+
+Decoded with `conf/inference.yaml` (10 best `valid/acc` checkpoints averaged,
+beam 20, `ctc_weight` 0.3, no language model). One run each, no fixed seed.
+
+WER:
+
+| model, optimizer | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- |
+| E-Branchformer, ScaledAdam | 5.98 | 16.26 | 6.24 | 16.23 |
+| E-Branchformer, MuonAdamW | 6.41 | 16.29 | 6.62 | 16.74 |
+| Conformer, ScaledAdam | 5.69 | 15.71 | 6.09 | 16.14 |
+| Conformer, MuonAdamW | 6.60 | 16.66 | 6.66 | 16.86 |
+
+CER:
+
+| model, optimizer | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- |
+| E-Branchformer, ScaledAdam | 2.37 | 8.09 | 2.36 | 7.88 |
+| E-Branchformer, MuonAdamW | 2.67 | 8.12 | 2.65 | 8.08 |
+| Conformer, ScaledAdam | 2.23 | 7.84 | 2.31 | 7.78 |
+| Conformer, MuonAdamW | 2.92 | 8.48 | 2.76 | 8.34 |
