@@ -39,31 +39,104 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 
 One GPU, 70 epochs, one run each, no fixed seed.
 
-| model | optimizer | parameters | training config |
-| --- | --- | --- | --- |
-| Zipformer | ScaledAdam, Eden | 49.0 M | `conf/tuning/training_zipformer_45m.yaml` |
-| Zipformer, CTC | ScaledAdam, Eden | 41.4 M | `conf/tuning/training_zipformer_45m_ctc.yaml` |
-| E-Branchformer | ScaledAdam, warmup | 49.2 M | `conf/tuning/training_e_branchformer_45m_scaledadam.yaml` |
-| Conformer | ScaledAdam, warmup | 49.4 M | `conf/tuning/training_conformer_45m_scaledadam.yaml` |
+### Zipformer
 
-WER:
+- Training config: `conf/tuning/training_zipformer_45m.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 49.0 M
 
-| model | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- |
-| Zipformer | 2.34 | 5.78 | 2.56 | 5.94 |
-| Zipformer, CTC | 3.20 | 8.31 | 3.45 | 8.38 |
-| E-Branchformer | 2.53 | 6.59 | 2.78 | 6.48 |
-| Conformer | 2.76 | 6.84 | 2.84 | 6.87 |
+| setting | value |
+| --- | --- |
+| Optimizer | RecipeScaledAdam: `lr` 0.045, `weight_decay` 0, `clipping_scale` 2.0 |
+| Scheduler | EdenLR: `steps_per_epoch` 1726, `lr_batches` 7500, `lr_epochs` 3.5, `warmup_steps` 500, `warmup_start` 0.1 |
+| Epochs | 70 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | none in the trainer |
 
-CER:
+ScaledAdam with the Eden schedule.
 
-| model | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- |
-| Zipformer | 0.78 | 2.50 | 0.79 | 2.43 |
-| Zipformer, CTC | 1.21 | 3.84 | 1.23 | 3.75 |
-| E-Branchformer | 0.87 | 2.85 | 0.89 | 2.74 |
-| Conformer | 0.94 | 2.98 | 0.92 | 2.87 |
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 2.34 | 0.78 |
+| dev-other | 5.78 | 2.50 |
+| test-clean | 2.56 | 0.79 |
+| test-other | 5.94 | 2.43 |
 
-The learning rate and Eden schedule used for Zipformer did not train the
-E-Branchformer and Conformer encoders, so their configs use a lower learning
-rate with a warmup schedule.
+### Zipformer-CTC
+
+- Training config: `conf/tuning/training_zipformer_45m_ctc.yaml`
+- Inference config: `conf/inference_ctc.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 41.4 M
+
+| setting | value |
+| --- | --- |
+| Optimizer | RecipeScaledAdam: `lr` 0.045, `weight_decay` 0, `clipping_scale` 2.0 |
+| Scheduler | EdenLR: `steps_per_epoch` 1726, `lr_batches` 7500, `lr_epochs` 3.5, `warmup_steps` 500, `warmup_start` 0.1 |
+| Epochs | 70 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | none in the trainer |
+
+ScaledAdam with the Eden schedule.
+
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 3.20 | 1.21 |
+| dev-other | 8.31 | 3.84 |
+| test-clean | 3.45 | 1.23 |
+| test-other | 8.38 | 3.75 |
+
+### E-Branchformer
+
+- Training config: `conf/tuning/training_e_branchformer_45m_scaledadam.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 49.2 M
+
+| setting | value |
+| --- | --- |
+| Optimizer | RecipeScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
+| Scheduler | WarmupLR: `warmup_steps` 10000 |
+| Epochs | 70 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | none in the trainer |
+
+Zipformer's learning rate with Eden did not train this encoder, so the config
+uses a lower learning rate with a warmup schedule.
+
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 2.53 | 0.87 |
+| dev-other | 6.59 | 2.85 |
+| test-clean | 2.78 | 0.89 |
+| test-other | 6.48 | 2.74 |
+
+### Conformer
+
+- Training config: `conf/tuning/training_conformer_45m_scaledadam.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 49.4 M
+
+| setting | value |
+| --- | --- |
+| Optimizer | RecipeScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
+| Scheduler | WarmupLR: `warmup_steps` 10000 |
+| Epochs | 70 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | none in the trainer |
+
+Zipformer's learning rate with Eden did not train this encoder, so the config
+uses a lower learning rate with a warmup schedule.
+
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 2.76 | 0.94 |
+| dev-other | 6.84 | 2.98 |
+| test-clean | 2.84 | 0.92 |
+| test-other | 6.87 | 2.87 |

@@ -130,6 +130,15 @@ export LIBRISPEECH=/path/to/LibriSpeech        # only if the dump is not built y
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
+| setting | value |
+| --- | --- |
+| Optimizer | Adam: `lr` 0.002, `weight_decay` 0.000001 |
+| Scheduler | WarmupLR: `warmup_steps` 15000 |
+| Epochs | 200 |
+| `batch_bins` | 3800000 |
+| Gradient accumulation | 4 |
+| Gradient clipping | 5.0 |
+
 Checkpoints are ranked by `valid/acc` and the 10 best are averaged into
 `valid.acc.ave_10best.pth`. `conf/inference.yaml` decodes that average with
 beam 20 and `ctc_weight` 0.3.
@@ -155,6 +164,15 @@ current config has not been verified to reproduce them.
 - Training config: `conf/tuning/training_conformer_ctc.yaml`
 - Inference config: `conf/inference_ctc.yaml`
 - Metrics config: `conf/metrics.yaml`
+
+| setting | value |
+| --- | --- |
+| Optimizer | Adam: `lr` 0.002, `weight_decay` 0.000001 |
+| Scheduler | WarmupLR: `warmup_steps` 15000 |
+| Epochs | 180 |
+| `batch_bins` | 4000000 |
+| Gradient accumulation | 4 |
+| Gradient clipping | 5.0 |
 
 `conf/tuning/training_conformer_ctc.yaml` ports
 `egs2/librispeech_100/asr1/conf/tuning/train_conformer_ctc.yaml`: an 18-block
@@ -213,6 +231,15 @@ These are deliberate; each is marked `[DEVIATION]` in the training config.
 - Inference config: `conf/inference_omniio.yaml`
 - Metrics config: `conf/metrics.yaml`
 
+| setting | value |
+| --- | --- |
+| Optimizer | Adam: `lr` 0.002, `weight_decay` 0.000001 |
+| Scheduler | WarmupLR: `warmup_steps` 15000 |
+| Epochs | 200 |
+| `batch_bins` | 7600000 |
+| Gradient accumulation | 4 |
+| Gradient clipping | 5.0 |
+
 The same model, tokenizer and decoding as the E-Branchformer above, with the
 data read from the omniio dump (see [omniio dump](#omniio-dump)).
 
@@ -237,35 +264,110 @@ the published E-Branchformer results above within run-to-run variation.
 
 No pretrained model has been published for this configuration.
 
-### ScaledAdam and MuonAdamW
+### E-Branchformer, ScaledAdam
 
-E-Branchformer and Conformer, 38.5 M parameters each, trained on one GPU for
-210 epochs with on-the-fly speed perturbation.
+- Training config: `conf/tuning/training_e_branchformer_scaledadam.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 38.5 M
 
-| model | optimizer | training config |
+| setting | value |
+| --- | --- |
+| Optimizer | RecipeScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
+| Scheduler | WarmupLR: `warmup_steps` 10000 |
+| Epochs | 210 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | none in the trainer |
+
+One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
+The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
+language model.
+
+| dataset | WER | CER |
 | --- | --- | --- |
-| E-Branchformer | ScaledAdam | `conf/tuning/training_e_branchformer_scaledadam.yaml` |
-| E-Branchformer | MuonAdamW | `conf/tuning/training_e_branchformer_muon.yaml` |
-| Conformer | ScaledAdam | `conf/tuning/training_conformer_scaledadam.yaml` |
-| Conformer | MuonAdamW | `conf/tuning/training_conformer_muon.yaml` |
+| dev-clean | 5.98 | 2.37 |
+| dev-other | 16.26 | 8.09 |
+| test-clean | 6.24 | 2.36 |
+| test-other | 16.23 | 7.88 |
 
-Decoded with `conf/inference.yaml` (10 best `valid/acc` checkpoints averaged,
-beam 20, `ctc_weight` 0.3, no language model). One run each, no fixed seed.
+### E-Branchformer, MuonAdamW
 
-WER:
+- Training config: `conf/tuning/training_e_branchformer_muon.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 38.5 M
 
-| model, optimizer | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- |
-| E-Branchformer, ScaledAdam | 5.98 | 16.26 | 6.24 | 16.23 |
-| E-Branchformer, MuonAdamW | 6.41 | 16.29 | 6.62 | 16.74 |
-| Conformer, ScaledAdam | 5.69 | 15.71 | 6.09 | 16.14 |
-| Conformer, MuonAdamW | 6.60 | 16.66 | 6.66 | 16.86 |
+| setting | value |
+| --- | --- |
+| Optimizer | MuonAdamW: `lr` 0.002, `weight_decay` 0.01 |
+| Scheduler | WarmupLR: `warmup_steps` 10000 |
+| Epochs | 210 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | 5.0 |
 
-CER:
+One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
+The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
+language model.
 
-| model, optimizer | dev-clean | dev-other | test-clean | test-other |
-| --- | --- | --- | --- | --- |
-| E-Branchformer, ScaledAdam | 2.37 | 8.09 | 2.36 | 7.88 |
-| E-Branchformer, MuonAdamW | 2.67 | 8.12 | 2.65 | 8.08 |
-| Conformer, ScaledAdam | 2.23 | 7.84 | 2.31 | 7.78 |
-| Conformer, MuonAdamW | 2.92 | 8.48 | 2.76 | 8.34 |
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 6.41 | 2.67 |
+| dev-other | 16.29 | 8.12 |
+| test-clean | 6.62 | 2.65 |
+| test-other | 16.74 | 8.08 |
+
+### Conformer, ScaledAdam
+
+- Training config: `conf/tuning/training_conformer_scaledadam.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 38.5 M
+
+| setting | value |
+| --- | --- |
+| Optimizer | RecipeScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
+| Scheduler | WarmupLR: `warmup_steps` 10000 |
+| Epochs | 210 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | none in the trainer |
+
+One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
+The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
+language model.
+
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 5.69 | 2.23 |
+| dev-other | 15.71 | 7.84 |
+| test-clean | 6.09 | 2.31 |
+| test-other | 16.14 | 7.78 |
+
+### Conformer, MuonAdamW
+
+- Training config: `conf/tuning/training_conformer_muon.yaml`
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 38.5 M
+
+| setting | value |
+| --- | --- |
+| Optimizer | MuonAdamW: `lr` 0.004, `weight_decay` 0.000001 |
+| Scheduler | WarmupLR: `warmup_steps` 10000 |
+| Epochs | 210 |
+| `batch_bins` | 16000000 |
+| Gradient accumulation | 1 |
+| Gradient clipping | 5.0 |
+
+One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
+The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
+language model.
+
+| dataset | WER | CER |
+| --- | --- | --- |
+| dev-clean | 6.60 | 2.92 |
+| dev-other | 16.66 | 8.48 |
+| test-clean | 6.66 | 2.76 |
+| test-other | 16.86 | 8.34 |
