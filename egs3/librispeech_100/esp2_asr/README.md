@@ -273,7 +273,7 @@ No pretrained model has been published for this configuration.
 
 | setting | value |
 | --- | --- |
-| Optimizer | RecipeScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
+| Optimizer | ScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
 | Scheduler | WarmupLR: `warmup_steps` 10000 |
 | Epochs | 210 |
 | `batch_bins` | 16000000 |
@@ -327,7 +327,7 @@ language model.
 
 | setting | value |
 | --- | --- |
-| Optimizer | RecipeScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
+| Optimizer | ScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
 | Scheduler | WarmupLR: `warmup_steps` 10000 |
 | Epochs | 210 |
 | `batch_bins` | 16000000 |

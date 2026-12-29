@@ -47,3 +47,14 @@ def test_scaled_adam_resumes_from_its_state_dict():
     assert _train(resumed_model, resumed, 3) == pytest.approx(
         _train(model, optimizer, 3)
     )
+
+
+def test_scaled_adam_accepts_the_template_zero_weight_decay():
+    parameter = torch.nn.Parameter(torch.zeros(1))
+    optimizer = ScaledAdam([parameter], lr=0.045, weight_decay=0.0)
+    assert optimizer.param_groups[0]["lr"] == 0.045
+
+
+def test_scaled_adam_rejects_weight_decay():
+    with pytest.raises(ValueError, match="weight_decay"):
+        ScaledAdam([torch.nn.Parameter(torch.zeros(1))], weight_decay=0.1)

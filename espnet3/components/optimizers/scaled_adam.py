@@ -317,7 +317,13 @@ class ScaledAdam(BatchedOptimizer):
         scalar_max=10.0,
         size_update_period=4,
         clipping_update_period=100,
+        weight_decay=0.0,
     ):
+
+        # ESPnet3 merges a recipe's optimizer over the template's Adam settings,
+        # so a config passes `weight_decay: 0`. ScaledAdam has no weight decay.
+        if weight_decay:
+            raise ValueError(f"ScaledAdam has no weight_decay: {weight_decay}")
 
         defaults = dict(
             lr=lr,

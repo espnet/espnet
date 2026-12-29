@@ -33,6 +33,3 @@ model:
   asr_model_file: ${exp_dir}/valid.acc.ave_10best.pth
   beam_size: 20
   ctc_weight: 0.3
-
-# utterances per beam search
-batch_size: 4

@@ -9,7 +9,8 @@ on `dev-clean` and `dev-other`, and scores the dev and test sets.
 [omniio](https://github.com/wavlab-speech/omniio) dump. It reads the corpus from
 the `LIBRISPEECH` environment variable, and downloads missing splits into
 `download/`. The dump goes to `$OMNIIO_DUMP_ROOT`, else `dump/omniio/` in this
-directory; a finished split is only read.
+directory. A split whose audio and text list the same utterances, all of them,
+is only read.
 
 ```bash
 export LIBRISPEECH=/path/to/LibriSpeech        # optional
@@ -37,7 +38,22 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 
 ## Results
 
-One GPU, 70 epochs, one run each, no fixed seed.
+One GPU, 70 epochs, one run each, no fixed seed. The 10 best `valid/acc`
+checkpoints are averaged into `valid.acc.ave_10best.pth`, which is decoded with
+beam 20, `ctc_weight` 0.3 and no language model. No pretrained model is
+published.
+
+The numbers come from these runs on a development branch of this code:
+
+| model | experiment directory of the run |
+| --- | --- |
+| Zipformer | `exp/training_zipformer_45m` |
+| E-Branchformer | `exp/training_e_branchformer_45m_scaledadam_warmuplr` |
+| Conformer | `exp/training_conformer_45m_scaledadam_warmuplr` |
+
+Their model, optimizer, scheduler and data settings match the configs listed
+below. The run configs also logged to Weights & Biases and ran `collect_stats`
+with 16 workers. The current configs have not been rerun from scratch.
 
 ### Zipformer
 
@@ -48,7 +64,7 @@ One GPU, 70 epochs, one run each, no fixed seed.
 
 | setting | value |
 | --- | --- |
-| Optimizer | RecipeScaledAdam: `lr` 0.045, `weight_decay` 0, `clipping_scale` 2.0 |
+| Optimizer | ScaledAdam: `lr` 0.045, `weight_decay` 0, `clipping_scale` 2.0 |
 | Scheduler | EdenLR: `steps_per_epoch` 1726, `lr_batches` 7500, `lr_epochs` 3.5, `warmup_steps` 500, `warmup_start` 0.1 |
 | Epochs | 70 |
 | `batch_bins` | 16000000 |
@@ -73,7 +89,7 @@ ScaledAdam with the Eden schedule.
 
 | setting | value |
 | --- | --- |
-| Optimizer | RecipeScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
+| Optimizer | ScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
 | Scheduler | WarmupLR: `warmup_steps` 10000 |
 | Epochs | 70 |
 | `batch_bins` | 16000000 |
@@ -99,7 +115,7 @@ uses a lower learning rate with a warmup schedule.
 
 | setting | value |
 | --- | --- |
-| Optimizer | RecipeScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
+| Optimizer | ScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
 | Scheduler | WarmupLR: `warmup_steps` 10000 |
 | Epochs | 70 |
 | `batch_bins` | 16000000 |
