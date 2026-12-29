@@ -301,7 +301,7 @@ def align(audio_path: str, utterances: List[str]) -> str:
     try:
         with _quiet_stdout():
             segments = _aligner()(str(path), lines)
-    except (ValueError, OSError, RuntimeError) as e:
+    except (ValueError, *_UNREADABLE) as e:
         # "this text cannot fit in this recording", a file that cannot be
         # read, and the like. The header is not checked beforehand: with an
         # ASR model the aligner reads the file with librosa, which may open

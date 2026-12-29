@@ -351,16 +351,20 @@ def test_a_recording_is_checked_before_the_model_loads(
         )
 
 
-def test_align_reports_a_file_it_cannot_read(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "name, message",
+    [("text.wav", "text.wav"), ("headerless.raw", "samplerate")],
+)
+def test_align_reports_a_file_it_cannot_read(monkeypatch, tmp_path, name, message):
     class Aligner:
         def __call__(self, speech, utterances):
             soundfile.read(speech)
 
     monkeypatch.setattr(mcp_server, "_aligner", Aligner)
-    path = tmp_path / "text.wav"
-    path.write_text("not audio")
+    path = tmp_path / name
+    path.write_bytes(b"not audio")
 
-    with pytest.raises(ToolError, match="text.wav"):
+    with pytest.raises(ToolError, match=message):
         asyncio.run(
             mcp_server.build_server().call_tool(
                 "align", {"audio_path": str(path), "utterances": ["one"]}
