@@ -16,13 +16,14 @@ The partition is validated to be exhaustive and non-overlapping over the
 trainable parameters; any violation raises ``ValueError``.
 """
 
+import logging
 import re
-from collections import OrderedDict, defaultdict
 from typing import Dict, Iterable, List, Sequence, Tuple, Union
 
 import torch
 from torch.optim import AdamW, Muon, Optimizer
 
+logger = logging.getLogger(__name__)
 NamedParams = Iterable[Tuple[str, torch.nn.Parameter]]
 
 
@@ -136,6 +137,20 @@ class MuonAdamW(Optimizer):
         )
         self.muon_names = [n for n, _ in muon_named]
         self.adamw_names = [n for n, _ in adamw_named]
+        for tag, named in (("Muon", muon_named), ("AdamW", adamw_named)):
+            logger.info(
+                "MuonAdamW: %s updates %d tensors (%d parameters)",
+                tag,
+                len(named),
+                sum(p.numel() for _, p in named),
+            )
+        if not muon_named:
+            logger.warning(
+                "MuonAdamW: no parameter matches muon_include=%s, so every parameter "
+                "is updated by AdamW. Set muon_include to the hidden layers of this "
+                "model.",
+                list(muon_include),
+            )
 
         self.muon = (
             Muon(
@@ -169,25 +184,30 @@ class MuonAdamW(Optimizer):
                 for g in o.param_groups:
                     g["optimizer_name"] = tag
 
-        defaults = dict(lr=lr, weight_decay=weight_decay)
-        # Optimizer.__init__ is deliberately not called: it would copy the param
-        # groups. Instead the sub-optimizers' group dicts are shared by
-        # reference, so LR schedulers editing ``self.param_groups`` drive the
-        # real optimizers.
-        self.defaults = defaults
-        self.state = defaultdict(dict)
-        self.param_groups = [g for o in self._subs for g in o.param_groups]
-        self._hook_registries()
+        # The base class keeps the group dicts it is given, so ``param_groups``
+        # shares them with the sub-optimizers and LR schedulers drive both.
+        self._built = False
+        super().__init__(
+            [g for o in self._subs for g in o.param_groups],
+            dict(lr=lr, weight_decay=weight_decay),
+        )
+        self._built = True
 
-    def _hook_registries(self) -> None:
-        # Keep Optimizer's bookkeeping attributes valid without calling its
-        # __init__ (which would re-validate/copy the param groups).
-        self._optimizer_step_pre_hooks = OrderedDict()
-        self._optimizer_step_post_hooks = OrderedDict()
-        self._optimizer_state_dict_pre_hooks = OrderedDict()
-        self._optimizer_state_dict_post_hooks = OrderedDict()
-        self._optimizer_load_state_dict_pre_hooks = OrderedDict()
-        self._optimizer_load_state_dict_post_hooks = OrderedDict()
+    def add_param_group(self, param_group: dict) -> None:
+        """Accept groups only while being built.
+
+        A group added later would belong to neither sub-optimizer and would
+        never be updated.
+
+        Args:
+            param_group: Parameter group given to ``torch.optim.Optimizer``.
+
+        Raises:
+            NotImplementedError: If called after construction.
+        """
+        if self._built:
+            raise NotImplementedError("MuonAdamW does not support add_param_group")
+        super().add_param_group(param_group)
 
     @torch.no_grad()
     def step(self, closure=None):

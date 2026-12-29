@@ -1,5 +1,8 @@
 """CPU tests for the hybrid Muon/AdamW optimizer."""
 
+import logging
+
+import lightning
 import pytest
 import torch
 import torch.nn as nn
@@ -182,3 +185,75 @@ def test_lightning_single_path_passes_named_parameters():
     assert len(opt.muon_names) == 2
     total = len(list(module.model.parameters()))
     assert len(opt.muon_names) + len(opt.adamw_names) == total
+
+
+def test_step_hooks_run():
+    model = Toy()
+    opt = _opt(model)
+    calls = []
+    opt.register_step_post_hook(lambda *args: calls.append(1))
+    model(torch.randint(0, 16, (3, 5))).backward()
+    opt.step()
+    assert calls == [1]
+
+
+def test_add_param_group_after_construction_is_refused():
+    opt = _opt(Toy())
+    with pytest.raises(NotImplementedError, match="add_param_group"):
+        opt.add_param_group({"params": [nn.Parameter(torch.zeros(2, 2))]})
+
+
+def test_warns_when_no_parameter_goes_to_muon(caplog):
+    with caplog.at_level(logging.WARNING):
+        opt = MuonAdamW(Toy().named_parameters(), muon_include=["no_such_layer"])
+    assert "no parameter matches muon_include" in caplog.text
+    assert not opt.muon_names
+
+
+class _Resumable(lightning.LightningModule):
+    def __init__(self):
+        super().__init__()
+        self.net = Toy()
+
+    def training_step(self, batch, batch_idx):
+        return self.net(batch)
+
+    def configure_optimizers(self):
+        opt = MuonAdamW(self.named_parameters(), lr=1e-2, muon_include=INC)
+        sched = WarmupLR(opt, warmup_steps=4)
+        return {
+            "optimizer": opt,
+            "lr_scheduler": {"scheduler": sched, "interval": "step"},
+        }
+
+
+def _fit(steps, ckpt_path=None, save_path=None):
+    torch.manual_seed(0)
+    module = _Resumable()
+    # the same batch every step, so a resumed run sees the same data
+    batch = torch.arange(15).reshape(3, 5)
+    loader = torch.utils.data.DataLoader([batch] * 8, batch_size=None)
+    trainer = lightning.Trainer(
+        max_steps=steps,
+        accelerator="cpu",
+        devices=1,
+        logger=False,
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+        enable_model_summary=False,
+    )
+    trainer.fit(module, loader, ckpt_path=ckpt_path, weights_only=False)
+    if save_path:
+        trainer.save_checkpoint(save_path)
+    return module, trainer.optimizers[0]
+
+
+def test_resume_from_a_lightning_checkpoint_matches_an_unbroken_run(tmp_path):
+    full, full_opt = _fit(6)
+    _fit(3, save_path=tmp_path / "step3.ckpt")
+    resumed, resumed_opt = _fit(6, ckpt_path=tmp_path / "step3.ckpt")
+    for a, b in zip(full.parameters(), resumed.parameters()):
+        torch.testing.assert_close(a, b)
+    assert [g["lr"] for g in resumed_opt.param_groups] == [
+        g["lr"] for g in full_opt.param_groups
+    ]
