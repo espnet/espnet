@@ -187,7 +187,7 @@ asr = [
   "ctc-segmentation==1.7.5",
   "editdistance",
   "opt_einsum",
-  "jiwer",
+  "jiwer>=4.0.0",  # Empty references count only insertions.
 ]
 
 tts = [

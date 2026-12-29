@@ -55,16 +55,15 @@ class WER(BaseMetric):
         self._alignments = []
 
     def _clean(self, text: str) -> str:
-        """Clean text and provide a placeholder for empty strings.
+        """Clean text without adding units to empty transcripts.
 
         Args:
             text: Input text to clean.
 
         Returns:
-            Cleaned string, or a placeholder to avoid empty inputs.
+            Cleaned string, possibly empty.
         """
-        cleaned = self.cleaner(text).strip()
-        return cleaned if cleaned else "."
+        return self.cleaner(text).strip()
 
     def _ensure_jiwer(self) -> None:
         """Raise an error if the optional jiwer dependency is missing.
