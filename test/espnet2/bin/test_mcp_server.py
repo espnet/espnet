@@ -313,6 +313,61 @@ def test_enhance_resamples_and_writes(monkeypatch, wav, tmp_path):
     assert fs == 16000 and len(data) == 16000
 
 
+@pytest.mark.parametrize(
+    "tool, loader, arguments",
+    [
+        ("transcribe", "_asr", {}),
+        ("translate", "_asr", {"to": "deu"}),
+        ("phonemize", "_pr", {}),
+        ("enhance", "_enh", {"output_path": "out.wav"}),
+        ("detect", "_vad", {}),
+    ],
+)
+@pytest.mark.parametrize(
+    "name, message",
+    [
+        ("missing.wav", "No such audio file"),
+        ("text.wav", "Cannot read .*text.wav"),
+        ("headerless.raw", "Cannot read .*headerless.raw"),
+    ],
+)
+def test_a_recording_is_checked_before_the_model_loads(
+    monkeypatch, tmp_path, tool, loader, arguments, name, message
+):
+    """The first load is a download, which a wrong path should not start."""
+
+    def load(*args):
+        raise AssertionError("the model must not be loaded")
+
+    monkeypatch.setattr(mcp_server, loader, load)
+    (tmp_path / "text.wav").write_text("not audio")
+    (tmp_path / "headerless.raw").write_bytes(bytes(400))
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                tool, {"audio_path": str(tmp_path / name), **arguments}
+            )
+        )
+
+
+def test_align_reports_a_file_it_cannot_read(monkeypatch, tmp_path):
+    class Aligner:
+        def __call__(self, speech, utterances):
+            soundfile.read(speech)
+
+    monkeypatch.setattr(mcp_server, "_aligner", Aligner)
+    path = tmp_path / "text.wav"
+    path.write_text("not audio")
+
+    with pytest.raises(ToolError, match="text.wav"):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                "align", {"audio_path": str(path), "utterances": ["one"]}
+            )
+        )
+
+
 def test_speech_to_text_loader_builds_the_native_backend(monkeypatch):
     import sys
     import types
