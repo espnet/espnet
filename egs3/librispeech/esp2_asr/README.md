@@ -23,7 +23,7 @@ Run from `egs3/librispeech/esp2_asr/`.
 ```bash
 . ./path.sh
 train_config=conf/tuning/training_zipformer_45m.yaml
-inference_config=conf/inference.yaml   # conf/inference_ctc.yaml for CTC
+inference_config=conf/inference.yaml
 
 python run.py --stages create_dataset train_tokenizer --training_config $train_config
 python run.py --stages collect_stats --training_config $train_config
@@ -63,31 +63,6 @@ ScaledAdam with the Eden schedule.
 | dev-other | 5.78 | 2.50 |
 | test-clean | 2.56 | 0.79 |
 | test-other | 5.94 | 2.43 |
-
-### Zipformer-CTC
-
-- Training config: `conf/tuning/training_zipformer_45m_ctc.yaml`
-- Inference config: `conf/inference_ctc.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 41.4 M
-
-| setting | value |
-| --- | --- |
-| Optimizer | RecipeScaledAdam: `lr` 0.045, `weight_decay` 0, `clipping_scale` 2.0 |
-| Scheduler | EdenLR: `steps_per_epoch` 1726, `lr_batches` 7500, `lr_epochs` 3.5, `warmup_steps` 500, `warmup_start` 0.1 |
-| Epochs | 70 |
-| `batch_bins` | 16000000 |
-| Gradient accumulation | 1 |
-| Gradient clipping | none in the trainer |
-
-ScaledAdam with the Eden schedule.
-
-| dataset | WER | CER |
-| --- | --- | --- |
-| dev-clean | 3.20 | 1.21 |
-| dev-other | 8.31 | 3.84 |
-| test-clean | 3.45 | 1.23 |
-| test-other | 8.38 | 3.75 |
 
 ### E-Branchformer
 

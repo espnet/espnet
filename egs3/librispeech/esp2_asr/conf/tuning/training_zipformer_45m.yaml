@@ -1,5 +1,5 @@
 # Zipformer, 49.0M parameters in total, CTC + attention decoder, on LibriSpeech
-# 960h from an omniio dump. The CTC and attention configs share the encoder.
+# 960h from an omniio dump.
 # Run collect_stats and train as separate commands.
 #
 #   export OMNIIO_DUMP_ROOT=/path/to/omniio   # else ${recipe_dir}/dump/omniio
