@@ -3,7 +3,9 @@
 Label-looping (Bataev et al., 2024, arXiv:2406.06220) loops over labels rather
 than frames, so the prediction network runs once per label for the whole
 batch. WIND (Xu et al., 2025, arXiv:2505.13765) lets the joint network look at
-several frames at once while searching for the next non-blank label.
+several frames at once while searching for the next non-blank label. For a TDT
+model the frames of the window are followed along the predicted durations, so
+the result is that of one frame at a time.
 """
 
 from typing import List
@@ -33,7 +35,7 @@ class LabelLoopingSearch(TransducerSearch):
 
     Args:
         window: Frames the joint network sees at once (WIND). 1 is plain
-            label-looping. TDT models jump by their durations and need 1.
+            label-looping.
         max_symbols_per_frame: Labels emitted on one frame before moving on.
 
     Raises:
@@ -75,8 +77,6 @@ class LabelLoopingSearch(TransducerSearch):
             durations = getattr(model.losses[model.joint_loss_name], "durations", None)
             if durations is None:
                 raise ValueError("Unknown extra joint outputs")
-            if self.window != 1:
-                raise ValueError("window must be 1 for a TDT model")
         decoder = model.decoder
         if not isinstance(decoder, (RNNDecoder, StatelessDecoder)):
             raise ValueError(f"Unsupported decoder: {type(decoder).__name__}")
@@ -125,16 +125,30 @@ class LabelLoopingSearch(TransducerSearch):
                     labels = torch.where(found, token[rows[:, 0], first], labels)
                     step = torch.where(searching, skipped, 0)
                 else:
-                    token, value = token[:, 0], value[:, 0]
-                    log_probs = logits[:, 0, vocab:].log_softmax(-1)
+                    log_probs = logits[..., vocab:].log_softmax(-1)
                     if 0 in durations:
-                        log_probs[token == 0, durations.index(0)] = float("-inf")
+                        zero = durations.index(0)
+                        log_probs[..., zero].masked_fill_(token == 0, float("-inf"))
                     duration_value, index = log_probs.max(-1)
-                    found = searching & (token != 0)
-                    score += torch.where(searching, value + duration_value, 0)
-                    labels = torch.where(found, token, labels)
-                    step = torch.where(searching, duration_table[index], 0)
-                    jump = torch.where(found, step, jump)
+                    move = duration_table[index]
+                    # Walk the window from frame to predicted frame until a
+                    # label or its end.
+                    cursor = torch.zeros_like(frame)
+                    found = torch.zeros_like(searching)
+                    walking = searching
+                    for _ in range(self.window):
+                        at = cursor.clamp(max=self.window - 1)
+                        inside = walking & (cursor < self.window)
+                        inside &= frame + cursor < lengths
+                        hit = inside & (token[rows[:, 0], at] != 0)
+                        both = value[rows[:, 0], at] + duration_value[rows[:, 0], at]
+                        score += torch.where(inside, both, 0)
+                        labels = torch.where(hit, token[rows[:, 0], at], labels)
+                        jump = torch.where(hit, move[rows[:, 0], at], jump)
+                        cursor = cursor + torch.where(inside, move[rows[:, 0], at], 0)
+                        found = found | hit
+                        walking = inside & ~hit
+                    step = torch.where(searching, cursor, 0)
 
                 frame = frame + step
                 symbols = torch.where(step > 0, 0, symbols)

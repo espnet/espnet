@@ -81,12 +81,13 @@ def test_rnnt_matches_greedy(window, decoder):
     assert emitted > 0
 
 
+@pytest.mark.parametrize("window", [1, 3, 8, 64])
 @pytest.mark.parametrize("durations", [[0, 1, 2, 4], [1, 2]])
-def test_tdt_matches_greedy(durations):
+def test_tdt_matches_greedy(window, durations):
     emitted = 0
     for seed in range(8):
         model = _model(TDTLoss(durations=durations), "lstm", seed)
-        search = LabelLoopingSearch(max_symbols_per_frame=3)
+        search = LabelLoopingSearch(window=window, max_symbols_per_frame=3)
         emitted += _check(model, TDTGreedySearch(3), search, seed)
     assert emitted > 0
 
@@ -107,14 +108,13 @@ def test_prediction_network_runs_once_per_label(monkeypatch):
 def test_rejects_bad_settings():
     with pytest.raises(ValueError):
         LabelLoopingSearch(window=0)
-    with pytest.raises(ValueError):
-        LabelLoopingSearch(window=2)(torch.zeros(3, 8), _model(TDTLoss(), "lstm", 0))
 
 
+@pytest.mark.parametrize("window", [1, 4])
 @pytest.mark.parametrize("cap", [1, 2])
-def test_tdt_symbol_limit_with_rows_finding_labels_at_different_times(cap):
+def test_tdt_symbol_limit_with_rows_finding_labels_at_different_times(cap, window):
     """One row's jump must not be forgotten while other rows keep searching."""
     for seed in range(30):
         model = _model(TDTLoss(durations=[0, 1, 2]), "lstm", seed)
-        search = LabelLoopingSearch(max_symbols_per_frame=cap)
+        search = LabelLoopingSearch(window=window, max_symbols_per_frame=cap)
         _check(model, TDTGreedySearch(cap), search, seed)
