@@ -414,6 +414,10 @@ class ContextualBlockTransformerEncoder(AbsEncoder):
 
         if is_final:
             buffer_before_downsampling = None
+        elif self.subsample == 1:
+            # Non-subsampling layers have no conv overlap to carry across chunks.
+            buffer_before_downsampling = xs_pad.narrow(1, xs_pad.size(1), 0)
+            ilens_buffer = ilens.new_zeros([1], dtype=torch.long)
         else:
             n_samples = xs_pad.size(1) // self.subsample - 1
             if n_samples < 2:

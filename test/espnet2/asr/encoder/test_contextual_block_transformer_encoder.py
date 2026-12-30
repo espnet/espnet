@@ -153,3 +153,53 @@ def test_use_sdpa_matches_the_default_when_streaming():
         return torch.cat(outputs, dim=1)
 
     assert torch.allclose(stream(), stream(use_sdpa=True), atol=1e-5)
+
+
+@pytest.mark.parametrize("input_layer", ["linear", "embed", None, "conv2d"])
+@pytest.mark.parametrize(
+    "total_len, chunk_size, block_size, hop_size, look_ahead",
+    [
+        (97, 16, 16, 8, 4),
+        (33, 20, 12, 6, 2),
+        (17, 1, 16, 8, 4),
+        (16, 4, 16, 8, 4),
+    ],
+)
+def test_streaming_matches_offline(
+    input_layer, total_len, chunk_size, block_size, hop_size, look_ahead
+):
+    """Streaming output length and values match offline without duplicate frames."""
+    torch.manual_seed(0)
+    encoder = ContextualBlockTransformerEncoder(
+        8,
+        output_size=8,
+        attention_heads=2,
+        linear_units=4,
+        num_blocks=2,
+        input_layer=input_layer,
+        block_size=block_size,
+        hop_size=hop_size,
+        look_ahead=look_ahead,
+    ).eval()
+    if input_layer == "embed":
+        x = torch.randint(0, 8, (1, total_len))
+    else:
+        x = torch.randn(1, total_len, 8)
+
+    with torch.no_grad():
+        offline, _, _ = encoder(x, torch.tensor([total_len]))
+        outputs, states = [], None
+        for start in range(0, total_len, chunk_size):
+            chunk = x[:, start : start + chunk_size]
+            y, _, states = encoder(
+                chunk,
+                torch.tensor([chunk.size(1)]),
+                prev_states=states,
+                is_final=start + chunk_size >= total_len,
+                infer_mode=True,
+            )
+            outputs.append(y)
+        streaming = torch.cat(outputs, dim=1)
+
+    assert streaming.size(1) == offline.size(1)
+    assert torch.allclose(streaming, offline, atol=1e-5)
