@@ -358,6 +358,41 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
         mod._one_yaml(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "files, expected",
+    [
+        (
+            {
+                "config.yaml": "a: 1\n",
+                "meta.yaml": "schema_version: 1\n",
+                "train_x.yaml": "a: 1\n",
+                "inference_text.yaml": "dtype: bfloat16\n",
+            },
+            "train_x.yaml",
+        ),
+        ({"config.yaml": "a: 1\n", "train_x.yaml": "a: 1\n"}, "train_x.yaml"),
+        ({"config.yaml": "a: 1\n", "other.yaml": "a: 1\n"}, "config.yaml"),
+        ({"train_x.yaml": "a: 1\n", "train_x.resolved.yaml": "a: 2\n"}, "train_x.yaml"),
+        ({"config.yaml": "a: 1\n", "train_x.yaml": "a: 2\n"}, None),
+        ({"meta.yaml": "schema_version: 1\n"}, None),
+    ],
+    ids=["sft", "base", "no train name", "resolved", "different", "no config"],
+)
+def test_espnet2_and_espnet3_choose_the_same_train_config(tmp_path, files, expected):
+    """`_one_yaml` exists in both packages; the two copies must agree."""
+    from espnet2.bin import speechlm_inference as espnet2_mod
+
+    for name, content in files.items():
+        (tmp_path / name).write_text(content)
+
+    for module in (espnet2_mod, mod):
+        if expected is None:
+            with pytest.raises(FileNotFoundError, match="train_config="):
+                module._one_yaml(tmp_path)
+        else:
+            assert module._one_yaml(tmp_path).name == expected
+
+
 def test_local_from_pretrained_falls_back_to_sdpa_on_cpu(tmp_path, monkeypatch):
     from espnet3.systems.speechlm.src import model as job_types
     from espnet3.systems.speechlm.src.utils import checkpoint_utils

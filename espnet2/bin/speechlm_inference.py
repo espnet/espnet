@@ -502,8 +502,8 @@ class LocalBagpiper(Bagpiper):
                 an 8B model with an encoder and a codec attached does not
                 fit anywhere smaller in practice.
             dtype: Overrides the dtype the decoding config asks for.
-            train_config: The train YAML, if the directory holds more than
-                one or it lives elsewhere.
+            train_config: The train YAML, if the directory holds several
+                that differ or it lives elsewhere.
             checkpoint: The `.pt`, likewise.
             allow_base: Load the pre-trained base checkpoint even though
                 it was never fine-tuned to answer requests.
@@ -768,10 +768,29 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 
 
 def _one_yaml(directory: Path) -> Path:
-    """The release's train config, which it ships exactly one of."""
+    """Return the release's train config.
+
+    The published releases also ship a `config.yaml` with the same content
+    and a `meta.yaml` that is not a train config. Configs that differ are
+    refused. `espnet3/systems/speechlm/src/inference.py` has the same function.
+    """
     found = sorted(
-        p for p in directory.glob("*.yaml") if not p.name.startswith("inference")
+        p
+        for p in directory.glob("*.yaml")
+        if not p.name.startswith("inference")
+        and p.name != "meta.yaml"
+        and not p.name.endswith(".resolved.yaml")
     )
+    if len(found) > 1:
+        import yaml
+
+        parsed = []
+        for candidate in found:
+            with open(candidate, encoding="utf-8") as f:
+                parsed.append(yaml.safe_load(f))
+        if all(doc == parsed[0] for doc in parsed[1:]):
+            train_named = [p for p in found if p.name.startswith("train")]
+            return train_named[0] if train_named else found[0]
     if len(found) != 1:
         raise FileNotFoundError(
             f"expected one train config in {directory}, found "

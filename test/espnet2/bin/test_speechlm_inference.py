@@ -566,6 +566,57 @@ def test_the_one_train_config_and_the_one_checkpoint_are_found(tmp_path):
     assert mod._one_checkpoint(tmp_path).name == "model.pt"
 
 
+META_YAML = (
+    "schema_version: 1\nsystem: speechlm\nfiles: {}\n"
+    "yaml_files:\n  inference_config: conf/inference.yaml\n"
+)
+
+
+@pytest.mark.parametrize(
+    "train_name, others",
+    [
+        (
+            "train_stage3_qwen3_base.yaml",
+            ("meta.yaml", "inference_audio.yaml", "inference_text.yaml"),
+        ),
+        ("train_bagpiper_tts.yaml", ("meta.yaml", "inference.yaml")),
+        ("train_stage2_qwen3_base.yaml", ()),
+    ],
+    ids=["bagpiper-sft", "bagpiper-tts-sft", "bagpiper"],
+)
+def test_the_train_config_of_each_published_release_is_found(
+    tmp_path, train_name, others
+):
+    """The top-level YAML files of the Hub releases as of 2026-12-30.
+
+    `config.yaml` is a copy of the train config in all three.
+    """
+    for name in ("config.yaml", train_name):
+        (tmp_path / name).write_text("job_type: speechlm\n")
+    for name in others:
+        content = META_YAML if name == "meta.yaml" else "dtype: bfloat16\n"
+        (tmp_path / name).write_text(content)
+
+    assert mod._one_yaml(tmp_path).name == train_name
+
+
+def test_a_resolved_config_is_not_a_train_config(tmp_path):
+    _release(tmp_path)
+    (tmp_path / "train_x.resolved.yaml").write_text("job_type: resolved\n")
+
+    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
+
+
+def test_two_different_train_configs_are_refused(tmp_path):
+    _release(tmp_path)
+    (tmp_path / "config.yaml").write_text("job_type: other\n")
+
+    with pytest.raises(FileNotFoundError, match="train_config=") as raised:
+        mod._one_yaml(tmp_path)
+    assert "config.yaml" in str(raised.value)
+    assert "train_x.yaml" in str(raised.value)
+
+
 def test_an_ambiguous_release_says_what_to_pass(tmp_path):
     _release(tmp_path, checkpoints=("model.pt", "base.pt"), configs=())
 
