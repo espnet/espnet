@@ -4,7 +4,7 @@ from typing import List
 
 import torch
 
-from espnet3.systems.transducer.src.search.base import Hypothesis, TransducerSearch
+from espnet3.systems.transducer.src.search.base import BaseTransducerSearch, Hypothesis
 
 
 def _start(model, device):
@@ -14,11 +14,15 @@ def _start(model, device):
     return model.decoder.score([0], model.decoder.init_state(1))
 
 
-class GreedySearch(TransducerSearch):
+class GreedySearch(BaseTransducerSearch):
     """Frame-synchronous greedy search for an RNN-T model.
 
     Args:
         max_symbols_per_frame: Labels emitted on one frame before moving on.
+
+    Examples:
+        >>> GreedySearch(max_symbols_per_frame=3).max_symbols_per_frame
+        3
 
     """
 
@@ -27,7 +31,19 @@ class GreedySearch(TransducerSearch):
         self.max_symbols_per_frame = max_symbols_per_frame
 
     def __call__(self, encoder_out: torch.Tensor, model) -> List[Hypothesis]:
-        """Return the greedy hypothesis."""
+        """Decode one utterance.
+
+        Args:
+            encoder_out: Encoder outputs. (T, D_enc)
+            model: The :class:`TransducerModel` that produced them.
+
+        Returns:
+            A list holding the greedy hypothesis.
+
+        Raises:
+            ValueError: If the model has a duration head.
+
+        """
         if model.joint_loss_name is not None:
             raise ValueError("Use TDTGreedySearch for a model with a duration head")
         decoder_out, state = _start(model, encoder_out.device)
@@ -44,7 +60,7 @@ class GreedySearch(TransducerSearch):
         return [Hypothesis(yseq[1:], score)]
 
 
-class TDTGreedySearch(TransducerSearch):
+class TDTGreedySearch(BaseTransducerSearch):
     """Greedy search for a TDT model: skip the predicted number of frames.
 
     The paper does not say what to do when the best duration is 0. Here a blank
@@ -54,6 +70,10 @@ class TDTGreedySearch(TransducerSearch):
     Args:
         max_symbols_per_frame: Labels emitted on one frame before moving on.
 
+    Examples:
+        >>> TDTGreedySearch().max_symbols_per_frame
+        10
+
     """
 
     def __init__(self, max_symbols_per_frame: int = 10):
@@ -61,7 +81,19 @@ class TDTGreedySearch(TransducerSearch):
         self.max_symbols_per_frame = max_symbols_per_frame
 
     def __call__(self, encoder_out: torch.Tensor, model) -> List[Hypothesis]:
-        """Return the greedy hypothesis."""
+        """Decode one utterance.
+
+        Args:
+            encoder_out: Encoder outputs. (T, D_enc)
+            model: The :class:`TransducerModel` that produced them.
+
+        Returns:
+            A list holding the greedy hypothesis.
+
+        Raises:
+            ValueError: If the model was not trained with a duration head.
+
+        """
         if model.joint_loss_name is None or not hasattr(
             model.losses[model.joint_loss_name], "durations"
         ):
@@ -70,9 +102,9 @@ class TDTGreedySearch(TransducerSearch):
         vocab = model.vocab_size
 
         decoder_out, state = _start(model, encoder_out.device)
-        yseq, score, t, symbols = [0], 0.0, 0, 0
-        while t < len(encoder_out):
-            logits = model.joint_network(encoder_out[t], decoder_out).view(-1)
+        yseq, score, frame_index, symbols = [0], 0.0, 0, 0
+        while frame_index < len(encoder_out):
+            logits = model.joint_network(encoder_out[frame_index], decoder_out).view(-1)
             value, token = logits[:vocab].log_softmax(-1).max(dim=-1)
             duration_log_probs = logits[vocab:].log_softmax(-1)
             if token.item() == 0 and 0 in durations:
@@ -89,5 +121,5 @@ class TDTGreedySearch(TransducerSearch):
                     step = int(symbols >= self.max_symbols_per_frame)
             if step:
                 symbols = 0
-            t += step
+            frame_index += step
         return [Hypothesis(yseq[1:], score)]

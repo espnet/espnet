@@ -1,27 +1,25 @@
-"""Tests of the PyTorch lattice recursion against plain loops."""
+"""Tests of the reference lattice against plain loops, and of the positions."""
 
 import numpy as np
 import pytest
 import torch
 
-from espnet3.systems.transducer.src.lattice import (
-    LOG_ZERO,
-    chain_within_frame,
-    closed_form_is_safe,
-    lattice_log_likelihood,
-)
-from espnet3.systems.transducer.src.losses.memory import valid_positions
-from espnet3.systems.transducer.src.losses.pruned import (
-    band_positions,
-    banded_log_likelihood,
-)
+from espnet3.systems.transducer.src.kernels import LOG_ZERO
+from espnet3.systems.transducer.src.losses.joint import list_valid_positions
+from espnet3.systems.transducer.src.losses.pruned import list_band_positions
 from test.espnet3.systems.transducer._exact import exact
+from test.espnet3.systems.transducer._reference import (
+    chain_within_frame,
+    compute_banded_log_likelihood,
+    compute_lattice_log_likelihood,
+    is_closed_form_safe,
+)
 
 
 def _rnnt(blank, label, frames, labels):
     blank = blank.clone().requires_grad_()
     label = label.clone().requires_grad_()
-    value = lattice_log_likelihood(
+    value = compute_lattice_log_likelihood(
         torch.stack([torch.full_like(blank, LOG_ZERO), blank], dim=-1),
         torch.stack([label, torch.full_like(label, LOG_ZERO)], dim=-1),
         (0, 1),
@@ -101,7 +99,7 @@ def test_band_with_an_impossible_label(value):
     label[0, 2, 1] = value
     blank[1, 3, 2] = value
     # The band holds a label weight for the last position as well.
-    banded = banded_log_likelihood(
+    banded = compute_banded_log_likelihood(
         blank,
         torch.nn.functional.pad(label, (0, 1)),
         torch.zeros(2, 6, dtype=torch.long),
@@ -117,34 +115,34 @@ def test_band_with_an_impossible_label(value):
 
 
 def test_closed_form_is_refused_for_weights_that_lose_precision():
-    assert closed_form_is_safe(torch.full((2, 5), -3.0))
-    assert closed_form_is_safe(torch.zeros(2, 0))
-    assert not closed_form_is_safe(torch.tensor([[-1.0, LOG_ZERO]]))
-    assert not closed_form_is_safe(torch.tensor([[-1.0, float("-inf")]]))
-    assert not closed_form_is_safe(torch.tensor([[-1.0, float("nan")]]))
+    assert is_closed_form_safe(torch.full((2, 5), -3.0))
+    assert is_closed_form_safe(torch.zeros(2, 0))
+    assert not is_closed_form_safe(torch.tensor([[-1.0, LOG_ZERO]]))
+    assert not is_closed_form_safe(torch.tensor([[-1.0, float("-inf")]]))
+    assert not is_closed_form_safe(torch.tensor([[-1.0, float("nan")]]))
 
 
 def test_lattice_rejects_inconsistent_shapes():
     blank, label, frames, labels, _ = _inputs(0)
     with pytest.raises(ValueError, match="does not match"):
-        lattice_log_likelihood(
+        compute_lattice_log_likelihood(
             blank[..., None], label[:, :, :-1, None], (1,), frames, labels
         )
     with pytest.raises(ValueError, match="Invalid durations"):
-        lattice_log_likelihood(
+        compute_lattice_log_likelihood(
             blank[..., None], label[..., None], (0, 1), frames, labels
         )
 
 
 def test_valid_positions_follow_the_lengths():
-    b, t, u = valid_positions(torch.tensor([2, 1]), torch.tensor([1, 0]), 2, 2)
+    b, t, u = list_valid_positions(torch.tensor([2, 1]), torch.tensor([1, 0]), 2, 2)
     got = sorted(zip(b.tolist(), t.tolist(), u.tolist()))
     assert got == [(0, 0, 0), (0, 0, 1), (0, 1, 0), (0, 1, 1), (1, 0, 0)]
 
 
 def test_band_positions_stay_inside_the_utterance():
     starts = torch.tensor([[0, 1, 2], [0, 0, 0]])
-    b, t, u = band_positions(
+    b, t, u = list_band_positions(
         starts, 2, torch.tensor([3, 1]), torch.tensor([3, 0]), positions=4
     )
     got = sorted(zip(b.tolist(), t.tolist(), u.tolist()))

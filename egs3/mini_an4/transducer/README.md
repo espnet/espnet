@@ -1,7 +1,8 @@
 # mini_an4 transducer recipe
 
 A fixture for the [transducer system](../../TEMPLATE/transducer/README.md), run
-on CPU by `ci/test_integration_espnet3.sh`.
+by `ci/test_integration_espnet3.sh`. The transducer losses need a GPU, so CI on
+CPU skips it.
 
 ## Data Preparation
 

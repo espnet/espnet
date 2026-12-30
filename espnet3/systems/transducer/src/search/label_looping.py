@@ -14,7 +14,7 @@ import torch
 
 from espnet2.asr_transducer.decoder.rnn_decoder import RNNDecoder
 from espnet2.asr_transducer.decoder.stateless_decoder import StatelessDecoder
-from espnet3.systems.transducer.src.search.base import Hypothesis, TransducerSearch
+from espnet3.systems.transducer.src.search.base import BaseTransducerSearch, Hypothesis
 
 
 def _predict(decoder, labels, state):
@@ -26,7 +26,7 @@ def _predict(decoder, labels, state):
     return output[:, 0], state
 
 
-class LabelLoopingSearch(TransducerSearch):
+class LabelLoopingSearch(BaseTransducerSearch):
     """Greedy search over a batch, for RNN-T and TDT models.
 
     It returns the labels and scores of :class:`GreedySearch` (or
@@ -41,6 +41,10 @@ class LabelLoopingSearch(TransducerSearch):
     Raises:
         ValueError: If ``window`` is below 1.
 
+    Examples:
+        >>> LabelLoopingSearch(window=4).window
+        4
+
     """
 
     def __init__(self, window: int = 1, max_symbols_per_frame: int = 10):
@@ -51,11 +55,20 @@ class LabelLoopingSearch(TransducerSearch):
         self.max_symbols_per_frame = max_symbols_per_frame
 
     def __call__(self, encoder_out: torch.Tensor, model) -> List[Hypothesis]:
-        """Return the hypothesis of one utterance."""
-        lengths = torch.tensor([len(encoder_out)], device=encoder_out.device)
-        return self.batch(encoder_out[None], lengths, model)[0]
+        """Decode one utterance.
 
-    def batch(
+        Args:
+            encoder_out: Encoder outputs. (T, D_enc)
+            model: The model that produced them.
+
+        Returns:
+            A list holding the greedy hypothesis.
+
+        """
+        lengths = torch.tensor([len(encoder_out)], device=encoder_out.device)
+        return self.search_batch(encoder_out[None], lengths, model)[0]
+
+    def search_batch(
         self, encoder_out: torch.Tensor, lengths: torch.Tensor, model
     ) -> List[List[Hypothesis]]:
         """Decode a padded batch.
@@ -137,15 +150,22 @@ class LabelLoopingSearch(TransducerSearch):
                     found = torch.zeros_like(searching)
                     walking = searching
                     for _ in range(self.window):
-                        at = cursor.clamp(max=self.window - 1)
+                        offset_index = cursor.clamp(max=self.window - 1)
                         inside = walking & (cursor < self.window)
                         inside &= frame + cursor < lengths
-                        hit = inside & (token[rows[:, 0], at] != 0)
-                        both = value[rows[:, 0], at] + duration_value[rows[:, 0], at]
-                        score += torch.where(inside, both, 0)
-                        labels = torch.where(hit, token[rows[:, 0], at], labels)
-                        jump = torch.where(hit, move[rows[:, 0], at], jump)
-                        cursor = cursor + torch.where(inside, move[rows[:, 0], at], 0)
+                        hit = inside & (token[rows[:, 0], offset_index] != 0)
+                        log_prob = (
+                            value[rows[:, 0], offset_index]
+                            + duration_value[rows[:, 0], offset_index]
+                        )
+                        score += torch.where(inside, log_prob, 0)
+                        labels = torch.where(
+                            hit, token[rows[:, 0], offset_index], labels
+                        )
+                        jump = torch.where(hit, move[rows[:, 0], offset_index], jump)
+                        cursor = cursor + torch.where(
+                            inside, move[rows[:, 0], offset_index], 0
+                        )
                         found = found | hit
                         walking = inside & ~hit
                     step = torch.where(searching, cursor, 0)

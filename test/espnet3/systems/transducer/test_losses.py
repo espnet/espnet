@@ -7,8 +7,15 @@ import pytest
 import torch
 
 from espnet3.systems.transducer.src.losses.base import LossInput
-from espnet3.systems.transducer.src.losses.rnnt import rnnt_loss
+from espnet3.systems.transducer.src.losses.pruned import (
+    PrunedRNNTLoss,
+    PrunedTDTLoss,
+)
 from espnet3.systems.transducer.src.losses.tdt import TDTLoss
+from test.espnet3.systems.transducer._reference import (
+    compute_rnnt_loss,
+    compute_tdt_loss,
+)
 
 VOCAB = 4
 
@@ -61,7 +68,7 @@ def _batch(outputs):
 
 def test_rnnt_loss_matches_enumeration():
     logits, targets, frames, labels = _batch(VOCAB)
-    loss = rnnt_loss(logits, targets, frames, labels)
+    loss = compute_rnnt_loss(logits, targets, frames, labels)
     log_probs = logits.detach().log_softmax(-1)
     for b in range(2):
         expected = _rnnt_enumerate(
@@ -87,7 +94,7 @@ def test_rnnt_loss_matches_torchaudio():
             blank=0,
             reduction="none",
         )
-    actual = rnnt_loss(logits, targets, frames, labels)
+    actual = compute_rnnt_loss(logits, targets, frames, labels)
     torch.testing.assert_close(actual.float(), expected)
     grad = torch.autograd.grad(actual.sum(), logits)[0]
     torch.testing.assert_close(grad, torch.autograd.grad(expected.sum(), logits)[0])
@@ -96,9 +103,8 @@ def test_rnnt_loss_matches_torchaudio():
 @pytest.mark.parametrize("durations", [[0, 1, 2], [1], [1, 3], [0, 1, 2, 4]])
 def test_tdt_loss_matches_enumeration(durations):
     logits, targets, frames, labels = _batch(VOCAB + len(durations))
-    loss_module = TDTLoss(durations=durations, sigma=0.05).eval()
-    inputs = LossInput(None, frames, targets, labels, lambda: logits, VOCAB)
-    loss = loss_module(inputs)
+    inputs = LossInput(None, frames, targets, labels, VOCAB)
+    loss = compute_tdt_loss(logits, inputs, durations, 0.0)
 
     token = logits.detach()[..., :VOCAB].log_softmax(-1)
     duration = logits.detach()[..., VOCAB:].log_softmax(-1)
@@ -117,21 +123,6 @@ def test_tdt_loss_matches_enumeration(durations):
     assert torch.isfinite(logits.grad).all()
 
 
-def test_tdt_under_normalization_only_in_training():
-    logits, targets, frames, labels = _batch(VOCAB + 2)
-    inputs = LossInput(None, frames, targets, labels, lambda: logits, VOCAB)
-    loss = TDTLoss(durations=[0, 1], sigma=0.5)
-    assert loss.train()(inputs) > loss.eval()(inputs)
-
-
-def test_tdt_omega_uses_rnnt_loss_in_training():
-    logits, targets, frames, labels = _batch(VOCAB + 2)
-    inputs = LossInput(None, frames, targets, labels, lambda: logits, VOCAB)
-    expected = rnnt_loss(logits[..., :VOCAB], targets, frames, labels).mean()
-    loss = TDTLoss(durations=[0, 1], omega=1.0).train()
-    torch.testing.assert_close(loss(inputs), expected)
-
-
 @pytest.mark.parametrize(
     "kwargs",
     [dict(durations=[0, 2]), dict(durations=[1, 1]), dict(omega=2.0)],
@@ -139,3 +130,13 @@ def test_tdt_omega_uses_rnnt_loss_in_training():
 def test_tdt_rejects_bad_arguments(kwargs):
     with pytest.raises(ValueError):
         TDTLoss(**kwargs)
+
+
+@pytest.mark.parametrize("loss", [TDTLoss, PrunedRNNTLoss, PrunedTDTLoss])
+def test_configs_of_earlier_trainings_still_load(loss):
+    """Saved ``model.yaml`` files say ``kernels: true``."""
+    loss(kernels=True)
+    with pytest.raises(ValueError, match="no longer supported"):
+        loss(kernels=False)
+    with pytest.raises(TypeError, match="Unexpected arguments"):
+        loss(kernel=True)

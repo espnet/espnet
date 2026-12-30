@@ -8,11 +8,23 @@ from torch.amp import autocast
 
 from espnet2.torch_utils.device_funcs import force_gatherable
 from espnet2.train.abs_espnet_model import AbsESPnetModel
-from espnet3.systems.transducer.src.losses.base import LossInput, TransducerLoss
+from espnet3.systems.transducer.src.losses.base import BaseTransducerLoss, LossInput
 
 
 def read_token_list(token_list: Union[str, List[str]]) -> List[str]:
-    """Return the tokens, reading them from a file if a path is given."""
+    """Read the tokens from a file if a path is given.
+
+    Args:
+        token_list: Tokens, or the path of a file with one token per line.
+
+    Returns:
+        The tokens.
+
+    Examples:
+        >>> read_token_list(["<blank>", "a"])
+        ['<blank>', 'a']
+
+    """
     if isinstance(token_list, str):
         with open(token_list, encoding="utf-8") as f:
             return [line.rstrip() for line in f]
@@ -48,7 +60,7 @@ class TransducerModel(AbsESPnetModel):
         encoder: Callable[..., torch.nn.Module],
         decoder: Callable[..., torch.nn.Module],
         joint_network: Callable[..., torch.nn.Module],
-        losses: Dict[str, TransducerLoss],
+        losses: Dict[str, BaseTransducerLoss],
         frontend: Optional[torch.nn.Module] = None,
         specaug: Optional[torch.nn.Module] = None,
         normalize: Optional[torch.nn.Module] = None,
@@ -136,25 +148,18 @@ class TransducerModel(AbsESPnetModel):
         targets = targets.masked_fill(targets < 0, 0).long()
 
         @functools.lru_cache(maxsize=None)
-        def decoder_out() -> torch.Tensor:
+        def run_decoder() -> torch.Tensor:
             self.decoder.set_device(encoder_out.device)
             blank = targets.new_zeros(targets.size(0), 1)
             return self.decoder(torch.cat([blank, targets], dim=1))
-
-        @functools.lru_cache(maxsize=None)
-        def joint() -> torch.Tensor:
-            return self.joint_network(
-                encoder_out.unsqueeze(2), decoder_out().unsqueeze(1)
-            )
 
         inputs = LossInput(
             encoder_out=encoder_out,
             encoder_out_lens=encoder_out_lens.long(),
             targets=targets,
             target_lens=text_lengths.long(),
-            joint=joint,
             vocab_size=self.vocab_size,
-            decoder_out=decoder_out,
+            compute_decoder_out=run_decoder,
             joint_network=self.joint_network,
         )
         total, stats = 0.0, {}
@@ -171,6 +176,16 @@ class TransducerModel(AbsESPnetModel):
         speech_lengths: torch.Tensor,
         **kwargs,
     ) -> Dict[str, torch.Tensor]:
-        """Return the features used by the ``collect_stats`` stage."""
+        """Extract the features used by the ``collect_stats`` stage.
+
+        Args:
+            speech: (B, S)
+            speech_lengths: (B,)
+            kwargs: Ignored.
+
+        Returns:
+            ``feats`` (B, T, D_feat) and ``feats_lengths`` (B,).
+
+        """
         feats, lengths = self._extract_feats(speech, speech_lengths)
         return {"feats": feats, "feats_lengths": lengths}

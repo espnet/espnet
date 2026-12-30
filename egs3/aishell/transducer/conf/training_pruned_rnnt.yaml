@@ -126,7 +126,6 @@ model:
       # In training batches: the pruned loss grows from 0.1 to 1 over them.
       warmup_steps: 2000
       max_joint_rows: 25000
-      kernels: true
     ctc:
       _target_: espnet3.systems.transducer.src.losses.ctc.CTCLoss
       weight: 0.3

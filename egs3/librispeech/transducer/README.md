@@ -23,9 +23,9 @@ Skip the stage if you already have a dump of this layout.
 
 ## Commands
 
-Run in this directory after `. ./path.sh`. The configs set `kernels: true` in
-the pruned losses, so training needs a CUDA device and a CUDA build of torch,
-which includes `triton`; set `kernels: false` to run the losses in PyTorch.
+Run in this directory after `. ./path.sh`. The transducer losses are Triton
+kernels, so training needs a CUDA device and a CUDA build of torch, which
+includes `triton`.
 
 ```bash
 python run.py --stages train_tokenizer collect_stats \

@@ -7,15 +7,22 @@ import numpy as np
 import pytest
 import torch
 
-from espnet2.asr_transducer.joint_network import JointNetwork
-from espnet3.systems.transducer.src.kernels import kernels_available
-from espnet3.systems.transducer.src.lattice import LOG_ZERO, lattice_log_likelihood
-from espnet3.systems.transducer.src.losses.base import LossInput
-from espnet3.systems.transducer.src.losses.memory import FlashRNNTLoss
-from espnet3.systems.transducer.src.losses.pruned import PrunedRNNTLoss
+from espnet3.systems.transducer.src.kernels import LOG_ZERO, are_kernels_available
+from espnet3.systems.transducer.src.losses.pruned import (
+    PrunedRNNTLoss,
+    PrunedTDTLoss,
+)
 from espnet3.systems.transducer.src.losses.rnnt import RNNTLoss
 from espnet3.systems.transducer.src.losses.tdt import TDTLoss
+from test.espnet3.systems.transducer._device import DEVICE, needs_kernels
 from test.espnet3.systems.transducer._exact import exact as _exact
+from test.espnet3.systems.transducer._reference import (
+    ReferencePrunedRNNTLoss,
+    ReferencePrunedTDTLoss,
+    ReferenceRNNTLoss,
+    ReferenceTDTLoss,
+    compute_lattice_log_likelihood,
+)
 from test.espnet3.systems.transducer.test_rnnt_variants import (
     VOCAB,
     _inputs,
@@ -26,22 +33,18 @@ from test.espnet3.systems.transducer.test_rnnt_variants import (
     _tdt_inputs as _tdt_loss_inputs,
 )
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-needs_kernels = pytest.mark.skipif(
-    not kernels_available(DEVICE), reason="needs triton and a GPU or its interpreter"
-)
-
 
 def test_kernels_are_refused_where_they_cannot_run(monkeypatch):
     monkeypatch.delenv("TRITON_INTERPRET", raising=False)
-    assert not kernels_available(torch.device("cpu"))
+    assert not are_kernels_available(torch.device("cpu"))
 
 
 @needs_kernels
 @pytest.mark.parametrize("positions", [1, 2, 7, 33])
 def test_lattice_kernel(positions):
-    from espnet3.systems.transducer.src.kernels.lattice import rnnt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.lattice import (
+        compute_rnnt_log_likelihood,
+    )
 
     torch.manual_seed(positions)
     U = positions - 1
@@ -50,8 +53,8 @@ def test_lattice_kernel(positions):
     blank = (-torch.rand(3, 9, positions, device=DEVICE) * 3).requires_grad_()
     label = (-torch.rand(3, 9, U, device=DEVICE) * 3).requires_grad_()
 
-    actual = rnnt_log_likelihood(blank, label, frames, labels)
-    expected = lattice_log_likelihood(
+    actual = compute_rnnt_log_likelihood(blank, label, frames, labels)
+    expected = compute_lattice_log_likelihood(
         torch.stack([torch.full_like(blank, LOG_ZERO), blank], -1),
         torch.stack([label, torch.full_like(label, LOG_ZERO)], -1),
         (0, 1),
@@ -69,14 +72,14 @@ def test_lattice_kernel(positions):
 @pytest.mark.parametrize("vocab", [5, 1024, 2500])
 def test_logit_kernel(vocab):
     from espnet3.systems.transducer.src.kernels.logits import (
-        blank_and_target_log_probs,
+        compute_blank_and_target_log_probs,
     )
 
     torch.manual_seed(vocab)
     logits = (torch.randn(6, vocab, device=DEVICE) * 5).requires_grad_()
     targets = torch.randint(0, vocab, (6,), device=DEVICE)
     weights = torch.randn(2, 6, device=DEVICE)
-    blank, label = blank_and_target_log_probs(logits, targets)
+    blank, label = compute_blank_and_target_log_probs(logits, targets)
     log_probs = logits.log_softmax(-1)
     want_blank = log_probs[:, 0]
     want_label = log_probs.gather(1, targets[:, None])[:, 0]
@@ -91,10 +94,9 @@ def test_logit_kernel(vocab):
 
 @needs_kernels
 @pytest.mark.parametrize("rows", [1, 17, 200000])
-def test_flash_loss_with_kernels(rows):
-    loss = FlashRNNTLoss(rows, kernels=True)
-    value, gradients = _value_and_gradients(loss, DEVICE)
-    expected, expected_gradients = _value_and_gradients(RNNTLoss(), DEVICE)
+def test_rnnt_loss_with_kernels(rows):
+    value, gradients = _value_and_gradients(RNNTLoss(rows), DEVICE)
+    expected, expected_gradients = _value_and_gradients(ReferenceRNNTLoss(), DEVICE)
     torch.testing.assert_close(value.float(), expected.float())
     for got, want in zip(gradients, expected_gradients):
         torch.testing.assert_close(got, want)
@@ -102,34 +104,24 @@ def test_flash_loss_with_kernels(rows):
 
 @needs_kernels
 @pytest.mark.skipif(DEVICE.type != "cuda", reason="bfloat16 autocast on GPU")
-def test_flash_loss_with_kernels_under_bfloat16():
+def test_rnnt_loss_with_kernels_under_bfloat16():
     with torch.autocast("cuda", dtype=torch.bfloat16):
-        loss = FlashRNNTLoss(17, kernels=True)
-        value, gradients = _value_and_gradients(loss, DEVICE)
-    expected, expected_gradients = _value_and_gradients(RNNTLoss(), DEVICE)
+        value, gradients = _value_and_gradients(RNNTLoss(17), DEVICE)
+    expected, expected_gradients = _value_and_gradients(ReferenceRNNTLoss(), DEVICE)
     torch.testing.assert_close(value.float(), expected.float(), rtol=1e-2, atol=1e-2)
     for got, want in zip(gradients, expected_gradients):
         torch.testing.assert_close(got, want, rtol=5e-2, atol=5e-2)
 
 
-def _pruned_value_and_gradients(prune_range, seed, **kwargs):
-    inputs = _inputs(frames=(8, 5, 2), labels=(6, 0, 5), seed=seed)
-    encoder_out = inputs.encoder_out.to(DEVICE).requires_grad_()
-    decoder_out = inputs.decoder_out().to(DEVICE).requires_grad_()
-    inputs.joint_network.to(DEVICE)
-    inputs.encoder_out = encoder_out
-    inputs.encoder_out_lens = inputs.encoder_out_lens.to(DEVICE)
-    inputs.targets = inputs.targets.to(DEVICE)
-    inputs.target_lens = inputs.target_lens.to(DEVICE)
-    inputs.decoder_out = lambda: decoder_out
-
+def _pruned_value_and_gradients(cls, prune_range, seed, **kwargs):
+    inputs = _inputs(frames=(8, 5, 2), labels=(6, 0, 5), seed=seed, device=DEVICE)
     torch.manual_seed(100 + seed)
-    loss = PrunedRNNTLoss(prune_range=prune_range, **kwargs)
+    loss = cls(prune_range=prune_range, **kwargs)
     loss.build(6, 3, VOCAB)
     loss.to(DEVICE)
     value = loss(inputs)
-    wanted = [encoder_out, decoder_out, *inputs.joint_network.parameters()]
-    wanted += list(loss.parameters())
+    wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
+    wanted += [*inputs.joint_network.parameters(), *loss.parameters()]
     return value, torch.autograd.grad(value, wanted)
 
 
@@ -139,9 +131,11 @@ def _pruned_value_and_gradients(prune_range, seed, **kwargs):
 def test_pruned_loss_with_kernels(prune_range, seed):
     """The kernel path must be the same loss as the banded PyTorch recursion."""
     value, gradients = _pruned_value_and_gradients(
-        prune_range, seed, kernels=True, max_joint_rows=7
+        PrunedRNNTLoss, prune_range, seed, max_joint_rows=7
     )
-    expected, expected_gradients = _pruned_value_and_gradients(prune_range, seed)
+    expected, expected_gradients = _pruned_value_and_gradients(
+        ReferencePrunedRNNTLoss, prune_range, seed
+    )
     torch.testing.assert_close(value.float(), expected.float())
     for got, want in zip(gradients, expected_gradients):
         torch.testing.assert_close(got, want)
@@ -151,7 +145,9 @@ def test_pruned_loss_with_kernels(prune_range, seed):
 @pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
 @pytest.mark.parametrize("impossible_blank", [False, True])
 def test_lattice_gradients_match_autograd(dtype, impossible_blank):
-    from espnet3.systems.transducer.src.kernels.lattice import rnnt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.lattice import (
+        compute_rnnt_log_likelihood,
+    )
 
     blank = -torch.arange(1, 16, device=DEVICE).reshape(1, 5, 3) / 8
     label = -torch.arange(1, 11, device=DEVICE).reshape(1, 5, 2) / 8
@@ -161,7 +157,7 @@ def test_lattice_gradients_match_autograd(dtype, impossible_blank):
     labels = torch.tensor([2], device=DEVICE)
 
     def reference(blank, label):
-        return lattice_log_likelihood(
+        return compute_lattice_log_likelihood(
             torch.stack([torch.full_like(blank, LOG_ZERO), blank], dim=-1),
             torch.stack([label, torch.full_like(label, LOG_ZERO)], dim=-1),
             (0, 1),
@@ -171,7 +167,7 @@ def test_lattice_gradients_match_autograd(dtype, impossible_blank):
 
     results = []
     for fn, kind in [
-        (lambda b, l: rnnt_log_likelihood(b, l, frames, labels), dtype),
+        (lambda b, l: compute_rnnt_log_likelihood(b, l, frames, labels), dtype),
         (reference, torch.float64),
     ]:
         inputs = [x.to(kind).requires_grad_() for x in (blank, label)]
@@ -185,13 +181,13 @@ def test_lattice_gradients_match_autograd(dtype, impossible_blank):
 @pytest.mark.parametrize("masked", [slice(0, 1), slice(0, 1024), slice(1024, 2048)])
 def test_normalization_with_minus_infinity(masked):
     from espnet3.systems.transducer.src.kernels.logits import (
-        blank_and_target_log_probs,
+        compute_blank_and_target_log_probs,
     )
 
     logits = torch.randn(3, 3000, device=DEVICE)
     logits[:, masked] = float("-inf")
     targets = torch.tensor([2999, 2500, 2100], device=DEVICE)
-    blank, label = blank_and_target_log_probs(logits, targets)
+    blank, label = compute_blank_and_target_log_probs(logits, targets)
     want = logits.log_softmax(-1)
     torch.testing.assert_close(blank, want[:, 0])
     torch.testing.assert_close(label, want.gather(1, targets[:, None])[:, 0])
@@ -199,10 +195,10 @@ def test_normalization_with_minus_infinity(masked):
 
 @needs_kernels
 @pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs two GPUs")
-def test_flash_loss_on_the_second_gpu():
+def test_rnnt_loss_on_the_second_gpu():
     device = torch.device("cuda:1")
-    value, _ = _value_and_gradients(FlashRNNTLoss(17, kernels=True), device)
-    expected, _ = _value_and_gradients(RNNTLoss(), device)
+    value, _ = _value_and_gradients(RNNTLoss(17), device)
+    expected, _ = _value_and_gradients(ReferenceRNNTLoss(), device)
     torch.testing.assert_close(value.float(), expected.float())
 
 
@@ -210,21 +206,25 @@ def test_flash_loss_on_the_second_gpu():
 @pytest.mark.parametrize("target", [-1, 8])
 def test_target_outside_the_vocabulary_is_rejected(target):
     from espnet3.systems.transducer.src.kernels.logits import (
-        blank_and_target_log_probs,
+        compute_blank_and_target_log_probs,
     )
 
     logits = torch.randn(2, 8, device=DEVICE)
     with pytest.raises(ValueError, match="Targets"):
-        blank_and_target_log_probs(logits, torch.tensor([3, target], device=DEVICE))
+        compute_blank_and_target_log_probs(
+            logits, torch.tensor([3, target], device=DEVICE)
+        )
 
 
 @needs_kernels
 @pytest.mark.parametrize("frames, labels", [(5, 2), (4, 3)])
 def test_length_beyond_the_lattice_is_rejected(frames, labels):
-    from espnet3.systems.transducer.src.kernels.lattice import rnnt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.lattice import (
+        compute_rnnt_log_likelihood,
+    )
 
     with pytest.raises(ValueError, match="_lengths"):
-        rnnt_log_likelihood(
+        compute_rnnt_log_likelihood(
             torch.zeros(1, 4, 3, device=DEVICE),
             torch.zeros(1, 4, 2, device=DEVICE),
             torch.tensor([frames], device=DEVICE),
@@ -241,11 +241,15 @@ def _lattice_inputs(seed=0, frames=(6, 4, 5), labels=(4, 4, 2)):
 
 
 def _kernel_value_and_gradients(blank, label, frames, labels):
-    from espnet3.systems.transducer.src.kernels.lattice import rnnt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.lattice import (
+        compute_rnnt_log_likelihood,
+    )
 
     blank = blank.clone().to(DEVICE).requires_grad_()
     label = label.clone().to(DEVICE).requires_grad_()
-    value = rnnt_log_likelihood(blank, label, frames.to(DEVICE), labels.to(DEVICE))
+    value = compute_rnnt_log_likelihood(
+        blank, label, frames.to(DEVICE), labels.to(DEVICE)
+    )
     gradients = torch.autograd.grad(value.sum(), (blank, label))
     return value.detach().cpu(), gradients[0].cpu(), gradients[1].cpu()
 
@@ -376,7 +380,9 @@ def test_lattice_utterance_without_frames():
 )
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_simple_normalizer_kernel(batch, frames, positions, vocab, dtype):
-    from espnet3.systems.transducer.src.kernels.simple import simple_log_normalizer
+    from espnet3.systems.transducer.src.kernels.simple import (
+        compute_simple_log_normalizer,
+    )
 
     generator = torch.Generator().manual_seed(vocab)
     am = torch.randn(batch, frames, vocab, generator=generator) * 3
@@ -390,7 +396,7 @@ def test_simple_normalizer_kernel(batch, frames, positions, vocab, dtype):
         gradients = torch.autograd.grad((value * weights).sum(), inputs)
         return [value.detach().float(), *[g.float() for g in gradients]]
 
-    got = run(simple_log_normalizer, dtype)
+    got = run(compute_simple_log_normalizer, dtype)
     want = run(
         lambda am, lm: torch.logsumexp(am[:, :, None] + lm[:, None], -1), torch.double
     )
@@ -400,34 +406,38 @@ def test_simple_normalizer_kernel(batch, frames, positions, vocab, dtype):
 
     # A known normalizer gives the same gradients without the forward kernel.
     known = got[0]
-    again = run(lambda am, lm: simple_log_normalizer(am, lm, known), dtype)
+    again = run(lambda am, lm: compute_simple_log_normalizer(am, lm, known), dtype)
     for got_part, want_part in zip(again, got):
         torch.testing.assert_close(got_part, want_part)
 
 
 @needs_kernels
 def test_simple_normalizer_keeps_nan():
-    from espnet3.systems.transducer.src.kernels.simple import simple_log_normalizer
+    from espnet3.systems.transducer.src.kernels.simple import (
+        compute_simple_log_normalizer,
+    )
 
     am = torch.randn(1, 2, 3000, device=DEVICE)
     lm = torch.randn(1, 2, 3000, device=DEVICE)
     am[0, 1, 2500] = float("nan")
-    value = simple_log_normalizer(am, lm)
+    value = compute_simple_log_normalizer(am, lm)
     assert value[0, 0].isfinite().all() and value[0, 1].isnan().all()
 
 
 @needs_kernels
 def test_simple_normalizer_rejects_mismatched_shapes():
-    from espnet3.systems.transducer.src.kernels.simple import simple_log_normalizer
+    from espnet3.systems.transducer.src.kernels.simple import (
+        compute_simple_log_normalizer,
+    )
 
     with pytest.raises(ValueError, match="Shapes"):
-        simple_log_normalizer(
+        compute_simple_log_normalizer(
             torch.zeros(2, 3, 7, device=DEVICE), torch.zeros(2, 4, 8, device=DEVICE)
         )
 
 
 def _tdt_reference(blank, label, duration, durations, frames, labels):
-    return lattice_log_likelihood(
+    return compute_lattice_log_likelihood(
         blank[..., None] + duration,
         label[..., None] + duration[:, :, :-1],
         durations,
@@ -448,11 +458,11 @@ def _tdt_inputs(seed, durations, frames=(9, 4, 1, 6), labels=(6, 3, 0, 6)):
 
 
 def _tdt_both(tensors, durations, lengths):
-    from espnet3.systems.transducer.src.kernels.tdt import tdt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.tdt import compute_tdt_log_likelihood
 
     results = []
     for function, kind in [
-        (tdt_log_likelihood, torch.float32),
+        (compute_tdt_log_likelihood, torch.float32),
         (_tdt_reference, torch.float64),
     ]:
         inputs = [x.to(kind).requires_grad_() for x in tensors]
@@ -502,7 +512,7 @@ def test_tdt_kernel_with_impossible_transitions(seed, value):
 
 @needs_kernels
 def test_tdt_kernel_reports_nan_of_the_utterance_that_has_it():
-    from espnet3.systems.transducer.src.kernels.tdt import tdt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.tdt import compute_tdt_log_likelihood
 
     durations = [0, 1, 2]
     (blank, label, duration), lengths, _ = _tdt_inputs(0, durations)
@@ -510,7 +520,7 @@ def test_tdt_kernel_reports_nan_of_the_utterance_that_has_it():
     blank[1, 5:] = float("nan")  # frames after the end of utterance 1
     duration[1, :, 4:] = float("nan")  # positions after its last label
     inputs = [x.requires_grad_() for x in (blank, label, duration)]
-    value = tdt_log_likelihood(*inputs, durations, *lengths)
+    value = compute_tdt_log_likelihood(*inputs, durations, *lengths)
     gradients = torch.autograd.grad(value.sum(), inputs)
     assert value[0].isnan() and value[1:].isfinite().all()
     assert gradients[0][0, :9, :7].isnan().all()
@@ -519,38 +529,31 @@ def test_tdt_kernel_reports_nan_of_the_utterance_that_has_it():
 
 @needs_kernels
 def test_tdt_kernel_rejects_inputs_that_do_not_fit():
-    from espnet3.systems.transducer.src.kernels.tdt import tdt_log_likelihood
+    from espnet3.systems.transducer.src.kernels.tdt import compute_tdt_log_likelihood
 
     (blank, label, duration), lengths, _ = _tdt_inputs(0, [0, 1])
     with pytest.raises(ValueError, match="Shapes"):
-        tdt_log_likelihood(blank, label, duration, [0, 1, 2], *lengths)
+        compute_tdt_log_likelihood(blank, label, duration, [0, 1, 2], *lengths)
     with pytest.raises(ValueError, match="durations"):
-        tdt_log_likelihood(blank, label, duration, [1, 1], *lengths)
+        compute_tdt_log_likelihood(blank, label, duration, [1, 1], *lengths)
     with pytest.raises(ValueError, match="frame_lengths"):
-        tdt_log_likelihood(blank, label, duration, [0, 1], lengths[0] + 1, lengths[1])
+        compute_tdt_log_likelihood(
+            blank, label, duration, [0, 1], lengths[0] + 1, lengths[1]
+        )
 
 
-def _tdt_loss_value_and_gradients(training, omega=0.0, **kwargs):
+def _tdt_loss_value_and_gradients(cls, training, omega=0.0, device=DEVICE, **kwargs):
     durations = [0, 1, 2, 3]
-    inputs = _inputs(frames=(7, 4, 6), labels=(5, 2, 0))
-    torch.manual_seed(1)
-    joint_network = JointNetwork(VOCAB + len(durations), 6, 3, joint_space_size=8)
-    joint_network.to(DEVICE)
-    encoder_out = inputs.encoder_out.to(DEVICE).requires_grad_()
-    decoder_out = inputs.decoder_out().to(DEVICE).requires_grad_()
-    inputs = LossInput(
-        encoder_out,
-        inputs.encoder_out_lens.to(DEVICE),
-        inputs.targets.to(DEVICE),
-        inputs.target_lens.to(DEVICE),
-        lambda: joint_network(encoder_out.unsqueeze(2), decoder_out.unsqueeze(1)),
-        VOCAB,
-        lambda: decoder_out,
-        joint_network,
+    inputs = _inputs(
+        frames=(7, 4, 6),
+        labels=(5, 2, 0),
+        device=device,
+        outputs=VOCAB + len(durations),
     )
-    loss = TDTLoss(durations=durations, sigma=0.3, omega=omega, **kwargs)
+    loss = cls(durations=durations, sigma=0.3, omega=omega, **kwargs)
     value = loss.train(training)(inputs)
-    wanted = [encoder_out, decoder_out, *joint_network.parameters()]
+    wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
+    wanted += list(inputs.joint_network.parameters())
     return value, torch.autograd.grad(value, wanted)
 
 
@@ -560,21 +563,35 @@ def _tdt_loss_value_and_gradients(training, omega=0.0, **kwargs):
 def test_tdt_loss_with_kernels(training, omega, rows):
     """Tiles and kernels must give the loss of the whole joint network."""
     value, gradients = _tdt_loss_value_and_gradients(
-        training, omega, kernels=True, max_joint_rows=rows
+        TDTLoss, training, omega, max_joint_rows=rows
     )
-    expected, expected_gradients = _tdt_loss_value_and_gradients(training, omega)
+    expected, expected_gradients = _tdt_loss_value_and_gradients(
+        ReferenceTDTLoss, training, omega
+    )
     torch.testing.assert_close(value.float(), expected.float())
     for got, want in zip(gradients, expected_gradients):
         torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-4)
 
 
-def test_tdt_loss_refuses_kernels_where_they_cannot_run(monkeypatch):
+@needs_kernels
+def test_tdt_under_normalization_only_in_training():
+    training, _ = _tdt_loss_value_and_gradients(TDTLoss, True)
+    evaluation, _ = _tdt_loss_value_and_gradients(TDTLoss, False)
+    assert training > evaluation
+
+
+@pytest.mark.parametrize(
+    "loss",
+    [RNNTLoss(), TDTLoss(), PrunedRNNTLoss(), PrunedTDTLoss()],
+    ids=lambda loss: type(loss).__name__,
+)
+def test_losses_refuse_devices_without_kernels(loss, monkeypatch):
     monkeypatch.delenv("TRITON_INTERPRET", raising=False)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    if DEVICE.type == "cuda":
-        pytest.skip("the inputs of this test are on CPU")
+    if isinstance(loss, PrunedRNNTLoss):
+        loss.build(6, 3, VOCAB)
+    inputs = _tdt_loss_inputs() if loss.extra_outputs else _inputs()  # CPU tensors
     with pytest.raises(RuntimeError, match="cannot run"):
-        _tdt_loss_value_and_gradients(False, kernels=True)
+        loss(inputs)
 
 
 @needs_kernels
@@ -583,17 +600,17 @@ def test_tdt_loss_refuses_kernels_where_they_cannot_run(monkeypatch):
 def test_pruned_tdt_loss_with_kernels(training, omega, prune_range):
     """The kernels must give the loss of the PyTorch recursions."""
     results = []
-    for kernels in (True, False):
+    for cls in (PrunedTDTLoss, ReferencePrunedTDTLoss):
         inputs = _tdt_loss_inputs(frames=(8, 5, 2), labels=(6, 0, 5), device=DEVICE)
         loss = _pruned_tdt(
+            cls,
             DEVICE,
             prune_range=prune_range,
             omega=omega,
             max_joint_rows=7,
-            kernels=kernels,
         ).train(training)
         value = loss(inputs)
-        wanted = [inputs.encoder_out, inputs.decoder_out()]
+        wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
         wanted += [*inputs.joint_network.parameters(), *loss.parameters()]
         results.append((value, torch.autograd.grad(value, wanted)))
     (value, gradients), (expected, expected_gradients) = results

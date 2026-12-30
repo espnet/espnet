@@ -21,7 +21,7 @@ class Hypothesis:
     score: float
 
 
-class TransducerSearch(ABC):
+class BaseTransducerSearch(ABC):
     """Base class of the search algorithms.
 
     A search holds only its settings, so it can be built from a config before
@@ -41,7 +41,7 @@ class TransducerSearch(ABC):
 
         """
 
-    def batch(
+    def search_batch(
         self, encoder_out: torch.Tensor, lengths: torch.Tensor, model
     ) -> List[List[Hypothesis]]:
         """Decode a padded batch, by default one utterance at a time.

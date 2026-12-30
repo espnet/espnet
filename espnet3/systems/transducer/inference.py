@@ -12,7 +12,7 @@ from espnet2.text.token_id_converter import TokenIDConverter
 
 
 class TransducerSpeech2Text:
-    """Decode a waveform with any :class:`TransducerSearch`.
+    """Decode a waveform with any :class:`BaseTransducerSearch`.
 
     Args:
         model_config: ``model.yaml`` written by the ``train`` stage.
@@ -97,7 +97,7 @@ class TransducerSpeech2Text:
             results = [
                 [self._format(hyp) for hyp in hyps] if length else []
                 for hyps, length in zip(
-                    self.search.batch(encoder_out, frames, self.model),
+                    self.search.search_batch(encoder_out, frames, self.model),
                     frames.tolist(),
                 )
             ]

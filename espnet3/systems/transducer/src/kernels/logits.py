@@ -8,14 +8,14 @@ import torch
 import triton
 import triton.language as tl
 
-from espnet3.systems.transducer.src.kernels import on_device
+from espnet3.systems.transducer.src.kernels import LOG_ZERO, use_device
 
-_LOG_ZERO = tl.constexpr(-1e30)
+_IMPOSSIBLE = tl.constexpr(LOG_ZERO)
 _BLOCK = 1024
 
 
 @triton.jit
-def _forward_kernel(
+def _run_forward_kernel(
     logit_ptr,
     target_ptr,
     blank_ptr,
@@ -38,31 +38,35 @@ def _forward_kernel(
         vocab: Outputs that are normalized.
 
     """
-    n = tl.program_id(0)
+    row_index = tl.program_id(0)
     # int64: rows times their width can exceed the int32 range.
-    row = logit_ptr + n.to(tl.int64) * width
+    row_ptr = logit_ptr + row_index.to(tl.int64) * width
     offset = tl.arange(0, BLOCK)
     # Online logsumexp: the running maximum and the sum relative to it.
     # Both start as float32 tensors, so their type does not change in the loop.
     # The maximum starts finite: a tile of -inf would otherwise give NaN.
-    high = tl.full((), -1e30, tl.float32)
-    total = tl.full((), 0.0, tl.float32)
+    maximum = tl.full((), -1e30, tl.float32)
+    relative_sum = tl.full((), 0.0, tl.float32)
     for start in range(0, vocab, BLOCK):
-        j = start + offset
-        x = tl.load(row + j, mask=j < vocab, other=0.0).to(tl.float32)
-        x = tl.where(j < vocab, x, _LOG_ZERO)
-        new_high = tl.maximum(high, tl.max(x, 0))
-        total = total * tl.exp(high - new_high) + tl.sum(tl.exp(x - new_high), 0)
-        high = new_high
-    norm = high + tl.log(total)
-    target = tl.load(target_ptr + n)
-    tl.store(norm_ptr + n, norm)
-    tl.store(blank_ptr + n, tl.load(row).to(tl.float32) - norm)
-    tl.store(label_ptr + n, tl.load(row + target).to(tl.float32) - norm)
+        column = start + offset
+        logit = tl.load(row_ptr + column, mask=column < vocab, other=0.0).to(tl.float32)
+        logit = tl.where(column < vocab, logit, _IMPOSSIBLE)
+        new_maximum = tl.maximum(maximum, tl.max(logit, 0))
+        relative_sum = relative_sum * tl.exp(maximum - new_maximum) + tl.sum(
+            tl.exp(logit - new_maximum), 0
+        )
+        maximum = new_maximum
+    log_normalizer = maximum + tl.log(relative_sum)
+    target = tl.load(target_ptr + row_index)
+    tl.store(norm_ptr + row_index, log_normalizer)
+    tl.store(blank_ptr + row_index, tl.load(row_ptr).to(tl.float32) - log_normalizer)
+    tl.store(
+        label_ptr + row_index, tl.load(row_ptr + target).to(tl.float32) - log_normalizer
+    )
 
 
 @triton.jit
-def _backward_kernel(
+def _run_backward_kernel(
     logit_ptr,
     target_ptr,
     norm_ptr,
@@ -80,21 +84,21 @@ def _backward_kernel(
     saved normalizer. Columns from ``vocab`` on are left as they were.
 
     """
-    n = tl.program_id(0)
-    start_of_row = n.to(tl.int64) * width
+    row_index = tl.program_id(0)
+    start_of_row = row_index.to(tl.int64) * width
     offset = tl.arange(0, BLOCK)
-    target = tl.load(target_ptr + n)
-    norm = tl.load(norm_ptr + n)
-    blank_grad = tl.load(blank_grad_ptr + n)
-    label_grad = tl.load(label_grad_ptr + n)
+    target = tl.load(target_ptr + row_index)
+    norm = tl.load(norm_ptr + row_index)
+    blank_grad = tl.load(blank_grad_ptr + row_index)
+    label_grad = tl.load(label_grad_ptr + row_index)
     for start in range(0, vocab, BLOCK):
-        j = start + offset
-        inside = j < vocab
-        x = tl.load(logit_ptr + start_of_row + j, mask=inside, other=0.0)
-        grad = -(blank_grad + label_grad) * tl.exp(x.to(tl.float32) - norm)
-        grad += tl.where(j == 0, blank_grad, 0.0)
-        grad += tl.where(j == target, label_grad, 0.0)
-        tl.store(out_ptr + start_of_row + j, grad, mask=inside)
+        column = start + offset
+        inside = column < vocab
+        logit = tl.load(logit_ptr + start_of_row + column, mask=inside, other=0.0)
+        grad = -(blank_grad + label_grad) * tl.exp(logit.to(tl.float32) - norm)
+        grad += tl.where(column == 0, blank_grad, 0.0)
+        grad += tl.where(column == target, label_grad, 0.0)
+        tl.store(out_ptr + start_of_row + column, grad, mask=inside)
 
 
 class _BlankAndTarget(torch.autograd.Function):
@@ -107,8 +111,8 @@ class _BlankAndTarget(torch.autograd.Function):
         ctx.vocab = vocab
         blank = logits.new_zeros(rows, dtype=torch.float32)
         label, norm = blank.clone(), blank.clone()
-        with on_device(logits.device):
-            _forward_kernel[(rows,)](
+        with use_device(logits.device):
+            _run_forward_kernel[(rows,)](
                 logits, targets, blank, label, norm, width, vocab, BLOCK=_BLOCK
             )
         ctx.save_for_backward(logits, targets, norm)
@@ -120,8 +124,8 @@ class _BlankAndTarget(torch.autograd.Function):
         rows, width = logits.shape
         # Zero for the outputs after the vocabulary, which the kernel skips.
         grad = logits.new_zeros((rows, width), dtype=torch.float32)
-        with on_device(logits.device):
-            _backward_kernel[(rows,)](
+        with use_device(logits.device):
+            _run_backward_kernel[(rows,)](
                 logits,
                 targets,
                 norm,
@@ -135,10 +139,10 @@ class _BlankAndTarget(torch.autograd.Function):
         return grad.to(logits.dtype), None, None
 
 
-def blank_and_target_log_probs(
+def compute_blank_and_target_log_probs(
     logits: torch.Tensor, targets: torch.Tensor, vocab_size: int | None = None
 ):
-    """Return ``log_softmax(logits)`` at ID 0 and at ``targets``.
+    """Compute ``log_softmax(logits)`` at ID 0 and at ``targets``.
 
     Args:
         logits: (N, V), blank at ID 0. With ``vocab_size`` the rows may hold
@@ -152,6 +156,12 @@ def blank_and_target_log_probs(
     Raises:
         ValueError: If the shapes do not match or a target is not below V. The
             kernel would otherwise read outside the logits without an error.
+
+    Examples:
+        >>> logits = torch.zeros(2, 4).cuda()  # doctest: +SKIP
+        >>> blank, label = compute_blank_and_target_log_probs(  # doctest: +SKIP
+        ...     logits, torch.tensor([1, 3]).cuda()
+        ... )
 
     """
     if logits.dim() != 2 or targets.shape != logits.shape[:1]:

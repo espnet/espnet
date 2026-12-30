@@ -1,6 +1,6 @@
-"""Normalizer of a simple joiner, ``logsumexp_v(am[t, v] + lm[u, v])``.
+"""Normalizer of a simple joiner: frame scores plus label scores.
 
-The sum ``am[t] + lm[u]`` over every ``(t, u)`` is as large as the output of a
+The sum of the two over every frame and label position is as large as the output of a
 joint network. The kernels read the two factors and never store it, in the
 forward pass or in the backward pass.
 
@@ -13,54 +13,62 @@ import triton
 import triton.language as tl
 from torch.autograd.function import once_differentiable
 
-from espnet3.systems.transducer.src.kernels import on_device
+from espnet3.systems.transducer.src.kernels import LOG_ZERO, use_device
 
-_LOG_ZERO = tl.constexpr(-1e30)
+_IMPOSSIBLE = tl.constexpr(LOG_ZERO)
 _BLOCK = 1024
 
 
 @triton.jit
-def _forward_kernel(
-    am_ptr, lm_ptr, norm_ptr, frames, positions, vocab, BLOCK: tl.constexpr
+def _run_forward_kernel(
+    frame_score_ptr,
+    label_score_ptr,
+    norm_ptr,
+    frames,
+    positions,
+    vocab,
+    BLOCK: tl.constexpr,
 ):
     """Normalize one ``(utterance, frame, position)`` per program.
 
-    Adds ``am[t]`` and ``lm[u]`` a block of the vocabulary at a time and keeps a
+    Adds the frame and label scores a block of the vocabulary at a time and keeps a
     running logsumexp.
 
     Args:
-        am_ptr: (B, T, V) frame scores.
-        lm_ptr: (B, S, V) label scores.
+        frame_score_ptr: (B, T, V) frame scores.
+        label_score_ptr: (B, S, V) label scores.
         norm_ptr: (B, T, S) output.
         frames: ``T``.
         positions: ``S``.
 
     """
-    n = tl.program_id(0).to(tl.int64)
-    frame = n // positions
-    u = n % positions
-    am_row = am_ptr + frame * vocab
-    lm_row = lm_ptr + ((frame // frames) * positions + u) * vocab
+    index = tl.program_id(0).to(tl.int64)
+    frame = index // positions
+    position = index % positions
+    frame_row = frame_score_ptr + frame * vocab
+    label_row = label_score_ptr + ((frame // frames) * positions + position) * vocab
     offset = tl.arange(0, BLOCK)
     # Online logsumexp: the running maximum and the sum relative to it.
-    high = tl.full((), -1e30, tl.float32)
-    total = tl.full((), 0.0, tl.float32)
+    maximum = tl.full((), -1e30, tl.float32)
+    relative_sum = tl.full((), 0.0, tl.float32)
     for start in range(0, vocab, BLOCK):
-        j = start + offset
-        valid = j < vocab
-        x = tl.load(am_row + j, mask=valid, other=0.0).to(tl.float32)
-        x += tl.load(lm_row + j, mask=valid, other=0.0).to(tl.float32)
-        x = tl.where(valid, x, _LOG_ZERO)
-        new_high = tl.maximum(high, tl.max(x, 0))
-        total = total * tl.exp(high - new_high) + tl.sum(tl.exp(x - new_high), 0)
-        high = new_high
-    tl.store(norm_ptr + n, high + tl.log(total))
+        column = start + offset
+        valid = column < vocab
+        score = tl.load(frame_row + column, mask=valid, other=0.0).to(tl.float32)
+        score += tl.load(label_row + column, mask=valid, other=0.0).to(tl.float32)
+        score = tl.where(valid, score, _IMPOSSIBLE)
+        new_maximum = tl.maximum(maximum, tl.max(score, 0))
+        relative_sum = relative_sum * tl.exp(maximum - new_maximum) + tl.sum(
+            tl.exp(score - new_maximum), 0
+        )
+        maximum = new_maximum
+    tl.store(norm_ptr + index, maximum + tl.log(relative_sum))
 
 
 @triton.jit
-def _am_gradient_kernel(
-    am_ptr,
-    lm_ptr,
+def _compute_frame_score_gradient(
+    frame_score_ptr,
+    label_score_ptr,
     norm_ptr,
     grad_ptr,
     out_ptr,
@@ -71,29 +79,35 @@ def _am_gradient_kernel(
 ):
     """Gradient of the frame scores, per ``(utterance, frame)`` and vocabulary block.
 
-    ``out[v] = sum_u grad[u] * softmax(am + lm[u])[v]``, with the softmax
+    ``out[v] = sum_u grad[u] * softmax(frame + label[u])[v]``, with the softmax
     recomputed from the saved normalizer.
 
     """
     frame = tl.program_id(0).to(tl.int64)
-    j = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
-    valid = j < vocab
-    lm_base = (frame // frames) * positions
-    am = tl.load(am_ptr + frame * vocab + j, mask=valid, other=0.0).to(tl.float32)
+    column = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+    valid = column < vocab
+    first_label_row = (frame // frames) * positions
+    frame_scores = tl.load(
+        frame_score_ptr + frame * vocab + column, mask=valid, other=0.0
+    ).to(tl.float32)
     out = tl.zeros([BLOCK], dtype=tl.float32)
-    for u in range(0, positions):
-        cell = frame * positions + u
+    for position in range(0, positions):
+        cell = frame * positions + position
         grad = tl.load(grad_ptr + cell)
         norm = tl.load(norm_ptr + cell)
-        lm = tl.load(lm_ptr + (lm_base + u) * vocab + j, mask=valid, other=0.0)
-        out += grad * tl.exp(am + lm.to(tl.float32) - norm)
-    tl.store(out_ptr + frame * vocab + j, out, mask=valid)
+        label_scores = tl.load(
+            label_score_ptr + (first_label_row + position) * vocab + column,
+            mask=valid,
+            other=0.0,
+        )
+        out += grad * tl.exp(frame_scores + label_scores.to(tl.float32) - norm)
+    tl.store(out_ptr + frame * vocab + column, out, mask=valid)
 
 
 @triton.jit
-def _lm_gradient_kernel(
-    am_ptr,
-    lm_ptr,
+def _compute_label_score_gradient(
+    frame_score_ptr,
+    label_score_ptr,
     norm_ptr,
     grad_ptr,
     out_ptr,
@@ -104,73 +118,114 @@ def _lm_gradient_kernel(
 ):
     """Gradient of the label scores, per ``(utterance, position)`` and block.
 
-    ``out[v] = sum_t grad[t] * softmax(am[t] + lm)[v]``.
+    ``out[v] = sum_t grad[t] * softmax(frame[t] + label)[v]``.
 
     """
     row = tl.program_id(0).to(tl.int64)
-    j = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
-    valid = j < vocab
+    column = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+    valid = column < vocab
     first_frame = (row // positions) * frames
-    u = row % positions
-    lm = tl.load(lm_ptr + row * vocab + j, mask=valid, other=0.0).to(tl.float32)
+    position = row % positions
+    label_scores = tl.load(
+        label_score_ptr + row * vocab + column, mask=valid, other=0.0
+    ).to(tl.float32)
     out = tl.zeros([BLOCK], dtype=tl.float32)
-    for t in range(0, frames):
-        frame = first_frame + t
-        cell = frame * positions + u
+    for step in range(0, frames):
+        frame = first_frame + step
+        cell = frame * positions + position
         grad = tl.load(grad_ptr + cell)
         norm = tl.load(norm_ptr + cell)
-        am = tl.load(am_ptr + frame * vocab + j, mask=valid, other=0.0)
-        out += grad * tl.exp(am.to(tl.float32) + lm - norm)
-    tl.store(out_ptr + row * vocab + j, out, mask=valid)
+        frame_scores = tl.load(
+            frame_score_ptr + frame * vocab + column, mask=valid, other=0.0
+        )
+        out += grad * tl.exp(frame_scores.to(tl.float32) + label_scores - norm)
+    tl.store(out_ptr + row * vocab + column, out, mask=valid)
 
 
 class _SimpleLogNormalizer(torch.autograd.Function):
     """Autograd wrapper of the three kernels of the simple joiner."""
 
     @staticmethod
-    def forward(ctx, am, lm, known):
-        am, lm = am.contiguous(), lm.contiguous()
-        batch, frames, vocab = am.shape
-        positions = lm.size(1)
+    def forward(ctx, frame_scores, label_scores, known):
+        frame_scores, label_scores = (
+            frame_scores.contiguous(),
+            label_scores.contiguous(),
+        )
+        batch, frames, vocab = frame_scores.shape
+        positions = label_scores.size(1)
         if known is None:
-            norm = am.new_empty((batch, frames, positions), dtype=torch.float32)
-            with on_device(am.device):
-                _forward_kernel[(batch * frames * positions,)](
-                    am, lm, norm, frames, positions, vocab, BLOCK=_BLOCK
+            norm = frame_scores.new_empty(
+                (batch, frames, positions), dtype=torch.float32
+            )
+            with use_device(frame_scores.device):
+                _run_forward_kernel[(batch * frames * positions,)](
+                    frame_scores,
+                    label_scores,
+                    norm,
+                    frames,
+                    positions,
+                    vocab,
+                    BLOCK=_BLOCK,
                 )
         else:
             norm = known.float().clone()
-        ctx.save_for_backward(am, lm, norm)
+        ctx.save_for_backward(frame_scores, label_scores, norm)
         return norm
 
     @staticmethod
     @once_differentiable
     def backward(ctx, grad):
-        am, lm, norm = ctx.saved_tensors
-        batch, frames, vocab = am.shape
-        positions = lm.size(1)
+        frame_scores, label_scores, norm = ctx.saved_tensors
+        batch, frames, vocab = frame_scores.shape
+        positions = label_scores.size(1)
         grad = grad.float().contiguous()
         blocks = -(-vocab // _BLOCK)
-        am_grad = am.new_empty(am.shape, dtype=torch.float32)
-        lm_grad = lm.new_empty(lm.shape, dtype=torch.float32)
-        with on_device(am.device):
-            _am_gradient_kernel[(batch * frames, blocks)](
-                am, lm, norm, grad, am_grad, frames, positions, vocab, BLOCK=_BLOCK
+        frame_score_grad = frame_scores.new_empty(
+            frame_scores.shape, dtype=torch.float32
+        )
+        label_score_grad = label_scores.new_empty(
+            label_scores.shape, dtype=torch.float32
+        )
+        with use_device(frame_scores.device):
+            _compute_frame_score_gradient[(batch * frames, blocks)](
+                frame_scores,
+                label_scores,
+                norm,
+                grad,
+                frame_score_grad,
+                frames,
+                positions,
+                vocab,
+                BLOCK=_BLOCK,
             )
-            _lm_gradient_kernel[(batch * positions, blocks)](
-                am, lm, norm, grad, lm_grad, frames, positions, vocab, BLOCK=_BLOCK
+            _compute_label_score_gradient[(batch * positions, blocks)](
+                frame_scores,
+                label_scores,
+                norm,
+                grad,
+                label_score_grad,
+                frames,
+                positions,
+                vocab,
+                BLOCK=_BLOCK,
             )
-        return am_grad.to(am.dtype), lm_grad.to(lm.dtype), None
+        return (
+            frame_score_grad.to(frame_scores.dtype),
+            label_score_grad.to(label_scores.dtype),
+            None,
+        )
 
 
-def simple_log_normalizer(
-    am: torch.Tensor, lm: torch.Tensor, known: torch.Tensor | None = None
+def compute_simple_log_normalizer(
+    frame_scores: torch.Tensor,
+    label_scores: torch.Tensor,
+    known: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Return ``logsumexp(am[:, t] + lm[:, u])`` over the vocabulary.
+    """Compute ``logsumexp`` of frame plus label scores over the vocabulary.
 
     Args:
-        am: Scores of each frame. (B, T, V)
-        lm: Scores of each label position. (B, S, V)
+        frame_scores: Scores of each frame. (B, T, V)
+        label_scores: Scores of each label position. (B, S, V)
         known: The result of an earlier call with the same values, to skip the
             forward kernel when only the graph has to be rebuilt. (B, T, S)
 
@@ -181,11 +236,30 @@ def simple_log_normalizer(
         ValueError: If the shapes do not match. The kernels would otherwise
             read outside the inputs without an error.
 
+    Examples:
+        >>> scores = torch.zeros(1, 2, 4).cuda()  # doctest: +SKIP
+        >>> compute_simple_log_normalizer(scores, scores).shape  # doctest: +SKIP
+        torch.Size([1, 2, 2])
+
     """
-    if am.dim() != 3 or lm.dim() != 3 or am.shape[::2] != lm.shape[::2]:
-        raise ValueError(f"Shapes: am {tuple(am.shape)}, lm {tuple(lm.shape)}")
-    if min(am.shape) == 0 or lm.size(1) == 0:
-        raise ValueError(f"Empty input: am {tuple(am.shape)}, lm {tuple(lm.shape)}")
-    if known is not None and known.shape != (am.size(0), am.size(1), lm.size(1)):
+    if (
+        frame_scores.dim() != 3
+        or label_scores.dim() != 3
+        or frame_scores.shape[::2] != label_scores.shape[::2]
+    ):
+        raise ValueError(
+            f"Shapes: frame_scores {tuple(frame_scores.shape)}, "
+            f"label_scores {tuple(label_scores.shape)}"
+        )
+    if min(frame_scores.shape) == 0 or label_scores.size(1) == 0:
+        raise ValueError(
+            f"Empty input: frame_scores {tuple(frame_scores.shape)}, "
+            f"label_scores {tuple(label_scores.shape)}"
+        )
+    if known is not None and known.shape != (
+        frame_scores.size(0),
+        frame_scores.size(1),
+        label_scores.size(1),
+    ):
         raise ValueError(f"known has shape {tuple(known.shape)}")
-    return _SimpleLogNormalizer.apply(am, lm, known)
+    return _SimpleLogNormalizer.apply(frame_scores, label_scores, known)

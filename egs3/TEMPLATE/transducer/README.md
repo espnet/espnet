@@ -11,30 +11,29 @@ The stages are those of the ESP2ASR system.
 | `rnnt.RNNTLoss` | RNN-T |
 | `tdt.TDTLoss` | Token-and-Duration Transducer ([arXiv:2304.06795](https://arxiv.org/abs/2304.06795)) |
 | `ctc.CTCLoss` | Auxiliary CTC on the encoder outputs |
-| `backends.TorchaudioRNNTLoss` | RNN-T computed by torchaudio |
-| `backends.WarpRNNTLoss` | RNN-T computed by warp-transducer, with FastEmit |
-| `monotonic.MonotonicRNNTLoss` | RNN-T with at most one label per frame |
 | `pruned.PrunedRNNTLoss` | RNN-T on a band chosen by a simple joiner |
 | `pruned.PrunedTDTLoss` | TDT on the same kind of band (our combination, not from a paper) |
-| `memory.FlashRNNTLoss` | Exact RNN-T, joint network in tiles ([arXiv:2610.23409](https://arxiv.org/abs/2610.23409), without its kernels) |
-| `memory.FusedBatchRNNTLoss` | Exact RNN-T over sub-batches (NeMo's `fused_batch_size`) |
 
 Each entry has a `weight`. To add a loss, subclass
-`losses.base.TransducerLoss` and name it in the config.
+`losses.base.BaseTransducerLoss` and name it in the config.
 
 ### GPU kernels
 
-`FlashRNNTLoss`, `PrunedRNNTLoss`, `TDTLoss` and `PrunedTDTLoss` with
-`kernels: true` run their
-normalization and lattice recursions as Triton kernels
-([`src/kernels`](../../../espnet3/systems/transducer/src/kernels)). This needs a
-CUDA device and `triton`, which the CUDA builds of torch include. Tests of the
-kernels run on a GPU; `TRITON_INTERPRET=1` runs them on CPU where the
-interpreter supports the installed NumPy.
+The transducer losses (`rnnt`, `tdt` and `pruned`) run their normalization and
+lattice recursions as Triton kernels
+([`src/kernels`](../../../espnet3/systems/transducer/src/kernels)) and can only
+be computed where those run: on a CUDA device with `triton`, which the CUDA
+builds of torch include. There is no PyTorch fallback; computing a loss
+elsewhere raises an error. Building a model and decoding do not need the
+kernels. The joint network is evaluated a tile at a time, as in Flash RNN-T
+([arXiv:2610.23409](https://arxiv.org/abs/2610.23409), with other kernels).
+Tests of the kernels run on a GPU; `TRITON_INTERPRET=1` runs them on CPU where
+`triton` is installed and its interpreter supports the installed NumPy.
 
 The kernels are optimized code written by Claude, sanity-checked by unit tests
-against PyTorch reference code. Those tests need a GPU or
-`TRITON_INTERPRET=1`, so CPU CI skips them.
+against PyTorch reference code in the tests. Those tests need a GPU or
+`TRITON_INTERPRET=1`, so CPU CI skips them, and it cannot train a transducer
+model either.
 
 With a large vocabulary, lower `max_joint_rows` in proportion to it, which
 keeps the size of a tile constant.
@@ -53,24 +52,14 @@ Peak GiB / seconds per step:
 | Loss | 5k, batch 8 | 5k, batch 16 | 5k, batch 32 | 50k, batch 16 |
 | --- | --- | --- | --- | --- |
 | none (CTC only) | 3.37 / 0.046 | 6.51 / 0.066 | 12.75 / 0.115 | 10.67 / 0.080 |
-| RNN-T | 13.63 / 0.245 | 27.03 / 0.341 | 53.77 / 0.538 | OOM |
-| RNN-T, torchaudio | 10.24 / 0.118 | 20.25 / 0.253 | crashed | crashed |
-| RNN-T, fused batch 4 | 8.43 / 0.724 | 11.41 / 1.365 | 17.33 / 2.859 | 58.51 / 2.598 |
-| RNN-T, flash | 13.64 / 0.324 | 17.64 / 0.408 | 28.35 / 0.601 | 78.18 / 1.728 |
-| RNN-T, flash + kernels | 10.24 / 0.111 | 13.92 / 0.202 | 19.86 / 0.402 | 14.90 / 1.396 |
-| RNN-T, pruned | 5.27 / 0.539 | 8.40 / 0.608 | 15.90 / 0.721 | 25.54 / 1.284 |
-| RNN-T, pruned + kernels | 3.82 / 0.085 | 7.21 / 0.208 | 13.17 / 0.203 | 10.98 / 0.281 |
-| TDT | 17.03 / 0.470 | 33.83 / 0.554 | 67.38 / 0.735 | OOM |
-| TDT + kernels | 4.66 / 0.132 | 7.67 / 0.230 | 13.61 / 0.445 | 10.79 / 1.627 |
-| TDT, pruned | 5.26 / 0.992 | 8.40 / 1.264 | 14.61 / 1.276 | 15.27 / 1.920 |
-| TDT, pruned + kernels | 4.10 / 0.086 | 7.68 / 0.128 | 13.64 / 0.196 | 10.98 / 0.299 |
+| RNN-T | 10.24 / 0.111 | 13.92 / 0.202 | 19.86 / 0.402 | 14.90 / 1.396 |
+| RNN-T, pruned | 3.82 / 0.085 | 7.21 / 0.208 | 13.17 / 0.203 | 10.98 / 0.281 |
+| TDT | 4.66 / 0.132 | 7.67 / 0.230 | 13.61 / 0.445 | 10.79 / 1.627 |
+| TDT, pruned | 4.10 / 0.086 | 7.68 / 0.128 | 13.64 / 0.196 | 10.98 / 0.299 |
 
-- With pruned losses and kernels the step needs little more than CTC alone.
-- Pruning without kernels saves memory but is slower than the full lattice.
-- Flash without kernels saves nothing at batch 8, where one tile
-  (`max_joint_rows: 200000`) holds the whole batch.
-- torchaudio's loss ended in a CUDA or runtime error at the sizes marked; the
-  cause was not examined. The 50k column uses `max_joint_rows` a tenth as large.
+- With pruned losses the step needs little more than CTC alone.
+- For RNN-T, `max_joint_rows` was 200000, and a tenth of that for the 50k
+  column.
 
 ## Search (`inference.yaml`, `model.search`)
 
@@ -81,7 +70,7 @@ Peak GiB / seconds per step:
 | `greedy.TDTGreedySearch` | TDT |
 | `label_looping.LabelLoopingSearch` | RNN-T and TDT, batched; `window` > 1 is WIND |
 
-To add one, subclass `search.base.TransducerSearch`.
+To add one, subclass `search.base.BaseTransducerSearch`.
 
 ## Decoding time
 
@@ -124,7 +113,7 @@ Search seconds / WER (%):
 Not supported yet: streaming, LM fusion, TDT beam search, the k2 pruned loss,
 batched beam search (ALSD++, AES++, beam WIND), CUDA graphs,
 CER/WER during validation, model packing and demos. No transducer library is
-needed. Without `kernels: true` the losses loop over frames in Python.
+needed. Training needs a GPU.
 
 ## References
 

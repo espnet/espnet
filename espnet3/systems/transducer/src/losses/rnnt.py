@@ -2,51 +2,80 @@
 
 import torch
 
-from espnet3.systems.transducer.src.lattice import LOG_ZERO, lattice_log_likelihood
-from espnet3.systems.transducer.src.losses.base import LossInput, TransducerLoss
+from espnet3.systems.transducer.src.kernels import require_kernels
+from espnet3.systems.transducer.src.losses.base import BaseTransducerLoss, LossInput
+from espnet3.systems.transducer.src.losses.joint import (
+    compute_joint_log_probs,
+    list_valid_positions,
+)
 
 
-def rnnt_loss(
-    logits: torch.Tensor,
-    targets: torch.Tensor,
-    frame_lengths: torch.Tensor,
-    label_lengths: torch.Tensor,
-) -> torch.Tensor:
-    """Compute the RNN-T negative log-likelihood of each utterance.
+class RNNTLoss(BaseTransducerLoss):
+    """Exact RNN-T loss over the whole lattice, on the Triton kernels.
+
+    Only the positions inside each utterance are evaluated, a tile at a time
+    (:mod:`espnet3.systems.transducer.src.losses.joint`).
 
     Args:
-        logits: Token logits with blank at ID 0. (B, T, U + 1, V)
-        targets: Label IDs. (B, U)
-        frame_lengths: Number of frames of each utterance. (B,)
-        label_lengths: Number of labels of each utterance. (B,)
+        max_joint_rows: Lattice positions per tile. Lower it as the vocabulary
+            grows.
+        weight: Factor of this loss in the training objective.
 
-    Returns:
-        Loss of each utterance. (B,)
+    Raises:
+        ValueError: If ``max_joint_rows`` is not positive.
+
+    Examples:
+        >>> RNNTLoss(max_joint_rows=1000).max_joint_rows
+        1000
 
     """
-    log_probs = logits.float().log_softmax(dim=-1)
-    batch, frames, _, vocab = log_probs.shape
-    index = targets[:, None, :, None].expand(batch, frames, targets.size(1), 1)
-    blank = log_probs[..., 0]
-    label = log_probs[:, :, :-1].gather(3, index).squeeze(3)
-    assert targets.numel() == 0 or int(targets.max()) < vocab
 
-    # Durations (0, 1): a label stays on its frame and blank moves one frame.
-    return -lattice_log_likelihood(
-        torch.stack([torch.full_like(blank, LOG_ZERO), blank], dim=-1),
-        torch.stack([label, torch.full_like(label, LOG_ZERO)], dim=-1),
-        (0, 1),
-        frame_lengths,
-        label_lengths,
-    )
-
-
-class RNNTLoss(TransducerLoss):
-    """RNN-T loss in PyTorch; no external transducer library is needed."""
+    def __init__(self, max_joint_rows: int = 200000, weight: float = 1.0):
+        """Validate and store the arguments."""
+        super().__init__(weight)
+        if max_joint_rows < 1:
+            raise ValueError(f"max_joint_rows must be positive: {max_joint_rows}")
+        self.max_joint_rows = max_joint_rows
 
     def forward(self, inputs: LossInput) -> torch.Tensor:
-        """Return the batch mean of the RNN-T loss."""
-        logits = inputs.joint()[..., : inputs.vocab_size]
-        return rnnt_loss(
-            logits, inputs.targets, inputs.encoder_out_lens, inputs.target_lens
-        ).mean()
+        """Compute the batch mean of the RNN-T loss.
+
+        Args:
+            inputs: Outputs of the model for one batch.
+
+        Returns:
+            A scalar tensor.
+
+        Raises:
+            RuntimeError: If the kernels cannot run on the inputs' device.
+
+        """
+        joint_network = inputs.joint_network
+        decoder_out = inputs.compute_decoder_out()
+        require_kernels(decoder_out.device)
+        from espnet3.systems.transducer.src.kernels.lattice import (
+            compute_rnnt_log_likelihood,
+        )
+
+        encoder = joint_network.lin_enc(inputs.encoder_out)
+        decoder = joint_network.lin_dec(decoder_out)
+        batch, frames = encoder.shape[:2]
+        positions = decoder.size(1)
+        lengths = (inputs.encoder_out_lens, inputs.target_lens)
+        index = list_valid_positions(*lengths, frames, positions)
+        # The label after a position; past the last one it is never used.
+        next_label = torch.nn.functional.pad(inputs.targets, (0, 1))[index[0], index[2]]
+        blank_values, label_values = compute_joint_log_probs(
+            joint_network,
+            encoder,
+            decoder,
+            *index,
+            next_label,
+            inputs.vocab_size,
+            self.max_joint_rows,
+        )
+        blank = blank_values.new_zeros(batch, frames, positions)
+        label = blank.clone()
+        blank[index] = blank_values
+        label[index] = label_values
+        return -compute_rnnt_log_likelihood(blank, label[:, :, :-1], *lengths).mean()

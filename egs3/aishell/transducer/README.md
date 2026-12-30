@@ -26,9 +26,9 @@ Skip the stage if you already have a dump of this layout.
 
 ## Commands
 
-Run in this directory after `. ./path.sh`. The config sets `kernels: true` in
-the pruned loss, so training needs a CUDA device and a CUDA build of torch,
-which includes `triton`; set `kernels: false` to run the loss in PyTorch.
+Run in this directory after `. ./path.sh`. The transducer losses are Triton
+kernels, so training needs a CUDA device and a CUDA build of torch, which
+includes `triton`.
 
 ```bash
 python -m egs3.aishell.transducer.src.token_list  # data/char/tokens.txt

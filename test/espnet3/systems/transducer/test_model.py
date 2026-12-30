@@ -11,10 +11,11 @@ from espnet2.asr_transducer.decoder.rnn_decoder import RNNDecoder
 from espnet2.asr_transducer.encoder.encoder import Encoder
 from espnet2.asr_transducer.joint_network import JointNetwork
 from espnet3.systems.transducer.inference import TransducerSpeech2Text
-from espnet3.systems.transducer.src.losses.backends import TorchaudioRNNTLoss
 from espnet3.systems.transducer.src.losses.ctc import CTCLoss
-from espnet3.systems.transducer.src.losses.monotonic import MonotonicRNNTLoss
-from espnet3.systems.transducer.src.losses.pruned import PrunedRNNTLoss
+from espnet3.systems.transducer.src.losses.pruned import (
+    PrunedRNNTLoss,
+    PrunedTDTLoss,
+)
 from espnet3.systems.transducer.src.losses.rnnt import RNNTLoss
 from espnet3.systems.transducer.src.losses.tdt import TDTLoss
 from espnet3.systems.transducer.src.model import TransducerModel
@@ -24,6 +25,12 @@ from espnet3.systems.transducer.src.search.greedy import (
     TDTGreedySearch,
 )
 from espnet3.systems.transducer.src.search.label_looping import LabelLoopingSearch
+from test.espnet3.systems.transducer._device import DEVICE, needs_kernels
+from test.espnet3.systems.transducer._reference import (
+    ReferencePrunedRNNTLoss,
+    ReferenceRNNTLoss,
+    ReferenceTDTLoss,
+)
 
 TOKENS = ["<blank>", "<unk>", "a", "b", "c", "d", "e", "<sos/eos>"]
 BODY = [
@@ -73,7 +80,7 @@ def _batch():
     "main, searches",
     [
         (
-            lambda: RNNTLoss(),
+            ReferenceRNNTLoss,
             [
                 GreedySearch(),
                 BeamSearch("default", 2),
@@ -81,7 +88,7 @@ def _batch():
                 BeamSearch("maes", 2),
             ],
         ),
-        (lambda: TDTLoss(), [TDTGreedySearch()]),
+        (ReferenceTDTLoss, [TDTGreedySearch()]),
     ],
 )
 def test_train_and_decode(main, searches):
@@ -247,17 +254,20 @@ def test_batched_inference_matches_single(tmp_path):
     assert speech2text([torch.randn(100).numpy()]) == [[]]
 
 
-@pytest.mark.parametrize(
-    "loss",
-    [
-        TorchaudioRNNTLoss,
-        MonotonicRNNTLoss,
-        partial(PrunedRNNTLoss, prune_range=2, warmup_steps=5),
-    ],
-)
-def test_rnnt_variant_trains_through_the_model(loss):
-    model = _model(dict(main=loss()))
-    value, stats, _ = model(**_batch())
+def test_pruned_loss_trains_through_the_model():
+    model = _model(dict(main=ReferencePrunedRNNTLoss(prune_range=2, warmup_steps=5)))
+    value, _, _ = model(**_batch())
+    value.backward()
+    assert torch.isfinite(value)
+    assert model.joint_network.lin_out.weight.grad.abs().sum() > 0
+
+
+@needs_kernels
+@pytest.mark.parametrize("loss", [RNNTLoss, TDTLoss, PrunedRNNTLoss, PrunedTDTLoss])
+def test_library_losses_train_through_the_model(loss):
+    model = _model(dict(main=loss(), ctc=CTCLoss())).to(DEVICE)
+    batch = {name: value.to(DEVICE) for name, value in _batch().items()}
+    value, _, _ = model(**batch)
     value.backward()
     assert torch.isfinite(value)
     assert model.joint_network.lin_out.weight.grad.abs().sum() > 0

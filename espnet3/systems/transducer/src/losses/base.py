@@ -16,13 +16,11 @@ class LossInput:
         encoder_out_lens: Number of frames of each utterance. (B,)
         targets: Label IDs padded with 0. (B, U)
         target_lens: Number of labels of each utterance. (B,)
-        joint: Returns the joint network logits (B, T, U + 1, V + E), where
-            ``E`` is ``extra_outputs``. Computed on the first call only, so a
-            model trained without a joint-based loss never pays for it.
         vocab_size: ``V``, including blank at ID 0.
-        decoder_out: Returns the prediction network outputs (B, U + 1, D_dec),
-            computed on the first call only.
-        joint_network: For losses that evaluate only part of the lattice.
+        compute_decoder_out: Returns the prediction network outputs
+            (B, U + 1, D_dec), computed on the first call only, so a model
+            trained without a joint-based loss never runs that network.
+        joint_network: Losses call it on the lattice positions they need.
 
     """
 
@@ -30,13 +28,12 @@ class LossInput:
     encoder_out_lens: torch.Tensor
     targets: torch.Tensor
     target_lens: torch.Tensor
-    joint: Callable[[], torch.Tensor]
     vocab_size: int
-    decoder_out: Callable[[], torch.Tensor] = None
+    compute_decoder_out: Callable[[], torch.Tensor] = None
     joint_network: torch.nn.Module = None
 
 
-class TransducerLoss(torch.nn.Module, ABC):
+class BaseTransducerLoss(torch.nn.Module, ABC):
     """Base class of the losses of :class:`TransducerModel`.
 
     Args:
@@ -45,9 +42,9 @@ class TransducerLoss(torch.nn.Module, ABC):
     Examples:
         A new loss needs only ``forward``, and ``build`` if it has parameters::
 
-            class MyLoss(TransducerLoss):
+            class MyLoss(BaseTransducerLoss):
                 def forward(self, inputs):
-                    return inputs.joint().square().mean()
+                    return inputs.encoder_out.square().mean()
 
     """
 

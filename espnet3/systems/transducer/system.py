@@ -22,7 +22,19 @@ class TransducerSystem(ASRSystem):
     """
 
     def train(self, *args, **kwargs):
-        """Save the model config, then train."""
+        """Save the model config, then train.
+
+        Args:
+            args: Must be empty.
+            kwargs: Must be empty.
+
+        Returns:
+            The result of :meth:`ASRSystem.train`.
+
+        Raises:
+            TypeError: If an argument is given.
+
+        """
         self._reject_stage_args("train", args, kwargs)
         if not self._has_tokenizer():
             self.train_tokenizer()

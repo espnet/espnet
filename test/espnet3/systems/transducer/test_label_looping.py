@@ -62,7 +62,7 @@ def _check(model, reference, search, seed):
     encoder_out = torch.randn(4, 20, 8)
     lengths = torch.tensor([20, 13, 0, 1])
     with torch.no_grad():
-        actual = search.batch(encoder_out, lengths, model)
+        actual = search.search_batch(encoder_out, lengths, model)
         expected = [reference(o[:n], model) for o, n in zip(encoder_out, lengths)]
     for got, want in zip(actual, expected):
         assert got[0].yseq == want[0].yseq
@@ -101,7 +101,9 @@ def test_prediction_network_runs_once_per_label(monkeypatch):
     )
     encoder_out = torch.randn(3, 20, 8)
     with torch.no_grad():
-        hyps = LabelLoopingSearch().batch(encoder_out, torch.tensor([20] * 3), model)
+        hyps = LabelLoopingSearch().search_batch(
+            encoder_out, torch.tensor([20] * 3), model
+        )
     assert len(calls) == 1 + max(len(h[0].yseq) for h in hyps)
 
 

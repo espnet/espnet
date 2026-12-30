@@ -32,9 +32,22 @@ import os
 
 import torch
 
+# Log-probability of an impossible transition. Finite, so that no infinity or
+# NaN arises inside the recursions.
+LOG_ZERO = -1e30
 
-def kernels_available(device: torch.device) -> bool:
-    """Tell whether the kernels can run on tensors of ``device``."""
+
+def are_kernels_available(device: torch.device) -> bool:
+    """Tell whether the kernels can run on tensors of ``device``.
+
+    Args:
+        device: Device of the tensors.
+
+    Returns:
+        True with ``triton`` installed and a CUDA device, or with
+        ``TRITON_INTERPRET=1`` and a CPU device.
+
+    """
     if importlib.util.find_spec("triton") is None:
         return False
     if os.environ.get("TRITON_INTERPRET") == "1":
@@ -42,11 +55,35 @@ def kernels_available(device: torch.device) -> bool:
     return device.type == "cuda"
 
 
-def on_device(device: torch.device):
+def require_kernels(device: torch.device) -> None:
+    """Refuse to compute a transducer loss where the kernels cannot run.
+
+    Args:
+        device: Device of the tensors.
+
+    Raises:
+        RuntimeError: If :func:`are_kernels_available` is False.
+
+    """
+    if not are_kernels_available(device):
+        raise RuntimeError(
+            f"Triton kernels cannot run on {device}. The transducer losses need "
+            "a CUDA GPU and a torch build that includes triton."
+        )
+
+
+def use_device(device: torch.device):
     """Make ``device`` current while a kernel is launched.
 
     Triton launches on the current GPU, which need not be the one that holds the
     tensors.
+
+    Args:
+        device: Device of the tensors.
+
+    Returns:
+        A context manager.
+
     """
     if device.type == "cuda":
         return torch.cuda.device(device)

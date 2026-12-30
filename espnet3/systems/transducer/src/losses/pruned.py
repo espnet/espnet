@@ -5,30 +5,28 @@ occupancy of every lattice state cheaply. The joint network is then evaluated
 only on a band of ``prune_range`` label positions per frame.
 
 This is not k2's implementation: the band is chosen by the rule in
-:func:`prune_ranges`, and the simple loss has no smoothing.
+:func:`choose_band_starts`, and the simple loss has no smoothing.
 
-With ``kernels`` the two lattices and the normalizer of the simple joiner run
-on the Triton kernels, the simple joiner is built a few frames at a time, and
-the band is evaluated in tiles, as in :class:`FlashRNNTLoss`.
+The two lattices and the normalizer of the simple joiner run on the Triton
+kernels, the simple joiner is built a few frames at a time, and the band is
+evaluated in tiles (:mod:`espnet3.systems.transducer.src.losses.joint`, which
+also defines the shape symbols). ``S`` is the width of the band.
 """
 
-from typing import Sequence
+from typing import Sequence, Tuple
 
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from espnet3.systems.transducer.src.kernels import kernels_available
-from espnet3.systems.transducer.src.lattice import (
-    LOG_ZERO,
-    chain_within_frame,
-    closed_form_is_safe,
-    lattice_log_likelihood,
+from espnet3.systems.transducer.src.kernels import LOG_ZERO, require_kernels
+from espnet3.systems.transducer.src.losses.base import BaseTransducerLoss, LossInput
+from espnet3.systems.transducer.src.losses.joint import (
+    compute_joint_log_probs,
+    discard_legacy_kernels_key,
 )
-from espnet3.systems.transducer.src.losses.base import LossInput, TransducerLoss
-from espnet3.systems.transducer.src.losses.memory import joint_log_probs
 
 
-def prune_ranges(
+def choose_band_starts(
     occupancy: torch.Tensor,
     frame_lengths: torch.Tensor,
     label_lengths: torch.Tensor,
@@ -50,6 +48,13 @@ def prune_ranges(
     Returns:
         Start of the band. (B, T)
 
+    Examples:
+        >>> occupancy = torch.tensor([[[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]])
+        >>> choose_band_starts(
+        ...     occupancy, torch.tensor([2]), torch.tensor([2]), size=2
+        ... ).tolist()
+        [[0, 1]]
+
     """
     scores = torch.nn.functional.pad(occupancy, (1, 0)).cumsum(-1)
     best = (scores[..., size:] - scores[..., :-size]).argmax(-1)
@@ -65,24 +70,31 @@ def prune_ranges(
     return torch.stack(starts, dim=1)
 
 
-def band_positions(
+def list_band_positions(
     starts: torch.Tensor,
     size: int,
     frame_lengths: torch.Tensor,
     label_lengths: torch.Tensor,
     positions: int,
-):
-    """List the lattice positions ``(b, t, u)`` of the band of each utterance.
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """List the lattice positions of the band of each utterance.
 
     Args:
         starts: First label position of the band on each frame. (B, T)
-        size: Width of the band.
+        size: Width of the band, ``S``.
         frame_lengths: Number of frames of each utterance. (B,)
         label_lengths: Number of labels of each utterance. (B,)
         positions: Label positions of the padded batch, ``U + 1``.
 
     Returns:
-        Three index tensors of shape (N,).
+        Utterance, frame and label position of each listed position, (N,) each.
+
+    Examples:
+        >>> index = list_band_positions(
+        ...     torch.tensor([[1]]), 2, torch.tensor([1]), torch.tensor([3]), 4
+        ... )
+        >>> [x.tolist() for x in index]
+        [[0, 0], [0, 0], [1, 2]]
 
     """
     time = torch.arange(starts.size(1), device=starts.device)[None, :, None]
@@ -97,76 +109,7 @@ def band_positions(
     return band.nonzero(as_tuple=True)
 
 
-def banded_log_likelihood(
-    blank: torch.Tensor,
-    label: torch.Tensor,
-    starts: torch.Tensor,
-    frame_lengths: torch.Tensor,
-    label_lengths: torch.Tensor,
-) -> torch.Tensor:
-    """RNN-T forward recursion restricted to a band of label positions.
-
-    Args:
-        blank: Log-probability of blank at position ``starts + i``. (B, T, S)
-        label: Log-probability of the next label there. (B, T, S)
-        starts: First label position of the band on each frame. (B, T)
-        frame_lengths: Number of frames of each utterance. (B,)
-        label_lengths: Number of labels of each utterance. (B,)
-
-    Returns:
-        Log-likelihood of the paths inside the band. (B,)
-
-    """
-    blank = blank.double().clamp(min=LOG_ZERO)
-    label = label.double().clamp(min=LOG_ZERO)
-    closed_form = closed_form_is_safe(label[:, :, :-1])
-    batch, frames, size = blank.shape
-    position = torch.arange(size, device=blank.device)
-    arrival = blank.new_full((batch, size), LOG_ZERO)
-    arrival[:, 0] = 0.0
-
-    ends = []
-    for t in range(frames):
-        # Labels chain within the frame; see lattice_log_likelihood.
-        alpha = chain_within_frame(arrival, label[:, t, :-1], closed_form)
-        # Blank moves to the next frame, whose band starts `shift` later.
-        ends.append(alpha + blank[:, t])
-        if t + 1 < frames:
-            shift = (starts[:, t + 1] - starts[:, t]).clamp(min=0)
-            source = position + shift[:, None]
-            arrival = torch.where(
-                source < size,
-                ends[-1].gather(1, source.clamp(max=size - 1)),
-                LOG_ZERO,
-            )
-
-    index = torch.arange(batch, device=blank.device)
-    last = frame_lengths - 1
-    return torch.stack(ends, dim=1)[index, last, label_lengths - starts[index, last]]
-
-
-def _log_normalizer(am: torch.Tensor, lm: torch.Tensor, max_rows: int) -> torch.Tensor:
-    """``logsumexp(am[t] + lm[u])`` over the vocabulary, for every ``(t, u)``.
-
-    The ``(B, T, U + 1, V)`` sum is as large as the joint network output that
-    pruning avoids, so it is built at most ``max_rows`` positions at a time
-    (at least one frame) and recomputed in the backward pass instead of being
-    kept.
-    """
-
-    def normalize(chunk, lm):
-        return torch.logsumexp(chunk.unsqueeze(2) + lm.unsqueeze(1), dim=-1)
-
-    return torch.cat(
-        [
-            checkpoint(normalize, chunk, lm, use_reentrant=False)
-            for chunk in am.split(max(1, max_rows // (am.size(0) * lm.size(1))), dim=1)
-        ],
-        dim=1,
-    )
-
-
-class PrunedRNNTLoss(TransducerLoss):
+class PrunedRNNTLoss(BaseTransducerLoss):
     """Simple joiner loss plus RNN-T loss of the joint network on a band.
 
     Args:
@@ -176,14 +119,18 @@ class PrunedRNNTLoss(TransducerLoss):
         warmup_steps: Training steps over which the pruned loss grows from 0.1
             to 1 and the simple loss falls from 1 to ``simple_loss_scale``.
         weight: Factor of this loss in the training objective.
-        max_joint_rows: Rows of vocabulary size held together: lattice
-            positions of the simple joiner and, with ``kernels``, frames of its
-            encoder projection and positions of the joint network. Lower it as
-            the vocabulary grows.
-        kernels: Use the Triton kernels. Needs ``triton`` and a CUDA device.
+        max_joint_rows: Rows of vocabulary size held together: frames of the
+            simple joiner's encoder projection and positions of the joint
+            network. Lower it as the vocabulary grows.
 
     Raises:
         ValueError: If ``prune_range`` is below 2 or ``max_joint_rows`` below 1.
+
+    Examples:
+        >>> loss = PrunedRNNTLoss(prune_range=5)
+        >>> loss.build(encoder_size=8, decoder_size=4, vocab_size=10)
+        >>> loss.encoder_projection.out_features
+        10
 
     """
 
@@ -194,68 +141,58 @@ class PrunedRNNTLoss(TransducerLoss):
         warmup_steps: int = 0,
         weight: float = 1.0,
         max_joint_rows: int = 25000,
-        kernels: bool = False,
+        **legacy,
     ):
         """Store the arguments."""
         super().__init__(weight)
+        discard_legacy_kernels_key(legacy)
         if prune_range < 2:
             raise ValueError(f"prune_range must be at least 2: {prune_range}")
         if max_joint_rows < 1:
             raise ValueError(f"max_joint_rows must be positive: {max_joint_rows}")
         self.prune_range = prune_range
         self.max_joint_rows = max_joint_rows
-        self.kernels = kernels
         self.simple_loss_scale = simple_loss_scale
         self.warmup_steps = warmup_steps
         self.register_buffer("steps", torch.zeros((), dtype=torch.long))
 
     def build(self, encoder_size: int, decoder_size: int, vocab_size: int) -> None:
-        """Create the projections of the simple joiner."""
+        """Create the projections of the simple joiner.
+
+        Args:
+            encoder_size: Encoder output size.
+            decoder_size: Prediction network output size.
+            vocab_size: Vocabulary size, including blank.
+
+        """
         self.encoder_projection = torch.nn.Linear(encoder_size, vocab_size)
         self.decoder_projection = torch.nn.Linear(decoder_size, vocab_size)
 
     def forward(self, inputs: LossInput) -> torch.Tensor:
-        """Return the scaled sum of the simple and the pruned loss."""
+        """Compute the scaled sum of the simple and the pruned loss.
+
+        Args:
+            inputs: Outputs of the model for one batch.
+
+        Returns:
+            A scalar tensor.
+
+        Raises:
+            RuntimeError: If the kernels cannot run on the inputs' device.
+
+        """
         frame_lengths, label_lengths = inputs.encoder_out_lens, inputs.target_lens
-        decoder_out = inputs.decoder_out()
-        batch, frames = inputs.encoder_out.shape[:2]
+        decoder_out = inputs.compute_decoder_out()
         positions = decoder_out.size(1)
-        targets = inputs.targets
-        if self.kernels:
-            if not kernels_available(decoder_out.device):
-                raise RuntimeError(f"Triton kernels cannot run on {decoder_out.device}")
-            blank, label = self._simple_joiner_in_chunks(inputs, decoder_out)
-        else:
-            am = self.encoder_projection(inputs.encoder_out).float()
-            lm = self.decoder_projection(decoder_out).float()
-            normalizer = _log_normalizer(am, lm, self.max_joint_rows)
-            blank = am[:, :, None, 0] + lm[:, None, :, 0] - normalizer
-            label = (
-                am.gather(2, targets[:, None].expand(batch, frames, targets.size(1)))
-                + lm[:, :-1].gather(2, targets[:, :, None]).squeeze(2)[:, None]
-                - normalizer[:, :, :-1]
-            )
-        if self.kernels:
-            # Imported here: only this setting needs triton.
-            from espnet3.systems.transducer.src.kernels.lattice import (
-                rnnt_log_likelihood,
+        self._check_device(decoder_out.device)
+        blank, label = self._run_simple_joiner(inputs, decoder_out)
+
+        def compute_log_likelihood(blank, label):
+            return self._compute_simple_log_likelihood(
+                blank, label, frame_lengths, label_lengths
             )
 
-            def log_likelihood(blank, label):
-                return rnnt_log_likelihood(blank, label, frame_lengths, label_lengths)
-
-        else:
-
-            def log_likelihood(blank, label):
-                return lattice_log_likelihood(
-                    torch.stack([torch.full_like(blank, LOG_ZERO), blank], dim=-1),
-                    torch.stack([label, torch.full_like(label, LOG_ZERO)], dim=-1),
-                    (0, 1),
-                    frame_lengths,
-                    label_lengths,
-                )
-
-        simple = log_likelihood(blank, label)
+        simple = compute_log_likelihood(blank, label)
 
         # The occupancy of a state is the gradient of the log-likelihood with
         # respect to the two arcs leaving it.
@@ -270,7 +207,7 @@ class PrunedRNNTLoss(TransducerLoss):
                     label.detach().requires_grad_(),
                 )
                 occupancy, label_grad = torch.autograd.grad(
-                    log_likelihood(*leaves).sum(), leaves
+                    compute_log_likelihood(*leaves).sum(), leaves
                 )
         occupancy = occupancy.clone()
         occupancy[:, :, :-1] += label_grad
@@ -278,8 +215,8 @@ class PrunedRNNTLoss(TransducerLoss):
         needed = int((label_lengths / frame_lengths).ceil().max()) + 1
         size = min(max(self.prune_range, needed), positions)
         size = max(size, min(2, positions))
-        starts = prune_ranges(occupancy, frame_lengths, label_lengths, size)
-        pruned = self._pruned_log_likelihood(inputs, decoder_out, starts, size)
+        starts = choose_band_starts(occupancy, frame_lengths, label_lengths, size)
+        pruned = self._compute_pruned_log_likelihood(inputs, decoder_out, starts, size)
 
         progress = 1.0
         if self.warmup_steps > 0:
@@ -290,70 +227,73 @@ class PrunedRNNTLoss(TransducerLoss):
         simple_scale = 1.0 - progress * (1.0 - self.simple_loss_scale)
         return -(simple_scale * simple + pruned_scale * pruned).mean()
 
-    def _pruned_log_likelihood(self, inputs, decoder_out, starts, size):
-        """Return the log-likelihood of the joint network on the band, (B,)."""
-        if self.kernels:
-            return self._tiled_band(inputs, decoder_out, starts, size)
-        targets = inputs.targets
-        frame_lengths, label_lengths = inputs.encoder_out_lens, inputs.target_lens
-        batch = starts.size(0)
-        band = starts[:, :, None] + torch.arange(size, device=starts.device)
-        # Joint network on the band only: (B, T, S, V)
-        batch_index = torch.arange(batch, device=starts.device)[:, None, None]
-        logits = inputs.joint_network(
-            inputs.encoder_out.unsqueeze(2), decoder_out[batch_index, band]
-        )[..., : inputs.vocab_size]
-        log_probs = logits.float().log_softmax(-1)
-        next_label = torch.nn.functional.pad(targets, (0, 1))[batch_index, band]
-        return banded_log_likelihood(
-            log_probs[..., 0],
-            log_probs.gather(3, next_label[..., None]).squeeze(3),
-            starts,
-            frame_lengths,
-            label_lengths,
+    def _check_device(self, device):
+        """Refuse devices without kernels."""
+        require_kernels(device)
+
+    def _compute_simple_log_likelihood(
+        self, blank, label, frame_lengths, label_lengths
+    ):
+        """Run the RNN-T lattice of the simple joiner, (B,)."""
+        # Imported here: only computing a loss needs triton.
+        from espnet3.systems.transducer.src.kernels.lattice import (
+            compute_rnnt_log_likelihood,
         )
 
-    def _simple_joiner_in_chunks(self, inputs, decoder_out):
-        """Blank and label log-probabilities of the simple joiner.
+        return compute_rnnt_log_likelihood(blank, label, frame_lengths, label_lengths)
+
+    def _run_simple_joiner(self, inputs, decoder_out):
+        """Compute blank and label log-probabilities of the simple joiner.
 
         The encoder projection, (B, T, V), is the largest tensor of this loss.
         It is built for a few frames at a time, normalized by a kernel that
-        never forms ``am + lm``, and built again in the backward pass.
+        never forms the sum of the two projections, and built again in the
+        backward pass.
         """
         from espnet3.systems.transducer.src.kernels.simple import (
-            simple_log_normalizer,
+            compute_simple_log_normalizer,
         )
 
         targets = inputs.targets
         batch, labels = targets.shape
-        lm = self.decoder_projection(decoder_out).float()
+        label_scores = self.decoder_projection(decoder_out).float()
         # The normalizer of each chunk, kept for when checkpoint runs the chunk
         # again to rebuild its graph: (B, t, U + 1) is small.
         known = {}
 
-        def chunk(index, encoder_out, lm):
-            am = self.encoder_projection(encoder_out).float()
-            normalizer = simple_log_normalizer(am, lm, known.get(index))
+        def compute_chunk(index, encoder_out, label_scores):
+            frame_scores = self.encoder_projection(encoder_out).float()
+            normalizer = compute_simple_log_normalizer(
+                frame_scores, label_scores, known.get(index)
+            )
             known[index] = normalizer.detach()
-            blank = am[:, :, None, 0] + lm[:, None, :, 0] - normalizer
+            blank = (
+                frame_scores[:, :, None, 0] + label_scores[:, None, :, 0] - normalizer
+            )
             label = (
-                am.gather(2, targets[:, None].expand(batch, am.size(1), labels))
-                + lm[:, :-1].gather(2, targets[:, :, None]).squeeze(2)[:, None]
+                frame_scores.gather(
+                    2, targets[:, None].expand(batch, frame_scores.size(1), labels)
+                )
+                + label_scores[:, :-1]
+                .gather(2, targets[:, :, None])
+                .squeeze(2)[:, None]
                 - normalizer[:, :, :-1]
             )
             return blank, label
 
         frames_per_chunk = max(1, self.max_joint_rows // batch)
         outputs = [
-            checkpoint(chunk, index, encoder_out, lm, use_reentrant=False)
+            checkpoint(
+                compute_chunk, index, encoder_out, label_scores, use_reentrant=False
+            )
             for index, encoder_out in enumerate(
                 inputs.encoder_out.split(frames_per_chunk, dim=1)
             )
         ]
         return tuple(torch.cat(parts, dim=1) for parts in zip(*outputs))
 
-    def _tiled_band(self, inputs, decoder_out, starts, size):
-        """Banded log-likelihood using the Flash tiles and the lattice kernel.
+    def _compute_pruned_log_likelihood(self, inputs, decoder_out, starts, size):
+        """Compute the log-likelihood of the joint network on the band, (B,).
 
         The band is written into a full lattice in which every path that leaves
         it has probability zero, so no banded kernel is needed: blank is
@@ -362,7 +302,7 @@ class PrunedRNNTLoss(TransducerLoss):
         that can no longer advance.
         """
         from espnet3.systems.transducer.src.kernels.lattice import (
-            rnnt_log_likelihood,
+            compute_rnnt_log_likelihood,
         )
 
         frame_lengths, label_lengths = inputs.encoder_out_lens, inputs.target_lens
@@ -373,26 +313,30 @@ class PrunedRNNTLoss(TransducerLoss):
         following = torch.cat([starts[:, 1:], starts[:, -1:]], dim=1)
         following = torch.where(time + 1 < frame_lengths[:, None], following, starts)
 
-        b, t, u = band_positions(starts, size, frame_lengths, label_lengths, positions)
-        next_label = torch.nn.functional.pad(inputs.targets, (0, 1))[b, u]
-        blank_values, label_values = joint_log_probs(
+        index = list_band_positions(
+            starts, size, frame_lengths, label_lengths, positions
+        )
+        utterance_index, frame_index, position_index = index
+        next_label = torch.nn.functional.pad(inputs.targets, (0, 1))[
+            utterance_index, position_index
+        ]
+        blank_values, label_values = compute_joint_log_probs(
             inputs.joint_network,
             inputs.joint_network.lin_enc(inputs.encoder_out),
             inputs.joint_network.lin_dec(decoder_out),
-            b,
-            t,
-            u,
+            *index,
             next_label,
             inputs.vocab_size,
             self.max_joint_rows,
-            True,
         )
         blank = blank_values.new_full((batch, frames, positions), LOG_ZERO)
         label = blank_values.new_zeros((batch, frames, positions))
-        stays = u >= following[b, t]
-        blank[b[stays], t[stays], u[stays]] = blank_values[stays]
-        label[b, t, u] = label_values
-        return rnnt_log_likelihood(
+        stays = position_index >= following[utterance_index, frame_index]
+        blank[utterance_index[stays], frame_index[stays], position_index[stays]] = (
+            blank_values[stays]
+        )
+        label[index] = label_values
+        return compute_rnnt_log_likelihood(
             blank, label[:, :, :-1], frame_lengths, label_lengths
         )
 
@@ -406,9 +350,6 @@ class PrunedTDTLoss(PrunedRNNTLoss):
     lattice runs with every state outside the band made a dead end. No paper
     describes this combination; it is not validated by training.
 
-    The joint network is always evaluated in tiles. With ``kernels`` the
-    normalization and the lattices run on the Triton kernels.
-
     Args:
         durations: Durations in encoder frames. Must contain 0 and 1, so that
             every RNN-T path, and with it a path inside the band, exists.
@@ -421,10 +362,13 @@ class PrunedTDTLoss(PrunedRNNTLoss):
         warmup_steps: See :class:`PrunedRNNTLoss`.
         weight: Factor of this loss in the training objective.
         max_joint_rows: See :class:`PrunedRNNTLoss`.
-        kernels: Use the Triton kernels. Needs ``triton`` and a CUDA device.
 
     Raises:
         ValueError: If an argument is out of range.
+
+    Examples:
+        >>> PrunedTDTLoss(durations=[0, 1, 2]).extra_outputs
+        3
 
     """
 
@@ -438,7 +382,7 @@ class PrunedTDTLoss(PrunedRNNTLoss):
         warmup_steps: int = 0,
         weight: float = 1.0,
         max_joint_rows: int = 25000,
-        kernels: bool = False,
+        **legacy,
     ):
         """Validate and store the arguments."""
         super().__init__(
@@ -447,7 +391,7 @@ class PrunedTDTLoss(PrunedRNNTLoss):
             warmup_steps,
             weight,
             max_joint_rows,
-            kernels,
+            **legacy,
         )
         durations = [int(d) for d in durations]
         if not {0, 1} <= set(durations) or min(durations) < 0:
@@ -461,27 +405,30 @@ class PrunedTDTLoss(PrunedRNNTLoss):
         self.omega = omega
         self.extra_outputs = len(durations)
 
-    def _pruned_log_likelihood(self, inputs, decoder_out, starts, size):
-        """Return the TDT log-likelihood of the joint network on the band."""
+    def _compute_pruned_log_likelihood(self, inputs, decoder_out, starts, size):
+        """Compute the TDT log-likelihood of the joint network on the band."""
         if self.training and self.omega > 0 and torch.rand(()).item() < self.omega:
-            return super()._pruned_log_likelihood(inputs, decoder_out, starts, size)
+            return super()._compute_pruned_log_likelihood(
+                inputs, decoder_out, starts, size
+            )
+        # Imported here: only computing a loss needs triton.
+        from espnet3.systems.transducer.src.kernels.tdt import (
+            compute_tdt_log_likelihood,
+        )
 
         lengths = (inputs.encoder_out_lens, inputs.target_lens)
         batch, frames = starts.shape
         positions = decoder_out.size(1)
-        b, t, u = band_positions(starts, size, *lengths, positions)
-        next_label = torch.nn.functional.pad(inputs.targets, (0, 1))[b, u]
-        blank_values, label_values, duration_values = joint_log_probs(
+        index = list_band_positions(starts, size, *lengths, positions)
+        next_label = torch.nn.functional.pad(inputs.targets, (0, 1))[index[0], index[2]]
+        blank_values, label_values, duration_values = compute_joint_log_probs(
             inputs.joint_network,
             inputs.joint_network.lin_enc(inputs.encoder_out),
             inputs.joint_network.lin_dec(decoder_out),
-            b,
-            t,
-            u,
+            *index,
             next_label,
             inputs.vocab_size,
             self.max_joint_rows,
-            self.kernels,
             extra_outputs=len(self.durations),
         )
         if self.training:
@@ -492,19 +439,9 @@ class PrunedTDTLoss(PrunedRNNTLoss):
         blank = blank_values.new_full((batch, frames, positions), LOG_ZERO)
         label = blank.clone()
         duration = blank_values.new_zeros(batch, frames, positions, len(self.durations))
-        blank[b, t, u] = blank_values
-        label[b, t, u] = label_values
-        duration[b, t, u] = duration_values
-        label = label[:, :, :-1]
-
-        if self.kernels:
-            # Imported here: only this setting needs triton.
-            from espnet3.systems.transducer.src.kernels.tdt import tdt_log_likelihood
-
-            return tdt_log_likelihood(blank, label, duration, self.durations, *lengths)
-        return lattice_log_likelihood(
-            blank[..., None] + duration,
-            label[..., None] + duration[:, :, :-1],
-            self.durations,
-            *lengths,
+        blank[index] = blank_values
+        label[index] = label_values
+        duration[index] = duration_values
+        return compute_tdt_log_likelihood(
+            blank, label[:, :, :-1], duration, self.durations, *lengths
         )
