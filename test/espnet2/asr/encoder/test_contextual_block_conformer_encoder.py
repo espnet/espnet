@@ -132,6 +132,7 @@ def test_use_sdpa_matches_the_default_when_streaming():
     assert torch.allclose(stream(), stream(use_sdpa=True), atol=1e-5)
 
 
+@pytest.mark.parametrize("empty_final_chunk", [False, True])
 @pytest.mark.parametrize("input_layer", ["linear", "embed", None, "conv2d"])
 @pytest.mark.parametrize(
     "total_len, chunk_size, block_size, hop_size, look_ahead",
@@ -140,10 +141,17 @@ def test_use_sdpa_matches_the_default_when_streaming():
         (33, 20, 12, 6, 2),
         (17, 1, 16, 8, 4),
         (16, 4, 16, 8, 4),
+        (24, 16, 16, 8, 4),
     ],
 )
 def test_streaming_matches_offline(
-    input_layer, total_len, chunk_size, block_size, hop_size, look_ahead
+    input_layer,
+    total_len,
+    chunk_size,
+    block_size,
+    hop_size,
+    look_ahead,
+    empty_final_chunk,
 ):
     """Streaming output length and values match offline without duplicate frames."""
     torch.manual_seed(0)
@@ -167,13 +175,16 @@ def test_streaming_matches_offline(
     with torch.no_grad():
         offline, _, _ = encoder(x, torch.tensor([total_len]))
         outputs, states = [], None
-        for start in range(0, total_len, chunk_size):
+        starts = list(range(0, total_len, chunk_size))
+        if empty_final_chunk:
+            starts.append(total_len)
+        for i, start in enumerate(starts):
             chunk = x[:, start : start + chunk_size]
             y, _, states = encoder(
                 chunk,
                 torch.tensor([chunk.size(1)]),
                 prev_states=states,
-                is_final=start + chunk_size >= total_len,
+                is_final=i == len(starts) - 1,
                 infer_mode=True,
             )
             outputs.append(y)
