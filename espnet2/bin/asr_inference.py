@@ -90,7 +90,9 @@ class Speech2Text:
 
     """
 
-    #: Task that rebuilds the ASR model; a subclass can select another one.
+    #: Task that rebuilds the ASR model. A subclass can select another one, so
+    #: that new encoders can be added in espnet3/systems/esp2_asr without
+    #: registering them in the ESPnet2 task.
     task_class = ASRTask
 
     @typechecked
