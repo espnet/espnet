@@ -1,81 +1,80 @@
 """MuonAdamW: Muon for hidden weight matrices, AdamW for everything else.
 
 ``torch.optim.Muon`` only accepts 2D parameters, so it cannot optimize a whole
-ASR model alone. :class:`MuonAdamW` splits the parameters by name and shape
-between the two and behaves as one ``torch.optim.Optimizer``, so it works with
-a single ``optimizer`` and ``scheduler`` in a recipe config.
+ASR model alone. :class:`MuonAdamW` gives Muon the weights of the
+``torch.nn.Linear`` modules and AdamW everything else, and behaves as one
+``torch.optim.Optimizer``, so it works with a single ``optimizer`` and
+``scheduler`` in a recipe config.
 """
 
 import logging
 import re
-from typing import Dict, Iterable, List, Sequence, Tuple, Union
+from typing import List, Sequence, Tuple, Union
 
 import torch
 from torch.optim import AdamW, Muon, Optimizer
 
 logger = logging.getLogger(__name__)
-NamedParams = Iterable[Tuple[str, torch.nn.Parameter]]
+NamedParams = List[Tuple[str, torch.nn.Parameter]]
 
 
 def partition_parameters(
-    named_params: NamedParams,
-    muon_include: Sequence[str],
-    muon_exclude: Sequence[str] = (r"pos_bias",),
-) -> Tuple[List[Tuple[str, torch.nn.Parameter]], List[Tuple[str, torch.nn.Parameter]]]:
-    """Split the trainable parameters between Muon and AdamW.
+    model: torch.nn.Module,
+    muon_exclude_modules: Sequence[str] = (),
+) -> Tuple[NamedParams, NamedParams]:
+    """Split the trainable parameters of a model between Muon and AdamW.
 
-    A parameter goes to Muon if it is 2D, its name matches one of
-    ``muon_include`` and none of ``muon_exclude`` (both with ``re.search``).
-    Every other trainable parameter goes to AdamW. Frozen parameters are
-    left out of both.
+    Muon gets the weights of the ``torch.nn.Linear`` modules, except those under
+    a path of ``muon_exclude_modules``. Every other trainable parameter goes to
+    AdamW: embeddings, biases, norms, convolutions, parameters held directly by
+    a module and the excluded layers. Frozen parameters are left out of both.
 
     Args:
-        named_params: ``(name, parameter)`` pairs, such as
-            ``model.named_parameters()``.
-        muon_include: Regular expressions; a name must match one of them.
-        muon_exclude: Regular expressions; a matching name goes to AdamW.
+        model: Model whose parameters are split.
+        muon_exclude_modules: Dotted module paths, such as
+            ``decoder.output_layer``. A path covers the module and everything
+            under it, and may leave out the leading parts of the name.
 
     Returns:
         Two lists of ``(name, parameter)`` pairs: Muon's and AdamW's.
 
     Raises:
-        ValueError: If the same parameter is given twice.
+        ValueError: If a path of ``muon_exclude_modules`` covers no
+            ``torch.nn.Linear``, as a mistyped one would.
 
     Examples:
         >>> import torch
         >>> model = torch.nn.ModuleDict(
         ...     {"hidden": torch.nn.Linear(4, 4), "output": torch.nn.Linear(4, 2)}
         ... )
-        >>> muon, adamw = partition_parameters(model.named_parameters(), ["hidden"])
+        >>> muon, adamw = partition_parameters(model, ["output"])
         >>> [name for name, _ in muon]
         ['hidden.weight']
         >>> [name for name, _ in adamw]
         ['hidden.bias', 'output.weight', 'output.bias']
     """
-    include = [re.compile(p) for p in muon_include]
-    exclude = [re.compile(p) for p in muon_exclude]
-    named = [(n, p) for n, p in named_params if p.requires_grad]
-
-    seen: Dict[int, str] = {}
-    for name, param in named:
-        if id(param) in seen:
+    linears = {
+        name: module
+        for name, module in model.named_modules()
+        if isinstance(module, torch.nn.Linear)
+    }
+    excluded = set()
+    for path in muon_exclude_modules:
+        pattern = re.compile(rf"(^|\.){re.escape(path)}(\.|$)")
+        matched = [name for name in linears if pattern.search(name)]
+        if not matched:
             raise ValueError(
-                f"Parameter {name!r} is the same tensor as {seen[id(param)]!r}; "
-                "pass each trainable parameter once (tied weights are not "
-                "supported by the partition check)."
+                f"muon_exclude_modules: no torch.nn.Linear is under {path!r}"
             )
-        seen[id(param)] = name
+        excluded.update(matched)
+    muon_ids = {
+        id(module.weight) for name, module in linears.items() if name not in excluded
+    }
 
-    muon: List[Tuple[str, torch.nn.Parameter]] = []
-    adamw: List[Tuple[str, torch.nn.Parameter]] = []
-    for name, param in named:
-        eligible = (
-            param.ndim == 2
-            and any(r.search(name) for r in include)
-            and not any(r.search(name) for r in exclude)
-        )
-        (muon if eligible else adamw).append((name, param))
-
+    # named_parameters() lists a shared parameter once.
+    named = [(n, p) for n, p in model.named_parameters() if p.requires_grad]
+    muon = [(n, p) for n, p in named if id(p) in muon_ids]
+    adamw = [(n, p) for n, p in named if id(p) not in muon_ids]
     _check_partition(named, muon, adamw)
     return muon, adamw
 
@@ -94,23 +93,25 @@ def _check_partition(named, muon, adamw) -> None:
 class MuonAdamW(Optimizer):
     """One optimizer that runs Muon and AdamW on disjoint sets of parameters.
 
-    :func:`partition_parameters` decides which parameter goes where. By default
-    Muon updates the matrices inside the encoder and decoder layers, and AdamW
-    updates the rest, such as embeddings, output layers, norms, biases and
-    convolutions. A learning-rate scheduler sees the parameter groups of both.
+    Muon updates the weights of the ``torch.nn.Linear`` modules and AdamW the
+    rest; see :func:`partition_parameters`. List the output layers in
+    ``muon_exclude_modules``: Muon is meant for hidden layers. A learning-rate
+    scheduler sees the parameter groups of both.
 
-    In a recipe config, set ``optimizer.named_parameters: true`` so that the
-    optimizer receives the parameter names:
+    In a recipe config, set ``optimizer.pass_model: true`` so that the
+    optimizer receives the model:
 
     .. code-block:: yaml
 
         optimizer:
             _target_: espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW
-            named_parameters: true
+            pass_model: true
             lr: 0.002
+            muon_exclude_modules:
+                - decoder.output_layer
 
     Args:
-        params: ``(name, parameter)`` pairs, such as ``model.named_parameters()``.
+        model: Model to optimize.
         lr: Learning rate of AdamW.
         muon_lr_scale: Muon's learning rate is ``lr * muon_lr_scale``. With the
             default ``adjust_lr_fn``, Muon scales its updates to the size of
@@ -123,20 +124,20 @@ class MuonAdamW(Optimizer):
         nesterov: ``nesterov`` of Muon.
         ns_steps: ``ns_steps`` of Muon.
         adjust_lr_fn: ``adjust_lr_fn`` of Muon.
-        muon_include: Regular expressions for the names that Muon may update.
-        muon_exclude: Regular expressions for names that always go to AdamW.
+        muon_exclude_modules: Dotted paths of modules whose ``torch.nn.Linear``
+            weights AdamW updates instead of Muon.
 
     Raises:
-        TypeError: If ``params`` holds tensors instead of ``(name, parameter)``
-            pairs.
-        ValueError: If the same parameter is given twice.
+        TypeError: If ``model`` is not a ``torch.nn.Module``.
+        ValueError: If a path of ``muon_exclude_modules`` covers no
+            ``torch.nn.Linear``.
 
     Examples:
         >>> import torch
         >>> model = torch.nn.ModuleDict(
         ...     {"hidden": torch.nn.Linear(4, 4), "output": torch.nn.Linear(4, 2)}
         ... )
-        >>> optimizer = MuonAdamW(model.named_parameters(), muon_include=["hidden"])
+        >>> optimizer = MuonAdamW(model, muon_exclude_modules=["output"])
         >>> optimizer.muon_names
         ['hidden.weight']
         >>> model["output"](model["hidden"](torch.ones(1, 4))).sum().backward()
@@ -146,7 +147,7 @@ class MuonAdamW(Optimizer):
 
     def __init__(
         self,
-        params: NamedParams,
+        model: torch.nn.Module,
         lr: float = 2e-3,
         muon_lr_scale: float = 1.0,
         weight_decay: float = 1e-6,
@@ -157,29 +158,19 @@ class MuonAdamW(Optimizer):
         nesterov: bool = True,
         ns_steps: int = 5,
         adjust_lr_fn: str = "match_rms_adamw",
-        muon_include: Sequence[str] = (
-            r"(^|\.)(encoder\.encoders|decoder\.decoders)\.",
-        ),
-        muon_exclude: Sequence[str] = (r"pos_bias",),
+        muon_exclude_modules: Sequence[str] = (),
     ):
-        """Split ``params`` and build the two optimizers.
+        """Split the parameters and build the two optimizers.
 
         The arguments are described in the class docstring. A warning is logged
         if no parameter is left for Muon.
         """
-        params = list(params)
-        if not all(
-            isinstance(item, (tuple, list))
-            and len(item) == 2
-            and isinstance(item[0], str)
-            for item in params
-        ):
+        if not isinstance(model, torch.nn.Module):
             raise TypeError(
-                "MuonAdamW needs (name, parameter) pairs (model.named_parameters())."
+                "MuonAdamW needs the model, not its parameters. In a recipe "
+                "config set optimizer.pass_model: true."
             )
-        muon_named, adamw_named = partition_parameters(
-            params, muon_include, muon_exclude
-        )
+        muon_named, adamw_named = partition_parameters(model, muon_exclude_modules)
         self.muon_names = [n for n, _ in muon_named]
         self.adamw_names = [n for n, _ in adamw_named]
         for tag, named in (("Muon", muon_named), ("AdamW", adamw_named)):
@@ -191,10 +182,8 @@ class MuonAdamW(Optimizer):
             )
         if not muon_named:
             logger.warning(
-                "MuonAdamW: no parameter matches muon_include=%s, so every parameter "
-                "is updated by AdamW. Set muon_include to the hidden layers of this "
-                "model.",
-                list(muon_include),
+                "MuonAdamW: the model has no trainable torch.nn.Linear outside "
+                "muon_exclude_modules, so AdamW updates every parameter."
             )
 
         self.muon = (

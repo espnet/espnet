@@ -40,45 +40,62 @@ class Toy(nn.Module):
         return self.head(h).logsumexp(-1).mean()
 
 
-INC = [r"(^|\.)encoder\.encoders\."]
-EXC = ["pos_bias"]
+EXC = ["head"]
+HIDDEN = {f"encoder.encoders.{i}.linear.weight" for i in range(2)}
 
 
 def test_partition_is_exhaustive_and_disjoint():
     model = Toy()
-    muon, adamw = partition_parameters(model.named_parameters(), INC, EXC)
+    muon, adamw = partition_parameters(model, EXC)
     m, a = {n for n, _ in muon}, {n for n, _ in adamw}
     assert not m & a
     assert m | a == {n for n, _ in model.named_parameters()}
-    assert m == {f"encoder.encoders.{i}.linear.weight" for i in range(2)}
+    assert m == HIDDEN
     for n in ("embed.weight", "head.weight", "head.bias"):
         assert n in a
-    assert "encoder.encoders.0.pos_bias_u" in a  # 2D but not a matmul weight
-    assert "encoder.encoders.0.conv.weight" in a  # 3D
+    assert "encoder.encoders.0.pos_bias_u" in a  # 2D but not a Linear weight
+
+
+def test_every_linear_goes_to_muon_without_exclusions():
+    muon, _ = partition_parameters(Toy())
+    assert {n for n, _ in muon} == HIDDEN | {"head.weight"}
+
+
+@pytest.mark.parametrize("path", ["encoder", "encoders.0", "linear"])
+def test_exclusion_path_covers_submodules_and_suffixes(path):
+    muon, _ = partition_parameters(Toy(), [path])
+    assert "encoder.encoders.0.linear.weight" not in {n for n, _ in muon}
+
+
+@pytest.mark.parametrize("path", ["decoder.output_layer", "embed", "hea"])
+def test_exclusion_that_covers_no_linear_is_rejected(path):
+    with pytest.raises(ValueError, match="no torch.nn.Linear"):
+        partition_parameters(Toy(), [path])
 
 
 def test_frozen_params_ignored():
     model = Toy()
     model.encoder.encoders[0].linear.weight.requires_grad_(False)
-    muon, adamw = partition_parameters(model.named_parameters(), INC, EXC)
+    muon, adamw = partition_parameters(model, EXC)
     names = {n for n, _ in muon} | {n for n, _ in adamw}
     assert "encoder.encoders.0.linear.weight" not in names
 
 
-def test_tied_weights_rejected():
+def test_tied_weight_is_updated_once():
     model = Toy()
-    pairs = list(model.named_parameters()) + [("tied", model.head.weight)]
-    with pytest.raises(ValueError, match="same tensor"):
-        partition_parameters(pairs, INC, EXC)
+    model.head.weight = model.embed.weight
+    muon, adamw = partition_parameters(model, EXC)
+    pairs = muon + adamw
+    assert len({id(p) for _, p in pairs}) == len(pairs)
 
 
-def test_requires_named_params():
-    with pytest.raises(TypeError):
+def test_requires_model():
+    with pytest.raises(TypeError, match="pass_model"):
         MuonAdamW(Toy().parameters())
 
 
 def _opt(model, **kw):
-    return MuonAdamW(model.named_parameters(), muon_include=INC, muon_exclude=EXC, **kw)
+    return MuonAdamW(model, muon_exclude_modules=EXC, **kw)
 
 
 def test_step_updates_both_sets_and_scheduler_drives_both():
@@ -124,7 +141,7 @@ def test_state_dict_roundtrip():
     assert len(opt2.param_groups) == len(opt.param_groups)
 
 
-def test_lightning_single_path_passes_named_parameters():
+def test_lightning_single_path_passes_the_model():
     class Wrapped(Toy):
         def forward(self, **batch):  # pragma: no cover - not trained here
             raise NotImplementedError
@@ -161,10 +178,9 @@ def test_lightning_single_path_passes_named_parameters():
                 "_target_": (
                     "espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW"
                 ),
-                "named_parameters": True,
+                "pass_model": True,
                 "lr": 1e-3,
-                "muon_include": ["(^|\\.)encoder\\.encoders\\."],
-                "muon_exclude": ["pos_bias"],
+                "muon_exclude_modules": ["head"],
             },
             "scheduler": {
                 "_target_": "espnet2.schedulers.warmup_lr.WarmupLR",
@@ -210,8 +226,8 @@ def test_add_param_group_after_construction_is_refused():
 
 def test_warns_when_no_parameter_goes_to_muon(caplog):
     with caplog.at_level(logging.WARNING):
-        opt = MuonAdamW(Toy().named_parameters(), muon_include=["no_such_layer"])
-    assert "no parameter matches muon_include" in caplog.text
+        opt = MuonAdamW(Toy(), muon_exclude_modules=["encoder", "head"])
+    assert "no trainable torch.nn.Linear" in caplog.text
     assert not opt.muon_names
 
 
@@ -224,7 +240,7 @@ class _Resumable(lightning.LightningModule):
         return self.net(batch)
 
     def configure_optimizers(self):
-        opt = MuonAdamW(self.named_parameters(), lr=1e-2, muon_include=INC)
+        opt = MuonAdamW(self, lr=1e-2, muon_exclude_modules=EXC)
         sched = WarmupLR(opt, warmup_steps=4)
         return {
             "optimizer": opt,

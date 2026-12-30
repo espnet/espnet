@@ -1151,20 +1151,20 @@ def test_gradient_clip_val_invokes_clip_grad_norm_with_real_trainer(monkeypatch)
     assert calls == [0.01]
 
 
-@pytest.mark.parametrize("named", [True, False])
-def test_single_optimizer_can_receive_named_parameters(tmp_path, named):
+@pytest.mark.parametrize("pass_model", [True, False])
+def test_single_optimizer_can_receive_the_model(tmp_path, pass_model):
     config = make_single_config()
     config.exp_dir = str(tmp_path)
     config.optimizer = {
         "_target_": "espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW",
         "lr": 0.001,
-        "named_parameters": named,
+        "pass_model": pass_model,
     }
     model = ESPnetLightningModule(DummySingleModel(), config)
 
-    if not named:
-        # MuonAdamW chooses its groups by name, so bare tensors are refused.
-        with pytest.raises(Exception, match="named_parameters"):
+    if not pass_model:
+        # MuonAdamW chooses its groups by module, so bare tensors are refused.
+        with pytest.raises(Exception, match="pass_model"):
             model.configure_optimizers()
         return
     optimizer = model.configure_optimizers()["optimizer"]

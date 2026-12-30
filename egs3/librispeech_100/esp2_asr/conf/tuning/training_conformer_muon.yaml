@@ -121,8 +121,13 @@ model:
 ##########################################################
 optimizer:
   _target_: espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW
-  named_parameters: true
+  pass_model: true
   lr: 0.004
+  # Output layers, and the projection into the encoder.
+  muon_exclude_modules:
+    - encoder.embed
+    - decoder.output_layer
+    - ctc.ctc_lo
 
 scheduler:
   _target_: espnet2.schedulers.warmup_lr.WarmupLR
