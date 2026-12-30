@@ -141,6 +141,28 @@ def test_state_dict_roundtrip():
     assert len(opt2.param_groups) == len(opt.param_groups)
 
 
+def test_load_state_dict_rejects_a_different_partition():
+    saved = _opt(Toy()).state_dict()
+    other = MuonAdamW(Toy(), muon_exclude_modules=["encoder", "head"])
+    with pytest.raises(ValueError, match="mismatch for 'muon'"):
+        other.load_state_dict(saved)
+
+
+def test_step_evaluates_the_closure_once_and_returns_its_loss():
+    model = Toy()
+    opt = _opt(model)
+    calls = []
+
+    def closure():
+        calls.append(1)
+        loss = model(torch.randint(0, 16, (3, 5)))
+        loss.backward()
+        return loss
+
+    assert opt.step(closure) is not None
+    assert calls == [1]
+
+
 def test_lightning_single_path_passes_the_model():
     class Wrapped(Toy):
         def forward(self, **batch):  # pragma: no cover - not trained here
