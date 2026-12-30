@@ -45,13 +45,8 @@ One training step (forward and backward) of the 256-dimensional model of the
 LibriSpeech recipe with its CTC loss, on 15 s utterances of 60 labels, with
 each transducer loss in turn. NVIDIA H200, torch 2.11.0. Memory is the peak of
 `torch.cuda.max_memory_allocated`, so it includes weights and activations but
-no optimizer state; time is the median of 3 steps. One run on random audio:
-
-```bash
-python -m espnet3.systems.transducer.benchmark \
-    --config egs3/librispeech/transducer/conf/training_pruned_rnnt.yaml \
-    --vocab_sizes 5000 --batch_sizes 8 16 32
-```
+no optimizer state; time is the median of 3 steps. One run on random audio, with
+a script that is not part of the repository.
 
 Peak GiB / seconds per step:
 
@@ -94,14 +89,8 @@ Search time only (the encoder outputs are computed beforehand) for 200
 utterances of LibriSpeech dev-clean, 1543 s of audio, on an NVIDIA H200. One
 run; the RNN-T model is the 512-dimensional and the TDT model the
 256-dimensional one of the [LibriSpeech recipe](../../librispeech/transducer),
-so their error rates are not comparable.
-
-```bash
-python -m espnet3.systems.transducer.benchmark_search \
-    --model_config <exp>/model.yaml --model_file <exp>/valid.loss.ave_5best.pth \
-    --bpemodel <bpe.model> --split dev-clean \
-    --data_src egs3.librispeech_100.esp2_asr.dataset.omniio
-```
+so their error rates are not comparable. The script of this measurement is not
+part of the repository either.
 
 Search seconds / WER (%):
 
