@@ -1,0 +1,322 @@
+##########################################################
+#   training_base
+##########################################################
+# OWSM v4 trained on licence-free corpora. Only LibriSpeech is wired up so
+# far; each further corpus adds an entry under create_dataset.corpora,
+# dataset.train/valid and tokenizer.text_builder.entries.
+#
+#   . ./path.sh
+#   python run.py --stages create_dataset --training_config conf/training_base.yaml
+#   python run.py --stages train_tokenizer collect_stats train \
+#       --training_config conf/training_base.yaml
+#
+# Model shape is train_conv2d8_size384_e6_d6_mel128.yaml
+# ported to espnet3: 384 wide, 6 encoder and 6 decoder blocks,
+# about 101.9M parameters. The size names follow OWSM v3.1 (base 101M,
+# small 367M, medium 1.02B).
+
+##########################################################
+#                  SYSTEM AND PATH SETTING               #
+##########################################################
+# Global batch is per-rank batch_size x ranks x accumulate_grad_batches
+# = 20 x 2 x 8 = 320, which is what the published recipe trains with.
+# TO CHANGE THE GPU COUNT, SCALE accumulate_grad_batches, NOT batch_size:
+# per-rank 20 is what the reference runs used, and the schedule below assumes
+# 10,000 optimizer steps per epoch. trainer.limit_train_batches counts MICRO
+# batches per rank, so it has to move with it; these three are the same run:
+#
+#   ranks  num_device  num_nodes  accumulate_grad_batches  limit_train_batches
+#       2           2          1                        8                80000
+#       4           4          1                        4                40000
+#       8           4          2                        2                20000
+#
+# In each, global batch is 320, optimizer steps per epoch are 10,000 and
+# utterances per epoch are 3,200,000. Multi-node needs srun to start the
+# ranks: --ntasks without it leaves one process waiting for peers that never
+# arrive.
+num_device: 2
+num_nodes: 1
+
+# The published recipe's seed. espnet3 only calls seed_everything when this is
+# set, so leaving it out is not "the default seed", it is no seeding at all.
+seed: 2025
+
+recipe_dir: .
+data_dir: ${recipe_dir}/data
+exp_tag: owsm_v4_clean_base
+exp_dir: ${recipe_dir}/exp/${exp_tag}
+stats_dir: ${recipe_dir}/exp/stats_owsm_v4_clean_base
+
+cache:
+  cache_dir: ${oc.env:OWSM_CACHE,${recipe_dir}/data/hf}
+
+##########################################################
+#                 DATASET CREATION SETTING               #
+##########################################################
+# Each corpus is found at its environment variable, or under download/ as a
+# fallback. path.sh documents the variables. `create_dataset` passes this
+# whole block to every builder, which finds its corpus under `corpora`.
+create_dataset:
+  recipe_dir: ${recipe_dir}
+  cache: ${cache}
+  corpora:
+    librispeech:
+      source_dir: ${oc.env:LIBRISPEECH,${recipe_dir}/download/librispeech}
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# Entries are POSITIONAL: append, never reorder, or every shape key after the
+# change is invalidated.
+dataset:
+  train:
+    - data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: train
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
+  valid:
+    - data_src: egs3.owsm_v4_clean.esp2_s2t.dataset.sub_datasets.librispeech
+      data_src_args:
+        split: dev
+        recipe_dir: ${recipe_dir}
+        cache: ${cache}
+  preprocessor:
+    _target_: espnet2.train.preprocessor.S2TPreprocessor
+    train: true
+    token_type: bpe
+    token_list: ${tokenizer.save_path}/tokens.txt
+    bpemodel: ${tokenizer.save_path}/${tokenizer.model_type}.model
+    non_linguistic_symbols: null
+    text_prev_name: text_prev
+    text_ctc_name: text_ctc
+    fs: 16000
+    na_symbol: "<na>"
+    speech_length: 30
+    speech_resolution: 0.02
+    speech_init_silence: 30
+    text_prev_apply_prob: 0.5
+    time_apply_prob: 0.5
+    notime_symbol: "<notimestamps>"
+    first_time_symbol: "<0.00>"
+    last_time_symbol: "<30.00>"
+
+##########################################################
+#                       TOKENIZER                        #
+##########################################################
+# One shared vocabulary over the whole mixture. nbpe follows egs2/owsm_v3.
+#
+# unigram, not bpe: s2t.sh defaults bpemode=unigram and egs2/owsm_v4/s2t1/run.sh
+# does not override it, so the published 50,000-piece vocabulary is a
+# SentencePiece unigram model -- its directory is named bpe_unigram50000. The
+# directory below follows the same `bpe_${bpemode}${nbpe}` spelling.
+tokenizer:
+  vocab_size: 50000
+  model_type: unigram
+  save_path: ${data_dir}/bpe_unigram50000
+  train_file: ${data_dir}/train_tokenizer/train.txt
+  # Streams the built cache. Each corpus in dataset.train adds an entry.
+  text_builder:
+    _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.dataset.iter_text
+    recipe_dir: ${recipe_dir}
+    cache: ${cache}
+    entries:
+      - corpus: librispeech
+        split: train
+  nlsyms:
+    _target_: egs3.owsm_v4_clean.esp2_s2t.dataset.utils.list_nlsyms
+  sample_size: null
+  sample_seed: 0
+  # Unless this is set the unigram trainer indexes its suffix array with a
+  # signed 32-bit type, and the full mixture's text is several times past
+  # 2^31 characters. The published v4 model's trainer_spec sets it too.
+  train_extremely_large_corpus: true
+##########################################################
+#                       DATALOADER                       #
+##########################################################
+# batch_size is PER RANK in espnet3, unlike espnet2 where it is the global
+# total. multiprocessing_context must be spawn: forked workers die with
+# "CUDA error: initialization error", and because the loaders reload per epoch
+# a fork failure surfaces at the first epoch boundary, not at startup.
+#
+# A flat batch_size, as egs2/owsm_v4 uses, not a numel sampler with
+# batch_bins: S2TPreprocessor pads every utterance to one 30 s window, so
+# feats_shape is constant and a numel sampler would only emit batches in
+# cache order instead of balancing them.
+dataloader:
+  collate_fn:
+    _target_: espnet2.train.collate_fn.CommonCollateFn
+    int_pad_value: -1
+  train:
+    iter_factory:
+    batch_size: 20
+    shuffle: true
+    num_workers: 8
+    multiprocessing_context: spawn
+    pin_memory: true
+    prefetch_factor: 2
+  valid:
+    iter_factory:
+    batch_size: 20
+    shuffle: false
+    num_workers: 4
+    multiprocessing_context: spawn
+    pin_memory: true
+    prefetch_factor: 2
+
+# espnet3's parallel stages, such as collect_stats, run on this block. One
+# local worker by default; scale up with
+#   OWSM_PARALLEL_WORKERS=128                            (one CPU node)
+#   OWSM_PARALLEL_ENV=slurm OWSM_PARALLEL_WORKERS=64     (a Slurm cluster)
+# A Slurm cluster takes its account, partition and walltime from the dask
+# config (DASK_CONFIG), not from here, because they are machine-local.
+parallel:
+  env: ${oc.env:OWSM_PARALLEL_ENV,local}
+  n_workers: ${oc.decode:${oc.env:OWSM_PARALLEL_WORKERS,1}}
+  options: {}
+
+##########################################################
+#                 OPTIMIZER AND SCHEDULER                #
+##########################################################
+optimizer:
+  _target_: torch.optim.AdamW
+  lr: 1.0e-03
+  betas: [0.9, 0.98]
+  eps: 1.0e-06
+  weight_decay: 0.0
+  # egs2 sets fused: true. Lightning cannot clip gradients on a fused optimizer
+  # under AMP, and the clip matters more than the speed.
+  fused: false
+
+# warmup_lr_list matches the published config; all three sizes share the same
+# midpoint (5.0e-05 at step 30,000) and differ only in the peak.
+scheduler:
+  _target_: espnet2.schedulers.piecewise_linear_warmup_lr.PiecewiseLinearWarmupLR
+  warmup_steps_list: [0, 30000, 60000]
+  warmup_lr_list: [0., 5.0e-05, 1.0e-03]
+
+best_model_criterion:
+  - - valid/loss
+    - 5
+    - min
+
+nbest_averaging_interval: 25
+
+##########################################################
+#                    LIGHTNING TRAINER                   #
+##########################################################
+trainer:
+  accelerator: auto
+  devices: ${num_device}
+  num_nodes: ${num_nodes}
+  accumulate_grad_batches: 8
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 200
+  max_epochs: 70
+  # MICRO-batches. Scale with accumulate_grad_batches to keep 10,000 optimizer
+  # steps per epoch, or the warmup schedule stretches against the data.
+  limit_train_batches: 80000
+  precision: bf16-mixed
+  # egs2: grad_clip 5.0, grad_clip_type 2.0 (L2). The template default is 1.0,
+  # which would silently replace the reference value.
+  gradient_clip_val: 5.0
+  gradient_clip_algorithm: norm
+  callbacks:
+    - _target_: lightning.pytorch.callbacks.ModelCheckpoint
+      dirpath: ${exp_dir}
+      filename: periodic_step{step}
+      auto_insert_metric_name: false
+      every_n_train_steps: 1000
+      save_top_k: 1
+      save_last: link
+      save_weights_only: false
+
+##########################################################
+#                         MODEL                          #
+##########################################################
+# Lifted from egs2/owsm_v4/s2t1/conf/train_conv2d8_size384_e6_d6_mel128.yaml
+model:
+  # No vocab_size: S2TTask takes it from the token list, which is
+  # tokenizer.vocab_size + 2 once <sos>, <eos> and <sop> are appended and the
+  # three SentencePiece control pieces dropped.
+  token_list: ${tokenizer.save_path}/tokens.txt
+
+  frontend: default
+  frontend_conf:
+    n_fft: 512
+    win_length: 400
+    hop_length: 160
+    n_mels: 128
+
+  normalize: global_mvn
+  normalize_conf:
+    stats_file: ${stats_dir}/train/feats_stats.npz
+
+  # Mask counts scale with model size in the published recipe; these are this
+  # size's own, not another's.
+  specaug: specaug
+  specaug_conf:
+    apply_time_warp: false
+    time_warp_window: 5
+    time_warp_mode: bicubic
+    apply_freq_mask: true
+    freq_mask_width_range: [0, 27]
+    num_freq_mask: 1
+    apply_time_mask: true
+    time_mask_width_ratio_range: [0., 0.05]
+    num_time_mask: 1
+
+  encoder: e_branchformer
+  encoder_conf:
+    output_size: 384
+    attention_heads: 6
+    attention_layer_type: selfattn
+    pos_enc_layer_type: abs_pos
+    rel_pos_type: latest
+    cgmlp_linear_units: 1536
+    cgmlp_conv_kernel: 31
+    use_linear_after_conv: false
+    gate_activation: identity
+    num_blocks: 6
+    dropout_rate: 0.05
+    positional_dropout_rate: 0.05
+    attention_dropout_rate: 0.0
+    input_layer: conv2d8
+    layer_drop_rate: 0.0
+    linear_units: 1536
+    positionwise_layer_type: linear
+    use_ffn: true
+    macaron_ffn: true
+    merge_conv_kernel: 31
+    # ESPnet falls back silently when the import fails, so check the log
+    # rather than this flag.
+    use_flash_attn: true
+    gradient_checkpoint_layers: [0, 1, 2, 3, 4, 5, 6]
+
+  decoder: transformer
+  decoder_conf:
+    attention_heads: 6
+    linear_units: 1536
+    num_blocks: 6
+    dropout_rate: 0.05
+    positional_dropout_rate: 0.05
+    self_attention_dropout_rate: 0.0
+    src_attention_dropout_rate: 0.0
+    use_flash_attn: true
+    gradient_checkpoint_layers: [1, 2, 3, 4, 5, 6]
+
+  model_conf:
+    ctc_weight: 0.3
+    lsm_weight: 0.1
+    length_normalized_loss: false
+    sym_na: "<na>"
+    # SentencePiece word boundary. espnet2's "<space>" default is absent from
+    # this vocabulary, which silently turns valid/wer into a sentence error
+    # rate.
+    sym_space: "\u2581"
+
+# `last` resumes from ${exp_dir}/last.ckpt when there is one and starts fresh
+# when there is not, so a job that hits its walltime is resumed by rerunning
+# the same command.
+fit:
+  ckpt_path: last
