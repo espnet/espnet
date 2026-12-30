@@ -46,6 +46,7 @@ import numpy as np
 import torch
 
 from espnet2.utils.pretrained import ModelTagError, download_pretrained
+from espnet2.utils.sample_rate import frontend_sample_rate, parse_sample_rate
 
 
 @dataclass
@@ -204,10 +205,10 @@ class ForcedAligner:
         """Align each utterance to the recording, in the order given.
 
         Args:
-            speech: A path, or audio at the model's sample rate.
+            speech: A path, or audio as an array or tensor.
             utterances: What was said, one string per utterance.
-            fs: Unused; accepted so that a caller does not have to know that
-                a path is resampled for it.
+            fs: Sample rate of an array or tensor. Defaults to the model's
+                rate. File inputs use the rate in the file.
 
         Returns:
             One Segment per utterance, in the order given.
@@ -216,9 +217,20 @@ class ForcedAligner:
 
         if not list(utterances):
             raise ValueError("give the utterances to align")
+        model_rate = self.sample_rate
+        source_rate = (
+            model_rate if fs is None or isinstance(speech, (str, Path)) else fs
+        )
+        if source_rate <= 0:
+            raise ValueError(f"the sample rate must be positive, not {source_rate}")
         audio = self._read(speech)
+        duration = len(audio) / source_rate
+        if source_rate != model_rate:
+            import librosa
+
+            audio = librosa.resample(audio, orig_sr=source_rate, target_sr=model_rate)
         emissions = self.log_probs(audio)
-        frames_per_sec = len(emissions) / (len(audio) / self._sample_rate())
+        frames_per_sec = len(emissions) / duration
 
         ids, spans = [], []
         for utterance in utterances:
@@ -287,10 +299,11 @@ class ForcedAligner:
 
     def _sample_rate(self) -> int:
         rate = getattr(self.model, "sample_rate", None)
-        if rate:
-            return int(rate)
-        conf = getattr(self.model, "preprocessor_conf", None) or {}
-        return int(conf.get("fs", 16000))
+        if not rate:
+            asr_args = getattr(self.model, "asr_train_args", None)
+            preprocessor = getattr(self.model, "preprocessor_conf", None) or {}
+            rate = frontend_sample_rate(asr_args) or preprocessor.get("fs", 16000)
+        return parse_sample_rate(rate)
 
     def _read(self, speech) -> np.ndarray:
         if hasattr(self.model, "read_audio"):

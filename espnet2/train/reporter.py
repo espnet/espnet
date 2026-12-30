@@ -358,6 +358,8 @@ class Reporter:
     ) -> List[Tuple[int, float]]:
         """Return the epoch which resulted the best value.
 
+        Epochs whose value is NaN come last.
+
         Example:
             >>> val = reporter.sort_epochs_and_values('eval', 'loss', 'min')
             >>> e_1best, v_1best = val[0]
@@ -371,10 +373,12 @@ class Reporter:
         # iterate from the last epoch
         values = [(e, self.stats[e][key][key2]) for e in self.stats]
 
+        # NaN compares false with everything, so it would leave the list unsorted.
+        # Put the epochs without a valid value (NaN != NaN) last in both modes.
         if mode == "min":
-            values = sorted(values, key=lambda x: x[1])
+            values = sorted(values, key=lambda x: (x[1] != x[1], x[1]))
         else:
-            values = sorted(values, key=lambda x: -x[1])
+            values = sorted(values, key=lambda x: (x[1] != x[1], -x[1]))
         return values
 
     def sort_epochs(self, key: str, key2: str, mode: str) -> List[int]:
