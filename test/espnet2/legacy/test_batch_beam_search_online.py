@@ -1,7 +1,9 @@
 import pytest
 import torch
 
+from espnet2.asr.decoder.transformer_decoder import TransformerDecoder
 from espnet2.legacy.nets.batch_beam_search_online import BatchBeamSearchOnline
+from espnet2.legacy.nets.batch_beam_search_online_sim import BatchBeamSearchOnlineSim
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
 
@@ -106,3 +108,61 @@ def test_process_one_block_not_final_adds_ended_hyps_to_block_result():
 
     assert nbest[0] is earlier
     assert beam.ended_hyps == [earlier]  # a non-final block does not add to it
+
+
+def build_decoder_beam_search(cls, **kwargs):
+    """Build a search with a decoder that ends only at the maximum length."""
+    torch.manual_seed(0)
+    decoder = TransformerDecoder(
+        VOCAB_SIZE, 4, attention_heads=2, linear_units=4, num_blocks=1
+    ).eval()
+    with torch.no_grad():
+        decoder.output_layer.bias[EOS] = -100.0
+    return cls(
+        beam_size=2,
+        vocab_size=VOCAB_SIZE,
+        weights={"decoder": 1.0},
+        scorers={"decoder": decoder},
+        sos=SOS,
+        eos=EOS,
+        token_list=[str(i) for i in range(VOCAB_SIZE)],
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    "maxlenratio, maxlen", [(-1, 1), (-2, 2), (-3, 3), (-7, 7), (0.05, 1), (0.25, 5)]
+)
+@pytest.mark.parametrize("chunk_size", [3, 8, 20])
+def test_max_length_reached_before_the_final_block(maxlenratio, maxlen, chunk_size):
+    """Decoding goes on to the final block and ends at the maximum length."""
+    beam = build_decoder_beam_search(
+        BatchBeamSearchOnline,
+        block_size=8,
+        hop_size=2,
+        look_ahead=2,
+        disable_repetition_detection=True,
+    )
+    x = torch.randn(20, 4)
+    with torch.no_grad():
+        for start in range(0, len(x), chunk_size):
+            nbest = beam(
+                x[start : start + chunk_size],
+                maxlenratio=maxlenratio,
+                is_final=start + chunk_size >= len(x),
+            )
+
+    # yseq also holds <sos> and <eos>
+    assert len(nbest[0].yseq) - 2 == maxlen
+
+
+def test_online_sim_negative_maxlenratio_is_a_constant():
+    """A negative maxlenratio gives the maximum length itself."""
+    beam = build_decoder_beam_search(BatchBeamSearchOnlineSim)
+    beam.set_block_size(0)
+    beam.set_hop_size(0)
+    beam.set_look_ahead(0)
+    with torch.no_grad():
+        nbest = beam(torch.randn(20, 4), maxlenratio=-3)
+
+    assert len(nbest[0].yseq) - 2 == 3

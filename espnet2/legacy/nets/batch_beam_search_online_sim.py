@@ -101,7 +101,11 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
             maxlenratio (float): Input length ratio to obtain max output length.
                 If maxlenratio=0.0 (default), it uses a end-detect function
                 to automatically find maximum hypothesis lengths
+                If maxlenratio<0.0, its absolute value is interpreted
+                as a constant max output length.
             minlenratio (float): Input length ratio to obtain min output length.
+                If minlenratio<0.0, its absolute value is interpreted
+                as a constant min output length.
 
         Returns:
             list[Hypothesis]: N-best decoding results
@@ -120,19 +124,9 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
             h = x
 
         # set length bounds
-        if maxlenratio == 0:
-            maxlen = x.shape[0]
-        else:
-            maxlen = max(1, int(maxlenratio * x.size(0)))
-
-        if minlenratio < 0:
-            minlen = -1 * int(minlenratio)
-        else:
-            minlen = int(minlenratio * x.size(0))
-
-        logging.info("decoder input length: " + str(x.shape[0]))
-        logging.info("max output length: " + str(maxlen))
-        logging.info("min output length: " + str(minlen))
+        (maxlen,), (minlen,) = self._length_bounds(
+            [x.size(0)], maxlenratio, minlenratio
+        )
 
         # main loop of prefix search
         running_hyps = self.init_hyp(h)
