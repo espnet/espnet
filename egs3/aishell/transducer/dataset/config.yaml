@@ -1,7 +1,10 @@
 builder:
   corpus: aishell_1
   url: https://www.openslr.org/33/
-  # Directory holding data_aishell, if create_dataset gives no source_dir
+  download_url: https://www.openslr.org/resources/33
+  archive: data_aishell.tgz
+  # Directory holding data_aishell, if create_dataset gives no source_dir.
+  # Without either, the corpus is downloaded to ${recipe_dir}/download.
   source_env_var: AISHELL
   transcript: aishell_transcript_v0.8.txt
   # Blob.append worker processes

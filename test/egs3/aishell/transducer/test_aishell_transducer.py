@@ -1,6 +1,8 @@
 """Tests for the AISHELL-1 transducer recipe."""
 
 import io
+import shutil
+import tarfile
 
 import numpy as np
 import pytest
@@ -10,6 +12,7 @@ pytest.importorskip("omniio")
 duckdb = pytest.importorskip("duckdb")
 
 from egs3.aishell.transducer.dataset import Dataset, DatasetBuilder  # noqa: E402
+from egs3.aishell.transducer.dataset import builder as builder_module  # noqa: E402
 from egs3.aishell.transducer.src.token_list import write_token_list  # noqa: E402
 
 
@@ -98,8 +101,6 @@ def test_builder_dumps_what_the_dataset_reads(tmp_path, monkeypatch):
     paths = {"source_dir": tmp_path / "raw", "dump_root": tmp_path / "dump"}
     assert builder.is_source_prepared(**paths)
     assert not builder.is_built(**paths)
-    with pytest.raises(FileNotFoundError, match="openslr"):
-        builder.prepare_source()
 
     builder.build(**paths, num_workers=0)
 
@@ -109,3 +110,54 @@ def test_builder_dumps_what_the_dataset_reads(tmp_path, monkeypatch):
         assert len(dataset) == 1
         assert dataset[0]["text"] == "你好"
         assert len(dataset[0]["speech"]) == 800
+
+
+def test_builder_downloads_a_missing_corpus(tmp_path, monkeypatch):
+    """The archive and the per-speaker archives in it are extracted."""
+    monkeypatch.delenv("AISHELL", raising=False)
+    content = tmp_path / "content"
+    speaker = content / "speaker" / "train" / "S1"
+    speaker.mkdir(parents=True)
+    sf.write(speaker / "A1.wav", np.zeros(800), 16000)
+    corpus = content / "data_aishell"
+    (corpus / "transcript").mkdir(parents=True)
+    (corpus / "wav").mkdir()
+    (corpus / "transcript" / "aishell_transcript_v0.8.txt").write_text(
+        "A1 你 好\n", encoding="utf-8"
+    )
+    with tarfile.open(corpus / "wav" / "S1.tar.gz", "w:gz") as tar:
+        tar.add(content / "speaker" / "train", arcname="train")
+    archive = tmp_path / "data_aishell.tgz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(corpus, arcname="data_aishell")
+    urls = []
+
+    def fake_download(url, dst_path, logger=None):
+        urls.append(url)
+        shutil.copyfile(archive, dst_path)
+
+    monkeypatch.setattr(builder_module, "download_url", fake_download)
+    builder = DatasetBuilder()
+    paths = {"recipe_dir": tmp_path / "recipe", "dump_root": tmp_path / "dump"}
+    assert not builder.is_source_prepared(**paths)
+
+    builder.prepare_source(**paths)
+    builder.prepare_source(**paths)
+
+    assert urls == ["https://www.openslr.org/resources/33/data_aishell.tgz"]
+    assert builder.is_source_prepared(**paths)
+    builder.build(**paths, num_workers=0)
+    assert len(Dataset("train", dump_root=tmp_path / "dump")) == 1
+
+
+def test_builder_reports_a_failed_download(tmp_path, monkeypatch):
+    """A failed download leaves no archive behind."""
+    monkeypatch.delenv("AISHELL", raising=False)
+
+    def fail(url, dst_path, logger=None):
+        raise OSError("offline")
+
+    monkeypatch.setattr(builder_module, "download_url", fail)
+    with pytest.raises(RuntimeError, match="openslr"):
+        DatasetBuilder().prepare_source(source_dir=tmp_path)
+    assert not list(tmp_path.iterdir())

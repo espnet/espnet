@@ -11,7 +11,8 @@ omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
 
 create_dataset:
   recipe_dir: ${recipe_dir}
-  # Raw corpus, needed only if the dump does not exist. Default: $AISHELL.
+  # Raw corpus, used only if the dump does not exist. Default: $AISHELL, else
+  # downloaded to ${recipe_dir}/download.
   source_dir:
   dump_root: ${omniio_dump_root}
 

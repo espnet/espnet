@@ -6,25 +6,21 @@ characters, with speed perturbation.
 ## Data Preparation
 
 AISHELL-1 is distributed at <https://www.openslr.org/33/> under Apache 2.0.
-Download `data_aishell.tgz`, extract it, and extract the per-speaker archives in
-its `wav/` directory so that the waveforms are at
-`data_aishell/wav/{train,dev,test}/<speaker>/*.wav`:
-
-```bash
-tar -xzf data_aishell.tgz
-cd data_aishell/wav && for f in *.tar.gz; do tar -xzf "$f"; done
-```
-
-Then, in this directory, the `create_dataset` stage dumps the audio and the
-transcript to `audio/aishell_1/` under `$OMNIIO_DUMP_ROOT`:
+The `create_dataset` stage downloads `data_aishell.tgz` (15.6 GB) into
+`download/`, extracts it, and dumps the audio and the transcript to
+`audio/aishell_1/` under `$OMNIIO_DUMP_ROOT`:
 
 ```bash
 . ./path.sh
 export OMNIIO_DUMP_ROOT=/path/to/omniio
-export AISHELL=/path/holding/data_aishell
+export AISHELL=/path/holding/data_aishell  # omit to download
 python run.py --stages create_dataset \
     --training_config conf/training_pruned_rnnt.yaml
 ```
+
+A corpus already under `$AISHELL` needs the per-speaker archives of its `wav/`
+extracted, so that the waveforms are at
+`data_aishell/wav/{train,dev,test}/<speaker>/*.wav`.
 
 Skip the stage if you already have a dump of this layout.
 
@@ -59,3 +55,9 @@ The log of the run is `exp/training_pruned_rnnt/train.log` and is not part of
 the repository. No pretrained model is published. The numbers come from a
 development version of this system and have not been reproduced with the
 current code.
+
+## Comparison with ESPnet2
+
+[`egs2/aishell/asr1`](../../../egs2/aishell/asr1/README.md) reports no transducer
+result. Its E-Branchformer, a CTC/attention model decoded without an LM, has
+4.2 % dev and 4.5 % test CER, lower than the 5.21 % and 5.72 % above.
