@@ -52,12 +52,15 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | Conformer, MuonAdamW | 116.1 M | | | | |
 | Zipformer, ScaledAdam | 150.0 M | | | | |
 
-### E-Branchformer, Adam
+### E-Branchformer
+
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 148.9 M
+
+#### Adam
 
 - Training config: `conf/tuning/training_e_branchformer_adam.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 148.9 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -66,12 +69,9 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | test-clean | | | | | |
 | test-other | | | | | |
 
-### E-Branchformer, ScaledAdam
+#### ScaledAdam
 
 - Training config: `conf/tuning/training_e_branchformer_scaledadam.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 148.9 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -80,12 +80,9 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | test-clean | | | | | |
 | test-other | | | | | |
 
-### E-Branchformer, MuonAdamW
+#### MuonAdamW
 
 - Training config: `conf/tuning/training_e_branchformer_muon.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 148.9 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -94,12 +91,15 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | test-clean | | | | | |
 | test-other | | | | | |
 
-### Conformer, Adam
+### Conformer
+
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
+- Parameters: 116.1 M
+
+#### Adam
 
 - Training config: `conf/tuning/training_conformer_adam.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 116.1 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -108,12 +108,9 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | test-clean | | | | | |
 | test-other | | | | | |
 
-### Conformer, ScaledAdam
+#### ScaledAdam
 
 - Training config: `conf/tuning/training_conformer_scaledadam.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 116.1 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -122,12 +119,9 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | test-clean | | | | | |
 | test-other | | | | | |
 
-### Conformer, MuonAdamW
+#### MuonAdamW
 
 - Training config: `conf/tuning/training_conformer_muon.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 116.1 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -136,12 +130,15 @@ Run `collect_stats` and `train` as separate commands: `collect_stats` removes
 | test-clean | | | | | |
 | test-other | | | | | |
 
-### Zipformer, ScaledAdam
+### Zipformer
 
-- Training config: `conf/tuning/training_zipformer_scaledadam.yaml`
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 - Parameters: 150.0 M
+
+#### ScaledAdam
+
+- Training config: `conf/tuning/training_zipformer_scaledadam.yaml`
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |

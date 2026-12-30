@@ -31,5 +31,9 @@ model:
   _target_: espnet3.systems.esp2_asr.inference.Speech2Text
   asr_train_config: ${exp_dir}/config.yaml
   asr_model_file: ${exp_dir}/valid.acc.ave_10best.pth
+  # A large beam, kept only to compare with egs2: egs2/librispeech/asr1 decodes
+  # with 60 (conf/decode_asr.yaml), including the results without a language
+  # model that the README compares with. A smaller one, such as 20, decodes
+  # faster, but its results are not comparable with those.
   beam_size: 60
   ctc_weight: 0.3

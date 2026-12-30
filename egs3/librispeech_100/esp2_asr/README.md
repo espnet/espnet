@@ -126,9 +126,13 @@ export LIBRISPEECH=/path/to/LibriSpeech        # only if the dump is not built y
 
 ### E-Branchformer
 
-- Training config: `conf/tuning/training_e_branchformer.yaml`
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
+- Parameters: 38.5 M
+
+#### Adam
+
+- Training config: `conf/tuning/training_e_branchformer.yaml`
 
 Checkpoints are ranked by `valid/acc` and the 10 best are averaged into
 `valid.acc.ave_10best.pth`. `conf/inference.yaml` decodes that average with
@@ -146,9 +150,42 @@ current config has not been verified to reproduce them.
 | test-clean | 6.41 | 2.49 |
 | test-other | 17.12 | 8.31 |
 
-#### Pretrained model
+##### Pretrained model
 
 - [`ms180/librispeech_100h_e_branchformer`](https://huggingface.co/ms180/librispeech_100h_e_branchformer)
+
+#### Adam, egs2's settings
+
+- Training config: `conf/tuning/training_e_branchformer_adam.yaml`
+
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 6.22 | 5.02 | 0.36 | 0.84 | 2.48 |
+| dev-other | 16.60 | 13.28 | 1.29 | 2.04 | 8.26 |
+| test-clean | 6.46 | 5.20 | 0.41 | 0.85 | 2.49 |
+| test-other | 16.95 | 13.54 | 1.32 | 2.09 | 8.22 |
+
+#### ScaledAdam
+
+- Training config: `conf/tuning/training_e_branchformer_scaledadam.yaml`
+
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 5.98 | 4.85 | 0.36 | 0.77 | 2.37 |
+| dev-other | 16.26 | 12.99 | 1.26 | 2.01 | 8.09 |
+| test-clean | 6.24 | 5.05 | 0.38 | 0.81 | 2.36 |
+| test-other | 16.23 | 13.09 | 1.33 | 1.81 | 7.88 |
+
+#### MuonAdamW
+
+- Training config: `conf/tuning/training_e_branchformer_muon.yaml`
+
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 6.41 | 5.15 | 0.35 | 0.92 | 2.67 |
+| dev-other | 16.29 | 13.08 | 1.19 | 2.02 | 8.12 |
+| test-clean | 6.62 | 5.25 | 0.42 | 0.94 | 2.65 |
+| test-other | 16.74 | 13.17 | 1.41 | 2.16 | 8.08 |
 
 ### Conformer-CTC
 
@@ -237,40 +274,27 @@ the published E-Branchformer results above within run-to-run variation.
 
 No pretrained model has been published for this configuration.
 
-### E-Branchformer, ScaledAdam
+### Conformer
 
-- Training config: `conf/tuning/training_e_branchformer_scaledadam.yaml`
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 - Parameters: 38.5 M
 
-| dataset | WER | Sub | Del | Ins | CER |
-| --- | --- | --- | --- | --- | --- |
-| dev-clean | 5.98 | 4.85 | 0.36 | 0.77 | 2.37 |
-| dev-other | 16.26 | 12.99 | 1.26 | 2.01 | 8.09 |
-| test-clean | 6.24 | 5.05 | 0.38 | 0.81 | 2.36 |
-| test-other | 16.23 | 13.09 | 1.33 | 1.81 | 7.88 |
+#### Adam
 
-### E-Branchformer, MuonAdamW
-
-- Training config: `conf/tuning/training_e_branchformer_muon.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 38.5 M
+- Training config: `conf/tuning/training_conformer_adam.yaml`
+- Parameters: 34.2 M, as in egs2
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
-| dev-clean | 6.41 | 5.15 | 0.35 | 0.92 | 2.67 |
-| dev-other | 16.29 | 13.08 | 1.19 | 2.02 | 8.12 |
-| test-clean | 6.62 | 5.25 | 0.42 | 0.94 | 2.65 |
-| test-other | 16.74 | 13.17 | 1.41 | 2.16 | 8.08 |
+| dev-clean | 6.49 | 5.21 | 0.38 | 0.90 | 2.68 |
+| dev-other | 17.25 | 13.78 | 1.35 | 2.12 | 8.70 |
+| test-clean | 6.97 | 5.50 | 0.50 | 0.97 | 2.89 |
+| test-other | 17.64 | 14.11 | 1.48 | 2.05 | 8.80 |
 
-### Conformer, ScaledAdam
+#### ScaledAdam
 
 - Training config: `conf/tuning/training_conformer_scaledadam.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 38.5 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -279,12 +303,9 @@ No pretrained model has been published for this configuration.
 | test-clean | 6.09 | 4.91 | 0.41 | 0.77 | 2.31 |
 | test-other | 16.14 | 12.92 | 1.29 | 1.93 | 7.78 |
 
-### Conformer, MuonAdamW
+#### MuonAdamW
 
 - Training config: `conf/tuning/training_conformer_muon.yaml`
-- Inference config: `conf/inference.yaml`
-- Metrics config: `conf/metrics.yaml`
-- Parameters: 38.5 M
 
 | dataset | WER | Sub | Del | Ins | CER |
 | --- | --- | --- | --- | --- | --- |
@@ -301,4 +322,5 @@ No pretrained model has been published for this configuration.
 | E-Branchformer, egs2's Adam settings in ESPnet3 | 38.5 M | 6.22 | 16.60 | 6.46 | 16.95 |
 | E-Branchformer, ScaledAdam | 38.5 M | 5.98 | 16.26 | 6.24 | 16.23 |
 | Conformer, egs2 (Adam) | 34.2 M | 6.3 | 17.4 | 6.5 | 17.3 |
+| Conformer, egs2's Adam settings in ESPnet3 | 34.2 M | 6.49 | 17.25 | 6.97 | 17.64 |
 | Conformer, ScaledAdam | 38.5 M | 5.69 | 15.71 | 6.09 | 16.14 |

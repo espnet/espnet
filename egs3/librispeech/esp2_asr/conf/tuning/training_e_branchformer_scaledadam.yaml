@@ -188,7 +188,3 @@ trainer:
   gradient_clip_val: null
   max_epochs: 240
   precision: bf16-mixed
-
-# Set RESUME_CKPT to <exp_dir>/last.ckpt to continue an interrupted run.
-fit:
-  ckpt_path: ${oc.env:RESUME_CKPT,null}
