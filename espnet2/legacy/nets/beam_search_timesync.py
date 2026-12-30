@@ -225,7 +225,7 @@ class BeamSearchTimeSync(torch.nn.Module):
             ctc_score_dp, hyps, scores = self.time_step(lpz[t, :], ctc_score_dp, hyps)
 
         ret = [
-            Hypothesis(yseq=torch.tensor(list(h) + [self.sos]), score=scores[h])
+            Hypothesis(yseq=torch.tensor(list(h) + [self.sos]), score=float(scores[h]))
             for h in hyps
         ]
         best_hyp = "".join([self.token_list[x] for x in ret[0].yseq.tolist()])
