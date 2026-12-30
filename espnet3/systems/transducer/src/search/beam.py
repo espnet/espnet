@@ -9,9 +9,12 @@ from espnet3.systems.transducer.src.search.base import Hypothesis, TransducerSea
 
 
 class BeamSearch(TransducerSearch):
-    """``default``, ``tsd``, ``alsd`` or ``maes`` beam search of ESPnet2.
+    """``default``, ``tsd`` or ``maes`` beam search of ESPnet2.
 
     These know nothing about durations, so they apply to RNN-T models only.
+    They decode one hypothesis at a time in Python and have not been optimized
+    for speed. ``alsd`` is not offered, as it gave more errors than greedy
+    search.
 
     Args:
         search_type: Algorithm name of ``BeamSearchTransducer``.
@@ -22,6 +25,8 @@ class BeamSearch(TransducerSearch):
 
     def __init__(self, search_type: str = "default", beam_size: int = 5, **kwargs):
         """Store the arguments."""
+        if search_type not in ("default", "tsd", "maes"):
+            raise ValueError(f"Unsupported search_type: {search_type}")
         self.options = dict(search_type=search_type, beam_size=beam_size, **kwargs)
 
     def __call__(self, encoder_out: torch.Tensor, model) -> List[Hypothesis]:

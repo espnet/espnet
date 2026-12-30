@@ -82,7 +82,7 @@ Peak GiB / seconds per step:
 | Class (`...transducer.src.search.`) | Model |
 |---|---|
 | `greedy.GreedySearch` | RNN-T |
-| `beam.BeamSearch` (`default`, `tsd`, `alsd`, `maes`) | RNN-T |
+| `beam.BeamSearch` (`default`, `tsd`, `maes`) | RNN-T |
 | `greedy.TDTGreedySearch` | TDT |
 | `label_looping.LabelLoopingSearch` | RNN-T and TDT, batched; `window` > 1 is WIND |
 
@@ -118,7 +118,6 @@ Search seconds / WER (%):
 | label looping, window 16 | 32 | 0.54 / 2.40 | 2.36 / 3.17 |
 | beam default, size 5 | 1 | 55.19 / 2.31 | - |
 | beam TSD, size 5 | 1 | 98.69 / 2.24 | - |
-| beam ALSD, size 5 | 1 | 50.04 / 2.59 | - |
 | beam mAES, size 5 | 1 | 17.27 / 2.21 | - |
 
 - A window (WIND) speeds up RNN-T without changing its output: 5.4 times at
@@ -127,6 +126,9 @@ Search seconds / WER (%):
   search slower here. Keep `window: 1`.
 - With one utterance at a time, label looping is no faster than the
   frame-by-frame search.
+- Beam search takes much longer than greedy search, and gave fewer errors here.
+  It is ESPnet2's implementation, one hypothesis at a time; nothing has been
+  done yet to speed it up.
 
 ## Limitations
 
@@ -154,9 +156,6 @@ needed. Without `kernels: true` the losses loop over frames in Python.
 - WIND: H. Xu et al., "WIND: Accelerated RNN-T Decoding with Windowed
   Inference for Non-blank Detection", Interspeech 2025.
   [arXiv:2505.13765](https://arxiv.org/abs/2505.13765)
-- ALSD: G. Saon, Z. Tüske and K. Audhkhasi, "Alignment-Length Synchronous
-  Decoding for RNN Transducer", ICASSP 2020.
-  [doi:10.1109/ICASSP40776.2020.9053040](https://doi.org/10.1109/ICASSP40776.2020.9053040)
 - AES, on which mAES builds: J. Kim, Y. Lee and E. Kim, "Accelerating RNN
   Transducer Inference via Adaptive Expansion Search", IEEE Signal Processing
   Letters, 2020.

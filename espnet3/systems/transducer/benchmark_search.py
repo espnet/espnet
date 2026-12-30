@@ -31,7 +31,7 @@ def searches(duration_head: bool, windows, beam_size: int):
         return [("greedy, frame by frame", TDTGreedySearch(), (1,))] + looping
     beams = [
         (f"beam {kind}, size {beam_size}", BeamSearch(kind, beam_size), (1,))
-        for kind in ("default", "tsd", "alsd", "maes")
+        for kind in ("default", "tsd", "maes")
     ]
     return [("greedy, frame by frame", GreedySearch(), (1,))] + looping + beams
 

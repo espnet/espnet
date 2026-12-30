@@ -52,12 +52,11 @@ and have not been reproduced with the current code.
 ### RNN-T, 256 dimensions, 30 epochs
 
 - Training: `conf/training_pruned_rnnt.yaml`
-- Inference: `conf/inference.yaml` (label looping) or `conf/inference_alsd.yaml`
+- Inference: `conf/inference.yaml` (label looping)
 
 | Decoding config | dev-clean | dev-other | test-clean | test-other |
 | --- | --- | --- | --- | --- |
 | `inference.yaml` | 3.12 / 1.13 | 8.03 / 3.74 | 3.21 / 1.11 | 7.96 / 3.60 |
-| `inference_alsd.yaml` | 3.23 / 1.34 | 7.88 / 3.71 | 3.43 / 1.34 | 7.89 / 3.59 |
 
 ### TDT, 256 dimensions, 30 epochs
 
@@ -76,3 +75,23 @@ and have not been reproduced with the current code.
 | Decoding config | dev-clean | dev-other | test-clean | test-other |
 | --- | --- | --- | --- | --- |
 | `inference_wind.yaml` | 2.29 / 0.82 | 5.90 / 2.65 | 2.59 / 0.88 | 5.87 / 2.51 |
+
+## Comparison with ESPnet2
+
+The 512-dimension RNN-T next to the Conformer-RNN Transducer of
+[`egs2/librispeech/asr1`](../../../egs2/librispeech/asr1/README.md), WER / CER
+(%). The ESPnet2 numbers are copied from that README.
+
+| Model | Decoding | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- | --- |
+| this recipe | greedy, window of 4 frames | 2.29 / 0.82 | 5.90 / 2.65 | 2.59 / 0.88 | 5.87 / 2.51 |
+| ESPnet2 | beam 10, no LM | 2.6 / 0.9 | 6.8 / 3.0 | 2.8 / 0.9 | 6.6 / 2.8 |
+| ESPnet2 | beam 10, LM weight 0.4 | 2.2 / 0.8 | 5.7 / 2.7 | 2.4 / 0.9 | 5.6 / 2.5 |
+
+Both encoders are Conformers with 12 blocks of 512 dimensions. This is not a
+controlled comparison: besides the framework,
+
+- this recipe trains for 90 epochs, changing the speed of an utterance at random;
+  ESPnet2 trains for 25 epochs on three speed-perturbed copies of the data;
+- this recipe averages 5 checkpoints and ESPnet2 10;
+- the losses differ (pruned RNN-T with a CTC loss here).

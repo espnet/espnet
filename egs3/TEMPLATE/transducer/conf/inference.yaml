@@ -91,7 +91,7 @@ parallel:
 # algorithm from espnet3.systems.transducer.src.search:
 #   greedy.GreedySearch       RNN-T models
 #   greedy.TDTGreedySearch    TDT models
-#   beam.BeamSearch           RNN-T models; search_type: default|tsd|alsd|maes
+#   beam.BeamSearch           RNN-T models; search_type: default|tsd|maes
 #   label_looping.LabelLoopingSearch
 #                             RNN-T and TDT models, batched greedy. `window` > 1
 #                             is windowed inference (WIND). Set

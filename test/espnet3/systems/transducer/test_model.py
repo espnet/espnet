@@ -78,7 +78,6 @@ def _batch():
                 GreedySearch(),
                 BeamSearch("default", 2),
                 BeamSearch("tsd", 2),
-                BeamSearch("alsd", 2, u_max=5),
                 BeamSearch("maes", 2),
             ],
         ),
