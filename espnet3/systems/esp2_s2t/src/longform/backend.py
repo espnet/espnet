@@ -263,6 +263,11 @@ class S2TLongFormBackend:
         without ``batch_decode`` or whose config does not say its window --
         goes one at a time.
         """
+        # CTC-only models have no timestamp tokens for window_utterances.
+        # Use iter_long's buffered CTC decoding and true per-recording duration.
+        if self.predict_time and getattr(self.model, "ctc_only", False):
+            return [self.decode(**item) for item in items]
+
         batchable = self.batchable_samples()
         outputs: list = [None] * len(items)
         groups: dict = {}
