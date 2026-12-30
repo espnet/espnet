@@ -120,7 +120,7 @@ model:
 #            OPTIMIZER & SCHEDULER SETTING               #
 ##########################################################
 optimizer:
-  _target_: espnet3.components.optimizers.scaled_adam.ScaledAdam
+  _target_: espnet3.systems.esp2_asr.src.optimizers.scaled_adam.ScaledAdam
   lr: 0.03
   weight_decay: 0.0
   clipping_scale: 2.0

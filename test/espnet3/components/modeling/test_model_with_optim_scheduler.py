@@ -1156,7 +1156,7 @@ def test_single_optimizer_can_receive_named_parameters(tmp_path, named):
     config = make_single_config()
     config.exp_dir = str(tmp_path)
     config.optimizer = {
-        "_target_": "espnet3.components.optimizers.muon_adamw.MuonAdamW",
+        "_target_": "espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW",
         "lr": 0.001,
         "named_parameters": named,
     }

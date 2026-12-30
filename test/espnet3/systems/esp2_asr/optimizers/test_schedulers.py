@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from espnet3.components.optimizers.schedulers import EdenLR
+from espnet3.systems.esp2_asr.src.optimizers.schedulers import EdenLR
 
 
 def _sgd():

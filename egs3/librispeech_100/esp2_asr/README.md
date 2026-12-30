@@ -130,15 +130,6 @@ export LIBRISPEECH=/path/to/LibriSpeech        # only if the dump is not built y
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-| setting | value |
-| --- | --- |
-| Optimizer | Adam: `lr` 0.002, `weight_decay` 0.000001 |
-| Scheduler | WarmupLR: `warmup_steps` 15000 |
-| Epochs | 200 |
-| `batch_bins` | 3800000 |
-| Gradient accumulation | 4 |
-| Gradient clipping | 5.0 |
-
 Checkpoints are ranked by `valid/acc` and the 10 best are averaged into
 `valid.acc.ave_10best.pth`. `conf/inference.yaml` decodes that average with
 beam 20 and `ctc_weight` 0.3.
@@ -164,15 +155,6 @@ current config has not been verified to reproduce them.
 - Training config: `conf/tuning/training_conformer_ctc.yaml`
 - Inference config: `conf/inference_ctc.yaml`
 - Metrics config: `conf/metrics.yaml`
-
-| setting | value |
-| --- | --- |
-| Optimizer | Adam: `lr` 0.002, `weight_decay` 0.000001 |
-| Scheduler | WarmupLR: `warmup_steps` 15000 |
-| Epochs | 180 |
-| `batch_bins` | 4000000 |
-| Gradient accumulation | 4 |
-| Gradient clipping | 5.0 |
 
 `conf/tuning/training_conformer_ctc.yaml` ports
 `egs2/librispeech_100/asr1/conf/tuning/train_conformer_ctc.yaml`: an 18-block
@@ -231,15 +213,6 @@ These are deliberate; each is marked `[DEVIATION]` in the training config.
 - Inference config: `conf/inference_omniio.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-| setting | value |
-| --- | --- |
-| Optimizer | Adam: `lr` 0.002, `weight_decay` 0.000001 |
-| Scheduler | WarmupLR: `warmup_steps` 15000 |
-| Epochs | 200 |
-| `batch_bins` | 7600000 |
-| Gradient accumulation | 4 |
-| Gradient clipping | 5.0 |
-
 The same model, tokenizer and decoding as the E-Branchformer above, with the
 data read from the omniio dump (see [omniio dump](#omniio-dump)).
 
@@ -271,25 +244,12 @@ No pretrained model has been published for this configuration.
 - Metrics config: `conf/metrics.yaml`
 - Parameters: 38.5 M
 
-| setting | value |
-| --- | --- |
-| Optimizer | ScaledAdam: `lr` 0.022, `weight_decay` 0, `clipping_scale` 2.0 |
-| Scheduler | WarmupLR: `warmup_steps` 10000 |
-| Epochs | 210 |
-| `batch_bins` | 16000000 |
-| Gradient accumulation | 1 |
-| Gradient clipping | none in the trainer |
-
-One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
-The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
-language model.
-
-| dataset | WER | CER |
-| --- | --- | --- |
-| dev-clean | 5.98 | 2.37 |
-| dev-other | 16.26 | 8.09 |
-| test-clean | 6.24 | 2.36 |
-| test-other | 16.23 | 7.88 |
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 5.98 | 4.85 | 0.36 | 0.77 | 2.37 |
+| dev-other | 16.26 | 12.99 | 1.26 | 2.01 | 8.09 |
+| test-clean | 6.24 | 5.05 | 0.38 | 0.81 | 2.36 |
+| test-other | 16.23 | 13.09 | 1.33 | 1.81 | 7.88 |
 
 ### E-Branchformer, MuonAdamW
 
@@ -298,25 +258,12 @@ language model.
 - Metrics config: `conf/metrics.yaml`
 - Parameters: 38.5 M
 
-| setting | value |
-| --- | --- |
-| Optimizer | MuonAdamW: `lr` 0.002, `weight_decay` 0.01 |
-| Scheduler | WarmupLR: `warmup_steps` 10000 |
-| Epochs | 210 |
-| `batch_bins` | 16000000 |
-| Gradient accumulation | 1 |
-| Gradient clipping | 5.0 |
-
-One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
-The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
-language model.
-
-| dataset | WER | CER |
-| --- | --- | --- |
-| dev-clean | 6.41 | 2.67 |
-| dev-other | 16.29 | 8.12 |
-| test-clean | 6.62 | 2.65 |
-| test-other | 16.74 | 8.08 |
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 6.41 | 5.15 | 0.35 | 0.92 | 2.67 |
+| dev-other | 16.29 | 13.08 | 1.19 | 2.02 | 8.12 |
+| test-clean | 6.62 | 5.25 | 0.42 | 0.94 | 2.65 |
+| test-other | 16.74 | 13.17 | 1.41 | 2.16 | 8.08 |
 
 ### Conformer, ScaledAdam
 
@@ -325,25 +272,12 @@ language model.
 - Metrics config: `conf/metrics.yaml`
 - Parameters: 38.5 M
 
-| setting | value |
-| --- | --- |
-| Optimizer | ScaledAdam: `lr` 0.03, `weight_decay` 0, `clipping_scale` 2.0 |
-| Scheduler | WarmupLR: `warmup_steps` 10000 |
-| Epochs | 210 |
-| `batch_bins` | 16000000 |
-| Gradient accumulation | 1 |
-| Gradient clipping | none in the trainer |
-
-One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
-The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
-language model.
-
-| dataset | WER | CER |
-| --- | --- | --- |
-| dev-clean | 5.69 | 2.23 |
-| dev-other | 15.71 | 7.84 |
-| test-clean | 6.09 | 2.31 |
-| test-other | 16.14 | 7.78 |
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 5.69 | 4.61 | 0.34 | 0.74 | 2.23 |
+| dev-other | 15.71 | 12.54 | 1.19 | 1.98 | 7.84 |
+| test-clean | 6.09 | 4.91 | 0.41 | 0.77 | 2.31 |
+| test-other | 16.14 | 12.92 | 1.29 | 1.93 | 7.78 |
 
 ### Conformer, MuonAdamW
 
@@ -352,22 +286,19 @@ language model.
 - Metrics config: `conf/metrics.yaml`
 - Parameters: 38.5 M
 
-| setting | value |
-| --- | --- |
-| Optimizer | MuonAdamW: `lr` 0.004, `weight_decay` 0.000001 |
-| Scheduler | WarmupLR: `warmup_steps` 10000 |
-| Epochs | 210 |
-| `batch_bins` | 16000000 |
-| Gradient accumulation | 1 |
-| Gradient clipping | 5.0 |
+| dataset | WER | Sub | Del | Ins | CER |
+| --- | --- | --- | --- | --- | --- |
+| dev-clean | 6.60 | 5.26 | 0.40 | 0.94 | 2.92 |
+| dev-other | 16.66 | 13.24 | 1.40 | 2.02 | 8.48 |
+| test-clean | 6.66 | 5.27 | 0.49 | 0.90 | 2.76 |
+| test-other | 16.86 | 13.48 | 1.51 | 1.87 | 8.34 |
 
-One GPU, 210 epochs with on-the-fly speed perturbation, one run, no fixed seed.
-The 10 best `valid/acc` checkpoints are averaged; beam 20, `ctc_weight` 0.3, no
-language model.
+### Comparison with egs2
 
-| dataset | WER | CER |
-| --- | --- | --- |
-| dev-clean | 6.60 | 2.92 |
-| dev-other | 16.66 | 8.48 |
-| test-clean | 6.66 | 2.76 |
-| test-other | 16.86 | 8.34 |
+| model | parameters | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- | --- |
+| E-Branchformer, egs2 (Adam) | 38.5 M | 6.1 | 16.7 | 6.3 | 17.0 |
+| E-Branchformer, egs2's Adam settings in ESPnet3 | 38.5 M | 6.22 | 16.60 | 6.46 | 16.95 |
+| E-Branchformer, ScaledAdam | 38.5 M | 5.98 | 16.26 | 6.24 | 16.23 |
+| Conformer, egs2 (Adam) | 34.2 M | 6.3 | 17.4 | 6.5 | 17.3 |
+| Conformer, ScaledAdam | 38.5 M | 5.69 | 15.71 | 6.09 | 16.14 |

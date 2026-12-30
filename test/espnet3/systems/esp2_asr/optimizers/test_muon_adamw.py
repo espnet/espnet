@@ -10,7 +10,10 @@ from omegaconf import OmegaConf
 
 from espnet2.schedulers.warmup_lr import WarmupLR
 from espnet3.components.modeling.lightning_module import ESPnetLightningModule
-from espnet3.components.optimizers.muon_adamw import MuonAdamW, partition_parameters
+from espnet3.systems.esp2_asr.src.optimizers.muon_adamw import (
+    MuonAdamW,
+    partition_parameters,
+)
 
 
 class Block(nn.Module):
@@ -155,7 +158,9 @@ def test_lightning_single_path_passes_named_parameters():
                 },
             },
             "optimizer": {
-                "_target_": "espnet3.components.optimizers.muon_adamw.MuonAdamW",
+                "_target_": (
+                    "espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW"
+                ),
                 "named_parameters": True,
                 "lr": 1e-3,
                 "muon_include": ["(^|\\.)encoder\\.encoders\\."],

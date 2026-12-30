@@ -3,7 +3,7 @@ import copy
 import pytest
 import torch
 
-from espnet3.components.optimizers.scaled_adam import ScaledAdam
+from espnet3.systems.esp2_asr.src.optimizers.scaled_adam import ScaledAdam
 
 
 def _model():

@@ -1,22 +1,7 @@
-# Zipformer, 49.0M parameters in total, CTC + attention decoder, on LibriSpeech
-# 960h from an omniio dump.
-# Run collect_stats and train as separate commands.
-#
-#   export OMNIIO_DUMP_ROOT=/path/to/omniio   # else ${recipe_dir}/dump/omniio
-#   export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True  # else Zipformer
-#       reserves up to 135 GB of GPU memory while using 35 GB (16M batch_bins)
-#   python run.py --stages create_dataset train_tokenizer collect_stats \
-#       --training_config conf/tuning/training_zipformer_45m.yaml
-#
+# 149M E-Branchformer of egs2/librispeech/asr1, LibriSpeech 960h, Adam as in egs2.
+# 240 epochs: as many passes over the data as egs2's 80 epochs on three
+# speed-perturbed copies.
 
-# 70 epochs of 1726 steps on 1 GPU (batch_bins 16000000, no accumulation);
-# change the scheduler's step counts with the number of GPUs.
-
-##########################################################
-#                  SYSTEM AND PATH SETTING               #
-##########################################################
-# `recipe_dir`, `data_dir`, `exp_tag`, `exp_dir`, and `stats_dir` are inherited
-# from the TEMPLATE config. In particular, `exp_tag` follows `${self_name:}`.
 task: espnet3.systems.esp2_asr.task.ASRTask
 
 ##########################################################
@@ -101,40 +86,44 @@ tokenizer:
       - train-other-500
 
 ##########################################################
-#                      MODEL SETTING                     #
+#                     MODEL SETTING                      #
 ##########################################################
 model:
   vocab_size: ${tokenizer.vocab_size}
   token_list: ${tokenizer.save_path}/tokens.txt
-
-  encoder: zipformer
-  # Between icefall's Zipformer-S and -M; the encoder subsamples 4x in total.
+  encoder: e_branchformer
   encoder_conf:
-    downsampling_factor: [1, 2, 4, 8, 4, 2]
-    encoder_dim: [192, 256, 320, 320, 320, 256]
-    num_encoder_layers: [2, 2, 3, 3, 3, 2]
-    encoder_unmasked_dim: [192, 192, 192, 192, 192, 192]
-    feedforward_dim: [512, 768, 1024, 1280, 1024, 768]
-    num_heads: [4, 4, 4, 8, 4, 4]
-    query_head_dim: 32
-    pos_head_dim: 4
-    value_head_dim: 12
-    cnn_module_kernel: [31, 31, 15, 15, 15, 31]
-    pos_dim: 48
-    # icefall advances its schedules by batch_idx * max_duration * world_size / 600
-    # (seconds of audio); a minibatch here is about 2000 s on 1 GPU.
-    batch_count_scale: 3.33
+    output_size: 512
+    attention_heads: 8
+    attention_layer_type: rel_selfattn
+    pos_enc_layer_type: rel_pos
+    rel_pos_type: latest
+    cgmlp_linear_units: 3072
+    cgmlp_conv_kernel: 31
+    use_linear_after_conv: false
+    gate_activation: identity
+    num_blocks: 17
+    dropout_rate: 0.1
+    positional_dropout_rate: 0.1
+    attention_dropout_rate: 0.1
+    input_layer: conv2d
+    layer_drop_rate: 0.1
+    linear_units: 1024
+    positionwise_layer_type: linear
+    macaron_ffn: true
+    use_ffn: true
+    merge_conv_kernel: 31
 
   decoder: transformer
   decoder_conf:
-    attention_heads: 4
-    linear_units: 1024
-    num_blocks: 3
+    attention_heads: 8
+    linear_units: 2048
+    num_blocks: 6
     dropout_rate: 0.1
     positional_dropout_rate: 0.1
     self_attention_dropout_rate: 0.1
     src_attention_dropout_rate: 0.1
-    layer_drop_rate: 0.0
+    layer_drop_rate: 0.2
 
   normalize: global_mvn
   normalize_conf:
@@ -148,7 +137,6 @@ model:
   frontend: default
   frontend_conf:
     n_fft: 512
-    win_length: 400
     hop_length: 160
 
   specaug: specaug
@@ -161,30 +149,15 @@ model:
     num_freq_mask: 2
     apply_time_mask: true
     time_mask_width_ratio_range: [0.0, 0.05]
-    num_time_mask: 5
+    num_time_mask: 10
 
 ##########################################################
-#            OPTIMIZER & SCHEDULER SETTING               #
+#             OPTIMIZER & SCHEDULER SETTING              #
 ##########################################################
-# icefall's optimizer and schedule. ScaledAdam clips gradients itself, so
-# `trainer.gradient_clip_val` is null. `steps_per_epoch` is for 1 GPU.
-optimizer:
-  _target_: espnet3.components.optimizers.scaled_adam.ScaledAdam
-  lr: 0.045
-  weight_decay: 0.0
-  clipping_scale: 2.0
 
 scheduler:
-  _target_: espnet3.components.optimizers.schedulers.EdenLR
-  steps_per_epoch: 1726
-  lr_batches: 7500
-  lr_epochs: 3.5
-  warmup_steps: 500
-  warmup_start: 0.1
-
-##########################################################
-#                OTHER TRAINING SETTING                  #
-##########################################################
+  _target_: espnet2.schedulers.warmup_lr.WarmupLR
+  warmup_steps: 40000
 best_model_criterion:
   - - valid/acc
     - 10
@@ -197,15 +170,17 @@ dataloader:
       batches:
         type: numel
         batch_size: 16
-        # Common to the eight 45m configs: about 60 GB of an H200 (bf16).
+        # For one GPU. With the accumulation of 2 an update holds about as much
+        # audio as egs2's (batch_bins 140M). On N GPUs, divide by N.
         batch_bins: 16000000
 
 ##########################################################
 #                    TRAINER SETTING                     #
 ##########################################################
 trainer:
-  gradient_clip_val: null
-  max_epochs: 70
+  accumulate_grad_batches: 2
+  gradient_clip_val: 5.0
+  max_epochs: 240
   precision: bf16-mixed
 
 # Set RESUME_CKPT to <exp_dir>/last.ckpt to continue an interrupted run.

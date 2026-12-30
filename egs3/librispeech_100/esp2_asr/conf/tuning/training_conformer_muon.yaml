@@ -120,7 +120,7 @@ model:
 #            OPTIMIZER & SCHEDULER SETTING               #
 ##########################################################
 optimizer:
-  _target_: espnet3.components.optimizers.muon_adamw.MuonAdamW
+  _target_: espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW
   named_parameters: true
   lr: 0.004
 

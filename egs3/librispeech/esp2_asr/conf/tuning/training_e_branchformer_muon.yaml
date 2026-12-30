@@ -1,5 +1,6 @@
-# 45M Conformer, LibriSpeech 960h, ScaledAdam with a warmup schedule.
-# icefall's Zipformer setting (lr 0.045 with Eden) did not train this encoder.
+# 149M E-Branchformer of egs2/librispeech/asr1, LibriSpeech 960h, MuonAdamW.
+# 240 epochs: as many passes over the data as egs2's 80 epochs on three
+# speed-perturbed copies.
 
 task: espnet3.systems.esp2_asr.task.ASRTask
 
@@ -85,42 +86,44 @@ tokenizer:
       - train-other-500
 
 ##########################################################
-#                      MODEL SETTING                     #
+#                     MODEL SETTING                      #
 ##########################################################
 model:
   vocab_size: ${tokenizer.vocab_size}
   token_list: ${tokenizer.save_path}/tokens.txt
-
-  encoder: conformer
+  encoder: e_branchformer
   encoder_conf:
-    output_size: 324
-    attention_heads: 4
-    linear_units: 1536
-    num_blocks: 13
+    output_size: 512
+    attention_heads: 8
+    attention_layer_type: rel_selfattn
+    pos_enc_layer_type: rel_pos
+    rel_pos_type: latest
+    cgmlp_linear_units: 3072
+    cgmlp_conv_kernel: 31
+    use_linear_after_conv: false
+    gate_activation: identity
+    num_blocks: 17
     dropout_rate: 0.1
     positional_dropout_rate: 0.1
     attention_dropout_rate: 0.1
     input_layer: conv2d
-    normalize_before: true
-    macaron_style: true
-    use_cnn_module: true
-    cnn_module_kernel: 31
-    activation_type: swish
+    layer_drop_rate: 0.1
+    linear_units: 1024
     positionwise_layer_type: linear
-    pos_enc_layer_type: rel_pos
-    selfattention_layer_type: rel_selfattn
-    rel_pos_type: latest
+    macaron_ffn: true
+    use_ffn: true
+    merge_conv_kernel: 31
 
   decoder: transformer
   decoder_conf:
-    attention_heads: 4
-    linear_units: 1024
-    num_blocks: 3
+    attention_heads: 8
+    linear_units: 2048
+    num_blocks: 6
     dropout_rate: 0.1
     positional_dropout_rate: 0.1
     self_attention_dropout_rate: 0.1
     src_attention_dropout_rate: 0.1
-    layer_drop_rate: 0.0
+    layer_drop_rate: 0.2
 
   normalize: global_mvn
   normalize_conf:
@@ -134,7 +137,6 @@ model:
   frontend: default
   frontend_conf:
     n_fft: 512
-    win_length: 400
     hop_length: 160
 
   specaug: specaug
@@ -147,18 +149,15 @@ model:
     num_freq_mask: 2
     apply_time_mask: true
     time_mask_width_ratio_range: [0.0, 0.05]
-    num_time_mask: 5
+    num_time_mask: 10
 
 ##########################################################
-#            OPTIMIZER & SCHEDULER SETTING               #
+#             OPTIMIZER & SCHEDULER SETTING              #
 ##########################################################
-# icefall's optimizer and schedule. ScaledAdam clips gradients itself, so
-# `trainer.gradient_clip_val` is null. `steps_per_epoch` is for 1 GPU.
 optimizer:
-  _target_: espnet3.components.optimizers.scaled_adam.ScaledAdam
-  lr: 0.03
-  weight_decay: 0.0
-  clipping_scale: 2.0
+  _target_: espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW
+  named_parameters: true
+  weight_decay: 0.01
 
 scheduler:
   _target_: espnet2.schedulers.warmup_lr.WarmupLR
@@ -175,15 +174,17 @@ dataloader:
       batches:
         type: numel
         batch_size: 16
-        # Common to the eight 45m configs: about 60 GB of an H200 (bf16).
+        # For one GPU. With the accumulation of 2 an update holds about as much
+        # audio as egs2's (batch_bins 140M). On N GPUs, divide by N.
         batch_bins: 16000000
 
 ##########################################################
 #                    TRAINER SETTING                     #
 ##########################################################
 trainer:
-  gradient_clip_val: null
-  max_epochs: 70
+  accumulate_grad_batches: 2
+  gradient_clip_val: 5.0
+  max_epochs: 240
   precision: bf16-mixed
 
 # Set RESUME_CKPT to <exp_dir>/last.ckpt to continue an interrupted run.

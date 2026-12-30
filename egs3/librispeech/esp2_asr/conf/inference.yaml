@@ -2,7 +2,7 @@
 # is dropped by length here.
 #
 #   python run.py --stages infer measure \
-#       --training_config conf/tuning/training_zipformer_45m.yaml \
+#       --training_config conf/tuning/training_zipformer_scaledadam.yaml \
 #       --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
 
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
@@ -31,5 +31,5 @@ model:
   _target_: espnet3.systems.esp2_asr.inference.Speech2Text
   asr_train_config: ${exp_dir}/config.yaml
   asr_model_file: ${exp_dir}/valid.acc.ave_10best.pth
-  beam_size: 20
+  beam_size: 60
   ctc_weight: 0.3
