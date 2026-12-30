@@ -156,13 +156,18 @@ def test_max_length_reached_before_the_final_block(maxlenratio, maxlen, chunk_si
     assert len(nbest[0].yseq) - 2 == maxlen
 
 
-def test_online_sim_negative_maxlenratio_is_a_constant():
-    """A negative maxlenratio gives the maximum length itself."""
+@pytest.mark.parametrize(
+    "maxlenratio, maxlen",
+    [(-0.5, 1), (-1, 1), (-2, 2), (-3, 3), (-7, 7), (0.05, 1), (0.1, 2), (0.25, 5)],
+)
+@pytest.mark.parametrize("block_size, hop_size, look_ahead", [(0, 0, 0), (8, 2, 2)])
+def test_online_sim_max_length(maxlenratio, maxlen, block_size, hop_size, look_ahead):
+    """The simulated streaming search ends at the maximum length."""
     beam = build_decoder_beam_search(BatchBeamSearchOnlineSim)
-    beam.set_block_size(0)
-    beam.set_hop_size(0)
-    beam.set_look_ahead(0)
+    beam.set_block_size(block_size)
+    beam.set_hop_size(hop_size)
+    beam.set_look_ahead(look_ahead)
     with torch.no_grad():
-        nbest = beam(torch.randn(20, 4), maxlenratio=-3)
+        nbest = beam(torch.randn(20, 4), maxlenratio=maxlenratio)
 
-    assert len(nbest[0].yseq) - 2 == 3
+    assert len(nbest[0].yseq) - 2 == maxlen

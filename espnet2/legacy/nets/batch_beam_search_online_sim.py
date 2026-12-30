@@ -127,6 +127,8 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
         (maxlen,), (minlen,) = self._length_bounds(
             [x.size(0)], maxlenratio, minlenratio
         )
+        # The search below ends only after at least one position.
+        maxlen = max(1, maxlen)
 
         # main loop of prefix search
         running_hyps = self.init_hyp(h)
@@ -147,6 +149,12 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
             self.extend(h, running_hyps)
 
             while process_idx < maxlen:
+                # The search at position maxlen - 1 ends every hypothesis, so run it
+                # on the whole input.
+                if process_idx == maxlen - 1 and cur_end_frame < x.shape[0]:
+                    cur_end_frame = x.shape[0]
+                    break
+
                 logging.debug("position " + str(process_idx))
                 best = self.search(running_hyps, h)
 
