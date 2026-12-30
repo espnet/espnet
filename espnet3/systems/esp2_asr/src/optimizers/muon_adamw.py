@@ -1,19 +1,9 @@
-"""Hybrid Muon + AdamW optimizer for ESPnet3.
+"""MuonAdamW: Muon for hidden weight matrices, AdamW for everything else.
 
-``torch.optim.Muon`` only accepts 2D matrices, so it cannot be the sole
-optimizer of a full ASR model. :class:`MuonAdamW` partitions the named
-trainable parameters into
-
-* a **Muon** set: 2D weight matrices of hidden layers, and
-* an **AdamW** set: everything else (embeddings, output heads, norms, biases,
-  conv kernels, relative-position biases, ...),
-
-and steps both through one ``torch.optim.Optimizer`` object so that it plugs
-into the single-optimizer path of ``ESPnetLightningModule`` and into learning
-rate schedulers (they see the union of both optimizers' param groups).
-
-The partition is validated to be exhaustive and non-overlapping over the
-trainable parameters; any violation raises ``ValueError``.
+``torch.optim.Muon`` only accepts 2D parameters, so it cannot optimize a whole
+ASR model alone. :class:`MuonAdamW` splits the parameters by name and shape
+between the two and behaves as one ``torch.optim.Optimizer``, so it works with
+a single ``optimizer`` and ``scheduler`` in a recipe config.
 """
 
 import logging
@@ -32,16 +22,35 @@ def partition_parameters(
     muon_include: Sequence[str],
     muon_exclude: Sequence[str] = (r"pos_bias",),
 ) -> Tuple[List[Tuple[str, torch.nn.Parameter]], List[Tuple[str, torch.nn.Parameter]]]:
-    """Split trainable named parameters into (muon, adamw) lists.
+    """Split the trainable parameters between Muon and AdamW.
 
-    A parameter goes to Muon iff it is trainable, has ``ndim == 2``, its name
-    matches at least one ``muon_include`` regex (``re.search``) and none of the
-    ``muon_exclude`` regexes. All other trainable parameters go to AdamW.
-    Frozen parameters (``requires_grad=False``) are ignored.
+    A parameter goes to Muon if it is 2D, its name matches one of
+    ``muon_include`` and none of ``muon_exclude`` (both with ``re.search``).
+    Every other trainable parameter goes to AdamW. Frozen parameters are
+    left out of both.
+
+    Args:
+        named_params: ``(name, parameter)`` pairs, such as
+            ``model.named_parameters()``.
+        muon_include: Regular expressions; a name must match one of them.
+        muon_exclude: Regular expressions; a matching name goes to AdamW.
+
+    Returns:
+        Two lists of ``(name, parameter)`` pairs: Muon's and AdamW's.
 
     Raises:
-        ValueError: if a parameter object appears twice, or the result is not
-            an exhaustive, non-overlapping partition.
+        ValueError: If the same parameter is given twice.
+
+    Examples:
+        >>> import torch
+        >>> model = torch.nn.ModuleDict(
+        ...     {"hidden": torch.nn.Linear(4, 4), "output": torch.nn.Linear(4, 2)}
+        ... )
+        >>> muon, adamw = partition_parameters(model.named_parameters(), ["hidden"])
+        >>> [name for name, _ in muon]
+        ['hidden.weight']
+        >>> [name for name, _ in adamw]
+        ['hidden.bias', 'output.weight', 'output.bias']
     """
     include = [re.compile(p) for p in muon_include]
     exclude = [re.compile(p) for p in muon_exclude]
@@ -72,6 +81,7 @@ def partition_parameters(
 
 
 def _check_partition(named, muon, adamw) -> None:
+    """Raise ``ValueError`` unless each parameter is in exactly one list."""
     all_ids = [id(p) for _, p in named]
     muon_ids = {id(p) for _, p in muon}
     adamw_ids = {id(p) for _, p in adamw}
@@ -82,25 +92,56 @@ def _check_partition(named, muon, adamw) -> None:
 
 
 class MuonAdamW(Optimizer):
-    """Muon for hidden 2D matrices, AdamW for all remaining parameters.
+    """One optimizer that runs Muon and AdamW on disjoint sets of parameters.
+
+    :func:`partition_parameters` decides which parameter goes where. By default
+    Muon updates the matrices inside the encoder and decoder layers, and AdamW
+    updates the rest, such as embeddings, output layers, norms, biases and
+    convolutions. A learning-rate scheduler sees the parameter groups of both.
+
+    In a recipe config, set ``optimizer.named_parameters: true`` so that the
+    optimizer receives the parameter names:
+
+    .. code-block:: yaml
+
+        optimizer:
+            _target_: espnet3.systems.esp2_asr.src.optimizers.muon_adamw.MuonAdamW
+            named_parameters: true
+            lr: 0.002
 
     Args:
-        params: Iterable of ``(name, parameter)`` pairs, i.e.
-            ``model.named_parameters()``. Plain tensors are rejected because
-            names are needed to tell hidden layers from embeddings/heads.
-            (In an ESPnet3 recipe config set ``optimizer.named_parameters: true``.)
-        lr: AdamW learning rate (also the base lr of Muon, see ``muon_lr_scale``).
-        muon_lr_scale: Multiplier giving Muon's lr = ``lr * muon_lr_scale``.
-            With the default ``adjust_lr_fn="match_rms_adamw"`` Muon updates are
-            rescaled to AdamW's update RMS, so ``1.0`` reuses the AdamW lr.
-        weight_decay: AdamW decoupled weight decay.
-        muon_weight_decay: Muon decoupled weight decay (default: same value).
-        betas, eps: AdamW settings.
-        momentum, nesterov, ns_steps, adjust_lr_fn: forwarded to
-            ``torch.optim.Muon``.
-        muon_include / muon_exclude: regexes (``re.search`` on the parameter
-            name) selecting / vetoing Muon eligibility; see
-            :func:`partition_parameters`.
+        params: ``(name, parameter)`` pairs, such as ``model.named_parameters()``.
+        lr: Learning rate of AdamW.
+        muon_lr_scale: Muon's learning rate is ``lr * muon_lr_scale``. With the
+            default ``adjust_lr_fn``, Muon scales its updates to the size of
+            AdamW's, so 1.0 gives both the same rate.
+        weight_decay: Decoupled weight decay of AdamW.
+        muon_weight_decay: Weight decay of Muon; ``weight_decay`` if None.
+        betas: ``betas`` of AdamW.
+        eps: ``eps`` of AdamW.
+        momentum: ``momentum`` of Muon.
+        nesterov: ``nesterov`` of Muon.
+        ns_steps: ``ns_steps`` of Muon.
+        adjust_lr_fn: ``adjust_lr_fn`` of Muon.
+        muon_include: Regular expressions for the names that Muon may update.
+        muon_exclude: Regular expressions for names that always go to AdamW.
+
+    Raises:
+        TypeError: If ``params`` holds tensors instead of ``(name, parameter)``
+            pairs.
+        ValueError: If the same parameter is given twice.
+
+    Examples:
+        >>> import torch
+        >>> model = torch.nn.ModuleDict(
+        ...     {"hidden": torch.nn.Linear(4, 4), "output": torch.nn.Linear(4, 2)}
+        ... )
+        >>> optimizer = MuonAdamW(model.named_parameters(), muon_include=["hidden"])
+        >>> optimizer.muon_names
+        ['hidden.weight']
+        >>> model["output"](model["hidden"](torch.ones(1, 4))).sum().backward()
+        >>> _ = optimizer.step()
+        >>> optimizer.zero_grad()
     """
 
     def __init__(
@@ -121,7 +162,11 @@ class MuonAdamW(Optimizer):
         ),
         muon_exclude: Sequence[str] = (r"pos_bias",),
     ):
-        """Build the Muon and AdamW sub-optimizers (see class docstring)."""
+        """Split ``params`` and build the two optimizers.
+
+        The arguments are described in the class docstring. A warning is logged
+        if no parameter is left for Muon.
+        """
         params = list(params)
         if not all(
             isinstance(item, (tuple, list))
@@ -211,7 +256,15 @@ class MuonAdamW(Optimizer):
 
     @torch.no_grad()
     def step(self, closure=None):
-        """Step both sub-optimizers; ``closure`` is evaluated once, first."""
+        """Update the parameters with both optimizers.
+
+        Args:
+            closure: Optional function that recomputes and returns the loss. It
+                is called once, before either update.
+
+        Returns:
+            The value returned by ``closure``, or None without one.
+        """
         loss = None
         if closure is not None:
             with torch.enable_grad():
@@ -221,19 +274,37 @@ class MuonAdamW(Optimizer):
         return loss
 
     def zero_grad(self, set_to_none: bool = True) -> None:
-        """Clear gradients of all parameters."""
+        """Clear the gradients held by both optimizers.
+
+        Args:
+            set_to_none: Set the gradients to None instead of zero.
+        """
         for o in self._subs:
             o.zero_grad(set_to_none=set_to_none)
 
     def state_dict(self) -> dict:
-        """Return ``{"muon": ..., "adamw": ...}`` sub-optimizer states."""
+        """Return the states of both optimizers for a checkpoint.
+
+        Returns:
+            ``{"muon": state, "adamw": state}``; a value is None when that
+            optimizer has no parameters.
+        """
         return {
             "muon": self.muon.state_dict() if self.muon else None,
             "adamw": self.adamw.state_dict() if self.adamw else None,
         }
 
     def load_state_dict(self, state_dict: dict) -> None:
-        """Restore the state saved by :meth:`state_dict`."""
+        """Restore the states saved by :meth:`state_dict`.
+
+        Args:
+            state_dict: The dictionary returned by :meth:`state_dict` of an
+                optimizer built from the same parameters and patterns.
+
+        Raises:
+            ValueError: If only one of the checkpoint and this optimizer has
+                parameters for Muon, or for AdamW.
+        """
         for tag, o in (("muon", self.muon), ("adamw", self.adamw)):
             if (o is None) != (state_dict.get(tag) is None):
                 raise ValueError(f"Checkpoint/optimizer mismatch for {tag!r} set.")
