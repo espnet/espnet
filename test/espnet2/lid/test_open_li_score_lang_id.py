@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="Recipes use POSIX scrip
 
 
 def build_clean_env(tmp_path: Path) -> dict[str, str]:
-    """Return an environment with python3 shimmed and repo utils excluded from PATH."""
+    """Return an environment where only the recipe path reaches score_lang_id.py."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     python_shim = bin_dir / "python3"
@@ -24,6 +24,13 @@ def build_clean_env(tmp_path: Path) -> dict[str, str]:
         encoding="utf-8",
     )
     python_shim.chmod(0o755)
+    # A bare score_lang_id.py call fails even if the inherited PATH has a working copy.
+    bare_helper = bin_dir / "score_lang_id.py"
+    bare_helper.write_text(
+        "#!/usr/bin/env bash\necho 'bare score_lang_id.py call' >&2\nexit 127\n",
+        encoding="utf-8",
+    )
+    bare_helper.chmod(0o755)
     filtered_path = [
         entry
         for entry in os.environ.get("PATH", "").split(os.pathsep)
@@ -51,8 +58,6 @@ def write_dataset(
     decode_dir.mkdir(parents=True, exist_ok=True)
     if hyp_text is not None:
         (decode_dir / "text").write_text(hyp_text, encoding="utf-8")
-    else:
-        pass
 
 
 @pytest.mark.parametrize("recipe", ["open_li52", "open_li110"])
