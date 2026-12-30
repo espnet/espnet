@@ -27,6 +27,31 @@ logger = logging.getLogger(__name__)
 
 _OWN_KEYS_HEADER = "# espnet3 stage keys: "
 
+# Training settings that determine the collected statistics and shape files.
+# Runs may share one stats_dir only when these values are equal. Test sets and
+# settings such as the encoder, optimizer and trainer are left out because
+# collect_stats does not use them.
+_STATS_KEYS = (
+    "data_dir",
+    "prepared_dir",
+    "dataset.train",
+    "dataset.valid",
+    "dataset.preprocessor",
+    "train_registered_specifier",
+    "train_unregistered_specifier",
+    "valid_registered_specifier",
+    "valid_unregistered_specifier",
+    "tokenizer",
+    "fs",
+    "collect_stats_train_mode",
+    "model.fs",
+    "model.token_type",
+    "model.token_list",
+    "model.frontend",
+    "model.frontend_conf",
+    "model.feats_extract_config",
+)
+
 
 def _own_config_for(
     spec, configs_by_role: Mapping[str, Optional[DictConfig]]
@@ -322,6 +347,48 @@ def _warn_saved_predecessor_differences(
             )
 
 
+def _warn_shared_stats_differences(
+    requested: set[str],
+    stage_configs: Mapping[str, DictConfig],
+    loaded: Mapping[str, DictConfig],
+    loaded_paths: Mapping[str, Path],
+) -> None:
+    """Warn when train reuses statistics collected with other data settings.
+
+    Args:
+        requested: Names of the stages in this run.
+        stage_configs: Resolved config of each stage in this run.
+        loaded: Saved config of each stage found on disk.
+        loaded_paths: Path of each saved config.
+
+    Example:
+        >>> _warn_shared_stats_differences(
+        ...     {"train"}, stage_configs, loaded, loaded_paths
+        ... )  # logs a warning if model.frontend_conf was changed
+    """
+    if "train" not in requested or "collect_stats" in requested:
+        return
+    if "collect_stats" not in loaded:
+        return
+
+    saved = loaded["collect_stats"]
+    current = stage_configs["train"]
+    differences = [
+        key
+        for key in _STATS_KEYS
+        if OmegaConf.select(saved, key) != OmegaConf.select(current, key)
+    ]
+    if differences:
+        logger.warning(
+            "train reuses the statistics described by %s, but these settings "
+            "differ from the ones used to collect them: %s. If the change "
+            "affects the features or lengths, run collect_stats and train with "
+            "a separate --stats-dir.",
+            loaded_paths["collect_stats"],
+            ", ".join(differences),
+        )
+
+
 def _build_resolved_stage_configs(
     system_cls: type,
     specs: tuple,
@@ -449,9 +516,11 @@ def resolve_stage_configs(
     loaded, loaded_paths, loaded_keys = _discover_snapshots(specs, own, overrides)
     _validate_parent_links(specs, loaded, loaded_paths, overrides)
     _warn_saved_predecessor_differences(specs, requested, own, loaded, loaded_paths)
-    return _build_resolved_stage_configs(
+    stage_configs, own_keys, available = _build_resolved_stage_configs(
         system_cls, specs, requested, own, loaded, loaded_keys, overrides
     )
+    _warn_shared_stats_differences(requested, stage_configs, loaded, loaded_paths)
+    return stage_configs, own_keys, available
 
 
 def snapshot_config(

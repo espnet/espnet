@@ -433,6 +433,74 @@ def test_reused_stats_dir_does_not_leak_previous_training_variant(tmp_path):
     assert "training_a_only" not in resolved["train"]
 
 
+def _shared_stats_training(tmp_path, tag):
+    return OmegaConf.create(
+        {
+            "stats_dir": str(tmp_path / "stats"),
+            "exp_tag": tag,
+            "exp_dir": f"{tmp_path}/exp/${{exp_tag}}",
+            "data_dir": str(tmp_path / "data"),
+            "hop_length": 160,
+            "dataset": {"train": [{"data_src": "a"}], "test": [{"name": "t1"}]},
+            "model": {
+                "frontend_conf": {"hop_length": "${hop_length}"},
+                "encoder_conf": {"num_blocks": 2},
+            },
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "key, value, warns",
+    [
+        ("hop_length", 128, "model.frontend_conf"),
+        ("dataset.train", [{"data_src": "b"}], "dataset.train"),
+        ("data_dir", "other_data", "data_dir"),
+        ("model.encoder_conf.num_blocks", 6, None),
+        ("dataset.test", [{"name": "t2"}], None),
+    ],
+)
+def test_train_warns_when_shared_stats_used_other_data_settings(
+    tmp_path, caplog, key, value, warns
+):
+    first, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem,
+        ["collect_stats"],
+        {"training": _shared_stats_training(tmp_path, "a")},
+        {},
+    )
+    snapshot_config(tmp_path / "stats", "collect_stats", first["collect_stats"])
+
+    training = _shared_stats_training(tmp_path, "b")
+    OmegaConf.update(training, key, value, merge=False)
+    with caplog.at_level(logging.WARNING):
+        resolve_stage_configs(
+            _StatsTrainingSystem, ["train"], {"training": training}, {}
+        )
+
+    messages = [r.getMessage() for r in caplog.records if "statistics" in r.message]
+    if warns is None:
+        assert messages == []
+    else:
+        [message] = messages
+        assert f"collect them: {warns}. If" in message
+        assert str(tmp_path / "stats" / "collect_stats.yaml") in message
+
+
+def test_collecting_stats_again_does_not_warn_about_shared_stats(tmp_path, caplog):
+    configs = {"training": _shared_stats_training(tmp_path, "a")}
+    first, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem, ["collect_stats"], configs, {}
+    )
+    snapshot_config(tmp_path / "stats", "collect_stats", first["collect_stats"])
+    configs["training"].hop_length = 128
+    with caplog.at_level(logging.WARNING):
+        resolve_stage_configs(
+            _StatsTrainingSystem, ["collect_stats", "train"], configs, {}
+        )
+    assert "statistics" not in caplog.text
+
+
 def test_asr_training_variants_share_stats_and_publish_the_selected_file(tmp_path):
     recipe = Path(__file__).resolve().parents[3] / "egs3/librispeech_100/esp2_asr"
     package = "egs3.TEMPLATE.esp2_asr"

@@ -79,6 +79,8 @@ once for training runs that use the same data subset, frontend,
 preprocessing, and tokenizer. When those settings change and affect
 statistics or shapes, use a separate `stats_dir` in the training config
 or pass the same `--stats-dir exp/stats_b` to both `collect_stats` and `train`.
+`train` logs a warning when its data, frontend, preprocessing, or tokenizer
+settings differ from those saved in `collect_stats.yaml`.
 
 ```bash
 # Materialize/select data variation 1.

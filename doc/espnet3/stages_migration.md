@@ -109,6 +109,32 @@ that case:
 launch(MyRecipeLocalSystem, conf_package="egs3.my_recipe")
 ```
 
+### 7. Directory layout of stage outputs
+
+Each stage saves its resolved config in its own output directory, and the
+directories are nested as `exp_dir/inference_dir/metrics_dir`. Update a recipe
+or system written for the older layout as follows:
+
+| Item | Older layout | Current layout |
+| --- | --- | --- |
+| `measure` in `StageSpec` | `log_dir="inference_dir"` | `log_dir="metrics_dir"` |
+| `pack_model` and `upload_model` in `StageSpec` | no `log_dir` | `log_dir="pack_model.meta_dir"` |
+| Paths in `inference.yaml` | sets `exp_tag` and `exp_dir` | remove both; keep `inference_dir: ${exp_dir}/${self_name:}` |
+| Paths in `metrics.yaml` | sets `exp_tag`, `exp_dir` and `inference_dir` | `metrics_dir: ${inference_dir}/${self_name:}` |
+| Paths in `publication.yaml` | sets `exp_tag`, `exp_dir` and `inference_dir` | remove them; set `pack_model.meta_dir: ${exp_dir}/.publication/${self_name:}` |
+| Published results | `pack_model.inference_dir` | list the metrics directories in `pack_model.results` |
+| Location of `metrics.json` | `${inference_dir}/metrics.json` | `${metrics_dir}/metrics.json` |
+
+`exp_dir` is inherited from the training config or from the run selected with
+`--exp-dir`. A recipe that runs a pretrained model without a training config
+sets `exp_dir` in `inference.yaml` or passes `--exp-dir`.
+
+Check a migrated recipe with:
+
+```bash
+pytest test/egs3/test_recipe_stage_layout.py -k "<corpus>/<system>"
+```
+
 ### Scope
 
 This note documents only what changed in this PR (the Stages Contract
