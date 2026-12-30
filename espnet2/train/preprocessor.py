@@ -1366,7 +1366,7 @@ class EnhPreprocessor(CommonPreprocessor):
 
         if self.train:
             if self.speech_segment is not None:
-                speech_segment = self.speech_segment // self.sample_rate * fs
+                speech_segment = self.speech_segment * fs // self.sample_rate
                 start, end = self._random_crop_range(
                     data, num_spk, speech_segment, uid=uid
                 )
