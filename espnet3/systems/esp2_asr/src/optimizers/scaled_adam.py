@@ -17,8 +17,9 @@
 """ScaledAdam, copied from icefall.
 
 ``BatchedOptimizer`` and ``ScaledAdam`` of ``egs/librispeech/ASR/zipformer/optim.py``
-(https://github.com/k2-fsa/icefall; Apache-2.0, commit bd32d39), unchanged except for
-the imports and formatting. It clips gradients itself (``clipping_scale``), so leave
+(https://github.com/k2-fsa/icefall; Apache-2.0, commit bd32d39). Besides the imports
+and formatting, the only change is that ``ScaledAdam`` takes ``weight_decay`` and
+rejects a non-zero value. It clips gradients itself (``clipping_scale``), so leave
 ``trainer.gradient_clip_val`` null.
 """
 
