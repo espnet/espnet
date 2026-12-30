@@ -212,9 +212,10 @@ def add_special_tokens(
 
     m = model.ModelProto()
     m.ParseFromString(open(tokenizer.model, "rb").read())
+    # Only the ESPnet converter and embedding use insert_position. Append
+    # to preserve SentencePiece IDs and keep each tag atomic during encoding.
     for token in add_token_list:
-        p = ModelProto.SentencePiece(piece=token, score=0.0)
-        m.pieces.insert(insert_position, p)
+        m.pieces.add(piece=token, type=ModelProto.SentencePiece.USER_DEFINED)
 
     new_model_path = (
         Path(tokenizer.model).parent / f"{Path(tokenizer.model).stem}_sp.model"

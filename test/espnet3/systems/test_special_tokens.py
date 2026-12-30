@@ -1,0 +1,57 @@
+"""Test special tokens in the ESPnet3 SentencePiece helpers."""
+
+from importlib import import_module
+
+import pytest
+import torch
+
+from espnet2.text.sentencepiece_tokenizer import SentencepiecesTokenizer
+from espnet2.text.token_id_converter import TokenIDConverter
+
+
+@pytest.mark.parametrize("system", ["esp2_asr", "esp2_st", "esp2_s2t"])
+@pytest.mark.parametrize("model_type", ["bpe", "char"])
+def test_special_tokens_survive_encoding(tmp_path, system, model_type):
+    spm = pytest.importorskip("sentencepiece")
+    module = import_module(f"espnet3.systems.{system}.src.tokenizers.sentencepiece")
+    prefix = tmp_path / "text"
+    spm.SentencePieceTrainer.train(
+        sentence_iterator=iter(["play a song", "speaker intent"]),
+        model_prefix=str(prefix),
+        model_type=model_type,
+        vocab_size=24,
+        hard_vocab_limit=False,
+    )
+    path = prefix.with_suffix(".model")
+    original = spm.SentencePieceProcessor(model_file=str(path))
+    pieces = [original.id_to_piece(i) for i in range(len(original))]
+    converter = TokenIDConverter(pieces, "<unk>")
+    tags = ["<intent>", "<speaker>"]
+    tokenizer, updated, _ = module.add_special_tokens(
+        SentencepiecesTokenizer(path),
+        converter,
+        torch.nn.Embedding(len(pieces), 4),
+        tags,
+        insert_after="<unk>",
+    )
+
+    text = "<intent><speaker>play a song"
+    tokens = tokenizer.text2tokens(text)
+    assert all(tokens.count(tag) == 1 for tag in tags)
+    assert tokenizer.tokens2text(tokens) == text
+    assert updated.tokens2ids(tags) == [1, 2]
+    # SentencePiece IDs are independent of ESPnet's token list.
+    expanded = spm.SentencePieceProcessor(model_file=tokenizer.model)
+    assert [expanded.id_to_piece(i) for i in range(len(original))] == pieces
+    assert expanded.encode("play a song") == original.encode("play a song")
+
+
+def test_duplicate_special_token_is_rejected(tmp_path):
+    module = import_module("espnet3.systems.esp2_asr.src.tokenizers.sentencepiece")
+    with pytest.raises(RuntimeError, match="<intent>.*duplicated"):
+        module.add_special_tokens(
+            SentencepiecesTokenizer(tmp_path / "unused.model"),
+            TokenIDConverter(["<unk>"], "<unk>"),
+            torch.nn.Embedding(1, 4),
+            ["<intent>", "<intent>"],
+        )
