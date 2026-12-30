@@ -29,6 +29,9 @@ See the following pages before asking the question:
 - [ESPnet2 Tutorial](https://espnet.github.io/espnet/espnet2_tutorial.html)
 - [ESPnet2 TTS FAQ](../../TEMPLATE/tts1/README.md#faq)
 
+NOTE: The recipe now uses the normalized text (the third column of `transcript.v.1.4.txt`).
+All of the results and pretrained models below were trained with the original text (the second column).
+
 
 # FOURTH RESULTS
 
