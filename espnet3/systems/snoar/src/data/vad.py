@@ -96,13 +96,18 @@ def detect_energy_speech(
         Speech intervals ``[(start, end), ...]`` in seconds; empty for a
         recording shorter than one frame.
 
+    Raises:
+        ValueError: If the frame length or hop is shorter than one sample.
+
     Examples:
         >>> x = np.zeros(16000, dtype=np.float32)
         >>> x[4000:12000] = np.sin(np.arange(8000) * 0.3)
         >>> [(round(a, 2), round(b, 2)) for a, b in detect_energy_speech(x, 16000)]
-        [(0.23, 0.78)]
+        [(0.23, 0.77)]
     """
     flen, fhop = int(frame * fs), int(hop * fs)
+    if flen < 1 or fhop < 1:
+        raise ValueError("frame and hop must each span at least one sample")
     if len(x) < flen:
         return []
     n = 1 + (len(x) - flen) // fhop
@@ -114,9 +119,12 @@ def detect_energy_speech(
         if a and start is None:
             start = i
         elif not a and start is not None:
-            t0, t1 = start * hop, i * hop + frame
-            if t1 - t0 >= min_speech:
-                out.append((t0, t1))
+            # Use the same sample grid as the energy calculation. Frame i
+            # is already inactive, so the last active frame is i - 1.
+            first = start * fhop
+            stop = (i - 1) * fhop + flen
+            if stop - first >= min_speech * fs:
+                out.append((first / fs, stop / fs))
             start = None
     return out
 

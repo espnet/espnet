@@ -23,3 +23,29 @@ def test_gaps_and_labels(tmp_path):
     x = np.where((t > 0.3) & (t < 0.6), np.sin(2 * np.pi * 200 * t), 0.001 * np.cos(t))
     ((s0, s1),) = detect_energy_speech(x.astype(np.float32), FS)
     assert s0 == pytest.approx(0.3, abs=0.03) and s1 == pytest.approx(0.6, abs=0.04)
+
+
+def test_energy_intervals_follow_sample_offsets():
+    # A 10 ms hop at 22050 Hz advances by 220 samples, not 220.5.
+    fs = 22050
+    x = np.zeros(21 * fs, dtype=np.float32)
+    x[20 * fs :] = 1.0
+    ((start, end),) = detect_energy_speech(x, fs)
+    assert 20 - 0.025 <= start <= 20
+    assert len(x) - 220 < end * fs <= len(x)
+    # The noise pool must stop before the signal, even without a guard margin.
+    assert find_gaps([(start, end)], len(x) / fs, margin=0)[0][1] <= 20
+
+
+def test_energy_last_frame_stops_at_recording_end():
+    fs = 16000
+    x = np.zeros(100 * 160 + 400, dtype=np.float32)
+    x[fs // 2 :] = 1.0
+    ((_, end),) = detect_energy_speech(x, fs)
+    assert end == len(x) / fs
+
+
+@pytest.mark.parametrize("parameter", ["hop", "frame"])
+def test_energy_rejects_subsample_windows(parameter):
+    with pytest.raises(ValueError, match="at least one sample"):
+        detect_energy_speech(np.zeros(FS), FS, **{parameter: 0.5 / FS})
