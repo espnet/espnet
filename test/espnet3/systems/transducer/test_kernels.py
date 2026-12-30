@@ -15,6 +15,7 @@ from espnet3.systems.transducer.src.losses.pruned import (
 from espnet3.systems.transducer.src.losses.rnnt import RNNTLoss
 from espnet3.systems.transducer.src.losses.tdt import TDTLoss
 from test.espnet3.systems.transducer._device import DEVICE, needs_kernels
+from test.espnet3.systems.transducer._exact import enumerate_tdt_paths
 from test.espnet3.systems.transducer._exact import exact as _exact
 from test.espnet3.systems.transducer._reference import (
     ReferencePrunedRNNTLoss,
@@ -69,7 +70,7 @@ def test_lattice_kernel(positions):
 
 
 @needs_kernels
-@pytest.mark.parametrize("vocab", [5, 1024, 2500])
+@pytest.mark.parametrize("vocab", [1, 2, 5, 1023, 1024, 1025, 2048, 2049, 2500, 50000])
 def test_logit_kernel(vocab):
     from espnet3.systems.transducer.src.kernels.logits import (
         compute_blank_and_target_log_probs,
@@ -78,6 +79,7 @@ def test_logit_kernel(vocab):
     torch.manual_seed(vocab)
     logits = (torch.randn(6, vocab, device=DEVICE) * 5).requires_grad_()
     targets = torch.randint(0, vocab, (6,), device=DEVICE)
+    targets[0], targets[1] = 0, vocab - 1  # both ends of the vocabulary
     weights = torch.randn(2, 6, device=DEVICE)
     blank, label = compute_blank_and_target_log_probs(logits, targets)
     log_probs = logits.log_softmax(-1)
@@ -617,3 +619,91 @@ def test_pruned_tdt_loss_with_kernels(training, omega, prune_range):
     torch.testing.assert_close(value.float(), expected.float())
     for got, want in zip(gradients, expected_gradients):
         torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-4)
+
+
+def _assert_lattice_matches_loops(frames, labels):
+    blank, label, frames, labels = _lattice_inputs(0, frames, labels)
+    got, blank_grad, label_grad = _kernel_value_and_gradients(
+        blank, label, frames, labels
+    )
+    for b in range(len(frames)):
+        want, want_blank, want_label = _exact(
+            blank[b], label[b], int(frames[b]), int(labels[b])
+        )
+        assert got[b].item() == pytest.approx(want, rel=1e-6)
+        np.testing.assert_allclose(blank_grad[b].numpy(), want_blank, atol=1e-5)
+        np.testing.assert_allclose(label_grad[b].numpy(), want_label, atol=1e-5)
+
+
+@needs_kernels
+@pytest.mark.parametrize("positions", [15, 16, 17, 31, 32, 33, 64, 65, 128, 129])
+def test_lattice_around_block_sizes(positions):
+    """The label axis is scanned in blocks of a power of two."""
+    _assert_lattice_matches_loops((20, 13), (positions - 1, positions // 2))
+
+
+@needs_kernels
+def test_lattice_of_a_long_utterance():
+    """Errors of the recursions would accumulate over many frames."""
+    _assert_lattice_matches_loops((1000, 731), (200, 57))
+
+
+@needs_kernels
+@pytest.mark.parametrize("durations", TDT_DURATIONS)
+def test_tdt_kernel_matches_enumeration(durations):
+    """Every path listed one by one, sharing no recursion with the kernel."""
+    from espnet3.systems.transducer.src.kernels.tdt import compute_tdt_log_likelihood
+
+    frames, labels = (5, 4, 3), (3, 1, 0)
+    tensors, lengths, _ = _tdt_inputs(0, durations, frames, labels)
+    inputs = [x.requires_grad_() for x in tensors]
+    value = compute_tdt_log_likelihood(*inputs, durations, *lengths)
+    gradients = torch.autograd.grad(value.sum(), inputs)
+    for b in range(len(frames)):
+        want, *want_gradients = enumerate_tdt_paths(
+            *[x[b].detach() for x in inputs], durations, frames[b], labels[b]
+        )
+        if want == float("-inf"):
+            assert value[b] < -1e29
+        else:
+            assert value[b].item() == pytest.approx(want, abs=1e-5)
+        for got_part, want_part in zip(gradients, want_gradients):
+            np.testing.assert_allclose(got_part[b].cpu().numpy(), want_part, atol=1e-5)
+
+
+@needs_kernels
+@pytest.mark.parametrize("durations", [[0, 1, 2, 3, 4], [1, 2]])
+def test_tdt_kernel_of_a_long_utterance(durations):
+    tensors, lengths, _ = _tdt_inputs(0, durations, (300, 221), (60, 17))
+    got, want = _tdt_both(tensors, durations, lengths)
+    for got_part, want_part in zip(got, want):
+        torch.testing.assert_close(got_part, want_part, atol=1e-5, rtol=1e-6)
+
+
+@needs_kernels
+@pytest.mark.skipif(DEVICE.type != "cuda", reason="bfloat16 autocast on GPU")
+@pytest.mark.parametrize("name", ["tdt", "pruned_rnnt", "pruned_tdt"])
+def test_loss_with_kernels_under_bfloat16(name):
+    """Training runs the losses under bfloat16 autocast."""
+
+    def run(kernels):
+        if name == "tdt":
+            cls = TDTLoss if kernels else ReferenceTDTLoss
+            return _tdt_loss_value_and_gradients(cls, training=False)
+        if name == "pruned_rnnt":
+            cls = PrunedRNNTLoss if kernels else ReferencePrunedRNNTLoss
+            return _pruned_value_and_gradients(cls, prune_range=4, seed=0)
+        cls = PrunedTDTLoss if kernels else ReferencePrunedTDTLoss
+        inputs = _tdt_loss_inputs(frames=(8, 5, 2), labels=(6, 0, 5), device=DEVICE)
+        loss = _pruned_tdt(cls, DEVICE, prune_range=4)
+        value = loss.eval()(inputs)
+        wanted = [inputs.encoder_out, inputs.decoder_out]
+        wanted += [*inputs.joint_network.parameters(), *loss.parameters()]
+        return value, torch.autograd.grad(value, wanted)
+
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        value, gradients = run(True)
+    expected, expected_gradients = run(False)
+    torch.testing.assert_close(value.float(), expected.float(), rtol=1e-2, atol=1e-2)
+    for got, want in zip(gradients, expected_gradients):
+        torch.testing.assert_close(got, want, rtol=5e-2, atol=5e-2)
