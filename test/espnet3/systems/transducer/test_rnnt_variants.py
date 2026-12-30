@@ -191,9 +191,7 @@ def test_pruned_tdt_band_drops_paths_but_keeps_one(impl, prune_range):
     whole = _pruned_tdt(pruned_class, device, prune_range=100).eval()(inputs)
     banded = _pruned_tdt(pruned_class, device, prune_range=prune_range).eval()(inputs)
     assert whole < banded < 1e6
-    gradients = torch.autograd.grad(
-        banded, [inputs.encoder_out, inputs.decoder_out]
-    )
+    gradients = torch.autograd.grad(banded, [inputs.encoder_out, inputs.decoder_out])
     assert all(g.isfinite().all() for g in gradients)
 
 
