@@ -2,8 +2,6 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Callable
-
 import torch
 
 
@@ -17,9 +15,7 @@ class LossInput:
         targets: Label IDs padded with 0. (B, U)
         target_lens: Number of labels of each utterance. (B,)
         vocab_size: ``V``, including blank at ID 0.
-        compute_decoder_out: Returns the prediction network outputs
-            (B, U + 1, D_dec), computed on the first call only, so a model
-            trained without a joint-based loss never runs that network.
+        decoder_out: Prediction network outputs. (B, U + 1, D_dec)
         joint_network: Losses call it on the lattice positions they need.
 
     """
@@ -29,7 +25,7 @@ class LossInput:
     targets: torch.Tensor
     target_lens: torch.Tensor
     vocab_size: int
-    compute_decoder_out: Callable[[], torch.Tensor] = None
+    decoder_out: torch.Tensor = None
     joint_network: torch.nn.Module = None
 
 

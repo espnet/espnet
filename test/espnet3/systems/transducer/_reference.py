@@ -260,7 +260,7 @@ def compute_rnnt_loss(logits, targets, frame_lengths, label_lengths):
 def compute_joint(inputs):
     """Joint logits of the whole lattice."""
     return inputs.joint_network(
-        inputs.encoder_out.unsqueeze(2), inputs.compute_decoder_out().unsqueeze(1)
+        inputs.encoder_out.unsqueeze(2), inputs.decoder_out.unsqueeze(1)
     )
 
 
@@ -389,7 +389,7 @@ class ReferencePrunedTDTLoss(PrunedTDTLoss):
         positions = decoder_out.size(1)
         b, t, u = list_band_positions(starts, size, *lengths, positions)
         logits = compute_joint(
-            LossInput(**{**vars(inputs), "compute_decoder_out": lambda: decoder_out})
+            LossInput(**{**vars(inputs), "decoder_out": decoder_out})
         )[b, t, u].float()
         vocab = inputs.vocab_size
         log_probs = logits[:, :vocab].log_softmax(-1)

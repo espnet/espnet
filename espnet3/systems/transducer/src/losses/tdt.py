@@ -85,7 +85,7 @@ class TDTLoss(BaseTransducerLoss):
             self.training and self.omega > 0 and torch.rand(()).item() < self.omega
         )
         joint_network = inputs.joint_network
-        decoder_out = inputs.compute_decoder_out()
+        decoder_out = inputs.decoder_out
         require_kernels(decoder_out.device)
         # Imported here: only computing a loss needs triton.
         from espnet3.systems.transducer.src.kernels.lattice import (

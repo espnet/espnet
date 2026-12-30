@@ -51,7 +51,7 @@ class RNNTLoss(BaseTransducerLoss):
 
         """
         joint_network = inputs.joint_network
-        decoder_out = inputs.compute_decoder_out()
+        decoder_out = inputs.decoder_out
         require_kernels(decoder_out.device)
         from espnet3.systems.transducer.src.kernels.lattice import (
             compute_rnnt_log_likelihood,

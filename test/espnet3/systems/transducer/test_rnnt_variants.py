@@ -54,7 +54,7 @@ def _inputs(frames=(7, 4), labels=(5, 2), seed=0, device="cpu", outputs=VOCAB):
         targets.to(device),
         torch.tensor(labels, device=device),
         VOCAB,
-        lambda: decoder_out,
+        decoder_out,
         joint_network,
     )
 
@@ -68,7 +68,7 @@ def _pruned(cls, device="cpu", **kwargs):
 
 def _simple_loss(loss, inputs):
     logits = loss.encoder_projection(inputs.encoder_out).unsqueeze(2)
-    logits = logits + loss.decoder_projection(inputs.compute_decoder_out()).unsqueeze(1)
+    logits = logits + loss.decoder_projection(inputs.decoder_out).unsqueeze(1)
     return compute_rnnt_loss(
         logits, inputs.targets, inputs.encoder_out_lens, inputs.target_lens
     ).mean()
@@ -155,7 +155,7 @@ def _value_and_gradients(loss, device="cpu"):
     """Loss and gradients with respect to the encoder, decoder and joint."""
     inputs = _inputs(frames=(7, 4, 6), labels=(5, 2, 0), device=device)
     value = loss(inputs)
-    wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
+    wanted = [inputs.encoder_out, inputs.decoder_out]
     wanted += list(inputs.joint_network.parameters())
     return value, torch.autograd.grad(value, wanted)
 
@@ -192,7 +192,7 @@ def test_pruned_tdt_band_drops_paths_but_keeps_one(impl, prune_range):
     banded = _pruned_tdt(pruned_class, device, prune_range=prune_range).eval()(inputs)
     assert whole < banded < 1e6
     gradients = torch.autograd.grad(
-        banded, [inputs.encoder_out, inputs.compute_decoder_out()]
+        banded, [inputs.encoder_out, inputs.decoder_out]
     )
     assert all(g.isfinite().all() for g in gradients)
 

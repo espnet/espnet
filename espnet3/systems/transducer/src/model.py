@@ -1,6 +1,5 @@
 """Transducer model assembled from ESPnet2 modules and pluggable losses."""
 
-import functools
 from typing import Callable, Dict, List, Optional, Union
 
 import torch
@@ -147,11 +146,9 @@ class TransducerModel(AbsESPnetModel):
         targets = text[:, : int(text_lengths.max())]
         targets = targets.masked_fill(targets < 0, 0).long()
 
-        @functools.lru_cache(maxsize=None)
-        def run_decoder() -> torch.Tensor:
-            self.decoder.set_device(encoder_out.device)
-            blank = targets.new_zeros(targets.size(0), 1)
-            return self.decoder(torch.cat([blank, targets], dim=1))
+        self.decoder.set_device(encoder_out.device)
+        blank = targets.new_zeros(targets.size(0), 1)
+        decoder_out = self.decoder(torch.cat([blank, targets], dim=1))
 
         inputs = LossInput(
             encoder_out=encoder_out,
@@ -159,7 +156,7 @@ class TransducerModel(AbsESPnetModel):
             targets=targets,
             target_lens=text_lengths.long(),
             vocab_size=self.vocab_size,
-            compute_decoder_out=run_decoder,
+            decoder_out=decoder_out,
             joint_network=self.joint_network,
         )
         total, stats = 0.0, {}

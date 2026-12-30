@@ -154,7 +154,7 @@ class PrunedRNNTLoss(BaseTransducerLoss):
 
         """
         frame_lengths, label_lengths = inputs.encoder_out_lens, inputs.target_lens
-        decoder_out = inputs.compute_decoder_out()
+        decoder_out = inputs.decoder_out
         positions = decoder_out.size(1)
         self._check_device(decoder_out.device)
         blank, label = self._run_simple_joiner(inputs, decoder_out)

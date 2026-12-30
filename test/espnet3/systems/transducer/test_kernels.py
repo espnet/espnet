@@ -120,7 +120,7 @@ def _pruned_value_and_gradients(cls, prune_range, seed, **kwargs):
     loss.build(6, 3, VOCAB)
     loss.to(DEVICE)
     value = loss(inputs)
-    wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
+    wanted = [inputs.encoder_out, inputs.decoder_out]
     wanted += [*inputs.joint_network.parameters(), *loss.parameters()]
     return value, torch.autograd.grad(value, wanted)
 
@@ -552,7 +552,7 @@ def _tdt_loss_value_and_gradients(cls, training, omega=0.0, device=DEVICE, **kwa
     )
     loss = cls(durations=durations, sigma=0.3, omega=omega, **kwargs)
     value = loss.train(training)(inputs)
-    wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
+    wanted = [inputs.encoder_out, inputs.decoder_out]
     wanted += list(inputs.joint_network.parameters())
     return value, torch.autograd.grad(value, wanted)
 
@@ -610,7 +610,7 @@ def test_pruned_tdt_loss_with_kernels(training, omega, prune_range):
             max_joint_rows=7,
         ).train(training)
         value = loss(inputs)
-        wanted = [inputs.encoder_out, inputs.compute_decoder_out()]
+        wanted = [inputs.encoder_out, inputs.decoder_out]
         wanted += [*inputs.joint_network.parameters(), *loss.parameters()]
         results.append((value, torch.autograd.grad(value, wanted)))
     (value, gradients), (expected, expected_gradients) = results
