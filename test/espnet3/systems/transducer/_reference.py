@@ -12,6 +12,7 @@ from torch.utils.checkpoint import checkpoint
 
 from espnet3.systems.transducer.src.kernels import LOG_ZERO
 from espnet3.systems.transducer.src.losses.base import LossInput
+from espnet3.systems.transducer.src.losses.k2_pruning import smooth_simple_log_probs
 from espnet3.systems.transducer.src.losses.pruned import (
     PrunedRNNTLoss,
     PrunedTDTLoss,
@@ -343,6 +344,18 @@ class ReferencePrunedRNNTLoss(PrunedRNNTLoss):
             + lm[:, :-1].gather(2, targets[:, :, None]).squeeze(2)[:, None]
             - normalizer[:, :, :-1]
         )
+        if self.am_only_scale > 0 or self.lm_only_scale > 0:
+            mean = lm.softmax(-1).mean(dim=(0, 1))
+            blank, label = smooth_simple_log_probs(
+                blank,
+                label,
+                am,
+                lm,
+                (mean + torch.finfo(mean.dtype).tiny).log(),
+                targets,
+                self.am_only_scale,
+                self.lm_only_scale,
+            )
         return blank, label
 
     def _compute_pruned_log_likelihood(self, inputs, decoder_out, starts, size):

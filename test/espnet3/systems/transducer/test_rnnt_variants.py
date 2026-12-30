@@ -9,10 +9,10 @@ import torch
 
 from espnet2.asr_transducer.joint_network import JointNetwork
 from espnet3.systems.transducer.src.losses.base import LossInput
+from espnet3.systems.transducer.src.losses.k2_pruning import choose_band_starts
 from espnet3.systems.transducer.src.losses.pruned import (
     PrunedRNNTLoss,
     PrunedTDTLoss,
-    choose_band_starts,
 )
 from test.espnet3.systems.transducer._device import DEVICE, needs_kernels
 from test.espnet3.systems.transducer._reference import (
@@ -101,9 +101,11 @@ def test_pruned_band_is_a_lower_bound(impl, prune_range, seed):
 
 
 def test_band_starts_stay_connected():
-    occupancy = torch.rand(3, 9, 12)
+    torch.manual_seed(0)
     frames, labels = torch.tensor([9, 6, 4]), torch.tensor([11, 0, 6])
-    starts = choose_band_starts(occupancy, frames, labels, 4)
+    starts = choose_band_starts(
+        torch.rand(3, 9, 12), torch.rand(3, 9, 11), frames, labels, 4
+    )
     for b in range(3):
         band = starts[b, : frames[b]].tolist()
         assert band[0] == 0
@@ -123,6 +125,30 @@ def test_pruned_warmup_counts_training_steps_only(impl):
 def test_pruned_rejects_bad_arguments():
     with pytest.raises(ValueError):
         PrunedRNNTLoss(prune_range=1)
+    with pytest.raises(ValueError, match="smoothing"):
+        PrunedRNNTLoss(am_only_scale=0.6, lm_only_scale=0.6)
+
+
+@pytest.mark.parametrize("am_only, lm_only", [(0.0, 0.25), (0.1, 0.1)])
+def test_pruned_smoothing_changes_only_the_simple_loss(impl, am_only, lm_only):
+    device, pruned_class, _ = impl
+    inputs = _inputs(device=device)
+    kwargs = dict(prune_range=100, simple_loss_scale=1.0, warmup_steps=0)
+    plain = _pruned(pruned_class, device, **kwargs)(inputs)
+    loss = _pruned(
+        pruned_class,
+        device,
+        am_only_scale=am_only,
+        lm_only_scale=lm_only,
+        **kwargs,
+    )
+    smoothed = loss(inputs)
+    assert torch.isfinite(smoothed) and not torch.isclose(plain, smoothed)
+    smoothed.backward()
+    assert torch.isfinite(loss.decoder_projection.weight.grad).all()
+    # The band covers the lattice, so the pruned part is the exact loss.
+    simple = smoothed - ReferenceRNNTLoss()(inputs)
+    assert 0 < simple.item() < 1e3
 
 
 def _value_and_gradients(loss, device="cpu"):

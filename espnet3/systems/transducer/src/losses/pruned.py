@@ -1,11 +1,11 @@
-"""Pruned RNN-T loss (the idea of Kuang et al., 2022, arXiv:2206.13236).
+"""Pruned RNN-T loss of Kuang et al., 2022 (arXiv:2206.13236), and its TDT form.
 
 A simple joiner, which adds an encoder and a decoder projection, gives the
 occupancy of every lattice state cheaply. The joint network is then evaluated
 only on a band of ``prune_range`` label positions per frame.
 
-This is not k2's implementation: the band is chosen by the rule in
-:func:`choose_band_starts`, and the simple loss has no smoothing.
+The band is chosen, and the simple loss can be smoothed, as in k2
+(:mod:`espnet3.systems.transducer.src.losses.k2_pruning`); k2 is not needed.
 
 The two lattices and the normalizer of the simple joiner run on the Triton
 kernels, the simple joiner is built a few frames at a time, and the band is
@@ -24,50 +24,10 @@ from espnet3.systems.transducer.src.losses.joint import (
     compute_joint_log_probs,
     discard_legacy_kernels_key,
 )
-
-
-def choose_band_starts(
-    occupancy: torch.Tensor,
-    frame_lengths: torch.Tensor,
-    label_lengths: torch.Tensor,
-    size: int,
-) -> torch.Tensor:
-    """Choose the first label position of the band on every frame.
-
-    Each frame takes the ``size`` consecutive positions with the largest total
-    occupancy, then the starts are limited so that a path still exists: they
-    begin at 0, never decrease, grow by less than ``size`` per frame and end
-    with ``U`` inside the band.
-
-    Args:
-        occupancy: Posterior of each state. (B, T, U + 1)
-        frame_lengths: Number of frames of each utterance. (B,)
-        label_lengths: Number of labels of each utterance. (B,)
-        size: Width of the band, at least 2 and at most ``U + 1``.
-
-    Returns:
-        Start of the band. (B, T)
-
-    Examples:
-        >>> occupancy = torch.tensor([[[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]])
-        >>> choose_band_starts(
-        ...     occupancy, torch.tensor([2]), torch.tensor([2]), size=2
-        ... ).tolist()
-        [[0, 1]]
-
-    """
-    scores = torch.nn.functional.pad(occupancy, (1, 0)).cumsum(-1)
-    best = (scores[..., size:] - scores[..., :-size]).argmax(-1)
-
-    final = (label_lengths - size + 1).clamp(min=0)
-    starts = [torch.zeros_like(final)]
-    for t in range(1, occupancy.size(1)):
-        # The smallest start from which the final one can still be reached.
-        needed = final - (frame_lengths - 1 - t).clamp(min=0) * (size - 1)
-        low = torch.maximum(starts[-1], needed)
-        high = torch.minimum(starts[-1] + size - 1, final)
-        starts.append(torch.minimum(torch.maximum(best[:, t], low), high))
-    return torch.stack(starts, dim=1)
+from espnet3.systems.transducer.src.losses.k2_pruning import (
+    choose_band_starts,
+    smooth_simple_log_probs,
+)
 
 
 def list_band_positions(
@@ -122,9 +82,13 @@ class PrunedRNNTLoss(BaseTransducerLoss):
         max_joint_rows: Rows of vocabulary size held together: frames of the
             simple joiner's encoder projection and positions of the joint
             network. Lower it as the vocabulary grows.
+        am_only_scale: Share of the simple loss given to a joiner that sees
+            only the encoder, k2's smoothing.
+        lm_only_scale: The same for one that sees only the prediction network.
 
     Raises:
-        ValueError: If ``prune_range`` is below 2 or ``max_joint_rows`` below 1.
+        ValueError: If ``prune_range`` is below 2, ``max_joint_rows`` below 1,
+            or a scale is negative or the two sum to more than 1.
 
     Examples:
         >>> loss = PrunedRNNTLoss(prune_range=5)
@@ -141,6 +105,8 @@ class PrunedRNNTLoss(BaseTransducerLoss):
         warmup_steps: int = 0,
         weight: float = 1.0,
         max_joint_rows: int = 25000,
+        am_only_scale: float = 0.0,
+        lm_only_scale: float = 0.0,
         **legacy,
     ):
         """Store the arguments."""
@@ -150,6 +116,12 @@ class PrunedRNNTLoss(BaseTransducerLoss):
             raise ValueError(f"prune_range must be at least 2: {prune_range}")
         if max_joint_rows < 1:
             raise ValueError(f"max_joint_rows must be positive: {max_joint_rows}")
+        if min(am_only_scale, lm_only_scale) < 0 or am_only_scale + lm_only_scale > 1:
+            raise ValueError(
+                f"Invalid smoothing scales: {am_only_scale}, {lm_only_scale}"
+            )
+        self.am_only_scale = am_only_scale
+        self.lm_only_scale = lm_only_scale
         self.prune_range = prune_range
         self.max_joint_rows = max_joint_rows
         self.simple_loss_scale = simple_loss_scale
@@ -194,10 +166,10 @@ class PrunedRNNTLoss(BaseTransducerLoss):
 
         simple = compute_log_likelihood(blank, label)
 
-        # The occupancy of a state is the gradient of the log-likelihood with
-        # respect to the two arcs leaving it.
+        # The occupancy of an arc is the gradient of the log-likelihood with
+        # respect to its log-probability.
         if torch.is_grad_enabled():
-            occupancy, label_grad = torch.autograd.grad(
+            blank_grad, label_grad = torch.autograd.grad(
                 simple.sum(), (blank, label), retain_graph=True
             )
         else:
@@ -206,16 +178,17 @@ class PrunedRNNTLoss(BaseTransducerLoss):
                     blank.detach().requires_grad_(),
                     label.detach().requires_grad_(),
                 )
-                occupancy, label_grad = torch.autograd.grad(
+                blank_grad, label_grad = torch.autograd.grad(
                     compute_log_likelihood(*leaves).sum(), leaves
                 )
-        occupancy = occupancy.clone()
-        occupancy[:, :, :-1] += label_grad
 
-        needed = int((label_lengths / frame_lengths).ceil().max()) + 1
+        # The narrowest band that a path can still follow, k2's rule.
+        needed = int(((label_lengths - 1) // frame_lengths).max()) + 2
         size = min(max(self.prune_range, needed), positions)
         size = max(size, min(2, positions))
-        starts = choose_band_starts(occupancy, frame_lengths, label_lengths, size)
+        starts = choose_band_starts(
+            blank_grad, label_grad, frame_lengths, label_lengths, size
+        )
         pruned = self._compute_pruned_log_likelihood(inputs, decoder_out, starts, size)
 
         progress = 1.0
@@ -260,8 +233,13 @@ class PrunedRNNTLoss(BaseTransducerLoss):
         # The normalizer of each chunk, kept for when checkpoint runs the chunk
         # again to rebuild its graph: (B, t, U + 1) is small.
         known = {}
+        smoothed = self.am_only_scale > 0 or self.lm_only_scale > 0
+        unigram = None
+        if smoothed:
+            mean = label_scores.softmax(-1).mean(dim=(0, 1))
+            unigram = (mean + torch.finfo(mean.dtype).tiny).log()
 
-        def compute_chunk(index, encoder_out, label_scores):
+        def compute_chunk(index, encoder_out, label_scores, unigram):
             frame_scores = self.encoder_projection(encoder_out).float()
             normalizer = compute_simple_log_normalizer(
                 frame_scores, label_scores, known.get(index)
@@ -279,12 +257,28 @@ class PrunedRNNTLoss(BaseTransducerLoss):
                 .squeeze(2)[:, None]
                 - normalizer[:, :, :-1]
             )
+            if smoothed:
+                blank, label = smooth_simple_log_probs(
+                    blank,
+                    label,
+                    frame_scores,
+                    label_scores,
+                    unigram,
+                    targets,
+                    self.am_only_scale,
+                    self.lm_only_scale,
+                )
             return blank, label
 
         frames_per_chunk = max(1, self.max_joint_rows // batch)
         outputs = [
             checkpoint(
-                compute_chunk, index, encoder_out, label_scores, use_reentrant=False
+                compute_chunk,
+                index,
+                encoder_out,
+                label_scores,
+                unigram,
+                use_reentrant=False,
             )
             for index, encoder_out in enumerate(
                 inputs.encoder_out.split(frames_per_chunk, dim=1)
@@ -362,6 +356,8 @@ class PrunedTDTLoss(PrunedRNNTLoss):
         warmup_steps: See :class:`PrunedRNNTLoss`.
         weight: Factor of this loss in the training objective.
         max_joint_rows: See :class:`PrunedRNNTLoss`.
+        am_only_scale: See :class:`PrunedRNNTLoss`.
+        lm_only_scale: See :class:`PrunedRNNTLoss`.
 
     Raises:
         ValueError: If an argument is out of range.
@@ -382,6 +378,8 @@ class PrunedTDTLoss(PrunedRNNTLoss):
         warmup_steps: int = 0,
         weight: float = 1.0,
         max_joint_rows: int = 25000,
+        am_only_scale: float = 0.0,
+        lm_only_scale: float = 0.0,
         **legacy,
     ):
         """Validate and store the arguments."""
@@ -391,6 +389,8 @@ class PrunedTDTLoss(PrunedRNNTLoss):
             warmup_steps,
             weight,
             max_joint_rows,
+            am_only_scale,
+            lm_only_scale,
             **legacy,
         )
         durations = [int(d) for d in durations]

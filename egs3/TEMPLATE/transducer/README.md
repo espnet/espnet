@@ -14,6 +14,14 @@ The stages are those of the ESP2ASR system.
 | `pruned.PrunedRNNTLoss` | RNN-T on a band chosen by a simple joiner |
 | `pruned.PrunedTDTLoss` | TDT on the same kind of band (our combination, not from a paper) |
 
+The pruned losses choose the band, and can smooth the simple loss
+(`am_only_scale`, `lm_only_scale`), as k2's pruned RNN-T does; that code is
+ported from [k2](https://github.com/k2-fsa/k2) (Apache-2.0,
+[`losses/k2_pruning.py`](../../../espnet3/systems/transducer/src/losses/k2_pruning.py)),
+so k2 is not a dependency. On top of it, this system uses the band for TDT too,
+runs the lattices as Triton kernels and evaluates the joint network in tiles, as
+Flash RNN-T does, to train fast in little memory.
+
 Each entry has a `weight`. To add a loss, subclass
 `losses.base.BaseTransducerLoss` and name it in the config.
 
@@ -58,6 +66,7 @@ Peak GiB / seconds per step:
 | TDT, pruned | 4.10 / 0.086 | 7.68 / 0.128 | 13.64 / 0.196 | 10.98 / 0.299 |
 
 - With pruned losses the step needs little more than CTC alone.
+- The pruned rows were measured before the band was chosen by k2's rule.
 - For RNN-T, `max_joint_rows` was 200000, and a tenth of that for the 50k
   column.
 
@@ -110,7 +119,7 @@ Search seconds / WER (%):
 
 ## Limitations
 
-Not supported yet: streaming, LM fusion, TDT beam search, the k2 pruned loss,
+Not supported yet: streaming, LM fusion, TDT beam search,
 batched beam search (ALSD++, AES++, beam WIND), CUDA graphs,
 CER/WER during validation, model packing and demos. No transducer library is
 needed. Training needs a GPU.
