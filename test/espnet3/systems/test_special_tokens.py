@@ -55,3 +55,27 @@ def test_duplicate_special_token_is_rejected(tmp_path):
             torch.nn.Embedding(1, 4),
             ["<intent>", "<intent>"],
         )
+
+
+@pytest.mark.parametrize("system", ["esp2_asr", "esp2_st", "esp2_s2t"])
+@pytest.mark.parametrize("token", ["<s>", "</s>"])
+def test_control_piece_name_is_rejected(tmp_path, system, token):
+    spm = pytest.importorskip("sentencepiece")
+    module = import_module(f"espnet3.systems.{system}.src.tokenizers.sentencepiece")
+    prefix = tmp_path / "text"
+    spm.SentencePieceTrainer.train(
+        sentence_iterator=iter(["play a song", "speaker intent"]),
+        model_prefix=str(prefix),
+        model_type="bpe",
+        vocab_size=24,
+        hard_vocab_limit=False,
+    )
+    # ESPnet token lists leave out <s> and </s>, so the converter lacks them.
+    with pytest.raises(ValueError, match="control pieces"):
+        module.add_special_tokens(
+            SentencepiecesTokenizer(prefix.with_suffix(".model")),
+            TokenIDConverter(["<blank>", "<unk>"], "<unk>"),
+            torch.nn.Embedding(2, 4),
+            [token],
+        )
+    assert not (tmp_path / "text_sp.model").exists()
