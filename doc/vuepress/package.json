@@ -21,7 +21,7 @@
     "vuepress-theme-hope": "2.0.0-rc.109"
   },
   "dependencies": {
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.3"
   },
   "overrides": {
     "cheerio-select": {
