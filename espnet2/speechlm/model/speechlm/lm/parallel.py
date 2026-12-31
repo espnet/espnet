@@ -255,6 +255,19 @@ def build_parallel_hf_class(model_hf_tag):
 
             return model
 
+        def train(self, mode=True):
+            """Keep tokenizers and frozen feature encoders deterministic during SFT."""
+            super().train(mode)
+            # Later pipeline stages do not own the multimodal input modules.
+            io_modules = getattr(self, "multimodal_io_dict", None)
+            if mode and io_modules is not None:
+                for io in io_modules.values():
+                    if io.is_discrete or not any(
+                        p.requires_grad for p in io.parameters()
+                    ):
+                        io.eval()
+            return self
+
         def forward(self, **kwargs):
             """Forward pass with optional loss computation.
 
@@ -563,13 +576,12 @@ def build_parallel_hf_class(model_hf_tag):
                 if len(decoded_sequences) > 1:
                     break  # multi-segment decoding only supports batch size of 1
 
-                elif (
-                    decoded_sequences[0][-1, 0] != self.eot_token_id
-                    and num_msg >= len(enforce_modalities) - 1
-                ):
-                    break  # decode next segment only when ending with <|eot|>
-
                 num_msg += 1
+                if enforce_modalities:
+                    if num_msg >= len(enforce_modalities):
+                        break
+                elif decoded_sequences[0][-1, 0] != self.eot_token_id:
+                    break  # Only automatic mode follows <|eot|> to another segment.
 
             return messages, cache
 

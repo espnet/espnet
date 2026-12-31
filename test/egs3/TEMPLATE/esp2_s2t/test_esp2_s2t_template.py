@@ -26,27 +26,31 @@ def test_a_recipe_merges_over_this_template_not_the_asr_one():
     assert default_conf_package(ESP2S2TSystem) == PACKAGE
 
 
-def test_train_tokenizer_is_not_a_stage_this_system_offers():
-    """ESP2S2TSystem has no train_tokenizer stage.
+def test_train_tokenizer_is_a_stage_this_system_offers():
+    """ESP2S2TSystem declares train_tokenizer, so --stages accepts it.
 
-    An S2T vocabulary comes with the checkpoint, so there is no tokenizer to train.
-    --stages accepts only the declared stage names, so an undeclared stage cannot
-    run.
+    The stage does nothing when the training config has no tokenizer block, as
+    in a recipe whose vocabulary comes with the checkpoint.
     """
-    assert "train_tokenizer" not in [s.name for s in ESP2S2TSystem.stages]
-    with pytest.raises(SystemExit):
-        build_parser(ESP2S2TSystem).parse_args(["--stages", "train_tokenizer"])
+    assert "train_tokenizer" in [s.name for s in ESP2S2TSystem.stages]
+    args = build_parser(ESP2S2TSystem).parse_args(["--stages", "train_tokenizer"])
+    assert args.stages == ["train_tokenizer"]
 
 
 @pytest.mark.parametrize(
     "config_name",
-    ["training.yaml", "inference.yaml", "metrics.yaml", "publication.yaml"],
+    [
+        "training.yaml",
+        "inference.yaml",
+        "metrics.yaml",
+        "publication.yaml",
+        "demo.yaml",
+    ],
 )
 def test_every_config_a_recipe_can_pass_has_a_default_here(config_name):
     """The template has a default for each config that a recipe can pass.
 
-    launch() merges each of these configs over its default. demo is the only role
-    without a default, because this system has no demo app.
+    launch() merges each of these configs over its default.
     """
     assert load_default_config(config_name, PACKAGE) is not None
 
@@ -71,8 +75,9 @@ def test_the_training_default_carries_the_dataloader_plumbing():
     """The training default has the dataloader settings that recipes do not set.
 
     A recipe's dataloader block is a partial overlay on this one. Recipes override
-    only the batch settings, so the iterator target, the collate function and the
-    sharding must be set here.
+    only the batch settings, so the iterator target and the collate function must
+    be set here. There are no sharding keys: sharding is a dataset attribute, and
+    with `iter_factory: null` every key here goes to torch's DataLoader.
     """
     cfg = load_default_config("training.yaml", PACKAGE)
     assert (
@@ -85,7 +90,9 @@ def test_the_training_default_carries_the_dataloader_plumbing():
         cfg.dataloader.train.iter_factory._target_
         == "espnet2.iterators.sequence_iter_factory.SequenceIterFactory"
     )
-    assert cfg.dataloader.train.total_shards == 1
+    for mode in ("train", "valid"):
+        assert "total_shards" not in cfg.dataloader[mode]
+        assert "dist_world_size" not in cfg.dataloader[mode]
 
 
 def test_the_metric_default_is_the_wer_of_the_hypothesis():

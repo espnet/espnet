@@ -8,14 +8,20 @@ from espnet2.enh.encoder.conv_encoder import ConvEncoder
 from espnet2.enh.encoder.null_encoder import NullEncoder
 from espnet2.enh.encoder.stft_encoder import STFTEncoder
 from espnet2.enh.espnet_model import ESPnetEnhancementModel
-from espnet2.enh.loss.criterions.tf_domain import FrequencyDomainL1, FrequencyDomainMSE
-from espnet2.enh.loss.criterions.time_domain import SISNRLoss
+from espnet2.enh.loss.criterions.tf_domain import (
+    FrequencyDomainDPCL,
+    FrequencyDomainL1,
+    FrequencyDomainMSE,
+)
+from espnet2.enh.loss.criterions.time_domain import MultiResL1SpecLoss, SISNRLoss
+from espnet2.enh.loss.wrappers.dpcl_solver import DPCLSolver
 from espnet2.enh.loss.wrappers.fixed_order import FixedOrderSolver
 from espnet2.enh.loss.wrappers.multilayer_pit_solver import MultiLayerPITSolver
 from espnet2.enh.loss.wrappers.pit_solver import PITSolver
 from espnet2.enh.separator.conformer_separator import ConformerSeparator
 from espnet2.enh.separator.dc_crn_separator import DC_CRNSeparator
 from espnet2.enh.separator.dccrn_separator import DCCRNSeparator
+from espnet2.enh.separator.dpcl_separator import DPCLSeparator
 from espnet2.enh.separator.dprnn_separator import DPRNNSeparator
 from espnet2.enh.separator.dptnet_separator import DPTNetSeparator
 from espnet2.enh.separator.ineube_separator import iNeuBe
@@ -235,6 +241,90 @@ def test_criterion_behavior_dereverb(loss_type, num_spk):
     loss, stats, weight = enh_model(**kwargs)
 
 
+@pytest.mark.parametrize("category, category_weight", [(0, 1.0), (1, 0.5), (2, 2.0)])
+def test_category_weights(category, category_weight):
+    criterions = [SISNRLoss(), FrequencyDomainL1(), FrequencyDomainMSE()]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=RNNSeparator(input_dim=17, layer=1, unit=10, num_spk=1),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c, weight=0.1) for c in criterions],
+        categories=["a", "b", "c"],
+        category_weights=[1.0, 0.5, 2.0],
+    )
+    enh_model.train()
+
+    loss, stats, _ = enh_model(
+        speech_mix=torch.randn(2, 300),
+        speech_mix_lengths=torch.LongTensor([300, 200]),
+        speech_ref1=torch.randn(2, 300),
+        utt2category=torch.tensor([category, category]),
+    )
+    name = ["a", "b", "c"][category]
+    unweighted = sum(0.1 * stats[f"{c.name}_{name}"] for c in criterions)
+    assert torch.isclose(loss, category_weight * unweighted)
+
+
+@pytest.mark.parametrize(
+    "criterion_class, criterion_conf",
+    [
+        (SISNRLoss, {}),
+        (MultiResL1SpecLoss, {}),
+        (FrequencyDomainMSE, {}),
+        (FrequencyDomainMSE, {"compute_on_mask": True, "mask_type": "PSM"}),
+        (FrequencyDomainL1, {}),
+    ],
+)
+@pytest.mark.parametrize("num_spk", [1, 2])
+def test_speech_and_dereverb_losses(criterion_class, criterion_conf, num_spk):
+    # The separator predicts one dereverberated signal for each speaker, and only
+    # for the categories whose name ends with "_both"
+    separator = USESSeparator(
+        input_dim=17,
+        num_spk=num_spk,
+        enc_channels=8,
+        bottleneck_size=4,
+        num_blocks=2,
+        num_spatial_blocks=1,
+        segment_size=8,
+        memory_size=2,
+        memory_types=2,
+        hidden_size=4,
+        att_heads=1,
+        ch_att_dim=4,
+    )
+    criterions = [
+        criterion_class(**criterion_conf),
+        criterion_class(**criterion_conf, is_dereverb_loss=True),
+    ]
+    enh_model = ESPnetEnhancementModel(
+        encoder=stft_encoder_bultin_complex,
+        separator=separator,
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[FixedOrderSolver(criterion=c) for c in criterions],
+        categories=["1ch", "1ch_both"],
+    )
+    enh_model.train()
+    kwargs = {
+        "speech_mix": torch.randn(2, 300),
+        "speech_mix_lengths": torch.LongTensor([300, 200]),
+        **{f"speech_ref{i + 1}": torch.randn(2, 300) for i in range(num_spk)},
+        **{f"dereverb_ref{i + 1}": torch.randn(2, 300) for i in range(num_spk)},
+    }
+    speech_loss, dereverb_loss = [c.name for c in criterions]
+
+    loss, stats, _ = enh_model(**kwargs, utt2category=torch.tensor([0, 0]))
+    assert torch.isclose(loss, stats[f"{speech_loss}_1ch"])
+    assert torch.isnan(stats[f"{dereverb_loss}_1ch"])
+
+    loss, stats, _ = enh_model(**kwargs, utt2category=torch.tensor([1, 1]))
+    assert torch.isclose(
+        loss, stats[f"{speech_loss}_1ch_both"] + stats[f"{dereverb_loss}_1ch_both"]
+    )
+
+
 @pytest.mark.parametrize(
     "encoder, decoder",
     [
@@ -286,6 +376,49 @@ def test_single_channel_model(encoder, decoder, separator, training, loss_wrappe
         **{"speech_ref{}".format(i + 1): speech_refs[i] for i in range(2)},
     }
     loss, stats, weight = enh_model(**kwargs)
+
+
+def _build_dpcl_model(loss_wrapper):
+    return ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=DPCLSeparator(input_dim=17, layer=1, unit=10, dropout=0.0),
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[loss_wrapper],
+    )
+
+
+@pytest.mark.parametrize("training", [True, False])
+@pytest.mark.parametrize("loss_type", ["dpcl", "mdc"])
+def test_dpcl(training, loss_type):
+    criterion = FrequencyDomainDPCL(loss_type=loss_type)
+    enh_model = _build_dpcl_model(DPCLSolver(criterion=criterion))
+    enh_model.train(training)
+    inputs = torch.randn(2, 300)
+    ilens = torch.LongTensor([300, 200])
+    speech_refs = [torch.randn(2, 300), torch.randn(2, 300)]
+
+    loss, stats, _ = enh_model(
+        speech_mix=inputs,
+        speech_mix_lengths=ilens,
+        speech_ref1=speech_refs[0],
+        speech_ref2=speech_refs[1],
+    )
+
+    feature, flens = stft_encoder(inputs, ilens)
+    embedding = enh_model.separator(feature, flens)[2]["tf_embedding"]
+    spectra = [stft_encoder(ref, ilens)[0] for ref in speech_refs]
+    torch.testing.assert_close(loss[0], criterion(spectra, embedding).mean())
+    loss.backward()
+    assert enh_model.separator.linear.weight.grad.abs().sum() > 0
+
+
+def test_dpcl_with_spectrum_loss():
+    enh_model = _build_dpcl_model(PITSolver(criterion=FrequencyDomainMSE()))
+    enh_model.train()
+    speech = torch.randn(2, 300)
+    with pytest.raises(ValueError, match="Predicted signals are required"):
+        enh_model(speech_mix=speech, speech_ref1=speech, speech_ref2=speech)
 
 
 @pytest.mark.parametrize("training", [True, False])
