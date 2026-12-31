@@ -1188,9 +1188,10 @@ class EnhPreprocessor(CommonPreprocessor):
                     count += 1
 
         if self.speech_volume_normalize is not None:
-            sps = speech_volume_normalize.split("_")
+            # A single value in a yaml config arrives as a number
+            sps = str(speech_volume_normalize).split("_")
             if len(sps) == 1:
-                self.volume_low, self.volume_high = float(sps[0])
+                self.volume_low = self.volume_high = float(sps[0])
             elif len(sps) == 2:
                 self.volume_low, self.volume_high = float(sps[0]), float(sps[1])
             else:
@@ -1366,7 +1367,7 @@ class EnhPreprocessor(CommonPreprocessor):
 
         if self.train:
             if self.speech_segment is not None:
-                speech_segment = self.speech_segment // self.sample_rate * fs
+                speech_segment = self.speech_segment * fs // self.sample_rate
                 start, end = self._random_crop_range(
                     data, num_spk, speech_segment, uid=uid
                 )
