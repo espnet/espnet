@@ -33,7 +33,7 @@ The model, the data and the dataloader are left to the recipe.
 
 ## Metrics
 
-The template's `conf/metrics.yaml` scores WER, speaker similarity and UTMOS through VERSA (`espnet3.components.metrics.versa.VersaMetric`), and says how each score relates to the official F5-TTS scorer.
+The template's `conf/metrics.yaml` scores WER, speaker similarity and UTMOS through VERSA (`espnet3.components.metrics.versa.Versa`), and says how each score relates to the official F5-TTS scorer.
 `measure` needs `versa` (`tools/installers/install_versa.sh`), `faster-whisper` (VERSA's `tools/install_fwhisper.sh`), `openai-whisper` (the text cleaner) and `s3prl` (the speaker model's front-end).
 The defaults score on a GPU (`use_gpu: true`, faster-whisper `compute_type: float16`); on a CPU-only machine override the metric in your recipe's `metrics.yaml` with `use_gpu: false` and a CPU `compute_type` (faster-whisper's `int8` or `float32`).
 
