@@ -925,13 +925,33 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transf
 
     from_numpy = batched.batch_decode(padded, np.array(lengths))
     from_list = batched.batch_decode(speeches)
-    for actual in (from_numpy, from_list):
+    from_vectors = batched.batch_decode(
+        [speeches[0][:, None], speeches[1][None], speeches[2]]
+    )
+    for actual in (from_numpy, from_list, from_vectors):
         assert len(actual) == len(expected)
         for exp, act in zip(expected, actual):
             assert [e[1] for e in exp] == [a[1] for a in act]
             np.testing.assert_allclose(
                 float(exp[0][4].score), float(act[0][4].score), rtol=1e-4
             )
+
+
+def test_Speech2Text_batch_decode_rejects_multichannel_speech(
+    s2t_config_file_transformer,
+):
+    """A multichannel utterance is an error in a list as in a padded batch."""
+    batched = Speech2Text(
+        s2t_train_config=s2t_config_file_transformer,
+        beam_size=2,
+        batch_size=2,
+        maxlenratio=-8,
+    )
+    mono = torch.randn(4000)
+    stereo = torch.randn(4000, 2)
+    for speech in ([stereo, stereo], [mono, stereo.numpy()], torch.stack([stereo] * 2)):
+        with pytest.raises(ValueError, match="not supported"):
+            batched.batch_decode(speech)
 
 
 @pytest.mark.execution_timeout(60)

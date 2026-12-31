@@ -721,7 +721,9 @@ class Speech2Text:
         Args:
             speech: Padded speech of shape `(n_utt, nsamples)`, a tensor or a
                 numpy array, or a list of unpadded utterances of shape
-                `(nsamples,)`, which is padded here.
+                `(nsamples,)`, which is padded here. Only single-channel
+                speech is supported; `(nsamples, 1)` and `(1, nsamples)` are
+                accepted in a list.
             speech_lengths: Unused, and accepted only so that a collated
                 batch can be passed straight through. Every utterance is
                 padded or trimmed to the same fixed length, and the collated
@@ -738,10 +740,21 @@ class Speech2Text:
             One n-best list of `(text, token, token_int, text_nospecial, hyp)`
             per utterance, in the order the utterances were given.
 
+        Raises:
+            ValueError: If an utterance has more than one channel.
+
         """
         if isinstance(speech, (list, tuple)):
+            waves = [torch.as_tensor(w) for w in speech]
+            for wave in waves:
+                # Only support single-channel speech: flattening several channels
+                # would interleave their samples
+                if wave.dim() > 1 and wave.numel() != max(wave.shape):
+                    raise ValueError(
+                        f"speech of size {tuple(wave.shape)} is not supported"
+                    )
             speech = torch.nn.utils.rnn.pad_sequence(
-                [torch.as_tensor(w).reshape(-1) for w in speech], batch_first=True
+                [wave.reshape(-1) for wave in waves], batch_first=True
             )
         elif isinstance(speech, np.ndarray):
             speech = torch.as_tensor(speech)
