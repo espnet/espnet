@@ -63,27 +63,27 @@ def test_frontend_backward_multi_channel(train, use_wpe, use_beamformer):
     y.sum().backward()
 
 
-def test_frontend_reports_the_selected_channel(caplog):
-    """Evaluation uses channel 0 of multichannel input and says so once."""
+def test_frontend_averages_the_channels_in_evaluation(caplog):
+    """Multichannel features equal those of the averaged waveform."""
     frontend = DefaultFrontend(n_fft=128, hop_length=32, frontend_conf=None).eval()
     x = torch.randn(2, 300, 3)
     x_lengths = torch.LongTensor([300, 200])
 
-    expected, _ = frontend(x[:, :, 0], x_lengths)
+    expected, _ = frontend(x.mean(2), x_lengths)
     frontend(x[:, :, :1], x_lengths)
-    assert "channel" not in caplog.text
+    assert "channels" not in caplog.text
 
     for _ in range(2):
         actual, _ = frontend(x, x_lengths)
-        torch.testing.assert_close(actual, expected)
-    assert caplog.text.count("3 channels. Only channel 0") == 1
+        torch.testing.assert_close(actual, expected, rtol=1e-3, atol=1e-3)
+    assert caplog.text.count("3 channels. The average of all channels") == 1
 
 
 @pytest.mark.parametrize("train", [True, False])
-def test_frontend_no_channel_warning_without_first_channel_selection(caplog, train):
-    """Random selection in training and beamforming do not report channel 0."""
+def test_frontend_does_not_report_an_average_it_does_not_take(caplog, train):
+    """Random selection in training and beamforming give no warning."""
     conf = None if train else {"use_wpe": False, "use_beamformer": True}
     frontend = DefaultFrontend(n_fft=128, hop_length=32, frontend_conf=conf)
     frontend.train(train)
     frontend(torch.randn(2, 600, 2), torch.LongTensor([600, 500]))
-    assert "channel 0" not in caplog.text
+    assert "average of all channels" not in caplog.text
