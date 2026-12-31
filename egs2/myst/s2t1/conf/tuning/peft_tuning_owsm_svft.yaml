@@ -115,13 +115,12 @@ seed: 42
 num_att_plot: 0     # set to 0 due to flash_attn
 sharded_ddp: false
 
-# The OWSM v3.1 EBF checkpoint and its feats_stats.npz come from
-# https://huggingface.co/espnet/owsm_v3.1_ebf ; place (or symlink) them under
-# exp/owsm_v3.1_ebf/.
+# local/data.sh links the OWSM v3.1 EBF checkpoint and its feats_stats.npz from
+# https://huggingface.co/espnet/owsm_v3.1_ebf under exp/owsm_v3.1_ebf/.
 # The checkpoint stores the Conv2d-subsampling output projection as
 # `encoder.embed.out.0.*` (old espnet: Sequential(Linear, PosEnc)); current
-# espnet names it `encoder.embed.out.*`, so that key is loaded via an explicit
-# src:dst mapping -- without it the projection would silently stay random.
+# espnet names it `encoder.embed.out.*`. The first line excludes that key, and
+# the second line maps it.
 init_param:
 - exp/owsm_v3.1_ebf/valid.total_count.ave_5best.till45epoch.pth:::encoder.embed.out.0
 - exp/owsm_v3.1_ebf/valid.total_count.ave_5best.till45epoch.pth:encoder.embed.out.0:encoder.embed.out
@@ -142,8 +141,6 @@ adapter_conf:
     rank: 0
     alpha: 0
     dropout_rate: 0.0
-    adapter_type: ssvd
-    rotation_ratio: 0.4
-    # rotation_map: linear    # default: first-order (truncated Neumann) Cayley, I + 2S
-    # rotation_map: cayley    # exact Cayley (I - S)^{-1}(I + S), strictly orthogonal
+    adapter_type: svft        # SVFT: train a banded matrix in the SVD basis
+    off_diag: 0               # 0 = diagonal only (SVFT-plain); >0 adds band width
     target_modules: ["attn.linear_q", "attn.linear_k", "attn.linear_v", "attn.linear_out", "embed.out", "cgmlp.channel_proj1.0", "cgmlp.channel_proj2", "feed_forward.w_1", "feed_forward.w_2", "feed_forward_macaron.w_1", "feed_forward_macaron.w_2", "merge_proj", "output_layer"]
