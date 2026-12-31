@@ -211,6 +211,9 @@ def _say(load, audio_path: str, task: str, language: str) -> str:
             )
     except ValueError as e:
         raise ToolError(str(e)) from e
+    except soundfile.LibsndfileError as e:
+        # The header was read, but the samples are damaged.
+        raise ToolError(f"Cannot read {audio_path}: {e}") from e
 
 
 def transcribe(audio_path: str, language: str = "auto") -> str:
