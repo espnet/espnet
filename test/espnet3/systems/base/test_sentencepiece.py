@@ -58,6 +58,18 @@ def test_prepare_sentences_joins_dump_files(tmp_path, module):
     )
 
 
+@pytest.mark.parametrize("as_type", [str, Path])
+def test_prepare_sentences_accepts_one_file(tmp_path, module, as_type):
+    """Read a single path, drop the utterance ids and the listed characters."""
+    dump = tmp_path / "text"
+    dump.write_text("utt1 hello, world!\nutt2 a  b\n", encoding="utf-8")
+
+    module.prepare_sentences(as_type(dump), as_type(tmp_path / "out"), ",!")
+
+    text = (tmp_path / "out" / "train.txt").read_text(encoding="utf-8")
+    assert text == "hello world\na  b"
+
+
 def test_train_sentencepiece_and_add_special_tokens(
     tmp_path, monkeypatch, system, module
 ):
