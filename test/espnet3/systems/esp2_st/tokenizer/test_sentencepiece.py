@@ -47,6 +47,8 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
     output_dir = tmp_path / "model"
 
     monkeypatch.chdir(tmp_path)
+    for name in ("char.model", "char.vocab"):
+        Path(name).write_bytes(b"unrelated")
     text = (data_dir / "train.txt").read_text(encoding="utf-8").replace("\n", "")
     vocab_size = len(set(text))
     train_sentencepiece(
@@ -58,7 +60,9 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
 
     model_path = output_dir / "char.model"
     tokens_path = output_dir / "tokens.txt"
-    assert model_path.is_file()
+    for name in ("char.model", "char.vocab"):
+        assert Path(name).read_bytes() == b"unrelated"
+        assert (output_dir / name).is_file()
     assert tokens_path.is_file()
 
     tokens = tokens_path.read_text(encoding="utf-8").splitlines()
@@ -95,3 +99,16 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
     )
     assert new_embedding2.num_embeddings == len(tokens) + 1
     assert new_converter2.token_list[-1] == "<domain>"
+
+
+def test_train_sentencepiece_preserves_existing_vocabulary(tmp_path, monkeypatch):
+    """Reject a conflicting vocabulary before writing a new model."""
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "model"
+    output.mkdir()
+    vocab = output / "char.vocab"
+    vocab.write_bytes(b"existing")
+    with pytest.raises(FileExistsError, match="char.vocab"):
+        train_sentencepiece(_test_data_dir() / "train.txt", output, model_type="char")
+    assert vocab.read_bytes() == b"existing"
+    assert not (output / "char.model").exists()
