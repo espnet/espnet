@@ -70,7 +70,7 @@ def main():
             len_all += len(gen_token)
         else:
             acc_dict["multi"][key] = acc
-            token_len = len(gen_token) / args.discrete_token_layers
+            token_len = len(gen_token) // args.discrete_token_layers
             for i in range(len(names)):
                 name = names[i]
                 if args.mix_type == "frame":
