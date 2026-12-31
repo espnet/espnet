@@ -54,14 +54,14 @@ def merge_closer(annotation, delta=1.0, max_len=60, min_len=10):
             if (stack[-1].end - stack[0].start) > max_len:
                 # break into parts of 10 seconds at least
                 for sub_seg in split_maxlen(stack, min_len):
-                    new_annotation[sub_seg] = spk
+                    new_annotation[sub_seg, spk] = spk
                 stack = [seg]
             else:
-                new_annotation[Segment(stack[0].start, stack[-1].end)] = spk
+                new_annotation[Segment(stack[0].start, stack[-1].end), spk] = spk
                 stack = [seg]
 
         if len(stack):
-            new_annotation[Segment(stack[0].start, stack[-1].end)] = spk
+            new_annotation[Segment(stack[0].start, stack[-1].end), spk] = spk
 
     return new_annotation
 
@@ -239,7 +239,7 @@ def diarize_session(
     speakers = result.labels()
     for spk in speakers:
         for seg in result.label_timeline(spk):
-            new_annotation[Segment(seg.start + offset, seg.end + offset)] = spk
+            new_annotation[Segment(seg.start + offset, seg.end + offset), spk] = spk
 
     new_annotation = merge_closer(
         new_annotation, delta=merge_closer_delta, max_len=max_length_merged, min_len=10
