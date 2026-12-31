@@ -577,13 +577,12 @@ def build_parallel_hf_class(model_hf_tag, **config_kwargs):
                 if len(decoded_sequences) > 1:
                     break  # multi-segment decoding only supports batch size of 1
 
-                elif (
-                    decoded_sequences[0][-1, 0] != self.eot_token_id
-                    and num_msg >= len(enforce_modalities) - 1
-                ):
-                    break  # decode next segment only when ending with <|eot|>
-
                 num_msg += 1
+                if enforce_modalities:
+                    if num_msg >= len(enforce_modalities):
+                        break
+                elif decoded_sequences[0][-1, 0] != self.eot_token_id:
+                    break  # Only automatic mode follows <|eot|> to another segment.
 
             return messages, cache
 

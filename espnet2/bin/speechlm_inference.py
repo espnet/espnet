@@ -14,7 +14,7 @@ audio it renders. There are two ways to run it, and this module gives both
 the same three methods, so that calling code does not care which one is
 behind it::
 
-    from espnet2.bin import bagpiper
+    from espnet2.bin import speechlm_inference as bagpiper
 
     model = bagpiper.from_server()                    # the vLLM fork
     model = bagpiper.from_pretrained("espnet/bagpiper-sft")   # this package
@@ -190,7 +190,7 @@ NOT_SERVING = (
     "no Bagpiper server at {url}. It is served rather than loaded - start it "
     "with the docker run in egs2/bagpiper/speechlm1/README.md, pass the "
     "address of one that is already running, or load the checkpoint in "
-    "process with espnet2.bin.bagpiper.from_pretrained()."
+    "process with espnet2.bin.speechlm_inference.from_pretrained()."
 )
 
 #: "whatever this checkpoint was trained under", as a default argument that

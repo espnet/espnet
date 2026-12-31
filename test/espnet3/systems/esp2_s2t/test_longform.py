@@ -197,8 +197,23 @@ class _BatchModel(_Model):
         return [[("", [], [], f"{len(s) // RATE} s", None)] for s in speech]
 
 
-def test_without_timestamps_each_recording_is_one_segment():
-    model = _BatchModel()
+def test_timed_ctc_batch_preserves_recording_durations():
+    class CTCModel(_BatchModel):
+        def iter_long(self, speech, **kwargs):
+            yield (0.0, len(speech) / RATE, "hello")
+
+    model = CTCModel(ctc_only=True)
+    backend = S2TLongFormBackend(model=model)
+    clips = [np.zeros(RATE, np.float32), np.zeros(3 * RATE // 2, np.float32)]
+    assert backend(clips) == [[(0.0, 1.0, "hello")], [(0.0, 1.5, "hello")]]
+    assert model.batches == []
+    with pytest.raises(ValueError, match="language"):
+        backend(clips, language=["eng", "unknown"])
+
+
+@pytest.mark.parametrize("ctc_only", [False, True])
+def test_without_timestamps_each_recording_is_one_segment(ctc_only):
+    model = _BatchModel(ctc_only=ctc_only)
     backend = S2TLongFormBackend(model=model, predict_time=False)
     clips = [np.zeros(RATE * 2, dtype=np.float32), np.zeros(RATE * 3, np.float32)]
     out = backend(clips, language="eng", task="asr")
