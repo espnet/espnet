@@ -7,31 +7,57 @@
 
 # To be run from one directory above this script.
 
-. ./path.sh
+set -e
+set -u
+set -o pipefail
+
+if [ $# -ne 1 ]; then
+  echo "Usage: $0 <download-dir>" >&2
+  exit 1
+fi
 
 USC=$1
 
-if [ -d "data" ]; then
-  echo "data directory exists. skipping data preparation!"
-  exit 0
-fi
+. ./path.sh
 
 for part in train dev test; do
-  dir=data/${part}
-  mkdir -p ${dir}
-  echo ${dir}
+  # Number of utterances in Table 1 of the paper (arXiv:2107.14419)
+  case "${part}" in
+    train) expected=100767 ;;
+    dev) expected=3783 ;;
+    test) expected=3837 ;;
+  esac
 
-  for wav in "${USC}"/ISSAI_USC/${part}/*.wav; do
+  src="${USC}/ISSAI_USC/${part}"
+  if [ ! -d "${src}" ]; then
+    echo "$0: Error: ${src} does not exist." >&2
+    exit 1
+  fi
+
+  dir=data/${part}
+  rm -rf "${dir}"
+  mkdir -p "${dir}"
+  echo "${dir}"
+
+  for wav in "${src}"/*.wav; do
     uttID=$(basename "${wav}" .wav)
-    txt="${USC}/ISSAI_USC/${part}/${uttID}.txt"
-    [ -f "${txt}" ] || continue
-    echo "${uttID} $(tr -s ' \n' ' ' < "${txt}" | sed 's/^ *//;s/ *$//')" >> ${dir}/text
-    echo "${uttID} ${wav}" >> ${dir}/wav.scp
-    echo "${uttID} ${uttID}" >> ${dir}/utt2spk
+    txt="${src}/${uttID}.txt"
+    if [ ! -f "${txt}" ]; then
+      echo "$0: Error: no transcript ${txt} for ${wav}." >&2
+      exit 1
+    fi
+    echo "${uttID} $(tr -s ' \n' ' ' < "${txt}" | sed 's/^ *//;s/ *$//')" >> "${dir}/text"
+    echo "${uttID} ${wav}" >> "${dir}/wav.scp"
+    echo "${uttID} ${uttID}" >> "${dir}/utt2spk"
   done
 
-  utils/utt2spk_to_spk2utt.pl ${dir}/utt2spk > ${dir}/spk2utt
+  utils/utt2spk_to_spk2utt.pl "${dir}/utt2spk" > "${dir}/spk2utt"
   # Fix and check that data dirs are okay!
-  utils/fix_data_dir.sh ${dir}
-  utils/validate_data_dir.sh --no-feats ${dir} || exit 1
+  utils/fix_data_dir.sh "${dir}"
+  utils/validate_data_dir.sh --no-feats "${dir}"
+
+  num_utts=$(wc -l < "${dir}/text" | tr -d ' ')
+  if [ "${num_utts}" -ne "${expected}" ]; then
+    echo "$0: Warning: ${dir} has ${num_utts} utterances, but the paper reports ${expected}." >&2
+  fi
 done

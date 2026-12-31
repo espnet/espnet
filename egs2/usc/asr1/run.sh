@@ -9,7 +9,7 @@ train_set="train"
 valid_set="dev"
 test_sets="test dev"
 
-asr_config=conf/train.yaml
+asr_config=conf/train_asr_transformer.yaml
 inference_config=conf/decode.yaml
 
 ./asr.sh \
