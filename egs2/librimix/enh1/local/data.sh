@@ -95,7 +95,7 @@ if [ ${stage} -le 0 ] && [ ${stop_stage} -ge 0 ]; then
     else
         # The simulation program will write data to wham_noie,
         # so copy it to user directory in case of permission issues.
-        rsync -r -P "${wham_noise}" "${cdir}/data/wham_noise"
+        rsync -r -P "${wham_noise%/}/" "${cdir}/data/wham_noise"
     fi
 fi
 
