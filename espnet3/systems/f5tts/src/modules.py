@@ -28,8 +28,10 @@ nw - raw wave length
 d - dimension
 """
 
-# Ported verbatim from SWivid/F5-TTS
-# ``src/f5_tts/model/modules.py``.
+# Ported from SWivid/F5-TTS ``src/f5_tts/model/modules.py``, verbatim
+# except for one change: ``ConvNeXtV2Block.forward`` takes an optional
+# ``mask`` and zeroes padded positions before the GRN, so batch padding
+# does not enter its statistics.
 # That project is MIT-licensed and the notice above is its own.
 #
 # Kept close to upstream, so ruff is not enforced on this file

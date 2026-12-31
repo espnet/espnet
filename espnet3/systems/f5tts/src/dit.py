@@ -28,7 +28,10 @@ nw - raw wave length
 d - dimension
 """
 
-# Ported verbatim from SWivid/F5-TTS ``src/f5_tts/model/backbones/dit.py``.
+# Ported from SWivid/F5-TTS ``src/f5_tts/model/backbones/dit.py``, verbatim
+# except for one change: ``TextEmbedding.forward`` passes the valid-position
+# mask to the ConvNeXt text blocks and zeroes the padded tail after each
+# block, so a padded batch embeds every sample as it would on its own.
 # That project is MIT-licensed and the notice above is its own.
 #
 # Kept close to upstream, so ruff is not enforced on this file
