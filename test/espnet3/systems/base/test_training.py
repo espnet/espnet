@@ -88,7 +88,28 @@ def test_collect_stats_runs_pipeline(tmp_path, monkeypatch):
     assert OmegaConf.to_container(cfg, resolve=False) == original
 
 
-def test_train_after_collect_stats_keeps_global_mvn(tmp_path, monkeypatch):
+_GLOBAL_MVN = {
+    "normalize": "global_mvn",
+    "normalize_conf": {"stats_file": "${stats_dir}/train/feats_stats.npz"},
+}
+_UTTERANCE_MVN_WITH_VARIANCE = {
+    "normalize": "utterance_mvn",
+    "normalize_conf": {"norm_means": True, "norm_vars": True},
+}
+_NO_NORMALIZATION = {"normalize": None}
+
+
+@pytest.mark.parametrize(
+    "normalize_config, expected",
+    [
+        (_GLOBAL_MVN, "GlobalMVN(stats_file={stats_file}, "),
+        (_UTTERANCE_MVN_WITH_VARIANCE, "UtteranceMVN(norm_means=True, norm_vars=True)"),
+        (_NO_NORMALIZATION, "None"),
+    ],
+)
+def test_train_after_collect_stats_keeps_normalize(
+    normalize_config, expected, tmp_path, monkeypatch
+):
     """Both stages of one system read the same training config."""
     config = OmegaConf.create(
         {
@@ -99,8 +120,7 @@ def test_train_after_collect_stats_keeps_global_mvn(tmp_path, monkeypatch):
                 "token_list": ["<blank>", "<unk>", "a", "<sos/eos>"],
                 "frontend_conf": {"n_fft": 64, "hop_length": 32, "n_mels": 8},
                 "specaug": None,
-                "normalize": "global_mvn",
-                "normalize_conf": {"stats_file": "${stats_dir}/train/feats_stats.npz"},
+                **normalize_config,
                 "encoder": "rnn",
                 "encoder_conf": {
                     "num_layers": 1,
@@ -114,11 +134,12 @@ def test_train_after_collect_stats_keeps_global_mvn(tmp_path, monkeypatch):
     )
     # espnet3.systems.launch resolves the configs before it builds the system.
     OmegaConf.resolve(config)
+    model_config = OmegaConf.to_container(config.model)
+    stats_file = tmp_path / "stats" / "train" / "feats_stats.npz"
     models = []
 
     class StatsTrainer(DummyTrainer):
         def collect_stats(self):
-            stats_file = tmp_path / "stats" / "train" / "feats_stats.npz"
             stats_file.parent.mkdir(parents=True)
             np.savez(
                 stats_file,
@@ -139,12 +160,10 @@ def test_train_after_collect_stats_keeps_global_mvn(tmp_path, monkeypatch):
 
     stats_model, train_model = models
     assert not isinstance(stats_model.normalize, GlobalMVN)
-    assert isinstance(train_model.normalize, GlobalMVN)
+    assert str(train_model.normalize).startswith(expected.format(stats_file=stats_file))
     saved = yaml.safe_load((tmp_path / "exp" / "config.yaml").read_text())
-    assert saved["normalize"] == "global_mvn"
-    assert saved["normalize_conf"]["stats_file"] == str(
-        tmp_path / "stats" / "train" / "feats_stats.npz"
-    )
+    for key in normalize_config:
+        assert saved[key] == model_config[key]
 
 
 def test_train_saves_config_and_calls_fit(tmp_path, monkeypatch):
