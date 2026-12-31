@@ -5,6 +5,8 @@
 
 . ./path.sh
 
+script_dir=$(dirname "$0")
+
 maxframes=2000
 minframes=10
 maxchars=200
@@ -31,7 +33,11 @@ if [ ${no_feat} = true ]; then
     cut -d' ' -f 1 ${sdir}/text > ${odir}/tmp/reclist1
 else
     echo "extract utterances having less than $maxframes or more than $minframes frames"
-    utils/data/get_utt2num_frames.sh ${sdir}
+    if [ ! -s ${sdir}/utt2num_frames ]; then
+        # 25 ms window and 10 ms shift
+        utils/data/get_utt2dur.sh ${sdir} || exit 1
+        awk '{ print $1, int(($2 - 0.015) / 0.01) }' ${sdir}/utt2dur > ${sdir}/utt2num_frames
+    fi
     < ${sdir}/utt2num_frames  awk -v maxframes="$maxframes" '{ if ($2 < maxframes) print }' \
         | awk -v minframes="$minframes" '{ if ($2 > minframes) print }' \
         | awk '{print $1}' > ${odir}/tmp/reclist1
@@ -40,12 +46,12 @@ fi
 echo "extract utterances having less than $maxchars or more than $minchars characters"
 # counting number of chars. Use (NF - 1) instead of NF to exclude the utterance ID column
 if [ -z ${nlsyms} ]; then
-text2token.py -s 1 -n 1 ${sdir}/text --trans_type ${trans_type} \
+"${script_dir}"/text2token.py -s 1 -n 1 ${sdir}/text --trans_type ${trans_type} \
     | awk -v maxchars="$maxchars" '{ if (NF - 1 < maxchars) print }' \
     | awk -v minchars="$minchars" '{ if (NF - 1 > minchars) print }' \
     | awk '{print $1}' > ${odir}/tmp/reclist2
 else
-text2token.py -l ${nlsyms} -s 1 -n 1 ${sdir}/text --trans_type ${trans_type} \
+"${script_dir}"/text2token.py -l ${nlsyms} -s 1 -n 1 ${sdir}/text --trans_type ${trans_type} \
     | awk -v maxchars="$maxchars" '{ if (NF - 1 < maxchars) print }' \
     | awk -v minchars="$minchars" '{ if (NF - 1 > minchars) print }' \
     | awk '{print $1}' > ${odir}/tmp/reclist2
@@ -54,9 +60,9 @@ fi
 # extract common lines
 comm -12 <(sort ${odir}/tmp/reclist1) <(sort ${odir}/tmp/reclist2) > ${odir}/tmp/reclist
 
-reduce_data_dir.sh ${sdir} ${odir}/tmp/reclist ${odir}
+"${script_dir}"/reduce_data_dir.sh ${sdir} ${odir}/tmp/reclist ${odir}
 utils/fix_data_dir.sh ${odir}
 
-oldnum=$(wc -l ${sdir}/feats.scp | awk '{print $1}')
-newnum=$(wc -l ${odir}/feats.scp | awk '{print $1}')
+oldnum=$(wc -l ${sdir}/utt2spk | awk '{print $1}')
+newnum=$(wc -l ${odir}/utt2spk | awk '{print $1}')
 echo "change from $oldnum to $newnum"

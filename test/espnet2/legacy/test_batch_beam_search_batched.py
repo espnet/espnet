@@ -9,6 +9,7 @@ from espnet2.lm.transformer_lm import TransformerLM
 from test.espnet2.legacy.test_beam_search import (
     ctc_only_search,
     prepare,
+    step_search,
     transformer_args,
 )
 
@@ -249,6 +250,19 @@ def test_utt_batch_beam_search_ctc_does_not_count_the_primer(scorer_name):
         numpy.testing.assert_allclose(
             float(nbest[0].scores[scorer_name]), likelihood, rtol=1e-10
         )
+
+
+def test_utt_batch_beam_search_length_normalization_does_not_count_the_primer():
+    """Per-utterance primers are left out of the normalized length as well."""
+    search = step_search(BatchBeamSearch)
+    primers = [[4, 1, 2, 3], [4, 3, 2, 1]]
+    search.set_hyp_primer(primers)
+    x = torch.zeros(2, 10, 2)
+    with torch.no_grad():
+        nbests = search(x=x, x_lengths=torch.tensor([10, 10]), maxlenratio=-3)
+    assert len(nbests) == len(primers)
+    for nbest, primer in zip(nbests, primers):
+        assert nbest[0].yseq.tolist() == primer + [1, 4]
 
 
 def test_utt_batch_beam_search_retry_with_per_utterance_primer():

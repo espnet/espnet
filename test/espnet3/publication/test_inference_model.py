@@ -1228,6 +1228,22 @@ def test_from_packed_refuses_s3prl_training_config_without_trust(
         InferenceModel.from_packed(bundle_root, trust_user_code=True)
 
 
+def test_from_packed_does_not_run_subtask_series_without_trust(tmp_path):
+    """The bundle selects EnhS2TTask and writes subtask_series itself."""
+    marker = tmp_path / "marker"
+    entry = f"x_model_conf if open({str(marker)!r}, 'w') else args.enh"
+    bundle_root = _espnet2_bundle(
+        tmp_path / "bundle", asr_train_config="config.yaml", enh_s2t_task=True
+    )
+    (bundle_root / "config.yaml").write_text(
+        yaml.safe_dump({"subtask_series": [entry], "model_conf": {}})
+    )
+
+    with pytest.raises(InstantiationException, match="subtask_series may only"):
+        InferenceModel.from_packed(bundle_root, trust_user_code=False)
+    assert not marker.exists()
+
+
 def test_from_packed_builds_a_clean_bundle_without_trust(
     tmp_path, espnet2_build_reached
 ):
