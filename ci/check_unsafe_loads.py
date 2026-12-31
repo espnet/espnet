@@ -97,10 +97,6 @@ ALLOWED = {
         1,
         _INTERNAL_EVAL,
     ),
-    ("espnet2/tasks/enh_s2t.py", "EnhS2TTask.build_model", "eval"): (
-        2,
-        _INTERNAL_EVAL,
-    ),
     ("espnet2/bin/lid_inference.py", "extract_embed_lid", "numpy.load"): (
         1,
         "reads the embeddings npz this function's own run wrote",
