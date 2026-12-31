@@ -144,8 +144,6 @@ class ProDiff(AbsTTS):
             odim (int): Dimension of the outputs.
             elayers (int): Number of encoder layers.
             eunits (int): Number of encoder hidden units.
-            dlayers (int): Number of decoder layers.
-            dunits (int): Number of decoder hidden units.
             postnet_layers (int): Number of postnet layers.
             postnet_chans (int): Number of postnet channels.
             postnet_filts (int): Kernel size of postnet.
@@ -154,27 +152,27 @@ class ProDiff(AbsTTS):
             use_batch_norm (bool): Whether to use batch normalization in encoder prenet.
             encoder_normalize_before (bool): Whether to apply layernorm layer before
                 encoder block.
-            decoder_normalize_before (bool): Whether to apply layernorm layer before
-                decoder block.
             encoder_concat_after (bool): Whether to concatenate attention layer's input
                 and output in encoder.
-            decoder_concat_after (bool): Whether to concatenate attention layer's input
-                and output in decoder.
             reduction_factor (int): Reduction factor.
             encoder_type (str): Encoder type ("transformer" or "conformer").
-            decoder_type (str): Decoder type ("transformer" or "conformer").
+            decoder_type (str): Decoder type (only "diffusion" is supported).
             transformer_enc_dropout_rate (float): Dropout rate in encoder except
                 attention and positional encoding.
             transformer_enc_positional_dropout_rate (float): Dropout rate after encoder
                 positional encoding.
             transformer_enc_attn_dropout_rate (float): Dropout rate in encoder
                 self-attention module.
-            transformer_dec_dropout_rate (float): Dropout rate in decoder except
-                attention & positional encoding.
-            transformer_dec_positional_dropout_rate (float): Dropout rate after decoder
-                positional encoding.
-            transformer_dec_attn_dropout_rate (float): Dropout rate in decoder
-                self-attention module.
+            denoiser_layers (int): Number of residual layers in the denoiser.
+            denoiser_channels (int): Number of channels in the denoiser layers.
+            diffusion_steps (int): Number of diffusion steps.
+            diffusion_timescale (int): Time scale of the diffusion. Stored in the
+                denoiser but not used in the computation.
+            diffusion_beta (float): Maximum beta of the "vpsde" noise scheduler.
+            diffusion_scheduler (str): Noise scheduler type ("linear", "cosine" or
+                "vpsde").
+            diffusion_cycle_ln (int): Number of denoiser layers after which the
+                dilation, doubled at each layer, returns to 1.
             conformer_rel_pos_type (str): Relative pos encoding type in conformer.
             conformer_pos_enc_layer_type (str): Pos encoding layer type in conformer.
             conformer_self_attn_layer_type (str): Self-attention layer type in conformer
@@ -183,7 +181,6 @@ class ProDiff(AbsTTS):
             use_cnn_in_conformer: Whether to use CNN in conformer.
             zero_triu: Whether to use zero triu in relative self-attention module.
             conformer_enc_kernel_size: Kernel size of encoder conformer.
-            conformer_dec_kernel_size: Kernel size of decoder conformer.
             duration_predictor_layers (int): Number of duration predictor layers.
             duration_predictor_chans (int): Number of duration predictor channels.
             duration_predictor_kernel_size (int): Kernel size of duration predictor.
@@ -192,7 +189,7 @@ class ProDiff(AbsTTS):
             pitch_predictor_chans (int): Number of pitch predictor channels.
             pitch_predictor_kernel_size (int): Kernel size of pitch predictor.
             pitch_predictor_dropout (float): Dropout rate in pitch predictor.
-            pitch_embed_kernel_size (float): Kernel size of pitch embedding.
+            pitch_embed_kernel_size (int): Kernel size of pitch embedding.
             pitch_embed_dropout (float): Dropout rate for pitch embedding.
             stop_gradient_from_pitch_predictor: Whether to stop gradient from pitch
                 predictor to encoder.
@@ -200,7 +197,7 @@ class ProDiff(AbsTTS):
             energy_predictor_chans (int): Number of energy predictor channels.
             energy_predictor_kernel_size (int): Kernel size of energy predictor.
             energy_predictor_dropout (float): Dropout rate in energy predictor.
-            energy_embed_kernel_size (float): Kernel size of energy embedding.
+            energy_embed_kernel_size (int): Kernel size of energy embedding.
             energy_embed_dropout (float): Dropout rate for energy embedding.
             stop_gradient_from_energy_predictor: Whether to stop gradient from energy
                 predictor to encoder.
