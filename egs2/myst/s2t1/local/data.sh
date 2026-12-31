@@ -13,6 +13,7 @@ SECONDS=0
 
 stage=1
 stop_stage=100000
+dsets=train,dev,test # data sets of stages 2-4; a name that ends in "test" is a test set
 nj=8                 # number of GPU jobs per data set in stage 2
 whisper_tag=large-v2
 whisper_dir=downloads/whisper
@@ -35,8 +36,6 @@ if [ $# -ne 0 ]; then
     exit 2
 fi
 
-dsets="train dev test"
-
 if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
     log "stage 1: Prepare data/{train,dev,test} as in asr1"
     local/data_asr1.sh
@@ -47,7 +46,7 @@ if [ ${stage} -le 2 ] && [ ${stop_stage} -ge 2 ]; then
     # Download the model once, before the jobs start.
     python3 -c "import sys, whisper; whisper._download(whisper._MODELS[sys.argv[1]], sys.argv[2], False)" \
         "${whisper_tag}" "${whisper_dir}"
-    for dset in ${dsets}; do
+    for dset in ${dsets//,/ }; do
         logdir=data/${dset}/whisper
         mkdir -p "${logdir}"
         split_scps=""
@@ -74,7 +73,7 @@ fi
 
 if [ ${stage} -le 3 ] && [ ${stop_stage} -ge 3 ]; then
     log "stage 3: Remove utterances with a wrong or very short transcript"
-    for dset in ${dsets}; do
+    for dset in ${dsets//,/ }; do
         python3 local/filter_utterances.py \
             --ref "data/${dset}/text" \
             --hyp "data/${dset}/text.whisper" \
@@ -88,11 +87,11 @@ fi
 
 if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
     log "stage 4: Write text, text.prev and text.ctc in the OWSM format"
-    for dset in ${dsets}; do
+    for dset in ${dsets//,/ }; do
         dir=data/${dset}_filter
         utils/filter_scp.pl "${dir}/utt2spk" "data/${dset}/text" > "${dir}/text.ctc"
         awk '{ print $1 " <na>" }' "${dir}/text.ctc" > "${dir}/text.prev"
-        if [ "${dset}" = test ]; then
+        if [[ "${dset}" == *test ]]; then
             # The test text is only the reference of the scoring.
             cp "${dir}/text.ctc" "${dir}/text"
         else
