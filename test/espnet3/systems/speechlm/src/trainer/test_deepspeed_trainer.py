@@ -262,3 +262,16 @@ def test_train_valid_and_run_save_checkpoint(
         logged = [entry.args[0] for entry in ds_mod.wandb.log.call_args_list]
         assert any("train/loss" in entry for entry in logged)
         assert any(k.startswith("val/") for entry in logged for k in entry)
+
+
+def test_train_at_max_step_requests_no_batches(trainer):
+    trainer.global_step = trainer.max_step
+    with (
+        patch.object(trainer.train_data_factory, "build_iter") as build_iter,
+        patch.object(trainer.model_engine, "train") as train_mode,
+    ):
+        trainer.train()
+
+    build_iter.assert_not_called()
+    train_mode.assert_not_called()
+    assert trainer.global_step == trainer.max_step

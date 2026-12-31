@@ -188,3 +188,21 @@ def test_pp_run_counts_microbatches_without_dp_reduce(
     assert trainer.optimizer.step.call_count == max_step - start
     assert trainer.global_step == max_step
     assert save.call_args_list == [call(step) for step in checkpoints]
+
+
+def test_pp_train_at_max_step_requests_no_batches():
+    trainer = TitanPPTrainer.__new__(TitanPPTrainer)
+    trainer.model = MagicMock()
+    trainer.train_data_factory = MagicMock()
+    trainer.pp_schedule = MagicMock()
+    trainer.gradient_accumulation_steps = 4
+    trainer.save_interval = 2
+    trainer.global_step = 5
+    trainer.max_step = 5
+
+    trainer.train()
+
+    trainer.train_data_factory.build_iter.assert_not_called()
+    trainer.model.train.assert_not_called()
+    trainer.pp_schedule.step.assert_not_called()
+    assert trainer.global_step == 5
