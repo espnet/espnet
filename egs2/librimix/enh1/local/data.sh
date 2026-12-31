@@ -69,8 +69,10 @@ cdir=$PWD
 
 if [ ! -d ./data/LibriMix ]; then
     git clone https://github.com/JorisCos/LibriMix ./data/LibriMix
-    git -C ./data/LibriMix checkout -q b898ca375c03e4039cdb3dbe3dd485aad58ec7d1
 fi
+# Also move an existing clone to this commit
+git -C ./data/LibriMix cat-file -e b898ca375c03e4039cdb3dbe3dd485aad58ec7d1 2>/dev/null || git -C ./data/LibriMix fetch -q origin
+git -C ./data/LibriMix checkout -q b898ca375c03e4039cdb3dbe3dd485aad58ec7d1
 
 if [ ${stage} -le 0 ] && [ ${stop_stage} -ge 0 ]; then
     log "stage 0: Downloading WHAM! noise data to '${cdir}/data/wham_noise'"
