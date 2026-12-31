@@ -74,13 +74,12 @@ class TER(BaseMetric):
             text: Input text.
 
         Returns:
-            Space-joined subword tokens, or a placeholder to avoid empty inputs.
+            Space-joined subword tokens, possibly empty.
         """
         cleaned = self.cleaner(text).strip()
         if not cleaned:
-            return "."
-        tokens = self.tokenizer.text2tokens(cleaned)
-        return " ".join(tokens) if tokens else "."
+            return ""
+        return " ".join(self.tokenizer.text2tokens(cleaned))
 
     def _ensure_jiwer(self) -> None:
         """Raise if the optional jiwer dependency is missing."""
@@ -134,7 +133,10 @@ class TER(BaseMetric):
         """
         n = self.hits + self.substitutions + self.deletions
         if n == 0:
-            raise ValueError("nothing to score: the references have no tokens")
+            raise ValueError(
+                "nothing to score: the references have no tokens "
+                f"(insertions={self.insertions})"
+            )
         errors = self.substitutions + self.deletions + self.insertions
         return {"TER": round(100 * errors / n, 2)}
 

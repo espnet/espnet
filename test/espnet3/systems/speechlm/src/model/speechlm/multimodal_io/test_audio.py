@@ -26,6 +26,10 @@ class _FakeXcodec(torch.nn.Module):
         target_bandwidths=[0.8, 1.6],
     )
 
+    def __init__(self):
+        super().__init__()
+        self.semantic_model = torch.nn.Dropout(0.1)
+
     @classmethod
     def from_pretrained(cls, tag):
         assert tag == "test/xcodec"
@@ -126,6 +130,25 @@ def test_stream_weights_rejects_invalid(monkeypatch, bad_weights):
     """Reject NaN, Inf, zero, negative, or mismatched stream weights."""
     with pytest.raises(ValueError):
         _make_xcodec_io(monkeypatch, stream_weights=bad_weights)
+
+
+def test_discrete_audio_io_stays_in_eval_mode(monkeypatch):
+    """DiscreteAudioIO and its codec submodules stay in eval mode under train()."""
+    io = _make_xcodec_io(monkeypatch)
+    assert not io.training
+    assert not io.codec_model.training
+    assert not io.codec_model.semantic_model.training
+
+    parent = torch.nn.Module()
+    parent.io = io
+    parent.train(True)
+
+    assert not io.training
+    assert not io.codec_model.training
+    assert not io.codec_model.semantic_model.training
+
+    with pytest.raises(ValueError, match="boolean"):
+        io.train("yes")
 
 
 # --- ContinuousAudioIO ---
@@ -277,8 +300,12 @@ class TestContinuousAudioIO:
         thinker_class = getattr(transformers, _THINKERS[model_tag])
         model_class = getattr(transformers, _OMNI_MODELS[model_tag])
 
-        reference = thinker_class._from_config(config)
-        del reference.model, reference.visual, reference.lm_head
+        # The keys that released checkpoints use, whichever module holds the tower
+        reference = type(
+            ContinuousAudioIO._audio_tower_owner(
+                thinker_class._from_config(config)
+            ).audio_tower
+        )._from_config(config.audio_config)
 
         with (
             _hub_stubs(config),
@@ -292,17 +319,41 @@ class TestContinuousAudioIO:
 
         built = io.model.state_dict()
         assert {k: v.shape for k, v in built.items()} == {
-            k: v.shape for k, v in reference.state_dict().items()
+            f"audio_tower.{k}": v.shape for k, v in reference.state_dict().items()
         }
         assert not any(t.is_meta for t in io.model.parameters())
         assert not any(t.is_meta for t in io.model.buffers())
         assert io.d_model == config.audio_config.output_dim
+
+    @pytest.mark.parametrize(
+        "model_tag", ["Qwen/Qwen2.5-Omni-7B", "Qwen/Qwen3-Omni-30B-A3B-Instruct"]
+    )
+    def test_encode_batch_with_the_transformers_encoder(self, model_tag):
+        """The real audio tower gives find_length frames and ignores padding."""
+        pytest.importorskip("transformers")
+        config = _tiny_thinker_config(model_tag)
+        config.audio_config.n_window = 50
+        config.audio_config.n_window_infer = 100
+        with _hub_stubs(config):
+            io = ContinuousAudioIO(
+                encoder_hf_model_tag=model_tag, dtype="float32", load_pretrained=False
+            ).eval()
+        batch = torch.randn(2, 100, config.audio_config.num_mel_bins)
+        lengths = torch.tensor([100, 60])
+        with torch.no_grad():
+            features = io.encode_batch(batch, lengths)
+            alone = io.encode_batch(batch[1:, :60], lengths[1:])
+        assert [tuple(value.shape) for value in features] == [
+            (int(length), io.feature_dim()) for length in io.find_length(None, lengths)
+        ]
+        torch.testing.assert_close(features[1], alone[0], atol=1e-5, rtol=1e-4)
 
     def test_with_weights_loads_omni_model_and_preprocess(self):
         transformers = pytest.importorskip("transformers")
         model_tag = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
         config = _tiny_thinker_config(model_tag)
         thinker = getattr(transformers, _THINKERS[model_tag])._from_config(config)
+        audio_tower = ContinuousAudioIO._audio_tower_owner(thinker).audio_tower
         model_class = getattr(transformers, _OMNI_MODELS[model_tag])
 
         with (
@@ -315,7 +366,8 @@ class TestContinuousAudioIO:
         ):
             io = ContinuousAudioIO(encoder_hf_model_tag=model_tag, dtype="float32")
         fetched.assert_called_once()
-        assert io.model is thinker
+        assert io.model.audio_tower is audio_tower
+        assert [name for name, _ in io.model.named_children()] == ["audio_tower"]
 
         T, feat_dim = 16000, 80
         before_length = T // io.hop_length

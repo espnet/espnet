@@ -3,15 +3,15 @@ import pytest
 from espnet2.text.hugging_face_token_id_converter import HuggingFaceTokenIDConverter
 
 
-@pytest.fixture(params=["EleutherAI/pythia-410m-deduped"])
+# Load the tokenizer once, in fixture setup: --execution-timeout covers only the
+# test body, and huggingface_hub may wait longer than that on a 429 response.
+@pytest.fixture(scope="module", params=["EleutherAI/pythia-410m-deduped"])
 def hugging_face_token_id_converter(request):
     return HuggingFaceTokenIDConverter(request.param)
 
 
-@pytest.mark.execution_timeout(20)
-def test_init_pythia():
-    id_converter = HuggingFaceTokenIDConverter("EleutherAI/pythia-410m-deduped")
-    assert id_converter.get_num_vocabulary_size() == 50254
+def test_init_pythia(hugging_face_token_id_converter: HuggingFaceTokenIDConverter):
+    assert hugging_face_token_id_converter.get_num_vocabulary_size() == 50254
 
 
 def test_ids2tokens(hugging_face_token_id_converter: HuggingFaceTokenIDConverter):

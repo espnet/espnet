@@ -162,7 +162,11 @@ class BatchBeamSearchOnline(BatchBeamSearch):
             maxlenratio (float): Input length ratio to obtain max output length.
                 If maxlenratio=0.0 (default), it uses a end-detect function
                 to automatically find maximum hypothesis lengths
+                If maxlenratio<0.0, its absolute value is interpreted
+                as a constant max output length.
             minlenratio (float): Input length ratio to obtain min output length.
+                If minlenratio<0.0, its absolute value is interpreted
+                as a constant min output length.
 
         Returns:
             list[Hypothesis]: N-best decoding results
@@ -176,15 +180,9 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         x = self.encbuffer
 
         # set length bounds
-        if maxlenratio == 0:
-            maxlen = x.shape[0]
-        else:
-            maxlen = max(1, int(maxlenratio * x.size(0)))
-
-        if minlenratio < 0:
-            minlen = -1 * int(minlenratio)
-        else:
-            minlen = int(minlenratio * x.size(0))
+        (maxlen,), (minlen,) = self._length_bounds(
+            [x.size(0)], maxlenratio, minlenratio
+        )
 
         # set block_size == 0 for recomputing
         if self.block_size == 0:
@@ -258,14 +256,18 @@ class BatchBeamSearchOnline(BatchBeamSearch):
                         )
                     )
 
-                # hold_n
-                if self.hold_n > 0 and self.running_hyps.length[0] > 2:
+                # hold_n: withhold the last generated tokens, never the primer
+                n_hold = min(
+                    self.hold_n,
+                    self.running_hyps.yseq.shape[1] - self._primer_length(),
+                )
+                if n_hold > 0 and self.running_hyps.length[0] > 2:
                     self.running_hyps = BatchHypothesis(
                         score=self.running_hyps.score,
                         scores=self.running_hyps.scores,
                         states=self.running_hyps.states,
-                        length=self.running_hyps.length - self.hold_n,
-                        yseq=self.running_hyps.yseq[:, : -self.hold_n],
+                        length=self.running_hyps.length - n_hold,
+                        yseq=self.running_hyps.yseq[:, :-n_hold],
                         hs=[],
                     )
                     if self.token_list is not None:
@@ -388,7 +390,13 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         # extend states for ctc
         self.extend(h, self.running_hyps)
         local_ended_hyps = []
-        while self.process_idx < maxlen:
+        # The search at position maxlen - 1 ends every hypothesis, so leave it to
+        # the final block: a later block needs running hypotheses to continue from.
+        if self.block_size > 0 and not is_final:
+            end_idx = maxlen - 1
+        else:
+            end_idx = maxlen
+        while self.process_idx < end_idx:
             logging.debug("position " + str(self.process_idx))
             best = self.search(self.running_hyps, h)
 
@@ -474,10 +482,14 @@ class BatchBeamSearchOnline(BatchBeamSearch):
     def assemble_hyps(self, ended_hyps):
         """Assemble the hypotheses."""
         if self.normalize_length:
-            # Note (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             nbest_hyps = sorted(
-                ended_hyps, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended_hyps,
+                key=lambda x: x.score / (len(x.yseq) - n_primer),
+                reverse=True,
             )
         else:
             nbest_hyps = sorted(ended_hyps, key=lambda x: x.score, reverse=True)
@@ -491,12 +503,14 @@ class BatchBeamSearchOnline(BatchBeamSearch):
 
         # report the best result
         best = nbest_hyps[0]
+        # tokens after the primer, <eos> included, as `normalize_length` counts
+        n_generated = len(best.yseq) - self._primer_length()
         for k, v in best.scores.items():
             logging.info(
                 f"{v:6.2f} * {self.weights[k]:3} = {v * self.weights[k]:6.2f} for {k}"
             )
         logging.info(f"total log probability: {best.score:.2f}")
-        logging.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
+        logging.info(f"normalized log probability: {best.score / n_generated:.2f}")
         logging.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
         if self.token_list is not None:
             logging.info(

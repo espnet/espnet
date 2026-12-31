@@ -26,8 +26,8 @@ def split_scps(
 
     if names is None:
         names = [Path(s).name for s in scps]
-        if len(set(names)) != len(names):
-            raise RuntimeError(f"names are duplicated: {names}")
+    if len(set(names)) != len(names):
+        raise RuntimeError(f"names are duplicated: {names}")
 
     for name in names:
         (Path(output_dir) / name).mkdir(parents=True, exist_ok=True)
