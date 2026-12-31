@@ -259,10 +259,12 @@ class S2TLongFormBackend:
         a group at a time, with ``predict_time`` so their segments are read off
         the timestamps exactly as ``decode_long`` reads a window. Everything
         else -- a longer recording, an item with ``previous_text``, phones on
-        an encoder-decoder checkpoint, a group of one, and any checkpoint
-        without ``batch_decode`` or whose config does not say its window --
-        goes one at a time.
+        an encoder-decoder checkpoint, a group of one, a CTC-only checkpoint
+        with ``predict_time``, and any checkpoint without ``batch_decode`` or
+        whose config does not say its window -- goes one at a time.
         """
+        # a CTC-only checkpoint has no timestamps for window_utterances to read
+        timed_ctc = self.predict_time and getattr(self.model, "ctc_only", False)
         batchable = self.batchable_samples()
         outputs: list = [None] * len(items)
         groups: dict = {}
@@ -273,7 +275,8 @@ class S2TLongFormBackend:
                 self.task_symbol(item.get("task")),
             )
             if (
-                batchable is None
+                timed_ctc
+                or batchable is None
                 or not hasattr(self.model, "batch_decode")
                 or item.get("previous_text") is not None
                 or len(item["speech"]) > batchable
