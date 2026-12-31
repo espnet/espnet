@@ -461,8 +461,10 @@ class SVFTLinear(nn.Linear, LoRALayer):
                 i, j = j, i
             row_idx.append(i)
             col_idx.append(j)
-        self.register_buffer("band_row", torch.cat(row_idx))
-        self.register_buffer("band_col", torch.cat(col_idx))
+        # The indices follow from the constructor arguments. They stay out of the
+        # checkpoint, where n-best averaging would sum these integers.
+        self.register_buffer("band_row", torch.cat(row_idx), persistent=False)
+        self.register_buffer("band_col", torch.cat(col_idx), persistent=False)
         self.num_banded_params = len(self.band_row)
 
         self.m_entries = nn.Parameter(torch.zeros(self.num_banded_params))
@@ -615,9 +617,12 @@ class SSVDLinear(nn.Linear, LoRALayer):
             torch.zeros((self.k_trainable * (self.k_trainable - 1)) // 2),
             requires_grad=True,
         )
+        # The indices follow from the constructor arguments. They stay out of the
+        # checkpoint, where n-best averaging would sum these integers.
         self.register_buffer(
             "K_triu_idx",
             torch.triu_indices(self.k_trainable, self.k_trainable, offset=1),
+            persistent=False,
         )
 
         self.weight.requires_grad = False

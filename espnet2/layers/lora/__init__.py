@@ -10,7 +10,9 @@ from espnet2.layers.lora.layers import (
     SVFTLinear,
 )
 from espnet2.layers.lora.utils import (
+    adapter_buffer_names,
     adapter_param_names,
+    load_adapted_state_dict,
     lora_state_dict,
     mark_only_lora_as_trainable,
 )
@@ -32,7 +34,9 @@ __all__ = [
     "PiSSALinear",
     "SSVDLinear",
     "SVFTLinear",
+    "adapter_buffer_names",
     "adapter_param_names",
+    "load_adapted_state_dict",
     "lora_state_dict",
     "mark_only_lora_as_trainable",
 ]

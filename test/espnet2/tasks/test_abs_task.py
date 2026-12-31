@@ -6,10 +6,13 @@ import pytest
 import torch
 import yaml
 
+from espnet2.layers.create_adapter import create_adapter
+from espnet2.layers.lora import lora_state_dict
 from espnet2.tasks import abs_task
 from espnet2.tasks.abs_task import AbsTask
 from espnet2.torch_utils.device_funcs import force_gatherable
 from espnet2.torch_utils.initialize import initialize
+from espnet2.torch_utils.load_pretrained_model import load_pretrained_model
 from espnet2.train.abs_espnet_model import AbsESPnetModel
 from espnet2.train.collate_fn import CommonCollateFn
 from espnet2.train.distributed_utils import DistributedOption
@@ -497,3 +500,42 @@ def test_build_iter_factory_valid_sequence_unsorted_with_train_category_trial_ke
     )
     keys = [key for batch_keys, _ in iter_factory.build_iter(0) for key in batch_keys]
     assert keys == ["utt1*utt2", "utt3*utt4"]
+
+
+@pytest.mark.parametrize("save_strategy", ["adapter_only", "required_grad_only"])
+def test_build_model_from_file_loads_the_frozen_params(tmp_path, save_strategy):
+    """The frozen weights come from init_param, the adapters from the checkpoint."""
+    adapter_conf = {"rank": 1, "alpha": 1, "target_modules": ["layer1"]}
+    pretrained = DummyModel()
+    torch.save(pretrained.state_dict(), tmp_path / "pretrained.pth")
+
+    trained = DummyModel()
+    create_adapter(trained, "lora", adapter_conf)
+    load_pretrained_model(f"{tmp_path}/pretrained.pth", trained, False)
+    trained.train()
+    with torch.no_grad():
+        trained.layer1.lora_A.fill_(1.0)
+        trained.layer1.lora_B.fill_(2.0)
+    trained.eval()
+    torch.save(lora_state_dict(trained), tmp_path / "model.pth")
+
+    config = {
+        "use_adapter": True,
+        "adapter": "lora",
+        "adapter_conf": adapter_conf,
+        "save_strategy": save_strategy,
+        "init_param": [f"{tmp_path}/pretrained.pth"],
+        "ignore_init_mismatch": False,
+    }
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(config))
+    model, _ = TestTask.build_model_from_file(
+        tmp_path / "config.yaml", tmp_path / "model.pth"
+    )
+    for name in ("layer1", "layer2"):
+        expected, actual = getattr(trained, name), getattr(model, name)
+        torch.testing.assert_close(actual.weight, expected.weight)
+        torch.testing.assert_close(actual.bias, expected.bias)
+
+    (tmp_path / "pretrained.pth").unlink()
+    with pytest.raises(FileNotFoundError, match="init_param"):
+        TestTask.build_model_from_file(tmp_path / "config.yaml", tmp_path / "model.pth")

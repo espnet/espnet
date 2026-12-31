@@ -15,6 +15,8 @@ from espnet2.layers.lora import (
     PiSSALinear,
     SSVDLinear,
     SVFTLinear,
+    load_adapted_state_dict,
+    lora_state_dict,
 )
 from espnet2.layers.lora import Linear as LoraLinear
 
@@ -183,3 +185,76 @@ def test_backend_end_to_end_train_save_infer(adapter_type, extra_kwargs):
     assert torch.allclose(
         resumed(x).detach(), y_train, atol=1e-4
     ), f"{adapter_type}: resumed training output differs"
+
+
+@pytest.mark.parametrize("save_strategy", ["adapter_only", "required_grad_only"])
+@pytest.mark.parametrize("adapter_type,extra_kwargs", BACKENDS)
+def test_checkpoint_without_frozen_weights(adapter_type, extra_kwargs, save_strategy):
+    """A checkpoint without the frozen weights restores the trained output."""
+    torch.manual_seed(0)
+    pretrained = _Tiny().state_dict()
+    x = torch.randn(3, 12)
+
+    def build():
+        model = _adapted(adapter_type, extra_kwargs)
+        model.load_state_dict({**model.state_dict(), **pretrained})
+        model.linear_q.weight.requires_grad = False
+        model.linear_q.bias.requires_grad = False
+        return model
+
+    model = build()
+    model.train()
+    y_base = model(x).detach()
+    with torch.no_grad():
+        for p in model.parameters():
+            if p.requires_grad:
+                p.add_(torch.randn_like(p) * 0.3)
+    y_train = model(x).detach()
+    assert not torch.allclose(y_train, y_base, atol=1e-2)
+
+    model.eval()
+    if save_strategy == "adapter_only":
+        ckpt = lora_state_dict(model)
+    else:
+        frozen = {n for n, p in model.named_parameters() if not p.requires_grad}
+        ckpt = {k: v for k, v in model.state_dict().items() if k not in frozen}
+    ckpt = {k: v.detach().clone() for k, v in ckpt.items()}
+    assert "linear_q.weight" not in ckpt
+
+    # Inference: the model is in eval mode, as create_lora_adapter leaves it.
+    infer = build()
+    load_adapted_state_dict(infer, ckpt)
+    assert not infer.training
+    assert torch.allclose(infer(x), y_train, atol=1e-4)
+
+    # Loading twice does not add the adapter twice.
+    load_adapted_state_dict(infer, ckpt)
+    assert torch.allclose(infer(x), y_train, atol=1e-4)
+
+    # Resuming: training continues, then validates in eval mode.
+    resumed = build()
+    load_adapted_state_dict(resumed, ckpt)
+    resumed.train()
+    assert torch.allclose(resumed(x), y_train, atol=1e-4)
+    resumed.eval()
+    assert torch.allclose(resumed(x), y_train, atol=1e-4)
+
+
+@pytest.mark.parametrize("adapter_type,extra_kwargs", BACKENDS)
+def test_adapter_state_has_no_integer_buffer(adapter_type, extra_kwargs):
+    """average_nbest_models() sums integer entries instead of averaging them."""
+    model = _adapted(adapter_type, extra_kwargs)
+    integers = [
+        k
+        for k, v in model.state_dict().items()
+        if not v.is_floating_point() and v.dtype != torch.bool
+    ]
+    assert integers == []
+
+
+def test_load_adapted_state_dict_restores_the_mode_after_an_error():
+    model = _adapted("lora", {})
+    with pytest.raises(RuntimeError):
+        load_adapted_state_dict(model, {"unknown": torch.zeros(1)}, strict=True)
+    assert not model.linear_q.training
+    assert model.linear_q.merged

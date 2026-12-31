@@ -33,6 +33,7 @@ from espnet2.iterators.chunk_iter_factory import ChunkIterFactory
 from espnet2.iterators.multiple_iter_factory import MultipleIterFactory
 from espnet2.iterators.sequence_iter_factory import SequenceIterFactory
 from espnet2.layers.create_adapter import create_adapter
+from espnet2.layers.lora import load_adapted_state_dict
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.main_funcs.collect_stats import collect_stats
 from espnet2.optimizers.optim_groups import configure_optimizer
@@ -259,6 +260,32 @@ def _drop_init_this_version_removed(args: argparse.Namespace) -> None:
         init,
     )
     args.init = None
+
+
+def _load_frozen_params(
+    model: torch.nn.Module, args: argparse.Namespace, device: str
+) -> None:
+    """Load the files in ``init_param`` before an adapter checkpoint.
+
+    A checkpoint saved with ``adapter_only`` or ``required_grad_only`` does not
+    hold the frozen parameters. They come from ``init_param``, as they did when
+    the training started.
+    """
+    for p in args.init_param:
+        path, *keys = p.split(":")
+        if not Path(path).exists():
+            raise FileNotFoundError(
+                f"{path} (init_param) does not exist. The model was saved with "
+                f"save_strategy={args.save_strategy}, which leaves the frozen "
+                f"parameters out, so this file is required to build the model."
+            )
+        logging.info(f"Loading the frozen params from {p}")
+        load_pretrained_model(
+            model=model,
+            init_param=":".join([str(check_bundle_file(path)), *keys]),
+            ignore_init_mismatch=args.ignore_init_mismatch,
+            map_location="cpu" if device == "mps" else device,
+        )
 
 
 class AbsTask(ABC):
@@ -856,9 +883,11 @@ class AbsTask(ABC):
             default="all",
             help="The strategy to save parameters. Default: 'all' \n"
             "'all': save all parameters\n"
-            "'adapter_only': save only adapter parameters (houlsby only),"
+            "'adapter_only': save only the adapters,"
             " without other parameters like downstream model\n"
-            "'required_grad_only': save only parameters with requires_grad=True\n",
+            "'required_grad_only': save only parameters with requires_grad=True\n"
+            "The last two leave the frozen parameters out, so inference and "
+            "resuming load them again from the files in --init_param\n",
             choices=["all", "adapter_only", "required_grad_only"],
         )
         group.add_argument(
@@ -2943,6 +2972,8 @@ class AbsTask(ABC):
         use_adapter = getattr(args, "use_adapter", False)
         if use_adapter:
             create_adapter(model, args.adapter, args.adapter_conf)
+            if model_file is not None and args.save_strategy != "all":
+                _load_frozen_params(model, args, device)
 
         if model_file is not None:
             if device == "cuda":
@@ -2961,10 +2992,7 @@ class AbsTask(ABC):
                 if "state_dict" in state_dict:
                     state_dict = state_dict["state_dict"]
 
-                model.load_state_dict(
-                    state_dict,
-                    strict=False,
-                )
+                load_adapted_state_dict(model, state_dict)
             except UnsafeLoadRefusedError:
                 raise
             except RuntimeError:
@@ -2990,7 +3018,9 @@ class AbsTask(ABC):
                             ): v
                             for k, v in state_dict.items()
                         }
-                        model.load_state_dict(state_dict, strict=not use_adapter)
+                        load_adapted_state_dict(
+                            model, state_dict, strict=not use_adapter
+                        )
                     else:
                         if any(["postdecoder" in k for k in state_dict.keys()]):
                             model.load_state_dict(
