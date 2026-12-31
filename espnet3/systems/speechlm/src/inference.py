@@ -534,9 +534,10 @@ class LocalBagpiper(Bagpiper):
                 an 8B model with an encoder and a codec attached does not
                 fit anywhere smaller in practice.
             dtype: Overrides the dtype the decoding config asks for.
-            train_config: The train YAML, if the directory holds more than
-                one or it lives elsewhere.
-            checkpoint: The `.pt`, likewise.
+            train_config: The train YAML, if it is not the `train.yaml` or
+                `config.yaml` of the directory.
+            checkpoint: The `.pt`, if the directory holds more than one or it
+                lives elsewhere.
             allow_base: Load the pre-trained base checkpoint even though
                 it was never fine-tuned to answer requests.
             attn_implementation: Overrides the attention backend in the
@@ -888,34 +889,16 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 def _one_yaml(directory: Path) -> Path:
     """Return the release's train config.
 
-    Only `train.yaml`, `train_*.yaml` and `config.yaml` are considered. The
-    published releases ship a `config.yaml` that repeats their `train_*.yaml`;
-    configs that differ, in content or in key order, are refused.
-    `espnet2/bin/speechlm_inference.py` has the same function.
+    This is the `train.yaml` that training writes, or else the `config.yaml`
+    of the published releases. `espnet2/bin/speechlm_inference.py`
+    has the same function.
     """
-    found = [
-        p
-        for pattern in ("train.yaml", "train_*.yaml", "config.yaml")
-        for p in sorted(directory.glob(pattern))
-        if not p.name.endswith(".resolved.yaml")
-    ]
-    if len(found) > 1:
-        import yaml
-
-        parsed = []
-        for candidate in found:
-            with open(candidate, encoding="utf-8") as f:
-                # Token ids follow the key order of multimodal_io, so compare
-                # as text: dict equality ignores the order.
-                parsed.append(json.dumps(yaml.safe_load(f), default=str))
-        if all(doc == parsed[0] for doc in parsed[1:]):
-            return found[0]
-    if len(found) != 1:
-        raise FileNotFoundError(
-            f"expected one train config in {directory}, found "
-            f"{[p.name for p in found]}; pass train_config="
-        )
-    return found[0]
+    for name in ("train.yaml", "config.yaml"):
+        if (directory / name).is_file():
+            return directory / name
+    raise FileNotFoundError(
+        f"no train.yaml or config.yaml in {directory}; pass train_config="
+    )
 
 
 def _one_checkpoint(directory: Path) -> Path:

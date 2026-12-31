@@ -545,7 +545,7 @@ def test_a_deployment_can_say_what_its_served_checkpoint_wants(monkeypatch, serv
 # --- finding a release on disk -----------------------------------------
 
 
-def _release(tmp_path, checkpoints=("model.pt",), configs=("train_x.yaml",)):
+def _release(tmp_path, checkpoints=("model.pt",), configs=("config.yaml",)):
     for name in checkpoints:
         (tmp_path / name).write_bytes(b"")
     for name in configs:
@@ -562,7 +562,7 @@ def test_a_downloaded_release_is_used_where_it_is(tmp_path):
 def test_the_one_train_config_and_the_one_checkpoint_are_found(tmp_path):
     _release(tmp_path)
 
-    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
+    assert mod._one_yaml(tmp_path).name == "config.yaml"
     assert mod._one_checkpoint(tmp_path).name == "model.pt"
 
 
@@ -589,7 +589,7 @@ def test_the_train_config_of_each_published_release_is_found(
 ):
     """The top-level YAML files of the Hub releases as of 2026-12-30.
 
-    `config.yaml` is a copy of the train config in all three.
+    `config.yaml` is a copy of the `train_*.yaml` in all three.
     """
     for name in ("config.yaml", train_name):
         (tmp_path / name).write_text("job_type: speechlm\n")
@@ -597,24 +597,7 @@ def test_the_train_config_of_each_published_release_is_found(
         content = META_YAML if name == "meta.yaml" else "dtype: bfloat16\n"
         (tmp_path / name).write_text(content)
 
-    assert mod._one_yaml(tmp_path).name == train_name
-
-
-def test_a_resolved_config_is_not_a_train_config(tmp_path):
-    _release(tmp_path)
-    (tmp_path / "train_x.resolved.yaml").write_text("job_type: resolved\n")
-
-    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
-
-
-def test_two_different_train_configs_are_refused(tmp_path):
-    _release(tmp_path)
-    (tmp_path / "config.yaml").write_text("job_type: other\n")
-
-    with pytest.raises(FileNotFoundError, match="train_config=") as raised:
-        mod._one_yaml(tmp_path)
-    assert "config.yaml" in str(raised.value)
-    assert "train_x.yaml" in str(raised.value)
+    assert mod._one_yaml(tmp_path).name == "config.yaml"
 
 
 def test_an_ambiguous_release_says_what_to_pass(tmp_path):
