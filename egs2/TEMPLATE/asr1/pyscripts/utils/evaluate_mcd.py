@@ -19,6 +19,8 @@ import soundfile as sf
 from fastdtw import fastdtw
 from scipy import spatial
 
+from espnet2.utils.reference_file import find_reference_file, get_basename
+
 
 def find_files(
     root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
@@ -99,10 +101,6 @@ def sptk_extract(
     return np.stack(mcep)
 
 
-def _get_basename(path: str) -> str:
-    return os.path.splitext(os.path.split(path)[-1])[0]
-
-
 def _get_best_mcep_params(fs: int) -> Tuple[int, float]:
     if fs == 16000:
         return 23, 0.42
@@ -126,19 +124,8 @@ def calculate(
 ):
     """Calculate MCD."""
     for i, gen_path in enumerate(file_list):
-        # Compare file names only, because a directory name can contain an ID
-        gen_basename = _get_basename(gen_path)
-        corresponding_list = [
-            p for p in gt_file_list if _get_basename(p) in gen_basename
-        ]
-        # "utt1" is also found in "utt10.wav", so keep only the longest name
-        longest = max((len(_get_basename(p)) for p in corresponding_list), default=0)
-        corresponding_list = [
-            p for p in corresponding_list if len(_get_basename(p)) == longest
-        ]
-        assert len(corresponding_list) == 1
-        gt_path = corresponding_list[0]
-        gt_basename = _get_basename(gt_path)
+        gt_path = find_reference_file(gen_path, gt_file_list)
+        gt_basename = get_basename(gt_path)
 
         # load wav file as int16
         gen_x, gen_fs = sf.read(gen_path, dtype="int16")
@@ -307,6 +294,9 @@ def main():
         # wait for all process
         for p in processes:
             p.join()
+        # The average of the remaining utterances is not a valid result
+        if any(p.exitcode != 0 for p in processes):
+            raise RuntimeError("Evaluation failed. See the error above.")
 
         # convert to standard list
         mcd_dict = dict(mcd_dict)

@@ -24,6 +24,8 @@ import numpy as np
 import soundfile as sf
 from discrete_speech_metrics import SpeechBERTScore
 
+from espnet2.utils.reference_file import find_reference_file, get_basename
+
 
 def find_files(
     root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
@@ -48,10 +50,6 @@ def find_files(
         files = [file_.replace(root_dir + "/", "") for file_ in files]
 
     return files
-
-
-def _get_basename(path: str) -> str:
-    return os.path.splitext(os.path.split(path)[-1])[0]
 
 
 def get_parser() -> argparse.Namespace:
@@ -138,17 +136,8 @@ def main():
     # calculate SpeechBERTScore.
     spbs_dict = dict()
     for i, gen_path in enumerate(gen_files):
-        # Compare file names only, because a directory name can contain an ID
-        gen_basename = _get_basename(gen_path)
-        corresponding_list = [p for p in gt_files if _get_basename(p) in gen_basename]
-        # "utt1" is also found in "utt10.wav", so keep only the longest name
-        longest = max((len(_get_basename(p)) for p in corresponding_list), default=0)
-        corresponding_list = [
-            p for p in corresponding_list if len(_get_basename(p)) == longest
-        ]
-        assert len(corresponding_list) == 1
-        gt_path = corresponding_list[0]
-        gt_basename = _get_basename(gt_path)
+        gt_path = find_reference_file(gen_path, gt_files)
+        gt_basename = get_basename(gt_path)
 
         # load wav file as int16
         gen_x, gen_fs = sf.read(gen_path, dtype="int16")
