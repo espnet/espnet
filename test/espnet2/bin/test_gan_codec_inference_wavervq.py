@@ -6,6 +6,7 @@
 import argparse
 import tempfile
 import unittest
+import warnings
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
@@ -150,6 +151,21 @@ class TestWaveRVQAudioCoding(unittest.TestCase):
         expected = coding(self.audio, reconstruct_only=True, decode_conf=config)
         torch.testing.assert_close(decoded.view(-1)[:33], expected["resyn_audio"])
         self.assertEqual(coding.decode_conf["target_iter"], 3)
+
+    def test_decode_warns_when_target_iter_may_be_missing(self):
+        coding = AudioCoding(target_bandwidth=-1)
+        codes = coding(self.audio, encode_only=True)["codes"]
+        partial = coding(self.audio, encode_only=True, decode_conf={"target_iter": 1})[
+            "codes"
+        ]
+        with self.assertWarnsRegex(UserWarning, "Set target_iter"):
+            coding.decode(partial)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            coding.decode(codes)
+            coding.decode(partial, decode_conf={"target_iter": 1})
+            # Lower bandwidth in one call: the iteration count is known.
+            AudioCoding(target_bandwidth=self.bandwidth)(self.audio)
 
     def test_cli_saves_codes_for_independent_decoding(self):
         loader = [

@@ -7,6 +7,7 @@ import logging
 import shutil
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
@@ -125,6 +126,11 @@ class AudioCoding:
             return output_dict
         else:
             # TODO(jiatong): to consider multichannel cases
+            if (
+                isinstance(self.codec, WaveRVQSoundStream)
+                and cfg.get("target_iter") is None
+            ):
+                cfg["target_iter"] = self.codec.generator.n_iter
             resyn_audio = self.decode(codes, decode_conf=cfg)["resyn_audio"]
             if len(audio.shape) == 1:
                 resyn_audio = resyn_audio.view(-1)
@@ -141,8 +147,10 @@ class AudioCoding:
         """Decode codes using the iteration count selected during WaveRVQ encoding.
 
         Pass the target_iter used for encoding, in the constructor or in
-        decode_conf. Codes do not store the original sample count, so the decoded
-        waveform can retain trailing frame padding.
+        decode_conf. If it is not set, all iterations are assumed, and a warning
+        is given when the codes have fewer streams than that. Codes do not store
+        the original sample count, so the decoded waveform can retain trailing
+        frame padding.
         """
 
         assert codes is not None, "Codes are invalid, input a valid one"
@@ -153,6 +161,13 @@ class AudioCoding:
         kwargs = {}
         if isinstance(self.codec, WaveRVQSoundStream):
             kwargs["target_iter"] = cfg.get("target_iter")
+            generator = self.codec.generator
+            num_streams = generator.n_iter * generator.n_q
+            if kwargs["target_iter"] is None and len(codes) < num_streams:
+                warnings.warn(
+                    f"Codes have {len(codes)} streams, but all iterations use "
+                    f"{num_streams}. Set target_iter to the value used for encoding."
+                )
 
         # inference
         if self.always_fix_seed:
