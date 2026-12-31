@@ -17,6 +17,7 @@ from packaging.version import parse as V
 from typeguard import typechecked
 
 from espnet2.fileio.npy_scp import NpyScpWriter
+from espnet2.gan_tts.jets import JETS
 from espnet2.gan_tts.joint import JointText2Wav
 from espnet2.gan_tts.vits import VITS
 from espnet2.legacy.utils.cli_utils import get_commandline_args
@@ -142,7 +143,7 @@ class Text2Speech:
                 forward_window=forward_window,
                 backward_window=backward_window,
             )
-        if isinstance(text2mel, (FastSpeech, FastSpeech2, ProDiff, VITS)):
+        if isinstance(text2mel, (FastSpeech, FastSpeech2, JETS, ProDiff, VITS)):
             decode_conf.update(alpha=speed_control_alpha)
         if isinstance(text2mel, VITS):
             decode_conf.update(
@@ -907,8 +908,8 @@ def get_parser():
         type=float,
         default=1.0,
         help="Scale of the predicted durations: a value larger than 1.0 makes the "
-        "speech slower. Used by FastSpeech, FastSpeech2, ProDiff, VITS, and "
-        "joint_text2wav with FastSpeech or FastSpeech2",
+        "speech slower. Used by FastSpeech, FastSpeech2, JETS, ProDiff, VITS, "
+        "and joint_text2wav with FastSpeech or FastSpeech2",
     )
     parser.add_argument(
         "--noise_scale",

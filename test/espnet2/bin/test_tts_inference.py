@@ -241,3 +241,29 @@ def test_joint_text2wav_tacotron2_options(tmp_path, token_list):
     # The first output frame attends only to the first forward_window tokens
     assert (output["att_w"][0, :2] > 0).all()
     assert (output["att_w"][0, 2:] == 0).all()
+
+
+@pytest.mark.execution_timeout(60)
+def test_jets_speed_control_alpha(tmp_path, token_list):
+    text2speech = build_text2speech(
+        tmp_path,
+        token_list,
+        "jets",
+        "{generator_params: {adim: 8, aheads: 2, elayers: 1, eunits: 8, dlayers: 1,"
+        " dunits: 8, generator_channels: 16, generator_global_channels: -1,"
+        " generator_upsample_scales: [4, 4], generator_upsample_kernel_sizes: [8, 8],"
+        " generator_resblock_kernel_sizes: [3], generator_resblock_dilations: [[1]]}}",
+        speed_control_alpha=2.0,
+    )
+    # Predict 3 frames for every token, whatever the input is
+    predictor = text2speech.tts.generator.duration_predictor
+    with torch.no_grad():
+        predictor.linear.weight.zero_()
+        predictor.linear.bias.fill_(math.log(4.0))
+
+    output = text2speech("aiueo")
+
+    # 3 frames x alpha for each of the 5 characters
+    assert output["duration"].tolist() == [6] * 5
+    # The vocoder generates 4 x 4 samples per frame
+    assert output["wav"].shape[0] == 30 * 16
