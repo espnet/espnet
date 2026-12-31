@@ -204,7 +204,8 @@ def add_special_tokens(
             append new tokens to the end of the list.
 
     Returns:
-        tuple: Updated ``(tokenizer, converter, embedding)``.
+        tuple: Updated ``(tokenizer, converter, embedding)``. If the input
+            embedding is frozen, the rows of the new tokens are frozen too.
     """
     token_list = converter.token_list
 

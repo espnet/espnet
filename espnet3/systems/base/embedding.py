@@ -7,7 +7,21 @@ from torch import nn
 def expand_embedding(
     embedding: nn.Embedding, position: int, count: int
 ) -> nn.Embedding:
-    """Insert initialized rows while preserving existing tokens and their settings."""
+    """Insert initialized rows while preserving existing tokens and their settings.
+
+    The new rows share ``requires_grad`` with the existing rows. If ``embedding`` is
+    frozen, the new rows keep their random initial values during training. Call
+    ``requires_grad_(True)`` on the returned embedding to train them; this also
+    makes the existing rows trainable.
+
+    Args:
+        embedding: Embedding to expand. It is not modified.
+        position: Row index at which the new rows are inserted.
+        count: Number of rows to insert.
+
+    Returns:
+        nn.Embedding: New embedding with ``count`` additional rows.
+    """
     padding_idx = embedding.padding_idx
     if padding_idx is not None and padding_idx >= position:
         padding_idx += count
