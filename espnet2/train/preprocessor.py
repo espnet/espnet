@@ -293,7 +293,7 @@ class CommonPreprocessor(AbsPreprocessor):
         self.audio_pad_value = audio_pad_value
 
     def _convolve_rir(self, speech, power, rirs, tgt_fs=None, single_channel=False):
-        rir_path = np.random.choice(rirs)
+        rir_path = rirs[np.random.choice(len(rirs))]
         rir = None
         if rir_path is not None:
             rir, fs = soundfile.read(rir_path, dtype=np.float64, always_2d=True)
@@ -348,7 +348,7 @@ class CommonPreprocessor(AbsPreprocessor):
         single_channel=False,
     ):
         nsamples = speech.shape[1]
-        noise_path = np.random.choice(noises)
+        noise_path = noises[np.random.choice(len(noises))]
         noise = None
         if noise_path is not None:
             noise_db = np.random.uniform(noise_db_low, noise_db_high)
@@ -2170,7 +2170,7 @@ class SpkPreprocessor(CommonPreprocessor):
         return data
 
     def _convolve_rir(self, speech, rirs):
-        rir_path = np.random.choice(rirs)
+        rir_path = rirs[np.random.choice(len(rirs))]
         rir = None
         if rir_path is not None:
             rir, _ = soundfile.read(rir_path, dtype=np.float64, always_2d=True)
@@ -2190,7 +2190,7 @@ class SpkPreprocessor(CommonPreprocessor):
 
     def _load_noise(self, speech, speech_db, noises, noise_db_low, noise_db_high):
         nsamples = speech.shape[1]
-        noise_path = np.random.choice(noises)
+        noise_path = noises[np.random.choice(len(noises))]
         noise = None
         if noise_path is not None:
             noise_snr = np.random.uniform(noise_db_low, noise_db_high)
@@ -2459,7 +2459,7 @@ class LIDPreprocessor(CommonPreprocessor):
         return data
 
     def _convolve_rir(self, speech, rirs):
-        rir_path = np.random.choice(rirs)
+        rir_path = rirs[np.random.choice(len(rirs))]
         rir = None
         if rir_path is not None:
             rir, _ = soundfile.read(rir_path, dtype=np.float64, always_2d=True)
@@ -2479,7 +2479,7 @@ class LIDPreprocessor(CommonPreprocessor):
 
     def _load_noise(self, speech, speech_db, noises, noise_db_low, noise_db_high):
         nsamples = speech.shape[1]
-        noise_path = np.random.choice(noises)
+        noise_path = noises[np.random.choice(len(noises))]
         noise = None
         if noise_path is not None:
             noise_snr = np.random.uniform(noise_db_low, noise_db_high)
