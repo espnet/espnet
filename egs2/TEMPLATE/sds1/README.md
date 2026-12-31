@@ -19,7 +19,6 @@ This README describes features of ESPnet-SDS toolkit and provides comprehensive 
   - **Latency**: Response times.
   - **TTS Intelligibility**: Intelligibility of synthesized speech.
   - **TTS Speech Quality**: Clarity and quality of synthesized speech.
-  - **ASR WER**: Word Error Rate for transcription accuracy.
   - **Text Dialogue Metrics**: Metrics like Perplexity and Diversity.
 
 ### 3. Human Feedback Collection
