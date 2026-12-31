@@ -216,7 +216,7 @@ def test_speed_control_alpha(tmp_path, token_list, tts, tts_conf):
 
 
 @pytest.mark.execution_timeout(60)
-def test_joint_text2wav_decoding_length_options(tmp_path, token_list):
+def test_joint_text2wav_tacotron2_options(tmp_path, token_list):
     text2speech = build_text2speech(
         tmp_path,
         token_list,
@@ -229,9 +229,15 @@ def test_joint_text2wav_decoding_length_options(tmp_path, token_list):
         # a stop probability never reaches 1.0, so only maxlenratio ends decoding
         threshold=1.0,
         maxlenratio=2.0,
+        use_att_constraint=True,
+        backward_window=1,
+        forward_window=2,
     )
 
     output = text2speech("aiueo")
 
     # (5 characters + <eos>) x maxlenratio
     assert output["feat_gen"].shape[0] == 12
+    # The first output frame attends only to the first forward_window tokens
+    assert (output["att_w"][0, :2] > 0).all()
+    assert (output["att_w"][0, 2:] == 0).all()

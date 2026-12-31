@@ -906,7 +906,9 @@ def get_parser():
         "--speed_control_alpha",
         type=float,
         default=1.0,
-        help="Alpha in FastSpeech to change the speed of generated speech",
+        help="Scale of the predicted durations: a value larger than 1.0 makes the "
+        "speech slower. Used by FastSpeech, FastSpeech2, ProDiff, VITS, and "
+        "joint_text2wav with FastSpeech or FastSpeech2",
     )
     parser.add_argument(
         "--noise_scale",
