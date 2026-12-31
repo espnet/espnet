@@ -19,6 +19,8 @@ from espnet2.layers.lora import (
     lora_state_dict,
 )
 from espnet2.layers.lora import Linear as LoraLinear
+from espnet2.main_funcs.average_nbest_models import average_nbest_models
+from espnet2.train.reporter import Reporter
 
 
 def init_decoder_model():
@@ -258,3 +260,35 @@ def test_load_adapted_state_dict_restores_the_mode_after_an_error():
         load_adapted_state_dict(model, {"unknown": torch.zeros(1)}, strict=True)
     assert not model.linear_q.training
     assert model.linear_q.merged
+
+
+@pytest.mark.parametrize("adapter_type,extra_kwargs", BACKENDS)
+def test_average_of_equal_adapter_checkpoints(tmp_path, adapter_type, extra_kwargs):
+    """The average of two equal adapter checkpoints restores the trained output."""
+    torch.manual_seed(0)
+    pretrained = _Tiny().state_dict()
+    x = torch.randn(3, 12)
+    model = _adapted(adapter_type, extra_kwargs)
+    model.load_state_dict({**model.state_dict(), **pretrained})
+    model.train()
+    model(x)
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            if name not in pretrained:
+                p.add_(torch.randn_like(p) * 0.3)
+    y_train = model(x).detach()
+    model.eval()
+
+    reporter = Reporter()
+    for epoch in (1, 2):
+        reporter.set_epoch(epoch)
+        with reporter.observe("valid") as sub:
+            sub.register({"acc": 0.5})
+            sub.next()
+        torch.save(lora_state_dict(model), tmp_path / f"{epoch}epoch.pth")
+    average_nbest_models(tmp_path, reporter, [("valid", "acc", "max")], nbest=2)
+
+    infer = _adapted(adapter_type, extra_kwargs)
+    infer.load_state_dict({**infer.state_dict(), **pretrained})
+    load_adapted_state_dict(infer, torch.load(tmp_path / "valid.acc.ave_2best.pth"))
+    assert torch.allclose(infer(x), y_train, atol=1e-4)
