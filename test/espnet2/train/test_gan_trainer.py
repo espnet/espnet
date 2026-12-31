@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from espnet2.train.distributed_utils import DistributedOption
@@ -15,22 +16,23 @@ class ToyGANModel(torch.nn.Module):
 
     def forward(self, x, forward_generator=True):
         self.forward_generator_calls.append(forward_generator)
+        y = self.generator(x)
         if not forward_generator:
-            raise AssertionError("The discriminator forward must be skipped")
-        loss = self.generator(x).square().mean()
+            y = self.discriminator(y.detach())
+        loss = y.square().mean()
+        name = "generator_loss" if forward_generator else "discriminator_loss"
         return {
             "loss": loss,
-            "stats": {"loss": loss.detach()},
+            "stats": {name: loss.detach()},
             "weight": x.new_ones(1),
-            "optim_idx": 0,
+            "optim_idx": 0 if forward_generator else 1,
         }
 
     def clear_generator_cache(self):
         self.clear_generator_cache_calls += 1
 
 
-def test_skip_discriminator_clears_generator_cache(tmp_path):
-    model = ToyGANModel()
+def _train_one_batch(model, output_dir, skip_discriminator_prob):
     options = GANTrainerOptions(
         ngpu=0,
         resume=False,
@@ -48,7 +50,7 @@ def test_skip_discriminator_clears_generator_cache(tmp_path):
         adapter="lora",
         use_adapter=False,
         save_strategy="all",
-        output_dir=tmp_path,
+        output_dir=output_dir,
         max_epoch=1,
         seed=0,
         sharded_ddp=False,
@@ -64,7 +66,7 @@ def test_skip_discriminator_clears_generator_cache(tmp_path):
         gradient_as_bucket_view=True,
         ddp_comm_hook=None,
         generator_first=True,
-        skip_discriminator_prob=1.0,
+        skip_discriminator_prob=skip_discriminator_prob,
     )
     optimizers = [
         torch.optim.SGD(model.generator.parameters(), lr=0.1),
@@ -86,7 +88,29 @@ def test_skip_discriminator_clears_generator_cache(tmp_path):
             distributed_option=DistributedOption(),
         )
 
+
+def test_skip_discriminator_clears_generator_cache(tmp_path):
+    model = ToyGANModel()
+
+    _train_one_batch(model, tmp_path, skip_discriminator_prob=1.0)
+
     # The generator runs, but the discriminator is skipped before model.forward().
     assert model.forward_generator_calls == [True]
     # Skipping the discriminator clears the generator output cached for that turn.
     assert model.clear_generator_cache_calls == 1
+
+
+@pytest.mark.parametrize("rank0_draw, skipped", [(0.1, True), (0.9, False)])
+def test_skip_discriminator_follows_rank0(tmp_path, monkeypatch, rank0_draw, skipped):
+    # The draw of this rank leads to the opposite decision to that of rank 0.
+    monkeypatch.setattr(torch, "rand", lambda *_: torch.tensor([1.0 - rank0_draw]))
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(
+        torch.distributed, "broadcast", lambda tensor, src: tensor.fill_(rank0_draw)
+    )
+    model = ToyGANModel()
+
+    _train_one_batch(model, tmp_path, skip_discriminator_prob=0.5)
+
+    assert model.forward_generator_calls == ([True] if skipped else [True, False])
+    assert model.clear_generator_cache_calls == int(skipped)
