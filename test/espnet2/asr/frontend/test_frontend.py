@@ -61,3 +61,29 @@ def test_frontend_backward_multi_channel(train, use_wpe, use_beamformer):
     x_lengths = torch.LongTensor([1024, 1000])
     y, y_lengths = frontend(x, x_lengths)
     y.sum().backward()
+
+
+def test_frontend_reports_the_selected_channel(caplog):
+    """Evaluation uses channel 0 of multichannel input and says so once."""
+    frontend = DefaultFrontend(n_fft=128, hop_length=32, frontend_conf=None).eval()
+    x = torch.randn(2, 300, 3)
+    x_lengths = torch.LongTensor([300, 200])
+
+    expected, _ = frontend(x[:, :, 0], x_lengths)
+    frontend(x[:, :, :1], x_lengths)
+    assert "channel" not in caplog.text
+
+    for _ in range(2):
+        actual, _ = frontend(x, x_lengths)
+        torch.testing.assert_close(actual, expected)
+    assert caplog.text.count("3 channels. Only channel 0") == 1
+
+
+@pytest.mark.parametrize("train", [True, False])
+def test_frontend_no_channel_warning_without_first_channel_selection(caplog, train):
+    """Random selection in training and beamforming do not report channel 0."""
+    conf = None if train else {"use_wpe": False, "use_beamformer": True}
+    frontend = DefaultFrontend(n_fft=128, hop_length=32, frontend_conf=conf)
+    frontend.train(train)
+    frontend(torch.randn(2, 600, 2), torch.LongTensor([600, 500]))
+    assert "channel 0" not in caplog.text

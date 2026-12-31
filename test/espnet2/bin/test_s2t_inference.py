@@ -937,11 +937,9 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transf
             )
 
 
-def test_Speech2Text_batch_decode_rejects_multichannel_speech(
-    s2t_config_file_transformer,
-):
-    """A multichannel utterance is an error in a list as in a padded batch."""
-    batched = Speech2Text(
+def test_Speech2Text_uses_the_first_channel(s2t_config_file_transformer, caplog):
+    """Every entry point decodes channel 0 of multichannel speech and says so."""
+    model = Speech2Text(
         s2t_train_config=s2t_config_file_transformer,
         beam_size=2,
         batch_size=2,
@@ -949,9 +947,62 @@ def test_Speech2Text_batch_decode_rejects_multichannel_speech(
     )
     mono = torch.randn(4000)
     stereo = torch.randn(4000, 2)
-    for speech in ([stereo, stereo], [mono, stereo.numpy()], torch.stack([stereo] * 2)):
+    first = stereo[:, 0]
+
+    def scores(results):
+        return [float(nbest[0][4].score) for nbest in results]
+
+    expected = scores(model.batch_decode([mono, first]))
+    expected_one = scores([model(first)])
+    assert "channel 0" not in caplog.text
+
+    padded = torch.stack([mono[:, None].expand(-1, 2), stereo])
+    for run, reference in (
+        (lambda: scores(model.batch_decode([mono, stereo.numpy()])), expected),
+        (lambda: scores(model.batch_decode(padded)), expected),
+        (lambda: scores([model(stereo)]), expected_one),
+    ):
+        caplog.clear()
+        model._warned_channel_selection = False
+        np.testing.assert_allclose(run(), reference, rtol=1e-4)
+        assert caplog.text.count("2 channels. Only channel 0") == 1
+    caplog.clear()
+    model._warned_channel_selection = False
+    # decode_long and iter_long read their audio with read_audio
+    np.testing.assert_array_equal(model.read_audio(stereo), first.numpy())
+    assert caplog.text.count("2 channels. Only channel 0") == 1
+
+    # the warning is given once per model
+    caplog.clear()
+    model(stereo)
+    assert "channel 0" not in caplog.text
+
+
+def test_Speech2Text_read_audio_reports_averaged_channels(
+    s2t_config_file_transformer, tmp_path, caplog
+):
+    """The channels of a file are averaged, and the log says so."""
+    model = Speech2Text(s2t_train_config=s2t_config_file_transformer, beam_size=1)
+    stereo = np.random.uniform(-0.5, 0.5, (400, 2)).astype(np.float32)
+    path = tmp_path / "stereo.wav"
+    soundfile.write(path, stereo, model.sample_rate or 16000, subtype="FLOAT")
+    np.testing.assert_allclose(model.read_audio(path), stereo.mean(axis=1), atol=1e-6)
+    assert "2 channels. Their average is used" in caplog.text
+
+
+def test_Speech2Text_rejects_speech_with_channels_first(s2t_config_file_transformer):
+    """(nchannels, nsamples) is an error, not one sample of many channels."""
+    model = Speech2Text(s2t_train_config=s2t_config_file_transformer, beam_size=1)
+    speech = torch.randn(2, 4000)
+    for run in (
+        lambda: model(speech),
+        lambda: model.batch_decode([speech]),
+        lambda: model.batch_decode(speech[None]),
+        lambda: model.read_audio(speech),
+        lambda: model.batch_decode([speech[None]]),
+    ):
         with pytest.raises(ValueError, match="not supported"):
-            batched.batch_decode(speech)
+            run()
 
 
 @pytest.mark.execution_timeout(60)
