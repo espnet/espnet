@@ -937,10 +937,10 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transf
             )
 
 
-def test_Speech2Text_averages_the_channels(
+def test_Speech2Text_uses_the_first_channel(
     s2t_config_file_transformer, tmp_path, caplog
 ):
-    """Every entry point averages multichannel speech and says so once."""
+    """Every entry point uses the first channel and says so once."""
     model = Speech2Text(
         s2t_train_config=s2t_config_file_transformer,
         beam_size=2,
@@ -949,15 +949,15 @@ def test_Speech2Text_averages_the_channels(
     )
     mono = torch.randn(4000)
     stereo = torch.randn(4000, 2)
-    average = stereo.mean(1)
+    first = stereo[:, 0]
     path = tmp_path / "stereo.wav"
     soundfile.write(path, stereo.numpy(), model.sample_rate or 16000, subtype="FLOAT")
 
     def scores(results):
         return [float(nbest[0][4].score) for nbest in results]
 
-    expected = scores(model.batch_decode([mono, average]))
-    expected_one = scores([model(average)])
+    expected = scores(model.batch_decode([mono, first]))
+    expected_one = scores([model(first)])
     assert "channels" not in caplog.text
 
     padded = torch.stack([mono[:, None].expand(-1, 2), stereo])
@@ -966,21 +966,14 @@ def test_Speech2Text_averages_the_channels(
         (lambda: scores(model.batch_decode(padded)), expected),
         (lambda: scores([model(stereo)]), expected_one),
         # decode_long and iter_long read their audio with read_audio
-        (lambda: model.read_audio(stereo), average),
-        (lambda: model.read_audio(path), average),
+        (lambda: model.read_audio(stereo), first),
+        (lambda: model.read_audio(path), first),
     ):
         caplog.clear()
         model._warned_multichannel = False
         for _ in range(2):
             np.testing.assert_allclose(run(), reference, rtol=1e-4, atol=1e-6)
-        assert caplog.text.count("2 channels. The average of all channels") == 1
-
-
-def test_Speech2Text_averages_integer_channels(s2t_config_file_transformer):
-    """Integer samples are averaged as floating point."""
-    model = Speech2Text(s2t_train_config=s2t_config_file_transformer, beam_size=1)
-    speech = torch.tensor([[1, 2], [3, 6], [5, 5]], dtype=torch.int16)
-    assert model._average_channels(speech).tolist() == [1.5, 4.5, 5.0]
+        assert caplog.text.count("2 channels. The first channel is used") == 1
 
 
 def test_Speech2Text_rejects_speech_with_channels_first(s2t_config_file_transformer):

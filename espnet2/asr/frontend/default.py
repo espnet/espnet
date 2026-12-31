@@ -96,7 +96,7 @@ class DefaultFrontend(AbsFrontend):
             # input_stft: (Batch, Length, [Channel], Freq)
             input_stft, _, mask = self.frontend(input_stft, feats_lens)
 
-        # 3. [Multi channel case]: Reduce to one channel
+        # 3. [Multi channel case]: Select a channel
         if input_stft.dim() == 4:
             # h: (B, T, C, F) -> h: (B, T, F)
             if self.training:
@@ -104,15 +104,14 @@ class DefaultFrontend(AbsFrontend):
                 ch = np.random.randint(input_stft.size(2))
                 input_stft = input_stft[:, :, ch, :]
             else:
-                # Average the channels. STFT is linear, so this equals the
-                # STFT of the averaged waveform.
+                # Use the first channel
                 if input_stft.size(2) > 1 and not self._warned_multichannel:
                     self._warned_multichannel = True
                     logging.warning(
-                        f"The input has {input_stft.size(2)} channels. The average "
-                        "of all channels is used. This warning is shown only once."
+                        f"The input has {input_stft.size(2)} channels. The first "
+                        "channel is used. This warning is shown only once."
                     )
-                input_stft = input_stft.mean(2)
+                input_stft = input_stft[:, :, 0, :]
 
         # 4. STFT -> Power spectrum
         # h: ComplexTensor(B, T, F) -> torch.Tensor(B, T, F)
