@@ -10,10 +10,10 @@ from typing import List, Union
 import sentencepiece as spm
 import sentencepiece.sentencepiece_model_pb2 as model
 from sentencepiece.sentencepiece_model_pb2 import ModelProto
-from torch import nn
 
 from espnet2.text.sentencepiece_tokenizer import SentencepiecesTokenizer
 from espnet2.text.token_id_converter import TokenIDConverter
+from espnet3.systems.base.embedding import expand_embedding
 
 
 def prepare_sentences(
@@ -183,7 +183,8 @@ def add_special_tokens(
             append new tokens to the end of the list.
 
     Returns:
-        tuple: Updated ``(tokenizer, converter, embedding)``.
+        tuple: Updated ``(tokenizer, converter, embedding)``. If the input
+            embedding is frozen, the rows of the new tokens are frozen too.
 
     Raises:
         ValueError: If a new token has the name of a SentencePiece control
@@ -209,13 +210,7 @@ def add_special_tokens(
     )
     new_converter = TokenIDConverter(new_token_list, converter.unk_symbol)
 
-    new_embedding = nn.Embedding(
-        embedding.num_embeddings + len(add_token_list), embedding.embedding_dim
-    )
-    new_embedding.weight.data[:insert_position] = embedding.weight[:insert_position]
-    new_embedding.weight.data[insert_position + len(add_token_list) :] = (
-        embedding.weight[insert_position:]
-    )
+    new_embedding = expand_embedding(embedding, insert_position, len(add_token_list))
 
     # SentencePiece turns each space of the input into "▁" before matching, so a
     # piece that contains whitespace never matches.
