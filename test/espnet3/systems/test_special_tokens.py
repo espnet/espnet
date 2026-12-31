@@ -79,3 +79,34 @@ def test_control_piece_name_is_rejected(tmp_path, system, token):
             [token],
         )
     assert not (tmp_path / "text_sp.model").exists()
+
+
+@pytest.mark.parametrize("system", ["esp2_asr", "esp2_st", "esp2_s2t"])
+@pytest.mark.parametrize("model_type", ["bpe", "char"])
+def test_special_token_with_space(tmp_path, system, model_type):
+    spm = pytest.importorskip("sentencepiece")
+    module = import_module(f"espnet3.systems.{system}.src.tokenizers.sentencepiece")
+    prefix = tmp_path / "text"
+    spm.SentencePieceTrainer.train(
+        sentence_iterator=iter(["play a song", "speaker intent"]),
+        model_prefix=str(prefix),
+        model_type=model_type,
+        vocab_size=24,
+        hard_vocab_limit=False,
+    )
+    args = (
+        SentencepiecesTokenizer(prefix.with_suffix(".model")),
+        TokenIDConverter(["<blank>", "<unk>"], "<unk>"),
+        torch.nn.Embedding(2, 4),
+    )
+    with pytest.raises(ValueError, match="<my▁tag>"):
+        module.add_special_tokens(*args, ["<my tag>"])
+    assert not (tmp_path / "text_sp.model").exists()
+
+    # The suggested name matches the tag written with a space.
+    tokenizer, converter, _ = module.add_special_tokens(*args, ["<my▁tag>"])
+    text = "play <my tag> a song"
+    tokens = tokenizer.text2tokens(text)
+    assert tokens.count("<my▁tag>") == 1
+    assert tokenizer.tokens2text(tokens) == text
+    assert converter.tokens2ids(["<my▁tag>"]) == [2]

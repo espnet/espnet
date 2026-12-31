@@ -182,7 +182,8 @@ def add_special_tokens(
 
     Raises:
         ValueError: If a new token has the name of a SentencePiece control
-            piece, such as ``<s>`` or ``</s>``.
+            piece, such as ``<s>`` or ``</s>``, or contains whitespace. Write
+            ``<my▁tag>`` (U+2581) to match ``<my tag>`` in the input text.
     """
     token_list = converter.token_list
 
@@ -210,6 +211,17 @@ def add_special_tokens(
     new_embedding.weight.data[insert_position + len(add_token_list) :] = (
         embedding.weight[insert_position:]
     )
+
+    # SentencePiece turns each space of the input into "▁" before matching, so a
+    # piece that contains whitespace never matches.
+    spaced = [token for token in add_token_list if any(c.isspace() for c in token)]
+    if spaced:
+        suggested = ["▁".join(token.split()) for token in spaced]
+        raise ValueError(
+            f"SentencePiece cannot match special tokens with whitespace: {spaced}. "
+            f"Write each space as '▁' (U+2581): {suggested}. The input text keeps "
+            "its spaces."
+        )
 
     m = model.ModelProto()
     m.ParseFromString(open(tokenizer.model, "rb").read())
