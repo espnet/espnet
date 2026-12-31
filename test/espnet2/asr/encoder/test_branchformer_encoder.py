@@ -237,3 +237,33 @@ def test_use_sdpa_reaches_the_attention_and_matches_the_default(attn, pos_enc):
         sdpa_out, _, _ = sdpa_encoder(x, lengths)
     assert default_out.shape == sdpa_out.shape
     assert torch.allclose(default_out, sdpa_out, atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    "attention_layer_type, merge_method",
+    [("fast_selfattn", "concat"), ("selfattn", "learned_ave")],
+)
+def test_padded_batch_runs_under_bfloat16_autocast(attention_layer_type, merge_method):
+    torch.manual_seed(0)
+    encoder = BranchformerEncoder(
+        20,
+        output_size=16,
+        attention_heads=2,
+        attention_layer_type=attention_layer_type,
+        pos_enc_layer_type="abs_pos",
+        rel_pos_type="latest",
+        cgmlp_linear_units=16,
+        cgmlp_conv_kernel=3,
+        merge_method=merge_method,
+        num_blocks=1,
+        input_layer="linear",
+    ).eval()
+    x = torch.randn(2, 32, 20)
+    x_lens = torch.tensor([32, 20])
+
+    with torch.no_grad():
+        expected, _, _ = encoder(x, x_lens)
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            actual, _, _ = encoder(x, x_lens)
+
+    assert torch.allclose(actual.float(), expected, atol=0.05)

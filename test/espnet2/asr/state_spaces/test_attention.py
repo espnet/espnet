@@ -33,6 +33,21 @@ def test_use_sdpa_matches_the_default(cross, mask_shape):
     assert torch.allclose(actual, expected, atol=1e-6)
 
 
+def test_masked_attention_runs_under_bfloat16_autocast():
+    query = torch.randn(2, 5, 16)
+    memory = torch.randn(2, 7, 16)
+    mask = torch.ones(2, 1, 7, dtype=torch.bool)
+    mask[1, ..., 4:] = False
+    attention = _build(False)
+
+    expected, _ = attention(query, memory, mask=mask)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        actual, _ = attention(query, memory, mask=mask)
+
+    assert actual.dtype == torch.bfloat16
+    assert torch.allclose(actual.float(), expected, atol=0.05)
+
+
 def test_use_sdpa_step_matches_the_default():
     query = torch.randn(2, 1, 16)
     expected, _ = _build(False).step(query, None)

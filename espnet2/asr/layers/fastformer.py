@@ -7,7 +7,6 @@ Reference:
 
 """
 
-import numpy
 import torch
 
 
@@ -85,11 +84,7 @@ class FastSelfAttention(torch.nn.Module):
             / self.attention_head_size**0.5
         )
         if mask is not None:
-            min_value = float(
-                numpy.finfo(
-                    torch.tensor(0, dtype=query_for_score.dtype).numpy().dtype
-                ).min
-            )
+            min_value = torch.finfo(query_for_score.dtype).min
             query_for_score = query_for_score.masked_fill(mask, min_value)
             query_weight = torch.softmax(query_for_score, dim=-1).masked_fill(mask, 0.0)
         else:
@@ -117,11 +112,7 @@ class FastSelfAttention(torch.nn.Module):
             self.key_att(mixed_query_key_layer) / self.attention_head_size**0.5
         ).transpose(1, 2)
         if mask is not None:
-            min_value = float(
-                numpy.finfo(
-                    torch.tensor(0, dtype=query_key_score.dtype).numpy().dtype
-                ).min
-            )
+            min_value = torch.finfo(query_key_score.dtype).min
             query_key_score = query_key_score.masked_fill(mask, min_value)
             query_key_weight = torch.softmax(query_key_score, dim=-1).masked_fill(
                 mask, 0.0
