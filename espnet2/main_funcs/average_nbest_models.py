@@ -1,13 +1,50 @@
 import logging
 import warnings
 from pathlib import Path
-from typing import Collection, Optional, Sequence, Union
+from typing import Collection, Dict, Optional, Sequence, Union
 
 import torch
 from typeguard import typechecked
 
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
 from espnet2.train.reporter import Reporter
+
+
+def _is_averaged(value: torch.Tensor) -> bool:
+    """Return True for floating-point and complex tensors, which are averaged."""
+    return value.is_floating_point() or value.is_complex()
+
+
+def _is_counter(key: str) -> bool:
+    """Return True for BatchNorm step counters, which are summed."""
+    return key.endswith("num_batches_tracked")
+
+
+def accumulate_state_dict(
+    total: Dict[str, torch.Tensor], state_dict: Dict[str, torch.Tensor]
+) -> None:
+    """Add ``state_dict`` to ``total`` in place, before ``divide_state_dict``.
+
+    Floating-point and complex tensors and ``num_batches_tracked`` counters are
+    summed. Other integer and bool tensors, e.g. the internal kernel length
+    ``L`` of S4, keep the value already in ``total``; a warning is logged when
+    ``state_dict`` holds a different value.
+    """
+    for k in total:
+        if _is_averaged(total[k]) or _is_counter(k):
+            total[k] = total[k] + state_dict[k]
+        elif not torch.equal(total[k], state_dict[k]):
+            logging.warning(
+                f"{k} differs between the averaged models; "
+                "keeping the value of the first model"
+            )
+
+
+def divide_state_dict(total: Dict[str, torch.Tensor], n: int) -> None:
+    """Divide the floating-point and complex tensors of ``total`` by ``n``."""
+    for k in total:
+        if _is_averaged(total[k]):
+            total[k] = total[k] / n
 
 
 @torch.no_grad()
@@ -29,6 +66,10 @@ def average_nbest_models(
             e.g. [("valid", "loss", "min"), ("train", "acc", "max")]
         nbest: Number of best model files to be averaged
         suffix: A suffix added to the averaged model file name
+
+    Floating-point and complex tensors are averaged, ``num_batches_tracked``
+    counters are summed, and other integer and bool tensors keep the value of
+    the best model (see ``accumulate_state_dict``).
     """
     if isinstance(nbest, int):
         nbests = [nbest]
@@ -97,20 +138,8 @@ def average_nbest_models(
                         # and the sums below are assigned to the keys of `avg`.
                         avg = states.copy()
                     else:
-                        # Accumulated
-                        for k in avg:
-                            avg[k] = avg[k] + states[k]
-                for k in avg:
-                    if str(avg[k].dtype).startswith("torch.int"):
-                        # For int type, not averaged, but only accumulated.
-                        # e.g. BatchNorm.num_batches_tracked
-                        # (If there are any cases that requires averaging
-                        #  or the other reducing method, e.g. max/min, for integer type,
-                        #  please report.)
-                        logging.info(f"Accumulating {k} instead of averaging")
-                        pass
-                    else:
-                        avg[k] = avg[k] / n
+                        accumulate_state_dict(avg, states)
+                divide_state_dict(avg, n)
 
                 # 2.b. Save the ave model and create a symlink
                 torch.save(avg, op)
