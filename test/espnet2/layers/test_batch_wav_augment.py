@@ -1365,6 +1365,30 @@ def test_telephone_fixed_full_scale_preserves_level_dependence(alaw):
     assert abs(loud - quiet) < 2
 
 
+@pytest.mark.parametrize("alaw", [False, True])
+def test_telephone_fixed_full_scale_saturates(alaw):
+    """Samples beyond the full scale are clipped to it; the default keeps them."""
+    t = torch.arange(8000) / 8000
+    speech = 0.9 * torch.sin(2 * np.pi * 440 * t)[None]
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    fixed = telephone(fs=8000, telephone_full_scale=0.3)
+    draws = fixed.draw(valid.sum(1))
+    draws["telephone_cutoff"][:] = 3400.0
+    draws["telephone_alaw"][:] = alaw
+    draws["telephone_compand"][:] = False
+    clean = fixed.apply(speech, valid, draws)
+    draws["telephone_compand"][:] = True
+    out = fixed.apply(speech, valid, draws)
+    legacy = telephone(fs=8000).apply(speech, valid, draws)
+    # away from the ends, where the low-pass rings
+    clean, out, legacy = (y[0, 500:-500] for y in (clean, out, legacy))
+    over = clean.abs() > 0.3
+    assert over.any()
+    clipped = 0.3 * torch.sign(clean[over])
+    torch.testing.assert_close(out[over], clipped, atol=0.01, rtol=0)
+    torch.testing.assert_close(legacy, clean, atol=0.03, rtol=0)
+
+
 @pytest.mark.parametrize("level", [0, -1, float("inf"), float("nan")])
 def test_telephone_rejects_invalid_full_scale(level):
     with pytest.raises(ValueError, match="telephone_full_scale"):
