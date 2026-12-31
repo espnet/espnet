@@ -1960,81 +1960,143 @@ def test_clipping_on_an_accelerator(device):
 def test_clipping_options_come_after_the_existing_parameters():
     """The new options are appended, so positional callers keep their meaning."""
     names = list(inspect.signature(BatchWavAugment).parameters)
-    assert names[-7:] == [
+    assert names[-9:] == [
         "additive_weighting",
         "telephone_full_scale",
         "clipping_apply_prob",
         "clipping_min_quantile_range",
         "clipping_max_quantile_range",
-        "packet_loss_prob",
-        "packet_ms",
+        "packet_loss_apply_prob",
+        "packet_duration_ms",
+        "packet_loss_rate_range",
+        "max_continuous_packet_loss",
     ]
 
 
 # ------------------------------------------------------------- packet loss
+def packet_loss(**kw):
+    opts = dict(packet_loss_apply_prob=1.0)
+    opts.update(kw)
+    return BatchWavAugment(**opts).train()
+
+
+def urgent_packet_loss(length, fs, duration_ms, rate_range, longest):
+    """packet_loss of URGENT 2025 (generate_data_param.py) on torch's generator."""
+    speech_ms = length / fs * 1000
+    num_packets = int(speech_ms // duration_ms)
+    rate = float(torch.empty(()).uniform_(*rate_range))
+    num_lost = int(round(rate * speech_ms / duration_ms, 0))
+    lengths = []
+    for _ in range(num_lost):
+        lengths.append(int(torch.randint(1, longest, ())))
+        if num_lost - sum(lengths) <= longest:
+            lengths.append(num_lost - sum(lengths))
+            break
+    if not lengths:
+        return []
+    starts = torch.randperm(num_packets)[: len(lengths)].tolist()
+    return [i for s, n in zip(starts, lengths) for i in range(s, s + n)]
+
+
 @pytest.mark.parametrize("fs", [8000, 16000, 48000])
-def test_packet_loss_matches_zero_filling_without_shifting_samples(fs):
-    aug = BatchWavAugment(fs=fs, packet_loss_prob=0.5)
+@pytest.mark.parametrize("rate_range", [(0.05, 0.25), (0.5, 0.6)])
+def test_packet_loss_matches_urgent_2025(fs, rate_range):
+    """The lost packets are those of the URGENT code for the same random numbers."""
+    aug = packet_loss(fs=fs, packet_loss_rate_range="%s_%s" % rate_range)
     packet = fs // 50  # 20 ms
-    lengths = torch.tensor([3 * packet + 1, 2 * packet - 1])
-    speech = torch.linspace(0.1, 0.9, 4 * packet + 5).repeat(2, 1)
-    valid = torch.arange(speech.size(1)) < lengths[:, None]
-    lost = torch.tensor([[False, True, False, True], [True, False, True, False]])
-    expected = speech * valid
-    expected[0, packet : 2 * packet] = 0
-    expected[0, 3 * packet :] = 0
-    expected[1, :packet] = 0
-    out = aug.apply(speech, valid, {"packet_lost": lost})
-    torch.testing.assert_close(out, expected)
-    for i, n in enumerate(lengths):
-        row = aug.apply(
-            speech[i : i + 1, :n],
-            valid[i : i + 1, :n],
-            {"packet_lost": lost[i : i + 1]},
-        )
-        torch.testing.assert_close(row[0], out[i, :n])
+    some = 0
+    for seed in range(50):
+        length = 100 * packet + 37 * seed
+        torch.manual_seed(seed)
+        lost = aug._draw_packet_loss(torch.tensor([length]), torch.tensor([True]))
+        torch.manual_seed(seed)
+        indices = urgent_packet_loss(length, fs, 20, rate_range, 10)
+        expected = torch.zeros_like(lost)
+        expected[0, [i for i in indices if i < expected.size(1)]] = True
+        assert torch.equal(lost, expected)
+        some += int(lost.sum())
+    assert some > 0
+
+
+@pytest.mark.parametrize("context", [0, 127])
+def test_packet_loss_zeroes_packets_after_the_context(context):
+    aug = packet_loss(context=context)
+    packet = 320  # 20 ms at 16 kHz
+    lengths = context + torch.tensor([3 * packet + 1, 2 * packet - 1])
+    t = context + 4 * packet + 5  # wider than the packets of the longest row
+    valid = torch.arange(t) < lengths[:, None]
+    speech = torch.linspace(0.1, 0.9, t).repeat(2, 1) * valid
+    draws = {
+        "packet_loss_apply": torch.tensor([True, True]),
+        "packet_lost": torch.tensor(
+            [[False, True, False, True], [True, False, False, False]]
+        ),
+    }
+    expected = speech.clone()
+    expected[0, context + packet : context + 2 * packet] = 0
+    expected[0, context + 3 * packet :] = 0
+    expected[1, context : context + packet] = 0
+    out = aug.apply(speech, valid, draws)
+    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    for i, n in enumerate(lengths.tolist()):
+        one = {key: value[i : i + 1] for key, value in draws.items()}
+        row = aug.apply(speech[i : i + 1, :n], valid[i : i + 1, :n], one)
+        torch.testing.assert_close(row[0], out[i, :n], rtol=0, atol=0)
+
+
+def test_packet_loss_probability_rate_and_repr():
+    torch.manual_seed(15)
+    aug = packet_loss(
+        packet_loss_apply_prob=0.3,
+        packet_loss_rate_range="0.1_0.2",
+        max_continuous_packet_loss=2,
+    )
+    draws = aug.draw(torch.full((3000,), 200 * 320))
+    apply = draws["packet_loss_apply"]
+    assert abs(apply.float().mean() - 0.3) < 0.03
+    assert not draws["packet_lost"][~apply].any()
+    # Bursts of one packet do not overlap, except for the last one of up to two.
+    share = draws["packet_lost"][apply].float().mean(1)
+    assert share.min() >= 0.09 and share.max() <= 0.2
+    assert abs(share.mean() - 0.15) < 0.01
+    text = repr(aug)
+    assert "packet_loss_apply_prob=0.3" in text
+    assert "packet_loss_rate_range=(0.1, 0.2)" in text
+    assert "max_continuous_packet_loss=2" in text
 
 
 def test_packet_loss_forward_and_eval():
-    aug = BatchWavAugment(packet_loss_prob=1.0, packet_ms=10)
-    lengths = torch.tensor([321, 90])
-    speech = torch.full((2, 321), 0.5, dtype=torch.float64)
-    assert aug.draw(lengths)["packet_lost"].shape == (2, 3)
+    torch.manual_seed(16)
+    aug = packet_loss(packet_loss_rate_range="0.5_0.5")
+    lengths = torch.tensor([16000, 9000, 100])  # the last is below one packet
+    valid = torch.arange(16000) < lengths[:, None]
+    speech = torch.full((3, 16000), 0.5, dtype=torch.float64) * valid
     out, out_lengths = aug(speech, lengths)
-    assert out_lengths is lengths
-    torch.testing.assert_close(out, torch.zeros_like(speech))
+    assert out_lengths is lengths and out.dtype == speech.dtype
+    assert torch.all((out == 0) | (out == speech))
+    assert (out[:2] != speech[:2]).any(1).all()
+    assert torch.equal(out[2], speech[2])
     aug.eval()
     assert aug(speech, lengths)[0] is speech
     assert "packet_lost" not in BatchWavAugment(lowpass_apply_prob=1).draw(lengths)
 
 
-@pytest.mark.parametrize("prob", [-0.1, 1.1, float("nan")])
-def test_invalid_packet_loss_prob(prob):
-    with pytest.raises(ValueError, match="packet_loss_prob"):
-        BatchWavAugment(packet_loss_prob=prob)
-
-
-@pytest.mark.parametrize("ms", [0, -1, 0.001, float("inf")])
-def test_invalid_packet_duration(ms):
-    with pytest.raises(ValueError, match="packet_ms"):
-        BatchWavAugment(packet_loss_prob=0.1, packet_ms=ms)
-
-
-def test_packet_loss_composes_with_filter_and_preserves_context_timing():
-    torch.manual_seed(0)
-    lengths = torch.tensor([4177, 3700])
-    speech = torch.randn(2, 4177) * 0.1
-    aug = BatchWavAugment(lowpass_apply_prob=1.0, packet_loss_prob=0.5, context=127)
-    valid = torch.arange(speech.size(1)) < lengths[:, None]
-    draws = aug.draw(lengths)
-    lost = draws.pop("packet_lost")
-    filtered = aug.apply(speech, valid, draws)
-    expected = filtered.masked_fill(lost.repeat_interleave(320, dim=1)[:, :4177], 0)
-    actual = aug.apply(speech, valid, dict(draws, packet_lost=lost))
-    torch.testing.assert_close(actual, expected)
-    cropped, out_lengths = aug.remove_context(actual, lengths)
-    torch.testing.assert_close(cropped, expected[:, 127:])
-    torch.testing.assert_close(out_lengths, lengths - 127)
+@pytest.mark.parametrize(
+    "option,value",
+    [
+        ("packet_duration_ms", 0),
+        ("packet_duration_ms", -1),
+        ("packet_duration_ms", 0.001),
+        ("packet_duration_ms", float("inf")),
+        ("packet_loss_rate_range", "-0.1_0.2"),
+        ("packet_loss_rate_range", "0.2_1.1"),
+        ("packet_loss_rate_range", "0.3_0.2"),
+        ("max_continuous_packet_loss", 1),
+    ],
+)
+def test_invalid_packet_loss_options(option, value):
+    with pytest.raises(ValueError, match=option):
+        packet_loss(**{option: value})
 
 
 def test_packet_loss_is_applied_after_clipping_and_leaves_its_draws():
@@ -2044,7 +2106,7 @@ def test_packet_loss_is_applied_after_clipping_and_leaves_its_draws():
     # The offset makes the lower quantile positive: clipping after the loss would
     # turn the zeros of a lost packet into that value.
     speech = (0.3 + 0.1 * torch.rand(2, 4177)) * valid
-    both = clipping(packet_loss_prob=0.5)
+    both = clipping(packet_loss_apply_prob=1.0, packet_loss_rate_range="0.4_0.5")
     torch.manual_seed(14)
     clip_draws = clipping().draw(lengths)
     torch.manual_seed(14)
@@ -2057,3 +2119,17 @@ def test_packet_loss_is_applied_after_clipping_and_leaves_its_draws():
     expected = both.apply(speech, valid, clip_draws).masked_fill(lost, 0)
     torch.testing.assert_close(out, expected, rtol=0, atol=0)
     assert torch.all(out[lost] == 0) and torch.all(out[~lost & valid] > 0)
+
+
+@pytest.mark.skipif(not _accelerators, reason="needs a CUDA or MPS device")
+@pytest.mark.parametrize("device", _accelerators)
+def test_packet_loss_on_an_accelerator(device):
+    torch.manual_seed(17)
+    aug = packet_loss()
+    lengths = torch.tensor([16000, 9000])
+    valid = torch.arange(16000) < lengths[:, None]
+    speech = torch.randn(2, 16000) * 0.1 * valid
+    draws = aug.draw(lengths.to(device))
+    cpu = aug.apply(speech, valid, draws)
+    acc = aug.apply(speech.to(device), valid.to(device), draws)
+    torch.testing.assert_close(acc.cpu(), cpu, rtol=0, atol=0)
