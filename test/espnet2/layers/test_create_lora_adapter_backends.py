@@ -292,3 +292,49 @@ def test_average_of_equal_adapter_checkpoints(tmp_path, adapter_type, extra_kwar
     infer.load_state_dict({**infer.state_dict(), **pretrained})
     load_adapted_state_dict(infer, torch.load(tmp_path / "valid.acc.ave_2best.pth"))
     assert torch.allclose(infer(x), y_train, atol=1e-4)
+
+
+@pytest.mark.parametrize("rotation_map", ["linear", "cayley"])
+@pytest.mark.parametrize("in_features,out_features", [(12, 20), (20, 12)])
+def test_ssvd_weight_matches_the_full_product(rotation_map, in_features, out_features):
+    """The rank-k change gives u diag(sigma) A v, with A the rotation."""
+    torch.manual_seed(0)
+    layer = SSVDLinear(
+        in_features, out_features, rotation_ratio=0.5, rotation_map=rotation_map
+    )
+    x = torch.randn(3, in_features)
+    layer(x)
+    with torch.no_grad():
+        for p in (layer.s, layer.gate, layer.K_vec):
+            p.add_(torch.randn_like(p) * 0.1)
+
+    k = layer.k_trainable
+    step = torch.zeros(k, k)
+    step[tuple(layer.K_triu_idx)] = -layer.K_vec.detach()
+    step = step - step.T
+    eye = torch.eye(k)
+    rotation = torch.eye(layer.r_ssvd)
+    if rotation_map == "cayley":
+        rotation[:k, :k] = torch.linalg.solve(eye - step, eye + step)
+    else:
+        rotation[:k, :k] = eye + 2 * step
+    weight = layer.u @ torch.diag(layer.get_sigma().detach()) @ rotation @ layer.v
+    if out_features < in_features:
+        weight = weight.T
+    expected = torch.nn.functional.linear(x, weight, layer.bias)
+    assert torch.allclose(layer(x), expected, atol=1e-5)
+    layer.eval()
+    assert torch.allclose(layer(x), expected, atol=1e-5)
+
+
+def test_initialization_flag_is_read_again_after_loading():
+    """A loaded state dict without the SVD makes the layer compute it again."""
+    fresh = SSVDLinear(8, 8, rotation_ratio=0.5).state_dict()
+    layer = SSVDLinear(8, 8, rotation_ratio=0.5)
+    x = torch.randn(2, 8)
+    layer(x)
+    layer.load_state_dict(fresh)
+    y = layer(x)
+    assert bool(layer.svd_initialized)
+    expected = torch.nn.functional.linear(x, fresh["weight"], fresh["bias"])
+    assert torch.allclose(y, expected, atol=1e-5)

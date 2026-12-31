@@ -46,7 +46,7 @@ encoder_conf:
     pos_enc_layer_type: abs_pos
     rel_pos_type: latest
     qk_norm: false    # qk norm
-    use_flash_attn: true    # flash attn
+    use_sdpa: true    # PyTorch's fused attention, used instead of flash_attn
     cgmlp_linear_units: 4096
     cgmlp_conv_kernel: 31
     use_linear_after_conv: false
@@ -73,7 +73,7 @@ decoder_conf:
     self_attention_dropout_rate: 0.1
     src_attention_dropout_rate: 0.1
     qk_norm: false   # qk norm
-    use_flash_attn: true
+    use_sdpa: true
 
 model_conf:
     ctc_weight: 0.3
@@ -112,7 +112,7 @@ use_amp: true
 num_workers: 4
 unused_parameters: false
 seed: 42
-num_att_plot: 0     # set to 0 due to flash_attn
+num_att_plot: 0     # set to 0 due to the fused attention
 sharded_ddp: false
 
 # local/data.sh links the OWSM v3.1 EBF checkpoint and its feats_stats.npz from

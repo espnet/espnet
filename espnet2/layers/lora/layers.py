@@ -59,6 +59,28 @@ class LoRALayer:
         self.merge_weights = merge_weights
 
 
+class InitFlagMixin:
+    """Read an initialization flag held in a buffer without waiting for the GPU.
+
+    Reading a buffer on the GPU blocks until all queued work has finished, and
+    ``forward`` reads the flag in every layer. The flag only changes from False to
+    True, so True is remembered until another state dict is loaded. This class
+    comes before ``nn.Linear`` in the bases to override
+    ``_load_from_state_dict``.
+    """
+
+    _flag_is_set = False
+
+    def _is_set(self, flag: torch.Tensor) -> bool:
+        if not self._flag_is_set:
+            self._flag_is_set = bool(flag)
+        return self._flag_is_set
+
+    def _load_from_state_dict(self, *args, **kwargs):
+        self._flag_is_set = False
+        super()._load_from_state_dict(*args, **kwargs)
+
+
 class Embedding(nn.Embedding, LoRALayer):
     """LoRA adapter for ``nn.Embedding``."""
 
@@ -195,7 +217,7 @@ class Linear(nn.Linear, LoRALayer):
         return F.linear(x, T(self.weight), bias=self.bias)
 
 
-class DoraLinear(nn.Linear, LoRALayer):
+class DoraLinear(InitFlagMixin, nn.Linear, LoRALayer):
     """DoRA: weight-decomposed low-rank adaptation (Liu et al., 2024).
 
     Implemented from the paper (https://arxiv.org/abs/2402.09353): the
@@ -241,7 +263,7 @@ class DoraLinear(nn.Linear, LoRALayer):
             self.weight.data = self.weight.data.transpose(0, 1)
 
     def apply_m(self):
-        if not bool(self.m_initialized):
+        if not self._is_set(self.m_initialized):
             self.lora_m.data = (
                 torch.linalg.norm(self.weight, dim=1).unsqueeze(1).detach()
             )
@@ -281,9 +303,12 @@ class DoraLinear(nn.Linear, LoRALayer):
             )
             org_result = F.linear(x, T(self.weight), bias=self.bias)
             dropout_x = self.lora_dropout(x)
-            result = org_result + (
-                (m_over_norm - 1) * F.linear(dropout_x, T(self.weight))
-            ).to(org_result.dtype)
+            if dropout_x is x:
+                # Without dropout, W x is org_result without the bias.
+                base = org_result if self.bias is None else org_result - self.bias
+            else:
+                base = F.linear(dropout_x, T(self.weight))
+            result = org_result + ((m_over_norm - 1) * base).to(org_result.dtype)
             result += (
                 m_over_norm
                 * (
@@ -297,7 +322,7 @@ class DoraLinear(nn.Linear, LoRALayer):
         return result
 
 
-class PiSSALinear(nn.Linear, LoRALayer):
+class PiSSALinear(InitFlagMixin, nn.Linear, LoRALayer):
     """PiSSA: Principal Singular value adaptation (Meng et al., 2024).
 
     Implemented from the paper (https://arxiv.org/abs/2404.02948).
@@ -354,7 +379,7 @@ class PiSSALinear(nn.Linear, LoRALayer):
         # PiSSA would train a random -- not principal -- subspace.
 
     def _pissa_factorize(self):
-        if bool(self.pissa_initialized):
+        if self._is_set(self.pissa_initialized):
             return
         U, S, Vh = torch.linalg.svd(self.weight, full_matrices=False)
         U_r = U[:, : self.r]
@@ -379,7 +404,7 @@ class PiSSALinear(nn.Linear, LoRALayer):
 
         nn.Linear.train(self, mode)
 
-        if not bool(self.pissa_initialized):
+        if not self._is_set(self.pissa_initialized):
             # `create_lora_adapter` calls `model.eval()` right after module
             # replacement, before `init_param` is loaded, so A0/B0 are still
             # empty here. Track the flag only -- checkpoints are saved from
@@ -418,7 +443,7 @@ class PiSSALinear(nn.Linear, LoRALayer):
         return F.linear(x, T(self.weight), bias=self.bias)
 
 
-class SVFTLinear(nn.Linear, LoRALayer):
+class SVFTLinear(InitFlagMixin, nn.Linear, LoRALayer):
     """SVFT: train a banded matrix in the SVD basis (Lingam et al., 2024).
 
     Implemented from the paper (https://arxiv.org/abs/2405.19597).
@@ -477,12 +502,20 @@ class SVFTLinear(nn.Linear, LoRALayer):
         self.reset_parameters()
 
     def apply_svd(self):
-        if not bool(self.svd_initialized):
+        if not self._is_set(self.svd_initialized):
             u, s, v = torch.linalg.svd(self.weight, full_matrices=False)
             self.u.data = u.clone().detach().contiguous()
             self.v.data = v.clone().detach().contiguous()
             self.s_pre.data = s.clone().detach().contiguous()
             self.svd_initialized.fill_(True)
+
+    def _compose(self):
+        """Rebuild the adapted (out_features, in_features) weight."""
+        gate = torch.sigmoid(self.gate)
+        if self.off_diag == 0:
+            # M is diagonal: scale the columns of u instead of a matrix product.
+            return (self.u * (self.s_pre + self.m_entries * gate)) @ self.v
+        return self.u @ (torch.diag(self.s_pre) + self.construct_M() * gate) @ self.v
 
     def construct_M(self):
         M = torch.zeros(self.r_svft, self.r_svft, device=self.m_entries.device)
@@ -498,7 +531,7 @@ class SVFTLinear(nn.Linear, LoRALayer):
 
         nn.Linear.train(self, mode)
 
-        if not bool(self.svd_initialized):
+        if not self._is_set(self.svd_initialized):
             # `create_lora_adapter` calls `model.eval()` right after module
             # replacement, before `init_param` is loaded, so u/s_pre/v are
             # still `torch.empty` here. Track the flag only -- checkpoints are
@@ -514,12 +547,11 @@ class SVFTLinear(nn.Linear, LoRALayer):
             if self.merged:
                 # Restore the pretrained weight: it is exactly the frozen
                 # factorization u @ diag(s_pre) @ v.
-                self.weight.data = T(self.u @ torch.diag(self.s_pre) @ self.v)
+                self.weight.data = T((self.u * self.s_pre) @ self.v)
                 self.merged = False
         else:
             if not self.merged:
-                M = self.construct_M() * torch.sigmoid(self.gate)
-                self.weight.data = T(self.u @ (torch.diag(self.s_pre) + M) @ self.v)
+                self.weight.data = T(self._compose())
                 self.merged = True
 
     def forward(self, x: torch.Tensor):
@@ -528,14 +560,11 @@ class SVFTLinear(nn.Linear, LoRALayer):
 
         self.apply_svd()
         if not self.merged:
-            M = self.construct_M() * torch.sigmoid(self.gate)
-            return F.linear(
-                x, T(self.u @ (torch.diag(self.s_pre) + M) @ self.v), bias=self.bias
-            )
+            return F.linear(x, T(self._compose()), bias=self.bias)
         return F.linear(x, T(self.weight), bias=self.bias)
 
 
-class SSVDLinear(nn.Linear, LoRALayer):
+class SSVDLinear(InitFlagMixin, nn.Linear, LoRALayer):
     """SSVD: Structured SVD (Wang et al., ASRU 2025).
 
     Implemented from the paper (https://arxiv.org/abs/2509.02830).
@@ -629,7 +658,7 @@ class SSVDLinear(nn.Linear, LoRALayer):
         self.reset_parameters()
 
     def apply_svd(self):
-        if bool(self.svd_initialized):
+        if self._is_set(self.svd_initialized):
             return
         if self.out_features >= self.in_features:
             u, s, v = torch.linalg.svd(self.weight, full_matrices=False)
@@ -652,35 +681,40 @@ class SSVDLinear(nn.Linear, LoRALayer):
         )
         return self.s_pre + delta
 
-    def apply_rotation(self):
-        Y = self.v.clone()
+    def rotation_step(self):
+        """Return A - I, where A is the (k, k) rotation of the top-k rows of v."""
         k = self.k_trainable
         idx = self.K_triu_idx
-        device = Y.device
-        dtype = Y.dtype
-
         # Build the skew-symmetric step S of the Cayley transform.
-        S = torch.zeros(k, k, device=device, dtype=dtype)
+        S = self.K_vec.new_zeros(k, k)
         S[idx[0], idx[1]] = -self.K_vec
-        S[idx[1], idx[0]] = self.K_vec
-        eye = torch.eye(k, device=device, dtype=dtype)
+        S = S - S.T
         if self.rotation_map == "cayley":
             # Exact Cayley transform (I - S)^{-1}(I + S): strictly orthogonal.
-            A = torch.linalg.solve(eye - S, eye + S)
-        else:
-            # Cayley transform via a truncated Neumann series, keeping only the
-            # first-order term I + 2S (the setting used in the paper): a small
-            # orthogonality error, but much faster than the exact map.
-            A = eye + 2 * S
+            # A - I = (I - S)^{-1} 2S.
+            eye = torch.eye(k, device=S.device, dtype=S.dtype)
+            return torch.linalg.solve(eye - S, 2 * S)
+        # Cayley transform via a truncated Neumann series, keeping only the
+        # first-order term I + 2S (the setting used in the paper): a small
+        # orthogonality error, but much faster than the exact map.
+        return 2 * S
 
-        Y_top = Y[:k, :]
-        Y_rest = Y[k:, :]
-        Y_top_new = A @ Y_top
-        return torch.cat([Y_top_new, Y_rest], dim=0)
+    def _adapted_weight(self):
+        """Return the adapted weight in the layout of ``self.weight``.
 
-    def _compose(self, sigma: torch.Tensor, rotated_v: torch.Tensor):
-        """Rebuild the (out_features, in_features) weight from the factors."""
-        w = self.u @ torch.diag(sigma) @ rotated_v
+        The adapter changes only the top-k singular values and rows of v, so the
+        rank-k change is added to the pretrained weight, which ``self.weight``
+        holds while the layer is not merged.
+        """
+        k = self.k_trainable
+        sigma = self.get_sigma()[:k]
+        core = sigma.unsqueeze(1) * self.rotation_step()
+        core = core + torch.diag(sigma - self.s_pre[:k])
+        delta = self.u[:, :k] @ (core @ self.v[:k])
+        return self.weight + self._to_weight_layout(delta)
+
+    def _to_weight_layout(self, w: torch.Tensor):
+        """Transpose a product of u and v to the layout of ``self.weight``."""
         if self.out_features < self.in_features:
             # apply_svd() factorized W.T in this orientation.
             w = w.T
@@ -689,7 +723,7 @@ class SSVDLinear(nn.Linear, LoRALayer):
     def train(self, mode: bool = True):
         nn.Linear.train(self, mode)
 
-        if not bool(self.svd_initialized):
+        if not self._is_set(self.svd_initialized):
             # `create_lora_adapter` calls `model.eval()` right after module
             # replacement, before `init_param` is loaded, so u/s_pre/v are
             # still `torch.empty` here. Track the flag only -- checkpoints are
@@ -705,13 +739,13 @@ class SSVDLinear(nn.Linear, LoRALayer):
             if self.merged:
                 # Restore the pretrained weight: it is exactly the frozen
                 # factorization u @ diag(s_pre) @ v (no rotation).
-                self.weight.data = self._compose(self.s_pre, self.v)
+                self.weight.data = self._to_weight_layout(
+                    (self.u * self.s_pre) @ self.v
+                )
                 self.merged = False
         else:
             if not self.merged:
-                self.weight.data = self._compose(
-                    self.get_sigma(), self.apply_rotation()
-                )
+                self.weight.data = self._adapted_weight()
                 self.merged = True
 
     def forward(self, x: torch.Tensor):
@@ -720,9 +754,5 @@ class SSVDLinear(nn.Linear, LoRALayer):
 
         self.apply_svd()
         if not self.merged:
-            return F.linear(
-                x,
-                self._compose(self.get_sigma(), self.apply_rotation()),
-                bias=self.bias,
-            )
+            return F.linear(x, self._adapted_weight(), bias=self.bias)
         return F.linear(x, T(self.weight), bias=self.bias)
