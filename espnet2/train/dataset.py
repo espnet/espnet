@@ -16,6 +16,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Sequence,
     Set,
     Tuple,
     Union,
@@ -569,7 +570,7 @@ class ESPnetDataset(AbsDataset):
     @typechecked
     def __init__(
         self,
-        path_name_type_list: Collection[Tuple[str, str, str]],
+        path_name_type_list: Collection[Sequence[str]],
         preprocess: Optional[
             Callable[[str, Dict[str, np.ndarray]], Dict[str, np.ndarray]]
         ] = None,

@@ -38,6 +38,10 @@ token_type=phn
 
 # g2p=g2pk
 g2p=g2pk_no_space  # No word sparator
+if [ "${text_format}" = phn ]; then
+    # local/data.sh has already converted the text to phonemes.
+    g2p=none
+fi
 
 # Default settings for non-vits models
 tts_task=tts

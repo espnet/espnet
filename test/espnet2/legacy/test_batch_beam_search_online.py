@@ -3,7 +3,9 @@ import logging
 import pytest
 import torch
 
+from espnet2.asr.decoder.transformer_decoder import TransformerDecoder
 from espnet2.legacy.nets.batch_beam_search_online import BatchBeamSearchOnline
+from espnet2.legacy.nets.batch_beam_search_online_sim import BatchBeamSearchOnlineSim
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.legacy.nets.scorer_interface import BatchScorerInterface
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
@@ -168,3 +170,66 @@ def test_assemble_hyps_logs_the_score_without_the_primer(caplog):
     with caplog.at_level(logging.INFO):
         beam.assemble_hyps([hyp])
     assert "normalized log probability: -0.50" in caplog.text
+
+
+def build_decoder_beam_search(cls, **kwargs):
+    """Build a search with a decoder that ends only at the maximum length."""
+    torch.manual_seed(0)
+    decoder = TransformerDecoder(
+        VOCAB_SIZE, 4, attention_heads=2, linear_units=4, num_blocks=1
+    ).eval()
+    with torch.no_grad():
+        decoder.output_layer.bias[EOS] = -100.0
+    return cls(
+        beam_size=2,
+        vocab_size=VOCAB_SIZE,
+        weights={"decoder": 1.0},
+        scorers={"decoder": decoder},
+        sos=SOS,
+        eos=EOS,
+        token_list=[str(i) for i in range(VOCAB_SIZE)],
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    "maxlenratio, maxlen", [(-1, 1), (-2, 2), (-3, 3), (-7, 7), (0.05, 1), (0.25, 5)]
+)
+@pytest.mark.parametrize("chunk_size", [3, 8, 20])
+def test_max_length_reached_before_the_final_block(maxlenratio, maxlen, chunk_size):
+    """Decoding goes on to the final block and ends at the maximum length."""
+    beam = build_decoder_beam_search(
+        BatchBeamSearchOnline,
+        block_size=8,
+        hop_size=2,
+        look_ahead=2,
+        disable_repetition_detection=True,
+    )
+    x = torch.randn(20, 4)
+    with torch.no_grad():
+        for start in range(0, len(x), chunk_size):
+            nbest = beam(
+                x[start : start + chunk_size],
+                maxlenratio=maxlenratio,
+                is_final=start + chunk_size >= len(x),
+            )
+
+    # yseq also holds <sos> and <eos>
+    assert len(nbest[0].yseq) - 2 == maxlen
+
+
+@pytest.mark.parametrize(
+    "maxlenratio, maxlen",
+    [(-0.5, 1), (-1, 1), (-2, 2), (-3, 3), (-7, 7), (0.05, 1), (0.1, 2), (0.25, 5)],
+)
+@pytest.mark.parametrize("block_size, hop_size, look_ahead", [(0, 0, 0), (8, 2, 2)])
+def test_online_sim_max_length(maxlenratio, maxlen, block_size, hop_size, look_ahead):
+    """The simulated streaming search ends at the maximum length."""
+    beam = build_decoder_beam_search(BatchBeamSearchOnlineSim)
+    beam.set_block_size(block_size)
+    beam.set_hop_size(hop_size)
+    beam.set_look_ahead(look_ahead)
+    with torch.no_grad():
+        nbest = beam(torch.randn(20, 4), maxlenratio=maxlenratio)
+
+    assert len(nbest[0].yseq) - 2 == maxlen

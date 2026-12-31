@@ -202,3 +202,33 @@ def test_beam_search_timesync_streaming(
         )
     # just checking it is decodable
     return
+
+
+class _SosCTC:
+    """float32 log-probabilities that make sos the likeliest first token."""
+
+    def log_softmax(self, x):
+        return torch.tensor([[[0.1, 0.2, 0.7]]], dtype=torch.float32).log()
+
+
+class _UniformDecoder:
+    def init_state(self, x):
+        return None
+
+    def score(self, y, state, x):
+        return torch.full((3,), -1.0), None
+
+
+@pytest.mark.parametrize("incremental_decode", [False, True])
+def test_scores_are_floats_when_sos_is_decoded_first(incremental_decode):
+    """Extending sos by itself used to leave an np.float32 score."""
+    beam = BeamSearchTimeSyncStreaming(
+        sos=2,
+        beam_size=2,
+        scorers={"ctc": _SosCTC(), "decoder": _UniformDecoder()},
+        weights=dict(ctc=0.5, decoder=0.5, lm=0.0, length_bonus=0.0),
+        token_list=["<blank>", "a", "<sos/eos>"],
+    )
+    hyps = beam(torch.zeros(1, 4), incremental_decode=incremental_decode)
+    assert hyps[0].yseq.tolist() == [2, 2, 2]
+    assert all(isinstance(h.score, float) for h in hyps)

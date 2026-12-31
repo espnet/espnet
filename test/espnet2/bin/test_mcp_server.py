@@ -1,5 +1,9 @@
 import asyncio
 import importlib
+import io
+import re
+import urllib.error
+import urllib.request
 import warnings
 from types import SimpleNamespace
 
@@ -49,6 +53,35 @@ def test_tools_are_listed_with_their_docs():
     assert tools["align"].input_schema["required"] == ["audio_path", "utterances"]
     assert tools["synthesize"].input_schema["required"] == ["text", "output_path"]
     assert "ISO 639-3" in tools["transcribe"].description
+
+
+def test_instructions_name_every_tool_and_what_it_needs():
+    instructions = mcp_server.build_server().instructions
+    # every "name: what it does" entry, once, so that a tool added to TOOLS
+    # without a line here is caught, and a line for a tool that is gone
+    labels = re.findall(r"(?:^|\. )([a-z]+): ", instructions)
+    assert sorted(labels) == sorted(tool.__name__ for tool in mcp_server.TOOLS)
+    assert (
+        "describe and render need a running Bagpiper server "
+        "(ESPNET_MCP_BAGPIPER_URL)." in instructions
+    )
+    assert (
+        "synthesize, enhance and render can replace a file already at "
+        "output_path." in instructions
+    )
+
+
+def test_only_describe_is_read_only():
+    tools = {t.name: t for t in asyncio.run(mcp_server.build_server().list_tools())}
+    for name, tool in tools.items():
+        assert tool.annotations is not None, name
+        # the others may download a checkpoint or update the model cache
+        assert tool.annotations.read_only_hint is (name == "describe"), name
+        # left to the MCP default, which counts them as destructive
+        assert tool.annotations.destructive_hint is None, name
+    for name in ("synthesize", "enhance", "render"):
+        description = " ".join(tools[name].description.split())
+        assert "a file already there is replaced" in description, name
 
 
 class FakeASR:
@@ -399,6 +432,41 @@ def test_a_server_that_is_not_running_is_reported_as_such(monkeypatch):
 
     assert "docker run" in str(raised.value) or "README" in str(raised.value)
     mcp_server._bagpiper.cache_clear()
+
+
+@pytest.mark.parametrize("tool", ["describe", "render"])
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (lambda: urllib.error.URLError("refused"), "no Bagpiper server at"),
+        (
+            lambda: urllib.error.HTTPError(
+                "http://x/v1", 400, "Bad Request", None, io.BytesIO(b"audio too long")
+            ),
+            "HTTP 400: audio too long",
+        ),
+        (lambda: TimeoutError("timed out"), "timed out"),
+    ],
+    ids=["not running", "http error", "timeout"],
+)
+def test_bagpiper_errors_reach_the_agent(
+    monkeypatch, wav, tmp_path, tool, error, message
+):
+    """mcp hides the text of any exception that is not a ToolError."""
+
+    def fail(request, timeout=None):
+        raise error()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    out = tmp_path / "out.wav"
+    arguments = {
+        "describe": {"audio_path": str(wav)},
+        "render": {"scene": "A bell rings.", "output_path": str(out)},
+    }[tool]
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(mcp_server.build_server().call_tool(tool, arguments))
+    assert not out.exists()
 
 
 class FakeVAD:

@@ -1012,7 +1012,9 @@ class ESPnetS2STModel(AbsESPnetModel):
         cer_ctc = None
         if not self.training and self.asr_error_calculator is not None:
             ys_hat = ctc.argmax(encoder_out).data
-            cer_ctc = self.asr_error_calculator(ys_hat.cpu(), ys_pad.cpu(), is_ctc=True)
+            cer_ctc = self.asr_error_calculator(
+                ys_hat.cpu(), ys_pad.cpu(), is_ctc=True, ys_hat_lens=encoder_out_lens
+            )
         return loss_ctc, cer_ctc
 
     @property

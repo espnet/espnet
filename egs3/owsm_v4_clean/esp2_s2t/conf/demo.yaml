@@ -1,0 +1,12 @@
+##########################################################
+#                      DEMO SETTING                      #
+##########################################################
+# Quick usage:
+#   python run.py --stages pack_demo   --demo_config conf/demo.yaml
+#   python run.py --stages upload_demo --demo_config conf/demo.yaml
+#
+# Everything comes from egs3/TEMPLATE/esp2_s2t/conf/demo.yaml: its model pack
+# path, exp/${exp_tag}/model_pack, matches this recipe, and its app lays out
+# the widgets from the packed inference contract. This file only exists
+# because the demo stages need a --demo_config. Run pack_model with
+# --inference_config first.
