@@ -12,13 +12,17 @@ pytest.importorskip("pyworld")
 
 @pytest.mark.execution_timeout(60)
 @pytest.mark.parametrize("suffix", ["", "_gen"])
-def test_utterance_id_inside_another_id(tmp_path, suffix):
-    # utt1 is also the beginning of utt10 and utt11
+@pytest.mark.parametrize("gen_dir", ["gen", "utt11_test"])
+def test_utterance_id_inside_another_id(tmp_path, suffix, gen_dir):
+    # utt1 is also the beginning of utt10 and utt11, and utt11_test contains an ID
     utt_ids = ["utt1", "utt2", "utt10", "utt11"]
     time = np.arange(4000) / 16000
     for i, utt_id in enumerate(utt_ids):
         f0 = 100 + 50 * i
-        for name, scale in ((f"gt/{utt_id}", 1.0), (f"gen/{utt_id}{suffix}", 1.1)):
+        for name, scale in (
+            (f"gt/{utt_id}", 1.0),
+            (f"{gen_dir}/{utt_id}{suffix}", 1.1),
+        ):
             wav = sum(
                 np.sin(2 * np.pi * f0 * scale * k * time) / k for k in range(1, 10)
             )
@@ -31,7 +35,7 @@ def test_utterance_id_inside_another_id(tmp_path, suffix):
             sys.executable,
             "-m",
             "egs2.TEMPLATE.asr1.pyscripts.utils.evaluate_f0",
-            tmp_path / "gen",
+            tmp_path / gen_dir,
             tmp_path / "gt",
             "--nj",
             "1",

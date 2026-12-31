@@ -134,9 +134,11 @@ def calculate(
 ):
     """Calculate semitone ACC."""
     for i, gen_path in enumerate(file_list):
-        corresponding_list = list(
-            filter(lambda gt_path: _get_basename(gt_path) in gen_path, gt_file_list)
-        )
+        # Compare file names only, because a directory name can contain an ID
+        gen_basename = _get_basename(gen_path)
+        corresponding_list = [
+            p for p in gt_file_list if _get_basename(p) in gen_basename
+        ]
         # "utt1" is also found in "utt10.wav", so keep only the longest name
         longest = max((len(_get_basename(p)) for p in corresponding_list), default=0)
         corresponding_list = [
