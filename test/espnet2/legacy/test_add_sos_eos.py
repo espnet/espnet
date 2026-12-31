@@ -1,5 +1,6 @@
 import pytest
 import torch
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from espnet2.legacy.nets.pytorch_backend.nets_utils import pad_list
 from espnet2.legacy.nets.pytorch_backend.transformer.add_sos_eos import add_sos_eos
@@ -95,32 +96,42 @@ def test_add_sos_eos_randomized():
         _assert_matches_reference(ys_pad, sos, eos, ignore_id, repeat=repeat)
 
 
-def test_add_sos_eos_avoids_nonzero_and_reads_host_once(monkeypatch):
-    ys_pad = torch.randint(0, 20, (64, 15))
+class _SyncOpCounter(TorchDispatchMode):
+    """Record the operators that make the CPU wait for the GPU.
+
+    Boolean-mask indexing reaches the dispatcher as ``index`` and never calls
+    ``Tensor.nonzero``, so the operators are counted here instead of patching
+    the Tensor methods.
+    """
+
+    SYNC_OPS = ("index", "nonzero", "masked_select", "_local_scalar_dense")
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        name = func.overloadpacket.__name__
+        if name in self.SYNC_OPS:
+            self.calls.append(name)
+        return func(*args, **(kwargs or {}))
+
+
+@pytest.mark.parametrize("batch_size", [4, 64])
+def test_add_sos_eos_reads_host_once(batch_size):
+    ys_pad = torch.randint(0, 20, (batch_size, 15))
     ys_pad[:, 10:] = -1
-    ys_pad[5, :] = -1
-    ys_pad[12, 3] = -1
-    ref_in, ref_out = _reference_add_sos_eos(ys_pad, 20, 21, -1, repeat=2)
+    ys_pad[1, :] = -1
+    ys_pad[2, 3] = -1
 
-    orig_item = torch.Tensor.item
-    item_calls = []
+    # The row-by-row reference waits once per row, so the counter sees the loop.
+    with _SyncOpCounter() as counter:
+        ref_in, ref_out = _reference_add_sos_eos(ys_pad, 20, 21, -1, repeat=2)
+    assert counter.calls == ["index"] * batch_size
 
-    def fail_nonzero(self, *args, **kwargs):
-        raise AssertionError("add_sos_eos should not call nonzero()")
-
-    def fail_tolist(self, *args, **kwargs):
-        raise AssertionError("add_sos_eos should not call tolist()")
-
-    def count_item(self):
-        item_calls.append(self.shape)
-        return orig_item(self)
-
-    monkeypatch.setattr(torch.Tensor, "nonzero", fail_nonzero)
-    monkeypatch.setattr(torch.Tensor, "tolist", fail_tolist)
-    monkeypatch.setattr(torch.Tensor, "item", count_item)
-    got_in, got_out = add_sos_eos(ys_pad, 20, 21, -1, repeat=2)
-    monkeypatch.undo()
-
-    assert len(item_calls) == 1
+    # One read of the longest length, for any batch size.
+    with _SyncOpCounter() as counter:
+        got_in, got_out = add_sos_eos(ys_pad, 20, 21, -1, repeat=2)
+    assert counter.calls == ["_local_scalar_dense"]
     assert torch.equal(got_in, ref_in)
     assert torch.equal(got_out, ref_out)
