@@ -14,42 +14,15 @@ https://github.com/Takaaki-Saeki/DiscreteSpeechMetrics
 """
 
 import argparse
-import fnmatch
 import logging
 import os
-from typing import List
 
 import librosa
 import numpy as np
 import soundfile as sf
 from discrete_speech_metrics import SpeechBERTScore
 
-from espnet2.utils.reference_file import find_reference_file, get_basename
-
-
-def find_files(
-    root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
-) -> List[str]:
-    """Find files recursively.
-
-    Args:
-        root_dir (str): Root root_dir to find.
-        query (List[str]): Query to find.
-        include_root_dir (bool): If False, root_dir name is not included.
-
-    Returns:
-        List[str]: List of found filenames.
-
-    """
-    files = []
-    for root, dirnames, filenames in os.walk(root_dir, followlinks=True):
-        for q in query:
-            for filename in fnmatch.filter(filenames, q):
-                files.append(os.path.join(root, filename))
-    if not include_root_dir:
-        files = [file_.replace(root_dir + "/", "") for file_ in files]
-
-    return files
+from espnet2.utils.audio_pairs import pair_audio_files
 
 
 def get_parser() -> argparse.Namespace:
@@ -104,30 +77,8 @@ def main():
         logging.warning("Skip DEBUG/INFO messages")
 
     # find files
-    if os.path.isdir(args.gen_wavdir_or_wavscp):
-        gen_files = sorted(find_files(args.gen_wavdir_or_wavscp))
-    else:
-        with open(args.gen_wavdir_or_wavscp) as f:
-            gen_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gen_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-    if os.path.isdir(args.gt_wavdir_or_wavscp):
-        gt_files = sorted(find_files(args.gt_wavdir_or_wavscp))
-    else:
-        with open(args.gt_wavdir_or_wavscp) as f:
-            gt_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gt_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-
-    if len(gen_files) == 0:
-        raise FileNotFoundError("Not found any generated audio files.")
-    if len(gen_files) > len(gt_files):
-        raise ValueError(
-            "#groundtruth files are less than #generated files "
-            f"(#gen={len(gen_files)} vs. #gt={len(gt_files)}). "
-            "Please check the groundtruth directory."
-        )
-    logging.info("The number of utterances = %d" % len(gen_files))
+    pairs = pair_audio_files(args.gen_wavdir_or_wavscp, args.gt_wavdir_or_wavscp)
+    logging.info("The number of utterances = %d" % len(pairs))
 
     # Using the best configuration of SpeechBERTScore.
     SR = 16000
@@ -135,10 +86,7 @@ def main():
 
     # calculate SpeechBERTScore.
     spbs_dict = dict()
-    for i, gen_path in enumerate(gen_files):
-        gt_path = find_reference_file(gen_path, gt_files)
-        gt_basename = get_basename(gt_path)
-
+    for utt_id, gen_path, gt_path in pairs:
         # load wav file as int16
         gen_x, gen_fs = sf.read(gen_path, dtype="int16")
         gt_x, gt_fs = sf.read(gt_path, dtype="int16")
@@ -155,8 +103,8 @@ def main():
         gt_x = gt_x.astype(np.float32) / gt_amax
         # Calculate SpeechBERTScore.
         spbs, _, _ = metrics.score(gt_x, gen_x)
-        logging.info(f"{gt_basename} {spbs:.4f}")
-        spbs_dict[gt_basename] = spbs
+        logging.info(f"{utt_id} {spbs:.4f}")
+        spbs_dict[utt_id] = spbs
 
     # calculate statistics
     mean_spbs = np.mean(np.array([v for v in spbs_dict.values()]))
@@ -175,7 +123,7 @@ def main():
             spbs = spbs_dict[utt_id]
             f.write(f"{utt_id} {spbs:.4f}\n")
     with open(f"{args.outdir}/spbs_avg_result.txt", "w") as f:
-        f.write(f"#utterances: {len(gen_files)}\n")
+        f.write(f"#utterances: {len(pairs)}\n")
         f.write(f"Average: {mean_spbs:.4f} ± {std_spbs:.4f}")
 
     logging.info("Successfully finished SpeechBERTScore evaluation.")

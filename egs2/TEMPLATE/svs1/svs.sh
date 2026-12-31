@@ -1164,7 +1164,6 @@ for more supported metrics."
 
             _gt_wavscp="${_data}/wav.scp"
             _gen_wavscp="${_dir}/wav/wav.scp"
-            _gen_wavdir="${_dir}/wav"
 
             _eval_dir=${_dir}/scoring/sing_metrics
 
@@ -1173,7 +1172,7 @@ for more supported metrics."
 
             # mkdir -p "${_eval_dir}/MCD_res"
             # ${python} pyscripts/utils/evaluate_mcd.py \
-            #     ${_gen_wavdir} \
+            #     ${_gen_wavscp} \
             #     ${_gt_wavscp} \
             #     --outdir "${_eval_dir}/MCD_res"
 
@@ -1182,7 +1181,7 @@ for more supported metrics."
 
             # mkdir -p "${_eval_dir}/F0_res"
             # ${python} pyscripts/utils/evaluate_f0.py \
-            #     ${_gen_wavdir} \
+            #     ${_gen_wavscp} \
             #     ${_gt_wavscp} \
             #     --outdir "${_eval_dir}/F0_res"
 
@@ -1191,7 +1190,7 @@ for more supported metrics."
 
             mkdir -p "${_eval_dir}/SEMITONE_res"
             ${python} pyscripts/utils/evaluate_semitone.py \
-                ${_gen_wavdir} \
+                ${_gen_wavscp} \
                 ${_gt_wavscp} \
                 --outdir "${_eval_dir}/SEMITONE_res"
 
@@ -1200,7 +1199,7 @@ for more supported metrics."
 
             mkdir -p "${_eval_dir}/VUV_res"
             ${python} pyscripts/utils/evaluate_vuv.py \
-                ${_gen_wavdir} \
+                ${_gen_wavscp} \
                 ${_gt_wavscp} \
                 --outdir "${_eval_dir}/VUV_res"
 

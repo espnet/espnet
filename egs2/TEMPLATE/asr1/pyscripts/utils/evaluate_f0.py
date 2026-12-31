@@ -6,7 +6,6 @@
 """Evaluate log-F0 RMSE between generated and groundtruth audios based on World."""
 
 import argparse
-import fnmatch
 import logging
 import multiprocessing as mp
 import os
@@ -20,32 +19,7 @@ import soundfile as sf
 from fastdtw import fastdtw
 from scipy import spatial
 
-from espnet2.utils.reference_file import find_reference_file, get_basename
-
-
-def find_files(
-    root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
-) -> List[str]:
-    """Find files recursively.
-
-    Args:
-        root_dir (str): Root root_dir to find.
-        query (List[str]): Query to find.
-        include_root_dir (bool): If False, root_dir name is not included.
-
-    Returns:
-        List[str]: List of found filenames.
-
-    """
-    files = []
-    for root, dirnames, filenames in os.walk(root_dir, followlinks=True):
-        for q in query:
-            for filename in fnmatch.filter(filenames, q):
-                files.append(os.path.join(root, filename))
-    if not include_root_dir:
-        files = [file_.replace(root_dir + "/", "") for file_ in files]
-
-    return files
+from espnet2.utils.audio_pairs import pair_audio_files
 
 
 def world_extract(
@@ -108,16 +82,12 @@ def _get_best_mcep_params(fs: int) -> Tuple[int, float]:
 
 
 def calculate(
-    file_list: List[str],
-    gt_file_list: List[str],
+    pairs: List[Tuple[str, str, str]],
     args: argparse.Namespace,
     f0_rmse_dict: Dict[str, float],
 ):
     """Calculate log-F0 RMSE."""
-    for i, gen_path in enumerate(file_list):
-        gt_path = find_reference_file(gen_path, gt_file_list)
-        gt_basename = get_basename(gt_path)
-
+    for utt_id, gen_path, gt_path in pairs:
         # load wav file as int16
         gen_x, gen_fs = sf.read(gen_path, dtype="int16")
         gt_x, gt_fs = sf.read(gt_path, dtype="int16")
@@ -161,8 +131,8 @@ def calculate(
 
         # log F0 RMSE
         log_f0_rmse = np.sqrt(np.mean((gen_f0_dtw_voiced - gt_f0_dtw_voiced) ** 2))
-        logging.info(f"{gt_basename} {log_f0_rmse:.4f}")
-        f0_rmse_dict[gt_basename] = log_f0_rmse
+        logging.info(f"{utt_id} {log_f0_rmse:.4f}")
+        f0_rmse_dict[utt_id] = log_f0_rmse
 
 
 def get_parser() -> argparse.Namespace:
@@ -265,32 +235,9 @@ def main():
         logging.warning("Skip DEBUG/INFO messages")
 
     # find files
-    if os.path.isdir(args.gen_wavdir_or_wavscp):
-        gen_files = sorted(find_files(args.gen_wavdir_or_wavscp))
-    else:
-        with open(args.gen_wavdir_or_wavscp) as f:
-            gen_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gen_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-    if os.path.isdir(args.gt_wavdir_or_wavscp):
-        gt_files = sorted(find_files(args.gt_wavdir_or_wavscp))
-    else:
-        with open(args.gt_wavdir_or_wavscp) as f:
-            gt_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gt_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-
-    # Get and divide list
-    if len(gen_files) == 0:
-        raise FileNotFoundError("Not found any generated audio files.")
-    if len(gen_files) > len(gt_files):
-        raise ValueError(
-            "#groundtruth files are less than #generated files "
-            f"(#gen={len(gen_files)} vs. #gt={len(gt_files)}). "
-            "Please check the groundtruth directory."
-        )
-    logging.info("The number of utterances = %d" % len(gen_files))
-    file_lists = np.array_split(gen_files, args.nj)
+    pairs = pair_audio_files(args.gen_wavdir_or_wavscp, args.gt_wavdir_or_wavscp)
+    logging.info("The number of utterances = %d" % len(pairs))
+    file_lists = np.array_split(pairs, args.nj)
     file_lists = [f_list.tolist() for f_list in file_lists]
 
     # multi processing
@@ -298,9 +245,9 @@ def main():
         log_f0_rmse_dict = manager.dict()
         processes = []
         # for f in file_lists:
-        #     calculate(f, gt_files, args, log_f0_rmse_dict)
+        #     calculate(f, args, log_f0_rmse_dict)
         for f in file_lists:
-            p = mp.Process(target=calculate, args=(f, gt_files, args, log_f0_rmse_dict))
+            p = mp.Process(target=calculate, args=(f, args, log_f0_rmse_dict))
             p.start()
             processes.append(p)
 
@@ -331,7 +278,7 @@ def main():
             log_f0_rmse = log_f0_rmse_dict[utt_id]
             f.write(f"{utt_id} {log_f0_rmse:.4f}\n")
     with open(f"{args.outdir}/log_f0_rmse_avg_result.txt", "w") as f:
-        f.write(f"#utterances: {len(gen_files)}\n")
+        f.write(f"#utterances: {len(pairs)}\n")
         f.write(f"Average: {mean_log_f0_rmse:.4f} ± {std_log_f0_rmse:.4f}")
 
     logging.info("Successfully finished log-F0 RMSE evaluation.")

@@ -9,11 +9,9 @@ between generated and groundtruth audios
 using the s3prl pretrained models."""
 
 import argparse
-import fnmatch
 import logging
 import os
 import warnings
-from typing import List
 
 import librosa
 import numpy as np
@@ -22,7 +20,7 @@ import torch
 from scipy import linalg
 
 from espnet2.asr.frontend.s3prl import S3prlFrontend
-from espnet2.utils.reference_file import find_reference_file, get_basename
+from espnet2.utils.audio_pairs import pair_audio_files
 
 
 # from https://github.com/bioinf-jku/TTUR
@@ -88,31 +86,6 @@ def calculate_frechet_distance(mu1, sigma1, mu2, sigma2, eps=1e-6):
     return diff.dot(diff) + np.trace(sigma1) + np.trace(sigma2) - 2 * tr_covmean
 
 
-def find_files(
-    root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
-) -> List[str]:
-    """Find files recursively.
-
-    Args:
-        root_dir (str): Root root_dir to find.
-        query (List[str]): Query to find.
-        include_root_dir (bool): If False, root_dir name is not included.
-
-    Returns:
-        List[str]: List of found filenames.
-
-    """
-    files = []
-    for root, dirnames, filenames in os.walk(root_dir, followlinks=True):
-        for q in query:
-            for filename in fnmatch.filter(filenames, q):
-                files.append(os.path.join(root, filename))
-    if not include_root_dir:
-        files = [file_.replace(root_dir + "/", "") for file_ in files]
-
-    return files
-
-
 def get_parser() -> argparse.Namespace:
     """Get argument parser."""
     parser = argparse.ArgumentParser(
@@ -174,30 +147,8 @@ def main():
         logging.warning("Skip DEBUG/INFO messages")
 
     # find files
-    if os.path.isdir(args.gen_wavdir_or_wavscp):
-        gen_files = sorted(find_files(args.gen_wavdir_or_wavscp))
-    else:
-        with open(args.gen_wavdir_or_wavscp) as f:
-            gen_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gen_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-    if os.path.isdir(args.gt_wavdir_or_wavscp):
-        gt_files = sorted(find_files(args.gt_wavdir_or_wavscp))
-    else:
-        with open(args.gt_wavdir_or_wavscp) as f:
-            gt_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gt_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-
-    if len(gen_files) == 0:
-        raise FileNotFoundError("Not found any generated audio files.")
-    if len(gen_files) > len(gt_files):
-        raise ValueError(
-            "#groundtruth files are less than #generated files "
-            f"(#gen={len(gen_files)} vs. #gt={len(gt_files)}). "
-            "Please check the groundtruth directory."
-        )
-    logging.info("The number of utterances = %d" % len(gen_files))
+    pairs = pair_audio_files(args.gen_wavdir_or_wavscp, args.gt_wavdir_or_wavscp)
+    logging.info("The number of utterances = %d" % len(pairs))
 
     if torch.cuda.is_available() and ("cuda" in args.device):
         device = args.device
@@ -212,10 +163,7 @@ def main():
 
     # calculate CFSD
     cfsd_dict = dict()
-    for i, gen_path in enumerate(gen_files):
-        gt_path = find_reference_file(gen_path, gt_files)
-        gt_basename = get_basename(gt_path)
-
+    for utt_id, gen_path, gt_path in pairs:
         # load wav file as float64
         gen_x, gen_fs = sf.read(gen_path, dtype="float64")
         gt_x, gt_fs = sf.read(gt_path, dtype="float64")
@@ -242,8 +190,8 @@ def main():
         gen_sigma = np.cov(gen_embeds, rowvar=False)
         gt_sigma = np.cov(gt_embeds, rowvar=False)
         cfsd = calculate_frechet_distance(gen_mu, gen_sigma, gt_mu, gt_sigma)
-        logging.info(f"{gt_basename} {cfsd:.4f}")
-        cfsd_dict[gt_basename] = cfsd
+        logging.info(f"{utt_id} {cfsd:.4f}")
+        cfsd_dict[utt_id] = cfsd
 
     # calculate statistics
     mean_cfsd = np.mean(np.array([v for v in cfsd_dict.values()]))
@@ -262,7 +210,7 @@ def main():
             cfsd = cfsd_dict[utt_id]
             f.write(f"{utt_id} {cfsd:.4f}\n")
     with open(f"{args.outdir}/cfsd_avg_result.txt", "w") as f:
-        f.write(f"#utterances: {len(gen_files)}\n")
+        f.write(f"#utterances: {len(pairs)}\n")
         f.write(f"Average: {mean_cfsd:.4f} ± {std_cfsd:.4f}")
 
     logging.info("Successfully finished CFSD evaluation.")
