@@ -168,7 +168,7 @@ def test_nothing_listening_says_how_to_start_it(monkeypatch):
         ServedBagpiper().ask("hi")
 
     assert "docker run" in str(raised.value) or "README" in str(raised.value)
-    assert "from_pretrained" in str(raised.value)
+    assert "espnet2.bin.speechlm_inference.from_pretrained()" in str(raised.value)
 
 
 # --- loaded ------------------------------------------------------------
@@ -545,7 +545,7 @@ def test_a_deployment_can_say_what_its_served_checkpoint_wants(monkeypatch, serv
 # --- finding a release on disk -----------------------------------------
 
 
-def _release(tmp_path, checkpoints=("model.pt",), configs=("train_x.yaml",)):
+def _release(tmp_path, checkpoints=("model.pt",), configs=("config.yaml",)):
     for name in checkpoints:
         (tmp_path / name).write_bytes(b"")
     for name in configs:
@@ -562,8 +562,42 @@ def test_a_downloaded_release_is_used_where_it_is(tmp_path):
 def test_the_one_train_config_and_the_one_checkpoint_are_found(tmp_path):
     _release(tmp_path)
 
-    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
+    assert mod._one_yaml(tmp_path).name == "config.yaml"
     assert mod._one_checkpoint(tmp_path).name == "model.pt"
+
+
+META_YAML = (
+    "schema_version: 1\nsystem: speechlm\nfiles: {}\n"
+    "yaml_files:\n  inference_config: conf/inference.yaml\n"
+)
+
+
+@pytest.mark.parametrize(
+    "train_name, others",
+    [
+        (
+            "train_stage3_qwen3_base.yaml",
+            ("meta.yaml", "inference_audio.yaml", "inference_text.yaml"),
+        ),
+        ("train_bagpiper_tts.yaml", ("meta.yaml", "inference.yaml")),
+        ("train_stage2_qwen3_base.yaml", ()),
+    ],
+    ids=["bagpiper-sft", "bagpiper-tts-sft", "bagpiper"],
+)
+def test_the_train_config_of_each_published_release_is_found(
+    tmp_path, train_name, others
+):
+    """The top-level YAML files of the Hub releases as of 2026-12-30.
+
+    `config.yaml` is a copy of the `train_*.yaml` in all three.
+    """
+    for name in ("config.yaml", train_name):
+        (tmp_path / name).write_text("job_type: speechlm\n")
+    for name in others:
+        content = META_YAML if name == "meta.yaml" else "dtype: bfloat16\n"
+        (tmp_path / name).write_text(content)
+
+    assert mod._one_yaml(tmp_path).name == "config.yaml"
 
 
 def test_an_ambiguous_release_says_what_to_pass(tmp_path):

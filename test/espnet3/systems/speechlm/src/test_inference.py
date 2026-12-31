@@ -330,32 +330,46 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
 
     # Release files discovery and ambiguity messages
     (tmp_path / "model.pt").write_bytes(b"")
-    (tmp_path / "train_x.yaml").write_text("job_type: speechlm\n")
+    (tmp_path / "config.yaml").write_text("job_type: speechlm\n")
     (tmp_path / "meta.yaml").write_text(
         "schema_version: 1\nfiles: {}\n"
         "yaml_files:\n  inference_config: conf/inference.yaml\n"
     )
-    (tmp_path / "train_x.resolved.yaml").write_text("job_type: resolved\n")
     assert mod._resolve(tmp_path) == tmp_path
-    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
+    assert mod._one_yaml(tmp_path).name == "config.yaml"
     assert mod._one_checkpoint(tmp_path).name == "model.pt"
-
-    # Identical config.yaml alias alongside train_*.yaml (published HF layout)
-    (tmp_path / "config.yaml").write_text("job_type: speechlm\n")
-    assert mod._one_yaml(tmp_path).name == "train_x.yaml"
-
-    # Distinct train configs still fail with an ambiguity error
-    (tmp_path / "config.yaml").write_text("job_type: other\n")
-    with pytest.raises(FileNotFoundError, match="train_config="):
-        mod._one_yaml(tmp_path)
-    (tmp_path / "config.yaml").unlink()
 
     (tmp_path / "base.pt").write_bytes(b"")
     with pytest.raises(FileNotFoundError, match="checkpoint="):
         mod._one_checkpoint(tmp_path)
-    (tmp_path / "train_x.yaml").unlink()
+    (tmp_path / "config.yaml").unlink()
     with pytest.raises(FileNotFoundError, match="train_config="):
         mod._one_yaml(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "files, expected",
+    [
+        (["config.yaml", "meta.yaml", "train_x.yaml"], "config.yaml"),
+        (["train.yaml", "inference_text.yaml"], "train.yaml"),
+        (["config.yaml", "train.yaml"], "train.yaml"),
+        (["meta.yaml", "train_x.yaml"], None),
+    ],
+    ids=["published", "trained", "both", "neither"],
+)
+def test_espnet2_and_espnet3_choose_the_same_train_config(tmp_path, files, expected):
+    """`_one_yaml` exists in both packages; the two copies must agree."""
+    from espnet2.bin import speechlm_inference as espnet2_mod
+
+    for name in files:
+        (tmp_path / name).write_text("job_type: speechlm\n")
+
+    for module in (espnet2_mod, mod):
+        if expected is None:
+            with pytest.raises(FileNotFoundError, match="train_config="):
+                module._one_yaml(tmp_path)
+        else:
+            assert module._one_yaml(tmp_path).name == expected
 
 
 def test_local_from_pretrained_falls_back_to_sdpa_on_cpu(tmp_path, monkeypatch):

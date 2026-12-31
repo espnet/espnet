@@ -85,8 +85,8 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
                 sed -e "s/\’/\'/g" > $f
             tokenizer.perl -threads 8 -l $l < $f > $f.tok
             lowercase.perl < $f.tok > $f.tok.lc
-            remove_punctuation.pl < $f.tok > $f.tok.rm
-            remove_punctuation.pl < $f.tok.lc > $f.tok.lc.rm
+            ../../../utils/remove_punctuation.pl < $f.tok > $f.tok.rm
+            ../../../utils/remove_punctuation.pl < $f.tok.lc > $f.tok.lc.rm
             echo ""
         done
     done
@@ -113,8 +113,8 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
     for l in $src $tgt; do
         lowercase.perl < $tmp/train.tags.$lang.tok.clean.$l > $tmp/train.tags.$lang.tok.clean.lc.$l
 
-        remove_punctuation.pl < $tmp/train.tags.$lang.tok.clean.lc.$l > $tmp/train.tags.$lang.tok.lc.rm.$l
-        remove_punctuation.pl < $tmp/train.tags.$lang.tok.clean.$l > $tmp/train.tags.$lang.tok.rm.$l
+        ../../../utils/remove_punctuation.pl < $tmp/train.tags.$lang.tok.clean.lc.$l > $tmp/train.tags.$lang.tok.lc.rm.$l
+        ../../../utils/remove_punctuation.pl < $tmp/train.tags.$lang.tok.clean.$l > $tmp/train.tags.$lang.tok.rm.$l
     done
 
     #Clean again
