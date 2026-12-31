@@ -28,7 +28,13 @@ from espnet3.contract import Field
 logger = logging.getLogger(__name__)
 
 # Lines the scorer prints when one metric fails while the run still exits 0.
-_VERSA_FAILURE_MARKERS = ("Failed to load metric", "Error computing metric")
+# For an utterance that PESQ cannot score, VERSA only warns and writes 0.0, which
+# would lower the average.
+_VERSA_FAILURE_MARKERS = (
+    "Failed to load metric",
+    "Error computing metric",
+    "Error from pesq calculation",
+)
 
 
 class Versa(BaseMetric):
@@ -261,7 +267,8 @@ class Versa(BaseMetric):
                 exist.
             subprocess.CalledProcessError: If the VERSA scorer exits non-zero.
             RuntimeError: If the scorer exited 0 but a configured metric
-                failed to load or computed no value for any utterance.
+                failed to load or computed no value for any utterance, or
+                if PESQ failed for any utterance.
 
         Examples:
             >>> metric.update(wav=["resyn/a.wav"], ref=["orig/a.wav"])
@@ -665,3 +672,7 @@ class Versa(BaseMetric):
             averages[prefix.rstrip("_")] = round(errors / reference_length * 100, 4)
 
         return averages
+
+
+# The name in the ESPnet 202612 releases, still used by existing metrics configs.
+VersaMetric = Versa

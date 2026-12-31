@@ -10,6 +10,7 @@ import sys
 
 import pytest
 import yaml
+from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from espnet3.components.metrics.versa import Versa
@@ -60,6 +61,19 @@ class FakePopen:
     def wait(self):
         """Return the configured exit code."""
         return self._returncode
+
+
+def test_config_with_the_released_class_name_still_loads():
+    """Metrics configs written for ESPnet 202612 name ``VersaMetric``."""
+    metric = instantiate(
+        {
+            "_target_": "espnet3.components.metrics.versa.VersaMetric",
+            "score_config": [{"name": "signal_metric"}],
+            "outputs": ["si_snr"],
+        }
+    )
+
+    assert isinstance(metric, Versa)
 
 
 class TestResolveScoreConfigPath:
@@ -442,6 +456,18 @@ class TestCall:
         metric = Versa(outputs=["mcd"], score_config=[{"name": "signal_metric"}])
 
         with pytest.raises(RuntimeError, match="Failed to load metric pseudo_mos"):
+            metric(self._make_data(tmp_path), "test", tmp_path / "inference")
+
+    def test_failed_pesq_is_an_error(self, tmp_path, monkeypatch):
+        """VERSA writes 0.0 for a failed PESQ, which must not enter the average."""
+        scorer = FakePopen(
+            lines=["Error from pesq calculation. Please check the audio"],
+            records=[{"pesq": 3.0}, {"pesq": 0.0}],
+        )
+        monkeypatch.setattr("espnet3.components.metrics.versa.subprocess.Popen", scorer)
+        metric = Versa(outputs=["pesq"], score_config=[{"name": "pesq"}])
+
+        with pytest.raises(RuntimeError, match="Error from pesq calculation"):
             metric(self._make_data(tmp_path), "test", tmp_path / "inference")
 
     def test_metric_that_never_scores_is_an_error(self, tmp_path, monkeypatch):
