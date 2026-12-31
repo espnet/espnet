@@ -1527,7 +1527,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_asr_model_file}" "${asr_exp}"
-    ln -sf "${_asr_train_config}" "${asr_exp}"
+    ln -sf "${_asr_train_config}" "${asr_exp}/config.yaml"
     inference_asr_model=$(basename "${_asr_model_file}")
 
     if [ "$(<${asr_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1538,7 +1538,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 

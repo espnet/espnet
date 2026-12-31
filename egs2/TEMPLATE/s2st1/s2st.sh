@@ -1312,7 +1312,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_s2st_model_file}" "${s2st_exp}"
-    ln -sf "${_s2st_train_config}" "${s2st_exp}"
+    ln -sf "${_s2st_train_config}" "${s2st_exp}/config.yaml"
     inference_s2st_model=$(basename "${_s2st_model_file}")
 
 fi
