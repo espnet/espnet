@@ -618,7 +618,9 @@ class ESPnetASRModel(AbsESPnetModel):
         cer_ctc = None
         if not self.training and self.error_calculator is not None:
             ys_hat = self.ctc.argmax(encoder_out).data
-            cer_ctc = self.error_calculator(ys_hat.cpu(), ys_pad.cpu(), is_ctc=True)
+            cer_ctc = self.error_calculator(
+                ys_hat.cpu(), ys_pad.cpu(), is_ctc=True, ys_hat_lens=encoder_out_lens
+            )
         return loss_ctc, cer_ctc
 
     def _calc_transducer_loss(
@@ -664,7 +666,7 @@ class ESPnetASRModel(AbsESPnetModel):
         cer_transducer, wer_transducer = None, None
         if not self.training and self.error_calculator_trans is not None:
             cer_transducer, wer_transducer = self.error_calculator_trans(
-                encoder_out, target
+                encoder_out, target, encoder_out_lens
             )
 
         return loss_transducer, cer_transducer, wer_transducer

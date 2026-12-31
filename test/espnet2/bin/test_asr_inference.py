@@ -2,12 +2,14 @@ import logging
 import string
 from argparse import ArgumentParser
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import torch
 import yaml
 
+from espnet2.bin import asr_inference_streaming
 from espnet2.bin.asr_inference import Speech2Text, get_parser, main
 from espnet2.bin.asr_inference_streaming import Speech2TextStreaming
 from espnet2.bin.whisper_export_vocabulary import export_vocabulary
@@ -330,6 +332,46 @@ def test_Speech2Text_batch_decode_rtf_log_contract(asr_config_file_transformer, 
     # each start line must parse the way calculate_rtf.py parses it
     for line in starts:
         int(line.split("speech length: ")[1])
+
+
+@pytest.mark.parametrize("lengths", [(3,), (9, 3), (8, 4, 5)])
+def test_streaming_simulated_chunks(tmp_path, monkeypatch, lengths):
+    task = Mock()
+    decoder = Mock(return_value=[])
+    monkeypatch.setattr(asr_inference_streaming, "ASRTask", task)
+    monkeypatch.setattr(
+        asr_inference_streaming, "Speech2TextStreaming", Mock(return_value=decoder)
+    )
+    task.build_streaming_iterator.return_value = [
+        ([str(i)], {"speech": torch.arange(n).unsqueeze(0)})
+        for i, n in enumerate(lengths)
+    ]
+    asr_inference_streaming.main(
+        [
+            "--output_dir",
+            str(tmp_path),
+            "--asr_train_config",
+            "config.yaml",
+            "--asr_model_file",
+            "model.pth",
+            "--data_path_and_name_and_type",
+            "wav.scp,speech,sound",
+            "--sim_chunk_length",
+            "4",
+        ]
+    )
+
+    chunks = []
+    utterances = []
+    for call in decoder.call_args_list:
+        chunks.append(call.args[0] if call.args else call.kwargs["speech"])
+        if call.kwargs["is_final"]:
+            utterances.append(torch.cat(chunks))
+            chunks = []
+    assert not chunks
+    assert len(utterances) == len(lengths)
+    for speech, length in zip(utterances, lengths):
+        torch.testing.assert_close(speech, torch.arange(length))
 
 
 @pytest.fixture()

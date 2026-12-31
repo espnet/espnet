@@ -8,6 +8,7 @@ from espnet2.enh.loss.criterions.tf_domain import (
     FrequencyDomainDPCL,
     FrequencyDomainL1,
     FrequencyDomainMSE,
+    _create_mask_label,
 )
 
 
@@ -38,6 +39,31 @@ def test_tf_domain_criterion_forward(
         loss = criterion(ref_spec[0], inf_spec[0])
 
     assert loss.shape == (batch,), "Invlid loss shape with " + criterion.name
+
+
+@pytest.mark.parametrize("num_spk", [1, 2, 3])
+def test_irm_is_target_to_total_energy_ratio(num_spk):
+    shape = (2, 10, 20)
+    ref_spec = [torch.randn(*shape, dtype=torch.cfloat) for _ in range(num_spk)]
+    noise_spec = torch.randn(*shape, dtype=torch.cfloat)
+    # Only the first speaker is active in the first frame.
+    for spec in ref_spec[1:] + [noise_spec]:
+        spec[:, 0] = 0
+    # A fixed magnitude, so that EPS is negligible there.
+    ref_spec[0][:, 0] = 1
+    mix_spec = sum(ref_spec) + noise_spec
+
+    masks = _create_mask_label(
+        mix_spec, ref_spec, noise_spec=noise_spec, mask_type="IRM"
+    )
+
+    assert len(masks) == num_spk
+    for ref, mask in zip(ref_spec, masks):
+        target = ref.abs().pow(2)
+        residual = (mix_spec - ref).abs().pow(2)
+        assert torch.allclose(mask, (target / (target + residual)).sqrt(), atol=1e-3)
+        assert mask.min() >= 0 and mask.max() <= 1
+    assert torch.allclose(masks[0][:, 0], torch.ones(2, 20), atol=1e-2)
 
 
 @pytest.mark.parametrize("input_ch", [1, 2])

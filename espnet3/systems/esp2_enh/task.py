@@ -274,7 +274,9 @@ class EnhancementTask(AbsTask):
             help="Scale the maximum amplitude to the given value or range. "
             "e.g. --speech_volume_normalize 1.0 scales it to 1.0.\n"
             "--speech_volume_normalize 0.5_1.0 scales it to a random number in "
-            "the range [0.5, 1.0)",
+            "the range [0.5, 1.0).\n"
+            'Quote a range in a yaml config, e.g. "0.5_1": '
+            "yaml reads an unquoted 0.5_1 as the number 0.51.",
         )
         group.add_argument(
             "--rir_scp",

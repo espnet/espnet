@@ -58,7 +58,7 @@ for infer in $(ls -d ${exp}/decode_*); do
             <(<"${_data}/utt2spk" awk '{ print "(" $2 "-" $1 ")" }') \
             >${_scoredir}/"hyp.trn"
 
-        score_lang_id.py --ref ${_scoredir}/ref.trn --hyp ${_scoredir}/hyp.trn \
+        pyscripts/utils/score_lang_id.py --ref ${_scoredir}/ref.trn --hyp ${_scoredir}/hyp.trn \
                          --out ${_scoredir}/result.txt
 
         echo "Saved results at ${_scoredir}/result.txt"
