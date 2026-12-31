@@ -148,3 +148,31 @@ def test_dpcl_e2e_separator_output():
         for n in range(num_spk):
             assert "mask_spk{}".format(n + 1) in others
             assert specs[n].shape == others["mask_spk{}".format(n + 1)].shape
+
+
+def test_dpcl_e2e_separator_soft_kmeans_separates_clusters():
+    """The stage-1 soft K-means must assign each T-F bin to its nearest center."""
+    model = DPCLE2ESeparator(
+        input_dim=4, num_spk=2, emb_D=2, unit=8, layer=1, alpha=5.0
+    ).eval()
+    # embeddings of the 3 x 4 bins alternate between (1, 0) and (0, 1)
+    emb = torch.tensor([1.0, 0.0, 0.0, 1.0]).repeat(6).reshape(1, 3, 8)
+    model.blstm.forward = lambda x, ilens: (emb, ilens, None)
+    model.linear = torch.nn.Identity()
+    stage2_input = []
+
+    def record(x, ilens):
+        stage2_input.append(x)
+        return x.new_zeros(*x.shape[:2], 8), ilens, None
+
+    model.enh_blstm.forward = record
+    model.enh_linear = torch.nn.Identity()
+
+    model(torch.ones(1, 3, 4), torch.tensor([3]))
+
+    # with a unit mixture, the stage-2 input starts with the two stage-1 masks
+    spk1 = stage2_input[0][..., :4]
+    spk2 = stage2_input[0][..., 4:8]
+    expected = torch.tensor([1.0, 0.0, 1.0, 0.0]).expand(1, 3, 4)
+    torch.testing.assert_close(spk1, expected, atol=1e-2, rtol=0)
+    torch.testing.assert_close(spk2, 1 - expected, atol=1e-2, rtol=0)
