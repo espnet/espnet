@@ -46,6 +46,17 @@ def test_energy_keeps_runs_at_min_speech():
     assert detect_energy_speech(x, fs, min_speech=1681 / fs) == []
 
 
+def test_energy_default_keeps_short_bursts():
+    # A 50 ms burst activates 8 frames (95 ms); it must stay out of the pool.
+    fs = 16000
+    x = np.zeros(4 * fs, dtype=np.float32)
+    x[2 * fs + 37 : 2 * fs + 837] = 1.0
+    assert detect_energy_speech(x, fs) == [(1.98, 2.075)]
+    # 7 active frames (85 ms) are still dropped.
+    x[2 * fs + 800 :] = 0.0
+    assert detect_energy_speech(x, fs) == []
+
+
 def test_energy_last_frame_stops_at_recording_end():
     fs = 16000
     x = np.zeros(100 * 160 + 400, dtype=np.float32)

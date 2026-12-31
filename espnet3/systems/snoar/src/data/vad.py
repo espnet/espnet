@@ -71,7 +71,7 @@ def detect_energy_speech(
     hop: float = 0.010,
     margin_db: float = 6.0,
     floor_percentile: float = 10.0,
-    min_speech: float = 0.1,
+    min_speech: float = 0.09,
 ) -> Intervals:
     """Return speech intervals from frame energy above the noise floor.
 
@@ -90,7 +90,10 @@ def detect_energy_speech(
         margin_db: How far above the noise floor a speech frame must be.
         floor_percentile: Percentile of the frame energies taken as the
             noise floor.
-        min_speech: Shortest speech run kept, in seconds.
+        min_speech: Shortest speech run kept, in seconds, measured from the
+            start of the first active frame to the end of the last one. With
+            the default frame and hop at 16 kHz, 0.09 keeps runs of 8 or more
+            active frames (95 ms).
 
     Returns:
         Speech intervals ``[(start, end), ...]`` in seconds; empty for a
