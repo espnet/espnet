@@ -1330,6 +1330,72 @@ def test_companding_is_close_to_the_g711_codec(fn, g711):
         assert abs(sqnr(o) - sqnr(g)) < 3.5, (db, sqnr(o), sqnr(g))
 
 
+@pytest.mark.parametrize("alaw", [False, True])
+def test_telephone_fixed_full_scale_preserves_level_dependence(alaw):
+    torch.manual_seed(7)
+    x = torch.randn(8000) * 0.1
+    speech = torch.stack([x, x * 0.001, x, torch.zeros_like(x)])
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    valid[1, 7000:] = False
+    speech[~valid] = 0
+    aug = telephone(fs=8000, telephone_full_scale=1.0)
+    draws = aug.draw(valid.sum(1))
+    draws["telephone_cutoff"][:] = 3400.0
+    draws["telephone_alaw"][:] = alaw
+    draws["telephone_compand"][:] = False
+    clean = aug.apply(speech, valid, draws)
+    draws["telephone_compand"][[0, 1, 3]] = True
+    out = aug.apply(speech, valid, draws)
+
+    def sqnr(y):
+        signal = clean[:2].square().sum(1)
+        noise = (y[:2] - clean[:2]).square().sum(1)
+        return 10 * torch.log10(signal / noise)
+
+    loud, quiet = sqnr(out)
+    assert loud > quiet + 15
+    assert torch.equal(out[2], clean[2])
+    assert out[~valid].count_nonzero() == 0
+    assert out[3].count_nonzero() == 0
+    # Halving both the input and full scale leaves the quantiser codes unchanged.
+    half = telephone(fs=8000, telephone_full_scale=0.5)
+    torch.testing.assert_close(half.apply(speech * 0.5, valid, draws), out * 0.5)
+    # The default still normalizes each row to its peak.
+    legacy = telephone(fs=8000).apply(speech, valid, draws)
+    loud, quiet = sqnr(legacy)
+    assert abs(loud - quiet) < 2
+
+
+@pytest.mark.parametrize("alaw", [False, True])
+def test_telephone_fixed_full_scale_saturates(alaw):
+    """Samples beyond the full scale are clipped to it; the default keeps them."""
+    t = torch.arange(8000) / 8000
+    speech = 0.9 * torch.sin(2 * np.pi * 440 * t)[None]
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    fixed = telephone(fs=8000, telephone_full_scale=0.3)
+    draws = fixed.draw(valid.sum(1))
+    draws["telephone_cutoff"][:] = 3400.0
+    draws["telephone_alaw"][:] = alaw
+    draws["telephone_compand"][:] = False
+    clean = fixed.apply(speech, valid, draws)
+    draws["telephone_compand"][:] = True
+    out = fixed.apply(speech, valid, draws)
+    legacy = telephone(fs=8000).apply(speech, valid, draws)
+    # away from the ends, where the low-pass rings
+    clean, out, legacy = (y[0, 500:-500] for y in (clean, out, legacy))
+    over = clean.abs() > 0.3
+    assert over.any()
+    clipped = 0.3 * torch.sign(clean[over])
+    torch.testing.assert_close(out[over], clipped, atol=0.01, rtol=0)
+    torch.testing.assert_close(legacy, clean, atol=0.03, rtol=0)
+
+
+@pytest.mark.parametrize("level", [0, -1, float("inf"), float("nan")])
+def test_telephone_rejects_invalid_full_scale(level):
+    with pytest.raises(ValueError, match="telephone_full_scale"):
+        telephone(telephone_full_scale=level)
+
+
 def test_telephone_companding_adds_quantisation_noise_in_band():
     torch.manual_seed(0)
     speech = torch.randn(4, 16000) * 0.1
@@ -1895,7 +1961,7 @@ def test_clipping_options_come_after_the_existing_parameters():
     """The new options are appended, so positional callers keep their meaning."""
     names = list(inspect.signature(BatchWavAugment).parameters)
     assert names[-4:] == [
-        "additive_weighting",
+        "telephone_full_scale",
         "clipping_apply_prob",
         "clipping_min_quantile_range",
         "clipping_max_quantile_range",

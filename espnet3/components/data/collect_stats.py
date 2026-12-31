@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
@@ -382,6 +383,9 @@ class CollectStatsInferenceProvider(EnvironmentProvider):
 class CollectStatsRunner(BaseRunner):
     """Runner that executes collect-stats over batches of indices."""
 
+    # Minimum seconds between shape-file flushes; non-positive values disable them.
+    shape_flush_interval: float = 60.0
+
     def __init__(
         self,
         provider: EnvironmentProvider,
@@ -439,12 +443,14 @@ class CollectStatsRunner(BaseRunner):
         return {
             "_shard_dir": shard_dir,
             "_write_feats": write_collected_feats,
+            "_last_flushed_at": time.monotonic(),
             "shape_handles": {},
             "feat_writers": {},
         }
 
-    @staticmethod
+    @classmethod
     def write_record(
+        cls,
         writers: Dict[str, Any],
         result,
         state: Dict[str, Any],
@@ -486,6 +492,17 @@ class CollectStatsRunner(BaseRunner):
                     )
                     writers["feat_writers"][feat_key] = writer
                 _persist_feats_for_key(writer, feats, feat_key, list(uid2shape.keys()))
+
+        checked_at = time.monotonic()
+        last_flushed_at = writers.setdefault("_last_flushed_at", checked_at)
+        should_flush_shapes = (
+            cls.shape_flush_interval > 0
+            and checked_at - last_flushed_at >= cls.shape_flush_interval
+        )
+        if should_flush_shapes:
+            for handle in writers["shape_handles"].values():
+                handle.flush()
+            writers["_last_flushed_at"] = checked_at
 
     @staticmethod
     def close_writers(

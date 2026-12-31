@@ -10,6 +10,7 @@ from omegaconf import OmegaConf
 
 # Import the functions under test (adjust import path if your file/module path differs)
 from espnet3.components.data.collect_stats import (
+    CollectStatsRunner,
     _build_model,
     _chunk_indices,
     _instantiate_dataset,
@@ -930,6 +931,19 @@ class Collate:
         return text_collate(items)
 
 
+def _build_non_exhausting_clock(values):
+    """Return successive clock values, then keep returning the last one."""
+    remaining_values = iter(values)
+    last_value = None
+
+    def read_time():
+        nonlocal last_value
+        last_value = next(remaining_values, last_value)
+        return last_value
+
+    return read_time
+
+
 class MutatingModel(TextModel):
     """Model whose ``collect_feats`` writes to its inputs in place.
 
@@ -959,3 +973,74 @@ def test_collect_stats_batch_reads_shapes_before_forward():
     # Had the shape pass run after collect_feats, every length would be "1".
     assert [shape_info["text"][f"utt{i:03d}"] for i in range(3)] == ["2", "3", "4"]
     assert [shape_info["speech"][f"utt{i:03d}"] for i in range(3)] == ["8", "16", "24"]
+
+
+def test_collect_stats_flushes_shape_files_at_interval(tmp_path, monkeypatch):
+    """Make shape lines visible on disk once the flush interval elapses."""
+    monkeypatch.setattr(
+        "espnet3.components.data.collect_stats.time.monotonic",
+        _build_non_exhausting_clock([0.0, 60.0]),
+    )
+    writers = CollectStatsRunner.open_writers(tmp_path)
+
+    CollectStatsRunner.write_record(
+        writers,
+        ({}, {"speech": {"utt1": "10"}}),
+        {},
+    )
+
+    assert (tmp_path / "speech_shape").read_text(encoding="utf-8") == "utt1 10\n"
+    CollectStatsRunner.close_writers(writers, {})
+
+
+def test_collect_stats_write_record_initializes_flush_clock(tmp_path, monkeypatch):
+    """Support custom writer dictionaries without a flush timestamp."""
+    monkeypatch.setattr(
+        "espnet3.components.data.collect_stats.time.monotonic",
+        _build_non_exhausting_clock([60.0, 120.0]),
+    )
+    writers = {
+        "_shard_dir": tmp_path,
+        "_write_feats": False,
+        "shape_handles": {},
+        "feat_writers": {},
+    }
+
+    CollectStatsRunner.write_record(
+        writers,
+        ({}, {"speech": {"utt1": "10"}}),
+        {},
+    )
+    assert writers["_last_flushed_at"] == 60.0
+    assert (tmp_path / "speech_shape").read_text(encoding="utf-8") == ""
+
+    CollectStatsRunner.write_record(
+        writers,
+        ({}, {"speech": {"utt2": "20"}}),
+        {},
+    )
+    assert (tmp_path / "speech_shape").read_text(encoding="utf-8") == (
+        "utt1 10\nutt2 20\n"
+    )
+    CollectStatsRunner.close_writers(writers, {})
+
+
+def test_collect_stats_disables_shape_flush_for_non_positive_interval(
+    tmp_path, monkeypatch
+):
+    """Leave shape lines buffered when periodic flushing is disabled."""
+    monkeypatch.setattr(CollectStatsRunner, "shape_flush_interval", 0.0)
+    monkeypatch.setattr(
+        "espnet3.components.data.collect_stats.time.monotonic",
+        lambda: 60.0,
+    )
+    writers = CollectStatsRunner.open_writers(tmp_path)
+
+    CollectStatsRunner.write_record(
+        writers,
+        ({}, {"speech": {"utt1": "10"}}),
+        {},
+    )
+
+    assert (tmp_path / "speech_shape").read_text(encoding="utf-8") == ""
+    CollectStatsRunner.close_writers(writers, {})

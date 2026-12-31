@@ -71,7 +71,7 @@ if [ ${stage} -le 3 ] && [ ${stop_stage} -ge 3 ]; then
         cut -d ' ' -f 2- data/${set}/text > data/${set}/text.org
         cut -d ' ' -f 1 data/${set}/text > data/${set}/uttlist
         # remove punctuation
-        remove_punctuation.pl < data/${set}/text.org > data/${set}/text.rm
+        ../../../utils/remove_punctuation.pl < data/${set}/text.org > data/${set}/text.rm
         paste -d ' ' data/${set}/uttlist data/${set}/text.rm > data/${set}/text.tc.rm
 
         # remove empty lines that were previously only punctuation

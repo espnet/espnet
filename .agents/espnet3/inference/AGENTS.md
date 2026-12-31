@@ -17,6 +17,19 @@ are written. Keep model-specific logic in the backend the config instantiates,
 and keep dataset iteration, sharding, and artifact writing in the runner and
 provider.
 
+Use an inference contract in shipped recipes. Each System template defines one
+in `egs3/TEMPLATE/<system>/conf/inference.yaml`. Recipes inherit this
+contract when the launcher merges their inference config with the template
+defaults.
+
+Keep the contract optional for callers that invoke
+[`infer()`](../../../espnet3/systems/base/inference.py) directly. Without a
+contract, the runner applies the legacy `output_fn` when configured. With
+neither setting, the runner formats the backend output without inference
+contract validation. See the
+[inference tests](../../../test/espnet3/systems/base/test_inference.py) for
+examples of both modes.
+
 For audio inputs, follow the declared channel and sample-rate contract. Do not
 apply generic transposes or resampling in callers; use the kind's conversion.
 Check the existing kinds before adding a new domain or modality. If inference

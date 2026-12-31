@@ -171,6 +171,7 @@ Options:
     --skip_train         # Skip training stages (default="${skip_train}").
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
+                         # With --use_discrete_unit true, the k-means model is packed too.
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
@@ -1591,6 +1592,19 @@ if ! "${skip_packing}"; then
         if [ "${nlsyms_txt}" != none ]; then
             _opts+="--option ${nlsyms_txt} "
         fi
+        if "${use_discrete_unit}"; then
+            # The k-means model defines the target units: it is needed to extract
+            # targets in the same unit space, e.g., to fine-tune the model on
+            # another corpus. (The unit list is already in config.yaml.)
+            _km_model="${km_dir}/km_${feature_num_clusters}.mdl"
+            if [ -f "${_km_model}" ]; then
+                _opts+="--option ${_km_model} "
+            else
+                log "Warning: ${_km_model} is not found, so the k-means model is not packed." \
+                    "Use the same --km_tag (or --s3prl_upstream_name and --feature_layer)" \
+                    "and --feature_num_clusters as in stage 5 to pack it."
+            fi
+        fi
         # shellcheck disable=SC2086
         ${python} -m espnet2.bin.pack s2st \
             --s2st_train_config "${s2st_exp}"/config.yaml \
@@ -1657,6 +1671,8 @@ if ! "${skip_upload_hf}"; then
         this_folder=${PWD}
         cd ${dir_repo}
         if [ -n "$(git status --porcelain)" ]; then
+            # The k-means model of discrete-unit models
+            git lfs track "*.mdl"
             git add .
             git commit -m "Update model"
         fi

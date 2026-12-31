@@ -78,7 +78,11 @@ A packed model loads without the recipe:
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_packed("exp/training/model_pack")  # or .from_pretrained(tag)
+# trust_user_code=True: F5TTSInference rebuilds the model from the bundled
+# training config. Load only bundles whose publisher you trust.
+model = InferenceModel.from_packed(
+    "exp/training/model_pack", trust_user_code=True
+)  # or .from_pretrained(tag, trust_user_code=True)
 output = model(
     {
         "text": "The text to synthesize.",
