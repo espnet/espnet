@@ -133,7 +133,10 @@ class TER(BaseMetric):
         """
         n = self.hits + self.substitutions + self.deletions
         if n == 0:
-            raise ValueError("nothing to score: the references have no tokens")
+            raise ValueError(
+                "nothing to score: the references have no tokens "
+                f"(insertions={self.insertions})"
+            )
         errors = self.substitutions + self.deletions + self.insertions
         return {"TER": round(100 * errors / n, 2)}
 

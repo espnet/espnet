@@ -274,6 +274,14 @@ def test_tag_only_rows_have_no_reference_units(cls, tiny_bpemodel):
     assert metric.substitutions == 0
 
 
+def test_silence_only_error_reports_insertions():
+    pytest.importorskip("jiwer")
+    metric = _wer()
+    metric.update(ref=["<nospeech>", "<nospeech>"], hyp=["thank you", "<nospeech>"])
+    with pytest.raises(ValueError, match=r"nothing to score.*\(insertions=2\)"):
+        metric.compute()
+
+
 def test_nothing_to_score_raises():
     with pytest.raises(ValueError, match="nothing to score"):
         _wer().compute()

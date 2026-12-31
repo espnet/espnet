@@ -121,7 +121,10 @@ class WER(BaseMetric):
         """
         n = self.hits + self.substitutions + self.deletions
         if n == 0:
-            raise ValueError("nothing to score: the references have no words")
+            raise ValueError(
+                "nothing to score: the references have no words "
+                f"(insertions={self.insertions})"
+            )
         errors = self.substitutions + self.deletions + self.insertions
         return {"WER": round(100 * errors / n, 2)}
 

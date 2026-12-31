@@ -117,7 +117,7 @@ class BaseErrorRate(BaseMetric):
         if jiwer is None:
             raise RuntimeError(
                 f"jiwer is required to compute {self.name}. "
-                "Please install it with `pip install espnet[asr]`."
+                "Please install it with `pip install espnet[s2t]`."
             )
         if not ref:
             return
@@ -149,7 +149,10 @@ class BaseErrorRate(BaseMetric):
         """
         n = self.hits + self.substitutions + self.deletions
         if n == 0:
-            raise ValueError(f"nothing to score: the references have no {self.unit}")
+            raise ValueError(
+                f"nothing to score: the references have no {self.unit} "
+                f"(insertions={self.insertions})"
+            )
         errors = self.substitutions + self.deletions + self.insertions
         return {self.name: round(100 * errors / n, 2)}
 

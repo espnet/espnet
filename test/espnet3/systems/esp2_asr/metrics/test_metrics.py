@@ -83,7 +83,8 @@ def test_empty_transcripts_do_not_create_reference_units(kind, tiny_bpemodel):
     metric.update(ref=[""], hyp=["hello"])
     assert metric.insertions > 0
     assert metric.hits == metric.substitutions == metric.deletions == 0
-    with pytest.raises(ValueError, match="nothing to score"):
+    message = rf"nothing to score.*\(insertions={metric.insertions}\)"
+    with pytest.raises(ValueError, match=message):
         metric.compute()
 
 

@@ -121,7 +121,10 @@ class CER(BaseMetric):
         """
         n = self.hits + self.substitutions + self.deletions
         if n == 0:
-            raise ValueError("nothing to score: the references have no characters")
+            raise ValueError(
+                "nothing to score: the references have no characters "
+                f"(insertions={self.insertions})"
+            )
         errors = self.substitutions + self.deletions + self.insertions
         return {"CER": round(100 * errors / n, 2)}
 
