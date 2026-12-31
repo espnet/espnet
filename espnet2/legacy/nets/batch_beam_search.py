@@ -1227,10 +1227,12 @@ class BatchBeamSearch(BeamSearch):
     def _nbest(self, ended: List[Hypothesis]) -> List[Hypothesis]:
         """Sort the finished hypotheses of one utterance."""
         if self.normalize_length:
-            # NOTE (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             return sorted(
-                ended, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended, key=lambda x: x.score / (len(x.yseq) - n_primer), reverse=True
             )
         return sorted(ended, key=lambda x: x.score, reverse=True)
 
@@ -1241,15 +1243,15 @@ class BatchBeamSearch(BeamSearch):
             logger.warning(f"{tag}there is no N-best results")
             return
         best = nbest[0]
+        # tokens after the primer, <eos> included, as `normalize_length` counts
+        n_generated = len(best.yseq) - self._primer_length()
         for k, v in best.scores.items():
             logger.info(
                 f"{tag}{v:6.2f} * {self.weights[k]:3} = "
                 f"{v * self.weights[k]:6.2f} for {k}"
             )
         logger.info(f"{tag}total log probability: {best.score:.2f}")
-        logger.info(
-            f"{tag}normalized log probability: {best.score / len(best.yseq):.2f}"
-        )
+        logger.info(f"{tag}normalized log probability: {best.score / n_generated:.2f}")
         logger.info(f"{tag}total number of ended hypotheses: {len(nbest)}")
         if self.token_list is not None:
             # NOTE: `pyscripts/utils/calculate_rtf.py` looks for "INFO: " with
@@ -1262,9 +1264,9 @@ class BatchBeamSearch(BeamSearch):
                 + ("" if b is None else f" ({tag.rstrip(': ')})")
                 + "\n"
             )
-        if best.yseq[1:-1].shape[0] == maxlen:
+        if n_generated - 1 == maxlen:
             logger.warning(
-                f"{tag}best hypo length: {best.yseq[1:-1].shape[0]} "
+                f"{tag}best hypo length: {n_generated - 1} "
                 f"== max output length: {maxlen}"
             )
             logger.warning(

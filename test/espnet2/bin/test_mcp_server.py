@@ -316,6 +316,100 @@ def test_enhance_resamples_and_writes(monkeypatch, wav, tmp_path):
     assert fs == 16000 and len(data) == 16000
 
 
+@pytest.mark.parametrize(
+    "tool, loader, arguments",
+    [
+        ("transcribe", "_asr", {}),
+        ("translate", "_asr", {"to": "deu"}),
+        ("phonemize", "_pr", {}),
+        ("enhance", "_enh", {"output_path": "out.wav"}),
+        ("detect", "_vad", {}),
+    ],
+)
+@pytest.mark.parametrize(
+    "name, message",
+    [
+        ("missing.wav", "No such audio file"),
+        ("text.wav", "Cannot read .*text.wav"),
+        ("headerless.raw", "Cannot read .*headerless.raw"),
+    ],
+)
+def test_a_recording_is_checked_before_the_model_loads(
+    monkeypatch, tmp_path, tool, loader, arguments, name, message
+):
+    """The first load is a download, which a wrong path should not start."""
+
+    def load(*args):
+        raise AssertionError("the model must not be loaded")
+
+    monkeypatch.setattr(mcp_server, loader, load)
+    (tmp_path / "text.wav").write_text("not audio")
+    (tmp_path / "headerless.raw").write_bytes(bytes(400))
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                tool, {"audio_path": str(tmp_path / name), **arguments}
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "name, message",
+    [("text.wav", "text.wav"), ("headerless.raw", "samplerate")],
+)
+def test_align_reports_a_file_it_cannot_read(monkeypatch, tmp_path, name, message):
+    class Aligner:
+        def __call__(self, speech, utterances):
+            soundfile.read(speech)
+
+    monkeypatch.setattr(mcp_server, "_aligner", Aligner)
+    path = tmp_path / name
+    path.write_bytes(b"not audio")
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                "align", {"audio_path": str(path), "utterances": ["one"]}
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "tool, loader, arguments",
+    [
+        ("transcribe", "_asr", {}),
+        ("translate", "_asr", {"to": "deu"}),
+        ("phonemize", "_pr", {}),
+    ],
+)
+def test_speech_to_text_reports_damaged_samples(
+    monkeypatch, tmp_path, tool, loader, arguments
+):
+    """The header passes the check, so the error comes from decoding."""
+
+    class Model:
+        def no_language(self):
+            return "<nolang>"
+
+        def decode_long(self, speech, **kwargs):
+            soundfile.read(speech)
+
+    monkeypatch.setattr(mcp_server, loader, Model)
+    path = tmp_path / "damaged.flac"
+    soundfile.write(path, np.sin(np.arange(32000) * 0.05) * 0.1, 16000)
+    data = path.read_bytes()
+    path.write_bytes(data[:200] + bytes(len(data) - 200))
+    soundfile.info(str(path))
+
+    with pytest.raises(ToolError, match="Cannot read .*damaged.flac"):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                tool, {"audio_path": str(path), **arguments}
+            )
+        )
+
+
 def test_speech_to_text_loader_builds_the_native_backend(monkeypatch):
     import sys
     import types
