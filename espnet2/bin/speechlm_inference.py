@@ -770,18 +770,17 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 def _one_yaml(directory: Path) -> Path:
     """Return the release's train config.
 
-    The published releases also ship a `config.yaml` with the same content
-    and a `meta.yaml` that is not a train config. Configs that differ,
-    in content or in key order, are refused.
+    Only `train.yaml`, `train_*.yaml` and `config.yaml` are considered. The
+    published releases ship a `config.yaml` that repeats their `train_*.yaml`;
+    configs that differ, in content or in key order, are refused.
     `espnet3/systems/speechlm/src/inference.py` has the same function.
     """
-    found = sorted(
+    found = [
         p
-        for p in directory.glob("*.yaml")
-        if not p.name.startswith("inference")
-        and p.name != "meta.yaml"
-        and not p.name.endswith(".resolved.yaml")
-    )
+        for pattern in ("train.yaml", "train_*.yaml", "config.yaml")
+        for p in sorted(directory.glob(pattern))
+        if not p.name.endswith(".resolved.yaml")
+    ]
     if len(found) > 1:
         import yaml
 
@@ -792,8 +791,7 @@ def _one_yaml(directory: Path) -> Path:
                 # as text: dict equality ignores the order.
                 parsed.append(json.dumps(yaml.safe_load(f), default=str))
         if all(doc == parsed[0] for doc in parsed[1:]):
-            train_named = [p for p in found if p.name.startswith("train")]
-            return train_named[0] if train_named else found[0]
+            return found[0]
     if len(found) != 1:
         raise FileNotFoundError(
             f"expected one train config in {directory}, found "

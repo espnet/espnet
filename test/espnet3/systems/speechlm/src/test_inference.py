@@ -371,7 +371,8 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
             "train_x.yaml",
         ),
         ({"config.yaml": "a: 1\n", "train_x.yaml": "a: 1\n"}, "train_x.yaml"),
-        ({"config.yaml": "a: 1\n", "other.yaml": "a: 1\n"}, "config.yaml"),
+        ({"config.yaml": "a: 1\n", "other.yaml": "a: 2\n"}, "config.yaml"),
+        ({"other.yaml": "a: 1\n"}, None),
         ({"train_x.yaml": "a: 1\n", "train_x.resolved.yaml": "a: 2\n"}, "train_x.yaml"),
         ({"config.yaml": "a: 1\n", "train_x.yaml": "a: 2\n"}, None),
         (
@@ -386,7 +387,8 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
     ids=[
         "sft",
         "base",
-        "no train name",
+        "unrelated file ignored",
+        "unrelated file only",
         "resolved",
         "different",
         "reordered",
