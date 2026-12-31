@@ -8,13 +8,19 @@ from espnet2.fileio.npy_scp import NpyScpWriter
 
 
 @pytest.mark.parametrize(
-    "mix_type, generated, reference",
+    "mix_type, generated, reference, scores",
     [
-        ("sequence", [1, 2, 3, 4], "1 2 9 4"),
-        ("frame", [1, 3, 2, 4], "1 9 2 4"),
+        ("sequence", [1, 2, 3, 4], "1 2 9 4", ("1.0000", "0.5000", "0.7500")),
+        ("frame", [1, 3, 2, 4], "1 9 2 4", ("1.0000", "0.5000", "0.7500")),
+        # The generated layers are one frame shorter than the reference layers
+        ("sequence", [1, 2, 4, 5], "1 2 3 4 5 6", ("1.0000", "1.0000", "1.0000")),
+        ("frame", [1, 4, 2, 5], "1 4 2 5 3 6", ("1.0000", "1.0000", "1.0000")),
+        # The generated layers are one frame longer than the reference layers
+        ("sequence", [1, 2, 9, 3, 4, 9], "1 2 3 4", ("0.6667", "0.6667", "0.6667")),
+        ("frame", [1, 3, 2, 4, 9, 9], "1 3 2 4", ("0.6667", "0.6667", "0.6667")),
     ],
 )
-def test_multi_layer_accuracy(tmp_path, mix_type, generated, reference):
+def test_multi_layer_accuracy(tmp_path, mix_type, generated, reference, scores):
     scp = tmp_path / "tokens.scp"
     with NpyScpWriter(tmp_path, scp) as writer:
         writer["utt"] = np.array(generated)
@@ -39,5 +45,5 @@ def test_multi_layer_accuracy(tmp_path, mix_type, generated, reference):
         check=True,
     )
 
-    for name, score in [("q0", "1.0000"), ("q1", "0.5000"), ("multi", "0.7500")]:
+    for name, score in zip(("q0", "q1", "multi"), scores):
         assert (tmp_path / name / "utt2accuracy").read_text() == f"utt {score}\n"

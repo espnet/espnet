@@ -69,8 +69,9 @@ def main():
             acc_dict[args.token_name][key] = acc
             len_all += len(gen_token)
         else:
-            acc_dict["multi"][key] = acc
             token_len = len(gen_token) // args.discrete_token_layers
+            gt_token_len = len(gt_token) // args.discrete_token_layers
+            num_correct = 0
             for i in range(len(names)):
                 name = names[i]
                 if args.mix_type == "frame":
@@ -78,10 +79,12 @@ def main():
                     name_gt_token = gt_token[i :: args.discrete_token_layers]
                 elif args.mix_type == "sequence":
                     name_gen_token = gen_token[i * token_len : (i + 1) * token_len]
-                    name_gt_token = gt_token[i * token_len : (i + 1) * token_len]
+                    name_gt_token = gt_token[i * gt_token_len : (i + 1) * gt_token_len]
                 acc = sum(gen == gt for gen, gt in zip(name_gen_token, name_gt_token))
+                num_correct += acc
                 acc = acc / token_len
                 acc_dict[name][key] = acc
+            acc_dict["multi"][key] = num_correct / len(gen_token)
 
     for name in acc_dict:
         name_dir = os.path.join(args.outdir, name)
