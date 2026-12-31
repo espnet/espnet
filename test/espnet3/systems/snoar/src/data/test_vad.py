@@ -37,6 +37,15 @@ def test_energy_intervals_follow_sample_offsets():
     assert find_gaps([(start, end)], len(x) / fs, margin=0)[0][1] <= 20
 
 
+def test_energy_keeps_runs_at_min_speech():
+    fs = 48000
+    x = np.zeros(fs)
+    x[6000] = 1.0
+    # Two overlapping frames span 1680 samples, exactly 35 ms.
+    assert detect_energy_speech(x, fs, min_speech=0.035) == [(0.11, 0.145)]
+    assert detect_energy_speech(x, fs, min_speech=1681 / fs) == []
+
+
 def test_energy_last_frame_stops_at_recording_end():
     fs = 16000
     x = np.zeros(100 * 160 + 400, dtype=np.float32)

@@ -123,7 +123,7 @@ def detect_energy_speech(
             # is already inactive, so the last active frame is i - 1.
             first = start * fhop
             stop = (i - 1) * fhop + flen
-            if stop - first >= min_speech * fs:
+            if (stop - first) / fs >= min_speech:
                 out.append((first / fs, stop / fs))
             start = None
     return out
