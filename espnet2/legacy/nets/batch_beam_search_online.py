@@ -162,7 +162,11 @@ class BatchBeamSearchOnline(BatchBeamSearch):
             maxlenratio (float): Input length ratio to obtain max output length.
                 If maxlenratio=0.0 (default), it uses a end-detect function
                 to automatically find maximum hypothesis lengths
+                If maxlenratio<0.0, its absolute value is interpreted
+                as a constant max output length.
             minlenratio (float): Input length ratio to obtain min output length.
+                If minlenratio<0.0, its absolute value is interpreted
+                as a constant min output length.
 
         Returns:
             list[Hypothesis]: N-best decoding results
@@ -176,15 +180,9 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         x = self.encbuffer
 
         # set length bounds
-        if maxlenratio == 0:
-            maxlen = x.shape[0]
-        else:
-            maxlen = max(1, int(maxlenratio * x.size(0)))
-
-        if minlenratio < 0:
-            minlen = -1 * int(minlenratio)
-        else:
-            minlen = int(minlenratio * x.size(0))
+        (maxlen,), (minlen,) = self._length_bounds(
+            [x.size(0)], maxlenratio, minlenratio
+        )
 
         # set block_size == 0 for recomputing
         if self.block_size == 0:
@@ -388,7 +386,13 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         # extend states for ctc
         self.extend(h, self.running_hyps)
         local_ended_hyps = []
-        while self.process_idx < maxlen:
+        # The search at position maxlen - 1 ends every hypothesis, so leave it to
+        # the final block: a later block needs running hypotheses to continue from.
+        if self.block_size > 0 and not is_final:
+            end_idx = maxlen - 1
+        else:
+            end_idx = maxlen
+        while self.process_idx < end_idx:
             logging.debug("position " + str(self.process_idx))
             best = self.search(self.running_hyps, h)
 

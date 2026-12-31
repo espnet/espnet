@@ -1,6 +1,9 @@
 import asyncio
 import importlib
+import io
 import re
+import urllib.error
+import urllib.request
 import warnings
 from types import SimpleNamespace
 
@@ -488,6 +491,41 @@ def test_a_server_that_is_not_running_is_reported_as_such(monkeypatch):
 
     assert "docker run" in str(raised.value) or "README" in str(raised.value)
     mcp_server._bagpiper.cache_clear()
+
+
+@pytest.mark.parametrize("tool", ["describe", "render"])
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (lambda: urllib.error.URLError("refused"), "no Bagpiper server at"),
+        (
+            lambda: urllib.error.HTTPError(
+                "http://x/v1", 400, "Bad Request", None, io.BytesIO(b"audio too long")
+            ),
+            "HTTP 400: audio too long",
+        ),
+        (lambda: TimeoutError("timed out"), "timed out"),
+    ],
+    ids=["not running", "http error", "timeout"],
+)
+def test_bagpiper_errors_reach_the_agent(
+    monkeypatch, wav, tmp_path, tool, error, message
+):
+    """mcp hides the text of any exception that is not a ToolError."""
+
+    def fail(request, timeout=None):
+        raise error()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    out = tmp_path / "out.wav"
+    arguments = {
+        "describe": {"audio_path": str(wav)},
+        "render": {"scene": "A bell rings.", "output_path": str(out)},
+    }[tool]
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(mcp_server.build_server().call_tool(tool, arguments))
+    assert not out.exists()
 
 
 class FakeVAD:

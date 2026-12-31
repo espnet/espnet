@@ -47,6 +47,12 @@ def test_ESPnetDataset_sound_scp(sound_scp):
     assert data["data1"].shape == (80000,)
 
 
+def test_ESPnetDataset_accepts_triplets_from_a_yaml_config(sound_scp):
+    """A saved config.yaml holds lists, since YAML has no tuples."""
+    dataset = ESPnetDataset(path_name_type_list=[[sound_scp, "data1", "sound"]])
+    assert dataset["a"][1]["data1"].shape == (160000,)
+
+
 @pytest.fixture
 def feats_scp(tmp_path):
     p = tmp_path / "feats.scp"

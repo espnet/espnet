@@ -113,4 +113,4 @@ Built on the prebuilt bases in [`prebuilt/`](prebuilt). `run.sh` wraps
 Python 3.12, Pytorch 2.11.0, No warp-ctc:
 
 - [`cuda12.6` (*docker/prebuilt/gpu.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/gpu.dockerfile)
-- [`cpu-u24` (*docker/prebuilt/devel.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile/Dockerfile)
+- [`cpu-u24` (*docker/prebuilt/devel.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile)

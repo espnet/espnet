@@ -168,7 +168,7 @@ def test_nothing_listening_says_how_to_start_it(monkeypatch):
         ServedBagpiper().ask("hi")
 
     assert "docker run" in str(raised.value) or "README" in str(raised.value)
-    assert "from_pretrained" in str(raised.value)
+    assert "espnet2.bin.speechlm_inference.from_pretrained()" in str(raised.value)
 
 
 # --- loaded ------------------------------------------------------------
