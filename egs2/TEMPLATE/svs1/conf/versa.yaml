@@ -7,8 +7,6 @@
 # Not listed here:
 # - Semitone accuracy and VUV error: VERSA does not have them. Stage 8 computes them
 #   with pyscripts/utils/evaluate_semitone.py and evaluate_vuv.py.
-# - Word/character error rates: the default ASR model of VERSA is trained on English
-#   read speech.
 # - audiobox_aesthetics and the qwen metrics of VERSA's egs/singing.yaml: they need
 #   additional installation.
 
@@ -50,3 +48,14 @@
 #                     https://huggingface.co/espnet
 - name: speaker
   model_tag: default
+
+# Word/character error rates with Whisper, which is multilingual and detects the
+# language by itself. Enable this only if `text` holds lyrics: many SVS recipes store
+# phonemes there (e.g., opencpop), and Whisper writes words. Japanese recipes with
+# lyrics in kana also get errors where Whisper writes kanji.
+# owsm_wer is multilingual as well, but VERSA v1.2.0 always decodes it as English.
+# whisper_wer needs tools/installers/install_whisper.sh.
+# - name: whisper_wer
+#   model_tag: large-v3
+#   beam_size: 5
+#   text_cleaner: whisper_basic
