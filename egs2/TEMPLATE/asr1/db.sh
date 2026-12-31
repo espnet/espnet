@@ -118,6 +118,7 @@ JTUBESPEECH=downloads
 JVS=downloads
 KISING=downloads
 KSC=downloads
+USC=downloads
 KSS=
 QASR_TTS=downloads
 SEOUL_CORPUS= # dir with sound.tgz + label.tgz, or unpacked sound/ + label/
