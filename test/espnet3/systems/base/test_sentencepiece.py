@@ -1,10 +1,6 @@
-"""Tests for the ST system's sentencepiece tokenizer utilities.
+"""Tests for the SentencePiece utilities shared by the ASR, ST and S2T systems."""
 
-The module is a copy of the ASR helpers, so these mirror
-test/espnet3/systems/esp2_asr/tokenizer/test_sentencepiece.py; ST trains
-one model per side, which system.py covers.
-"""
-
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -12,23 +8,45 @@ import torch
 
 from espnet2.text.sentencepiece_tokenizer import SentencepiecesTokenizer
 from espnet2.text.token_id_converter import TokenIDConverter
-from espnet3.systems.esp2_st.src.tokenizers.sentencepiece import (
-    add_special_tokens,
-    prepare_sentences,
-    train_sentencepiece,
-)
+from espnet3.systems.base import sentencepiece as shared
+
+END_SYMBOLS = {
+    "esp2_asr": ["<sos/eos>"],
+    "esp2_st": ["<sos/eos>"],
+    "esp2_s2t": ["<sos>", "<eos>", "<sop>"],
+}
+
+
+@pytest.fixture(params=sorted(END_SYMBOLS))
+def system(request):
+    """Name each system that uses the shared utilities."""
+    return request.param
+
+
+@pytest.fixture
+def module(system):
+    """Import the utilities from the path that the system uses."""
+    return import_module(f"espnet3.systems.{system}.src.tokenizers.sentencepiece")
 
 
 def _test_data_dir():
     """Return the shared sentencepiece test data directory."""
-    return Path(__file__).parents[5] / "test_utils" / "espnet3" / "sentencepiece_model"
+    return Path(__file__).parents[4] / "test_utils" / "espnet3" / "sentencepiece_model"
 
 
-def test_prepare_sentences_joins_dump_files(tmp_path):
+def test_systems_use_the_shared_functions(module):
+    """Keep one implementation behind the three import paths."""
+    assert module.add_special_tokens is shared.add_special_tokens
+    assert module.prepare_sentences is shared.prepare_sentences
+    train = module.train_sentencepiece
+    assert getattr(train, "func", train) is shared.train_sentencepiece
+
+
+def test_prepare_sentences_joins_dump_files(tmp_path, module):
     """Ensure prepare_sentences concatenates dump files into train.txt."""
     data_dir = _test_data_dir()
     output_dir = tmp_path / "spm"
-    prepare_sentences(
+    module.prepare_sentences(
         [data_dir / "dump1.txt", data_dir / "dump2.txt"],
         output_dir,
     )
@@ -40,7 +58,9 @@ def test_prepare_sentences_joins_dump_files(tmp_path):
     )
 
 
-def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
+def test_train_sentencepiece_and_add_special_tokens(
+    tmp_path, monkeypatch, system, module
+):
     """Ensure training outputs model/tokens and adding specials updates artifacts."""
     pytest.importorskip("sentencepiece")
     data_dir = _test_data_dir()
@@ -51,7 +71,7 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
         Path(name).write_bytes(b"unrelated")
     text = (data_dir / "train.txt").read_text(encoding="utf-8").replace("\n", "")
     vocab_size = len(set(text))
-    train_sentencepiece(
+    module.train_sentencepiece(
         data_dir / "train.txt",
         output_dir,
         vocab_size=vocab_size + 3,
@@ -68,13 +88,17 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
     tokens = tokens_path.read_text(encoding="utf-8").splitlines()
     assert tokens[0] == "<blank>"
     assert tokens[1] == "<unk>"
-    assert tokens[-1] == "<sos/eos>"
+    assert tokens_path.read_text(encoding="utf-8").endswith("\n")
+    spm = import_module("sentencepiece")
+    learned = spm.SentencePieceProcessor(model_file=str(model_path))
+    pieces = [learned.id_to_piece(i) for i in range(3, len(learned))]
+    assert tokens[2:] == pieces + END_SYMBOLS[system]
 
     tokenizer = SentencepiecesTokenizer(model_path)
     converter = TokenIDConverter(tokens, "<unk>")
     embedding = torch.nn.Embedding(len(tokens), 4)
 
-    new_tokenizer, new_converter, new_embedding = add_special_tokens(
+    new_tokenizer, new_converter, new_embedding = module.add_special_tokens(
         tokenizer,
         converter,
         embedding,
@@ -91,7 +115,7 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
         "<speaker>",
     ]
 
-    new_tokenizer2, new_converter2, new_embedding2 = add_special_tokens(
+    new_tokenizer2, new_converter2, new_embedding2 = module.add_special_tokens(
         tokenizer,
         converter,
         embedding,
@@ -101,7 +125,9 @@ def test_train_sentencepiece_and_add_special_tokens(tmp_path, monkeypatch):
     assert new_converter2.token_list[-1] == "<domain>"
 
 
-def test_train_sentencepiece_preserves_existing_vocabulary(tmp_path, monkeypatch):
+def test_train_sentencepiece_preserves_existing_vocabulary(
+    tmp_path, monkeypatch, module
+):
     """Reject a conflicting vocabulary before writing a new model."""
     monkeypatch.chdir(tmp_path)
     output = tmp_path / "model"
@@ -109,6 +135,8 @@ def test_train_sentencepiece_preserves_existing_vocabulary(tmp_path, monkeypatch
     vocab = output / "char.vocab"
     vocab.write_bytes(b"existing")
     with pytest.raises(FileExistsError, match="char.vocab"):
-        train_sentencepiece(_test_data_dir() / "train.txt", output, model_type="char")
+        module.train_sentencepiece(
+            _test_data_dir() / "train.txt", output, model_type="char"
+        )
     assert vocab.read_bytes() == b"existing"
     assert not (output / "char.model").exists()
