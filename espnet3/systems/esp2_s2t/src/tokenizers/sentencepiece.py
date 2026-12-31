@@ -205,6 +205,11 @@ def add_special_tokens(
 
     Returns:
         tuple: Updated ``(tokenizer, converter, embedding)``.
+
+    Raises:
+        ValueError: If a new token has the name of a SentencePiece control
+            piece, such as ``<s>`` or ``</s>``, or contains whitespace. Write
+            ``<my▁tag>`` (U+2581) to match ``<my tag>`` in the input text.
     """
     token_list = converter.token_list
 
@@ -233,11 +238,35 @@ def add_special_tokens(
         embedding.weight[insert_position:]
     )
 
+    # SentencePiece turns each space of the input into "▁" before matching, so a
+    # piece that contains whitespace never matches.
+    spaced = [token for token in add_token_list if any(c.isspace() for c in token)]
+    if spaced:
+        suggested = ["▁".join(token.split()) for token in spaced]
+        raise ValueError(
+            f"SentencePiece cannot match special tokens with whitespace: {spaced}. "
+            f"Write each space as '▁' (U+2581): {suggested}. The input text keeps "
+            "its spaces."
+        )
+
     m = model.ModelProto()
     m.ParseFromString(open(tokenizer.model, "rb").read())
+    # A second piece with the name of a control piece loads without an error,
+    # but a BPE model then encodes any text containing it to an empty list.
+    control_pieces = {
+        p.piece for p in m.pieces if p.type == ModelProto.SentencePiece.CONTROL
+    }
+    reserved = [token for token in add_token_list if token in control_pieces]
+    if reserved:
+        raise ValueError(
+            f"{reserved} are control pieces of {tokenizer.model} and cannot be "
+            "added as special tokens. Use different names."
+        )
+
+    # Only the ESPnet converter and embedding use insert_position. Append
+    # to preserve SentencePiece IDs and keep each tag atomic during encoding.
     for token in add_token_list:
-        p = ModelProto.SentencePiece(piece=token, score=0.0)
-        m.pieces.insert(insert_position, p)
+        m.pieces.add(piece=token, type=ModelProto.SentencePiece.USER_DEFINED)
 
     new_model_path = (
         Path(tokenizer.model).parent / f"{Path(tokenizer.model).stem}_sp.model"
