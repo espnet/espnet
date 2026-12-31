@@ -44,6 +44,12 @@ if [ ! -e "${LIBRISPEECH}" ]; then
     log "Fill the value of 'LIBRISPEECH' of db.sh"
     exit 1
 fi
+for dset in train-clean-100 train-clean-360 dev-clean test-clean; do
+    if [ -z "$(find -L "${LIBRISPEECH}/${dset}" -name "*.flac" -print -quit)" ]; then
+        log "Error: no flac files in ${LIBRISPEECH}/${dset}. Extract ${dset}.tar.gz of LibriSpeech there."
+        exit 1
+    fi
+done
 
 if [[ "$min_or_max" != "max" ]] && [[ "$min_or_max" != "min" ]]; then
   echo "Error: min_or_max must be either max or min: ${min_or_max}"
@@ -61,7 +67,12 @@ fi
 cdir=$PWD
 
 
-git clone https://github.com/JorisCos/LibriMix ./data/LibriMix
+if [ ! -d ./data/LibriMix ]; then
+    git clone https://github.com/JorisCos/LibriMix ./data/LibriMix
+fi
+# Also move an existing clone to this commit
+git -C ./data/LibriMix cat-file -e b898ca375c03e4039cdb3dbe3dd485aad58ec7d1 2>/dev/null || git -C ./data/LibriMix fetch -q origin
+git -C ./data/LibriMix checkout -q b898ca375c03e4039cdb3dbe3dd485aad58ec7d1
 
 if [ ${stage} -le 0 ] && [ ${stop_stage} -ge 0 ]; then
     log "stage 0: Downloading WHAM! noise data to '${cdir}/data/wham_noise'"
@@ -70,19 +81,23 @@ if [ ${stage} -le 0 ] && [ ${stop_stage} -ge 0 ]; then
     if [ -z "${wham_noise}" ]; then
         # 17.65 GB unzipping to 35 GB
         mkdir -p ${cdir}/data/wham_noise
-        wham_noise_url=https://storage.googleapis.com/whisper-public/wham_noise.zip
-        wget --continue -O "${cdir}/data/wham_noise.zip" ${wham_noise_url}
+        # URL and MD5 from http://wham.whisper.ai (licence: CC BY-NC 4.0)
+        wham_noise_url=https://my-bucket-a8b4b49c25c811ee9a7e8bba05fa24c7.s3.amazonaws.com/wham_noise.zip
+        wham_noise_md5=d5af15645d521d3920e01954c6cd7594
         num_wavs=$(find "${cdir}/data/wham_noise" -iname "*.wav" | wc -l)
-        if [ "${num_wavs}" = "4" ]; then
+        # 20000 (tr) + 5000 (cv) + 3000 (tt) files
+        if [ "${num_wavs}" -ge 28000 ]; then
             echo "'${cdir}/data/wham_noise/' already exists. Skipping..."
         else
-            unzip "${cdir}/data/wham_noise.zip" -d "${cdir}/data/"
+            wget --continue -O "${cdir}/data/wham_noise.zip" ${wham_noise_url}
+            echo "${wham_noise_md5}  ${cdir}/data/wham_noise.zip" | md5sum -c -
+            unzip -q -o "${cdir}/data/wham_noise.zip" -d "${cdir}/data/"
         fi
         wham_noise="${cdir}/data/wham_noise"
     else
         # The simulation program will write data to wham_noie,
         # so copy it to user directory in case of permission issues.
-        rsync -r -P "${wham_noise}" "${cdir}/data/wham_noise"
+        rsync -r -P "${wham_noise%/}/" "${cdir}/data/wham_noise"
     fi
 fi
 
@@ -90,14 +105,13 @@ fi
 if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
     log "stage 1: Data simulation"
     (
+    python local/augment_train_noise.py --wham_dir "${cdir}/data/wham_noise"
+
     cd ./data/LibriMix
     librimix_outdir=./libri_mix
-
-
-    python scripts/augment_train_noise.py --wham_dir ${cdir}/data/wham_noise
     # shellcheck disable=SC2043
     metadata_dir="metadata/Libri${num_spk}Mix"
-    python scripts/create_librimix_from_metadata.py --librispeech_dir $LIBRISPEECH \
+    python "${cdir}/local/create_librimix.py" --librispeech_dir $LIBRISPEECH \
         --wham_dir "${cdir}/data/wham_noise" \
         --metadata_dir $metadata_dir \
         --librimix_outdir $librimix_outdir \
