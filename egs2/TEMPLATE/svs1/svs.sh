@@ -1136,6 +1136,7 @@ for more supported metrics."
                         --text ${_data}/text \
                         --output_file ${_eval_dir}/result.JOB.txt \
                         --io soundfile \
+                        --strict \
                         ${_opts} 2>&1;
 
                 python pyscripts/utils/aggregate_eval.py \

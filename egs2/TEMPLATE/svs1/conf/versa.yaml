@@ -1,0 +1,52 @@
+# Default VERSA metrics for stage 8 of svs.sh.
+# Based on egs/demo/svs.yaml of VERSA v1.2.0 (https://github.com/wavlab-speech/versa).
+#
+# Besides VERSA (tools/installers/install_versa.sh), these metrics need
+# `pip install espnet[egs2,spk]`. The models are downloaded on the first run.
+#
+# Not listed here:
+# - Semitone accuracy and VUV error: VERSA does not have them. Stage 8 computes them
+#   with pyscripts/utils/evaluate_semitone.py and evaluate_vuv.py.
+# - Word/character error rates: the default ASR model of VERSA is trained on English
+#   read speech.
+# - audiobox_aesthetics and the qwen metrics of VERSA's egs/singing.yaml: they need
+#   additional installation.
+
+# mcd f0 related metrics
+#  -- mcd: mel cepstral distortion
+#  -- f0rmse: root mean square error of f0 in Hz
+#  -- f0corr: correlation of f0
+#  dtw aligns the generated and the reference singing, whose lengths can differ.
+#  The mcep settings are fixed, while evaluate_mcd.py picks them by sampling rate, so
+#  the two MCD values are not comparable.
+- name: mcd_f0
+  f0min: 40
+  f0max: 800
+  mcep_shift: 5
+  mcep_fftl: 1024
+  mcep_dim: 39
+  mcep_alpha: 0.466
+  seq_mismatch_tolerance: 0.1
+  power_threshold: -20
+  dtw: true
+
+# pseudo subjective metrics for singing
+#  -- singmos: the version also used in egs2/TEMPLATE/svs2/conf/versa_gpu.yaml
+#  The newer singmos_v1 and singmos_pro cannot be loaded together with singmos.
+- name: pseudo_mos
+  predictor_types: ["singmos"]
+  predictor_args:
+    singmos:
+      fs: 16000
+
+# An overall model on MOS-bench from Sheet toolkit
+# More info in https://github.com/unilight/sheet/tree/main
+#  -- sheet_ssqa: the mos prediction from sheet_ssqa
+- name: sheet_ssqa
+
+# speaker related metrics
+#  -- spk_similarity: speaker cosine similarity
+#                     model tag can be any ESPnet-SPK huggingface repo at
+#                     https://huggingface.co/espnet
+- name: speaker
+  model_tag: default

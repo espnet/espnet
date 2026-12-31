@@ -190,6 +190,7 @@ for ((i=0; i<${#pred_list[@]}; i++))  ; do
         --pred "${sub_pred_wavscp}" \
         --output_file "${SCORE_DIR}/result/result.$job_prefix.txt" \
         --io soundfile \
+        --strict \
         ${opts} >> "$logfile" 2>&1 || {
             echo "[JOB ${job_prefix}] Failed.";
             tail -n 50 "$logfile";
