@@ -771,8 +771,9 @@ def _one_yaml(directory: Path) -> Path:
     """Return the release's train config.
 
     The published releases also ship a `config.yaml` with the same content
-    and a `meta.yaml` that is not a train config. Configs that differ are
-    refused. `espnet3/systems/speechlm/src/inference.py` has the same function.
+    and a `meta.yaml` that is not a train config. Configs that differ,
+    in content or in key order, are refused.
+    `espnet3/systems/speechlm/src/inference.py` has the same function.
     """
     found = sorted(
         p
@@ -787,7 +788,9 @@ def _one_yaml(directory: Path) -> Path:
         parsed = []
         for candidate in found:
             with open(candidate, encoding="utf-8") as f:
-                parsed.append(yaml.safe_load(f))
+                # Token ids follow the key order of multimodal_io, so compare
+                # as text: dict equality ignores the order.
+                parsed.append(json.dumps(yaml.safe_load(f), default=str))
         if all(doc == parsed[0] for doc in parsed[1:]):
             train_named = [p for p in found if p.name.startswith("train")]
             return train_named[0] if train_named else found[0]

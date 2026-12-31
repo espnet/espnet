@@ -900,7 +900,9 @@ def _one_yaml(directory: Path) -> Path:
         parsed = []
         for candidate in found:
             with open(candidate, encoding="utf-8") as f:
-                parsed.append(yaml.safe_load(f))
+                # Token ids follow the key order of multimodal_io, so compare
+                # as text: dict equality ignores the order.
+                parsed.append(json.dumps(yaml.safe_load(f), default=str))
         if all(doc == parsed[0] for doc in parsed[1:]):
             train_named = [p for p in found if p.name.startswith("train")]
             return train_named[0] if train_named else found[0]

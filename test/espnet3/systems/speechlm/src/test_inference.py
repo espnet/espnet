@@ -374,9 +374,24 @@ def test_decoding_config_attention_and_release_discovery(tmp_path, monkeypatch):
         ({"config.yaml": "a: 1\n", "other.yaml": "a: 1\n"}, "config.yaml"),
         ({"train_x.yaml": "a: 1\n", "train_x.resolved.yaml": "a: 2\n"}, "train_x.yaml"),
         ({"config.yaml": "a: 1\n", "train_x.yaml": "a: 2\n"}, None),
+        (
+            {
+                "config.yaml": "multimodal_io: {text: {}, discrete_audio: {}}\n",
+                "train_x.yaml": "multimodal_io: {discrete_audio: {}, text: {}}\n",
+            },
+            None,
+        ),
         ({"meta.yaml": "schema_version: 1\n"}, None),
     ],
-    ids=["sft", "base", "no train name", "resolved", "different", "no config"],
+    ids=[
+        "sft",
+        "base",
+        "no train name",
+        "resolved",
+        "different",
+        "reordered",
+        "no config",
+    ],
 )
 def test_espnet2_and_espnet3_choose_the_same_train_config(tmp_path, files, expected):
     """`_one_yaml` exists in both packages; the two copies must agree."""
