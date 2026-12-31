@@ -91,7 +91,6 @@ def test_handle_E2E_selection():
     [
         ("frontia", (None, 0)),
         ("frontia_offline", (None, "max")),
-        ("espnet/frontia_vad_v2_3", ("espnet/frontia_vad_v2_3", 0)),
     ],
 )
 def test_VAD_option_selects_frontia_vad(monkeypatch, option, tag):
@@ -109,13 +108,32 @@ def test_VAD_option_selects_frontia_vad(monkeypatch, option, tag):
     assert calls == [tag]
 
 
-def test_VAD_option_defaults_to_webrtc(monkeypatch):
+def test_VAD_option_webrtc(monkeypatch):
     from espnet2.sds import espnet_model
 
     class FakeWebrtcVAD:
         pass
 
     monkeypatch.setattr(espnet_model, "WebrtcVADModel", FakeWebrtcVAD)
+    assert isinstance(ESPnetSDSModelInterface.load_VAD("webrtc"), FakeWebrtcVAD)
+
+
+@pytest.mark.parametrize("option", ["espnet/frontia_vad_v1_online", "silero"])
+def test_VAD_option_takes_only_the_named_vads(option):
+    with pytest.raises(ValueError, match="VAD_option"):
+        ESPnetSDSModelInterface.load_VAD(option)
+
+
+def test_VAD_option_defaults_to_frontia_v2_3_online(monkeypatch):
+    from espnet2.sds.vad import frontia_vad
+
+    calls = []
+
+    class FakeFrontiaVAD:
+        def __init__(self, tag=None, look_ahead=0):
+            calls.append((tag, look_ahead))
+
+    monkeypatch.setattr(frontia_vad, "FrontiaVADModel", FakeFrontiaVAD)
     dialogue_model = ESPnetSDSModelInterface(
         ASR_option="librispeech_asr",
         LLM_option="HuggingFaceTB/SmolLM2-1.7B-Instruct",
@@ -123,7 +141,8 @@ def test_VAD_option_defaults_to_webrtc(monkeypatch):
         type_option="Cascaded",
         access_token="",
     )
-    assert isinstance(dialogue_model.vad_model, FakeWebrtcVAD)
+    assert isinstance(dialogue_model.vad_model, FakeFrontiaVAD)
+    assert calls == [(None, 0)]
 
 
 def test_an_AbsVAD_without_reset_still_instantiates():

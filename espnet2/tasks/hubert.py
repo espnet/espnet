@@ -15,7 +15,7 @@ import torch
 from typeguard import typechecked
 
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
-from espnet2.asr.encoder.hubert_encoder import (  # noqa: H301
+from espnet2.asr.encoder.hubert_encoder import (
     FairseqHubertPretrainEncoder,
     TorchAudioHuBERTPretrainEncoder,
 )

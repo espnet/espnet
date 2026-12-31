@@ -1,10 +1,9 @@
 """Fixtures for the codec system tests."""
 
-from test.espnet3.systems.esp2_codec._gan_dummies import DummyDataset
-
 import pytest
 
 from espnet3.components.data import data_organizer as data_organizer_module
+from test.espnet3.systems.esp2_codec._gan_dummies import DummyDataset
 
 
 @pytest.fixture(autouse=True)

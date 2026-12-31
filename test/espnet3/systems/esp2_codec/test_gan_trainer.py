@@ -1,15 +1,14 @@
 """Unit tests for espnet3.systems.esp2_codec.src.gan_trainer."""
 
-from test.espnet3.systems.esp2_codec._gan_dummies import (
-    DummyGANModel,
-    make_gan_training_config,
-)
-
 from omegaconf import OmegaConf
 
 import espnet3.systems.esp2_codec.src.gan_trainer as gt
 from espnet3.systems.esp2_codec.src.models.gan_lightning_module import (
     GANLightningModule,
+)
+from test.espnet3.systems.esp2_codec._gan_dummies import (
+    DummyGANModel,
+    make_gan_training_config,
 )
 
 

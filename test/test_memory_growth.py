@@ -1,9 +1,10 @@
 from collections import deque
-from test.memory_growth import assert_memory_bounded, retained_nbytes
 
 import numpy as np
 import pytest
 import torch
+
+from test.memory_growth import assert_memory_bounded, retained_nbytes
 
 
 class _Leaky:

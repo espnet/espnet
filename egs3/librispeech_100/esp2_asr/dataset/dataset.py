@@ -103,6 +103,7 @@ class LibriSpeech100Dataset(BaseDataset):
         recipe_dir: str | Path | None = None,
         source_dir: str | Path | None = None,
     ) -> None:
+        """Load the split's examples from the recipe's data directory."""
         self.split = str(split)
         if self.split not in _KNOWN_SPLITS:
             known = ", ".join(sorted(_KNOWN_SPLITS))
@@ -132,9 +133,11 @@ class LibriSpeech100Dataset(BaseDataset):
         self._examples = _scan_split(split_dir)
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._examples)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         example = self._examples[int(idx)]
         array, _sr = sf.read(str(example.audio_path))
         return {

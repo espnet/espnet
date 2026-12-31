@@ -20,6 +20,16 @@ def test_ctc_forward_backward(ctc_type, ctc_args):
     ctc(*ctc_args).sum().backward()
 
 
+def test_ctc_dropout_only_in_training(ctc_args):
+    ctc = CTC(encoder_output_size=10, odim=5, dropout_rate=0.5)
+    without_dropout = CTC(encoder_output_size=10, odim=5, dropout_rate=0.0)
+    without_dropout.load_state_dict(ctc.state_dict())
+
+    assert ctc(*ctc_args) != without_dropout(*ctc_args)
+    ctc.eval()
+    assert ctc(*ctc_args) == without_dropout(*ctc_args)
+
+
 @pytest.mark.parametrize("ctc_type", ["builtin"])
 def test_ctc_softmax(ctc_type, ctc_args):
     ctc = CTC(encoder_output_size=10, odim=5, ctc_type=ctc_type)
@@ -75,3 +85,13 @@ def test_ctc_forced_align(ctc_args):
     )
     assert aligns.shape == (b, t)
     assert scores.shape == (b, t)
+
+
+def test_ctc_rejects_removed_gtnctc():
+    with pytest.raises(ValueError, match='"gtnctc" was removed'):
+        CTC(encoder_output_size=10, odim=5, ctc_type="gtnctc")
+
+
+def test_ctc_rejects_unknown_type():
+    with pytest.raises(ValueError, match="ctc_type must be"):
+        CTC(encoder_output_size=10, odim=5, ctc_type="unknown")

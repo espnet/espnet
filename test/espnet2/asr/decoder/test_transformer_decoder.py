@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from espnet2.asr.ctc import CTC
-from espnet2.asr.decoder.transformer_decoder import (  # noqa: H301
+from espnet2.asr.decoder.transformer_decoder import (
     DynamicConvolution2DTransformerDecoder,
     DynamicConvolutionTransformerDecoder,
     LightweightConvolution2DTransformerDecoder,

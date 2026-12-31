@@ -3,6 +3,7 @@
 
 """JETS module for GAN-TTS task."""
 
+import copy
 from typing import Any, Dict, Optional
 
 import torch
@@ -244,6 +245,7 @@ class JETS(AbsGANTTS):
             plot_pred_mos (bool): Whether to plot predicted MOS during the training.
             mos_pred_tool (str): MOS prediction tool name.
         """
+        generator_params = copy.deepcopy(generator_params)
         super().__init__()
 
         # define modules
@@ -299,10 +301,14 @@ class JETS(AbsGANTTS):
                 # Load predictor for UTMOS22 (https://arxiv.org/abs/2204.02152)
                 # trust_repo=True suppresses PyTorch >= 2.0's interactive
                 # confirmation prompt; tarepan/SpeechMOS is a trusted source.
+                # skip_validation=True skips torch.hub's GitHub API fork check on a
+                # cache miss, which is rate limited without GITHUB_TOKEN. Keep the
+                # pin a tag of the upstream repository.
                 self.predictor = torch.hub.load(
                     "tarepan/SpeechMOS:v1.2.0",
                     "utmos22_strong",
                     trust_repo=True,
+                    skip_validation=True,
                 )
             else:
                 raise NotImplementedError(
@@ -619,6 +625,7 @@ class JETS(AbsGANTTS):
         pitch: Optional[torch.Tensor] = None,
         energy: Optional[torch.Tensor] = None,
         use_teacher_forcing: bool = False,
+        alpha: float = 1.0,
         **kwargs,
     ) -> Dict[str, torch.Tensor]:
         """Run inference.
@@ -629,6 +636,8 @@ class JETS(AbsGANTTS):
             pitch (Tensor): Pitch tensor (T_feats, 1).
             energy (Tensor): Energy tensor (T_feats, 1).
             use_teacher_forcing (bool): Whether to use teacher forcing.
+            alpha (float): Scale of the predicted durations. Not used with teacher
+                forcing.
 
         Returns:
             Dict[str, Tensor]:
@@ -678,6 +687,7 @@ class JETS(AbsGANTTS):
                 text=text,
                 text_lengths=text_lengths,
                 feats=feats[None] if self.use_gst else None,
+                alpha=alpha,
                 **kwargs,
             )
         return dict(wav=wav.view(-1), duration=dur[0])

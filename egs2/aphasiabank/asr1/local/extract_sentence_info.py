@@ -17,7 +17,10 @@ def get_args():
     parser.add_argument("--transcript-dir", type=str, required=True)
     parser.add_argument("--out-dir", type=str, required=True)
     parser.add_argument(
-        "--tag-insertion", type=str, choices=["none", "prepend", "append", "both"]
+        "--tag-insertion",
+        type=str,
+        choices=["none", "prepend", "append", "both"],
+        default="none",
     )
     parser.add_argument("--lang", type=str, default=None)
     return parser.parse_args()
@@ -148,7 +151,7 @@ def main():
                     elif args.tag_insertion == "both":
                         trans = f"[{aphasia_type}] {trans} [{aphasia_type}]"
                     else:
-                        assert False
+                        raise AssertionError
 
                 if lang is not None:
                     trans = f"[{lang}] {trans}"

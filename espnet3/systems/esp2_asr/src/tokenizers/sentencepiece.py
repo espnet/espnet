@@ -1,17 +1,16 @@
 """SentencePiece tokenizer utilities for ESPnet3 ASR."""
 
 import os
-import shutil
 from pathlib import Path
 from typing import List, Union
 
 import sentencepiece as spm
 import sentencepiece.sentencepiece_model_pb2 as model
 from sentencepiece.sentencepiece_model_pb2 import ModelProto
-from torch import nn
 
 from espnet2.text.sentencepiece_tokenizer import SentencepiecesTokenizer
 from espnet2.text.token_id_converter import TokenIDConverter
+from espnet3.systems.base.embedding import expand_embedding
 
 
 def prepare_sentences(
@@ -114,6 +113,7 @@ def train_sentencepiece(
 
     Raises:
         FileNotFoundError: If the specified `dump_text_path` does not exist.
+        FileExistsError: If the destination model or vocabulary exists.
         Exception: If the training of the SentencePiece model fails for any
             reason.
 
@@ -132,21 +132,23 @@ def train_sentencepiece(
         `prepare_sentences` function before calling this function.
         The output directory will be created if it does not already exist.
     """
-    # Please prepare sentences before running this function.
+    os.makedirs(save_path, exist_ok=True)
+    prefix = os.path.join(save_path, model_type)
+    for suffix in (".model", ".vocab"):
+        if os.path.exists(prefix + suffix):
+            raise FileExistsError(
+                f"SentencePiece output already exists: {prefix}{suffix}"
+            )
+
     spm.SentencePieceTrainer.Train(
         input=dump_text_path,
-        model_prefix=model_type,
+        model_prefix=prefix,
         model_type=model_type,
         vocab_size=vocab_size,
         character_coverage=character_coverage,
         user_defined_symbols=user_defined_symbols,
         input_sentence_size=100000000,
     )
-    if not os.path.exists(save_path):
-        os.makedirs(save_path)
-
-    shutil.move(f"{model_type}.model", save_path)
-    shutil.move(f"{model_type}.vocab", save_path)
 
     # create vocab file
     with open(os.path.join(save_path, f"{model_type}.vocab"), "r") as f:
@@ -178,7 +180,13 @@ def add_special_tokens(
             append new tokens to the end of the list.
 
     Returns:
-        tuple: Updated ``(tokenizer, converter, embedding)``.
+        tuple: Updated ``(tokenizer, converter, embedding)``. If the input
+            embedding is frozen, the rows of the new tokens are frozen too.
+
+    Raises:
+        ValueError: If a new token has the name of a SentencePiece control
+            piece, such as ``<s>`` or ``</s>``, or contains whitespace. Write
+            ``<my▁tag>`` (U+2581) to match ``<my tag>`` in the input text.
     """
     token_list = converter.token_list
 
@@ -199,19 +207,37 @@ def add_special_tokens(
     )
     new_converter = TokenIDConverter(new_token_list, converter.unk_symbol)
 
-    new_embedding = nn.Embedding(
-        embedding.num_embeddings + len(add_token_list), embedding.embedding_dim
-    )
-    new_embedding.weight.data[:insert_position] = embedding.weight[:insert_position]
-    new_embedding.weight.data[insert_position + len(add_token_list) :] = (
-        embedding.weight[insert_position:]
-    )
+    new_embedding = expand_embedding(embedding, insert_position, len(add_token_list))
+
+    # SentencePiece turns each space of the input into "▁" before matching, so a
+    # piece that contains whitespace never matches.
+    spaced = [token for token in add_token_list if any(c.isspace() for c in token)]
+    if spaced:
+        suggested = ["▁".join(token.split()) for token in spaced]
+        raise ValueError(
+            f"SentencePiece cannot match special tokens with whitespace: {spaced}. "
+            f"Write each space as '▁' (U+2581): {suggested}. The input text keeps "
+            "its spaces."
+        )
 
     m = model.ModelProto()
     m.ParseFromString(open(tokenizer.model, "rb").read())
+    # A second piece with the name of a control piece loads without an error,
+    # but a BPE model then encodes any text containing it to an empty list.
+    control_pieces = {
+        p.piece for p in m.pieces if p.type == ModelProto.SentencePiece.CONTROL
+    }
+    reserved = [token for token in add_token_list if token in control_pieces]
+    if reserved:
+        raise ValueError(
+            f"{reserved} are control pieces of {tokenizer.model} and cannot be "
+            "added as special tokens. Use different names."
+        )
+
+    # Only the ESPnet converter and embedding use insert_position. Append
+    # to preserve SentencePiece IDs and keep each tag atomic during encoding.
     for token in add_token_list:
-        p = ModelProto.SentencePiece(piece=token, score=0.0)
-        m.pieces.insert(insert_position, p)
+        m.pieces.add(piece=token, type=ModelProto.SentencePiece.USER_DEFINED)
 
     new_model_path = (
         Path(tokenizer.model).parent / f"{Path(tokenizer.model).stem}_sp.model"

@@ -138,6 +138,22 @@ ${python} run.py \
 
 cd "${cwd}" || exit
 
+python3 -m pip install -e '.[spk]'
+
+cd ./egs3/mini_an4/esp2_spk || exit
+gen_dummy_coverage
+echo "==== [ESPnet3] SPK ===="
+source path.sh
+# No collect_stats: ESP2SPKSystem trains on raw waveform crops.
+${python} run.py \
+    --stages create_dataset train infer measure \
+    --training_config conf/training.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+rm -rf exp data downloads
+
+cd "${cwd}" || exit
+
 python3 -m pip install -e '.[enh]'
 
 cd ./egs3/mini_an4/esp2_enh || exit
@@ -194,5 +210,41 @@ ${python} run.py \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 rm -rf exp data
+
+cd "${cwd}" || exit
+
+cd ./egs3/mini_an4/lace || exit
+gen_dummy_coverage
+echo "==== [ESPnet3] LACE ===="
+source path.sh
+# The 3.13 image has no versa (tools/installers/install_versa.sh installs it
+# with bare `pip`, which is not the venv's pip there). Install it here with
+# its dependencies; the signal metrics also need these three.
+python3 -m pip install \
+    "versa-speech-audio-toolkit @ git+https://github.com/wavlab-speech/versa.git@v1.1.0" \
+    ci-sdr fast-bss-eval mir-eval
+${python} run.py \
+    --stages create_dataset collect_stats train infer measure \
+    --training_config conf/training.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+rm -rf exp data
+
+cd "${cwd}" || exit
+
+python3 -m pip install -e '.[s2t]'
+
+cd ./egs3/mini_an4/esp2_s2t || exit
+gen_dummy_coverage
+echo "==== [ESPnet3] S2T ===="
+source path.sh
+# No train_tokenizer: ESP2S2TSystem uses the vocabulary of the pretrained
+# checkpoint.
+${python} run.py \
+    --stages create_dataset collect_stats train infer measure \
+    --training_config conf/training.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+rm -rf exp data downloads
 
 cd "${cwd}" || exit

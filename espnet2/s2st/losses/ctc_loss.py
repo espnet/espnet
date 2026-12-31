@@ -16,6 +16,6 @@ class S2STCTCLoss(AbsS2STLoss):
         super().__init__()
         self.weight = weight
 
-    def forward(loss):
+    def forward(self, loss):
         # dummy forward
         return loss

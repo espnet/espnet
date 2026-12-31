@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 import argparse
-import math
 import os
 import re
-import sys
 
 from espnet2.fileio.read_text import read_label
 from espnet2.fileio.score_scp import SingingScoreReader, SingingScoreWriter
@@ -35,12 +33,15 @@ def compare(key, score, label, silence=["<AP>", "<SP>"]):
         g2p_type=args.g2p,
     )
     index = 0
+    pre_phn = None
     for i in range(len(score)):
         syb = score[i][2]
         # multi note in one syllable
         if syb in silence:
             continue
         if syb == "—":
+            if pre_phn is None:
+                raise ValueError("Slur before any syllable in {}".format(key))
             if index < len(label):
                 if label[index][2] == pre_phn:
                     score[i].append(pre_phn)
@@ -65,7 +66,7 @@ def compare(key, score, label, silence=["<AP>", "<SP>"]):
         for p in phns:
             if index >= len(label):
                 pattern = r"_[0]*"
-                key_name = re.split(pattern, key[:-5], 1)[-1]
+                key_name = re.split(pattern, key[:-5], maxsplit=1)[-1]
                 print(
                     "Error in {}, copy this code to `get_error_dict`"
                     ' in prep_segments.py under `if input_type == "xml"`.\n'
@@ -87,7 +88,7 @@ def compare(key, score, label, silence=["<AP>", "<SP>"]):
                 )
     if index != len(label):
         pattern = r"_[0]*"
-        key_name = re.split(pattern, key[:-5], 1)[-1]
+        key_name = re.split(pattern, key[:-5], maxsplit=1)[-1]
         print(
             "Error in {}, copy this code to `get_error_dict` in prep_segments.py"
             ' under `if input_type == "hts"`.\n'

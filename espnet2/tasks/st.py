@@ -8,7 +8,7 @@ from typeguard import typechecked
 
 from espnet2.asr.ctc import CTC
 from espnet2.asr.decoder.abs_decoder import AbsDecoder
-from espnet2.asr.decoder.hugging_face_transformers_decoder import (  # noqa: H301
+from espnet2.asr.decoder.hugging_face_transformers_decoder import (
     HuggingFaceTransformersDecoder,
 )
 from espnet2.asr.decoder.rnn_decoder import RNNDecoder
@@ -703,6 +703,12 @@ class STTask(AbsTask):
         else:
             extra_mt_encoder = None
 
+        # --ctc_sample_rate is a task option, and model_conf has its own
+        # ctc_sample_rate. A nonzero task option takes priority.
+        model_conf = dict(args.model_conf)
+        if getattr(args, "ctc_sample_rate", 0.0) > 0:
+            model_conf["ctc_sample_rate"] = args.ctc_sample_rate
+
         model = ESPnetSTModel(
             vocab_size=vocab_size,
             src_vocab_size=src_vocab_size,
@@ -723,7 +729,7 @@ class STTask(AbsTask):
             extra_mt_encoder=extra_mt_encoder,
             token_list=token_list,
             src_token_list=src_token_list,
-            **args.model_conf,
+            **model_conf,
         )
 
         # FIXME(kamo): Should be done in model?

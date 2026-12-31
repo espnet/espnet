@@ -7,7 +7,6 @@ from typing import Any, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.asr.transducer.beam_search_transducer import (
@@ -34,6 +33,7 @@ from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.quantization import quantize_dynamic
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
+from espnet2.utils.nested_dict_action import NestedDictAction
 from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
@@ -712,6 +712,7 @@ def get_parser():
 
     group.add_argument(
         "--transducer_conf",
+        action=NestedDictAction,
         default=None,
         help="The keyword arguments for transducer beam search.",
     )

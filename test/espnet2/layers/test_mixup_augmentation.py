@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from espnet2.layers.mixup_augmentation import MixupAugment
@@ -46,3 +47,24 @@ def test_mixup_consistency():
     expected_speech[1] = lam[1] * speech[1] + (1 - lam[1]) * speech[0]
     assert torch.allclose(speech_aug, expected_speech, atol=1e-4)
     assert torch.all(speech_lengths_aug == 25)
+
+
+@pytest.mark.parametrize("frames", [2, 5])
+def test_mixup_features_use_the_label_weight_at_every_frame(monkeypatch, frames):
+    """Even when frames == batch size, weights must vary by utterance."""
+    monkeypatch.setattr(torch, "randperm", lambda n: torch.tensor([1, 0]))
+    monkeypatch.setattr(
+        torch.distributions.Beta,
+        "sample",
+        lambda self, sample_shape: torch.tensor([[0.25], [0.625]]),
+    )
+    features = torch.arange(2 * frames * 3, dtype=torch.float32).view(2, frames, 3)
+    lengths = torch.tensor([frames, frames - 1])
+    mixup = MixupAugment(mixup_probability=1.0)
+
+    mixed, targets, mixed_lengths = mixup(features, torch.eye(2), lengths)
+
+    torch.testing.assert_close(targets, torch.tensor([[0.25, 0.75], [0.375, 0.625]]))
+    expected = torch.einsum("ij,jtd->itd", targets, features)
+    torch.testing.assert_close(mixed, expected)
+    torch.testing.assert_close(mixed_lengths, torch.tensor([frames - 1, frames - 1]))

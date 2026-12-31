@@ -18,21 +18,23 @@ Typical call flow:
 
 from __future__ import annotations
 
-import inspect
 import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import yaml
 from espnet_model_zoo.downloader import ModelDownloader
-from hydra.utils import get_class, get_object
+from hydra.errors import InstantiationException
+from hydra.utils import get_class
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
+from espnet2.utils.untrusted_bundle import UntrustedBundleError, untrusted_bundle
 from espnet3.contract.inference import load_inference_contract
 from espnet3.systems.base.inference_provider import InferenceProvider
 from espnet3.systems.base.inference_runner import InferenceRunner, _load_output_fn
 from espnet3.utils.config_utils import load_config_with_defaults
 from espnet3.utils.logging_utils import configure_logging
+from espnet3.utils.untrusted_targets import UNUSED_BY_INFERENCE_MODEL, check_targets
 
 logger = configure_logging()
 
@@ -134,91 +136,16 @@ def _uses_bundled_code(
     return False
 
 
-_ALLOWED_TARGET_PREFIXES = (
-    "espnet2.",
-    "espnet3.",
-    "lightning.",
-    "torch.optim.",
-)
-
-_DENIED_TARGETS = frozenset(
-    {
-        "torch.load",
-        "torch.jit.load",
-        "torch.serialization.load",
-        "builtins.eval",
-        "builtins.exec",
-        "builtins.__import__",
-        "os.system",
-        "subprocess.run",
-        "subprocess.Popen",
-        "subprocess.call",
-        "subprocess.check_output",
-    }
-)
-
-
-def _iter_target_strings(config: DictConfig) -> list[str]:
-    """Return every ``_target_`` string in the config tree.
-
-    Hydra instantiates recursively, so a ``_target_`` nested inside an
-    argument has to be checked just like a top-level target.
-    """
-    targets = []
-    stack = [OmegaConf.to_container(config, resolve=False)]
-    while stack:
-        value = stack.pop()
-        if isinstance(value, Mapping):
-            target = value.get("_target_")
-            if isinstance(target, str):
-                targets.append(target)
-            stack.extend(value.values())
-        elif isinstance(value, (list, tuple)):
-            stack.extend(value)
-    return targets
-
-
-def _resolve_target(target: str):
-    """Return ``(object, '<module>.<qualname>')`` for a target, or None."""
-    try:
-        obj = get_object(target)
-    except Exception:
-        return None
-    module = getattr(obj, "__module__", None)
-    qualname = getattr(obj, "__qualname__", None) or getattr(obj, "__name__", None)
-    if not module or not qualname:
-        return None
-    return obj, f"{module}.{qualname}"
-
-
-def _disallowed_targets(config: DictConfig) -> list[str]:
-    """Return Hydra targets outside the classes allowed in an untrusted pack.
-
-    The name as written and the resolved object's actual module are both
-    checked. This prevents attribute paths through an allowed module from
-    resolving to an outside callable. Targets must resolve to classes, which
-    is what model bundles use. This narrows the executable surface; it does
-    not make arbitrary arguments to allowed classes safe.
-    """
-    disallowed = set()
-    for target in _iter_target_strings(config):
-        if target in _DENIED_TARGETS or not target.startswith(_ALLOWED_TARGET_PREFIXES):
-            disallowed.add(target)
-            continue
-        resolved = _resolve_target(target)
-        if resolved is None:
-            disallowed.add(f"{target} (does not resolve)")
-            continue
-        obj, origin = resolved
-        if origin in _DENIED_TARGETS or not origin.startswith(_ALLOWED_TARGET_PREFIXES):
-            disallowed.add(f"{target} (resolves to {origin})")
-        elif not inspect.isclass(obj):
-            disallowed.add(f"{target} (resolves to {origin}, which is not a class)")
-    return sorted(disallowed)
-
-
 def _validate_untrusted_config(config: DictConfig, bundled_modules: set[str]) -> None:
-    """Reject inference configurations that require trusting executable code."""
+    """Reject inference configurations that require trusting executable code.
+
+    Keys in ``UNUSED_BY_INFERENCE_MODEL`` (the ``dataset`` block) are not
+    checked: :meth:`InferenceModel.from_packed` removes them from an
+    untrusted config before building it.
+    """
+    config = OmegaConf.masked_copy(
+        config, [key for key in config if key not in UNUSED_BY_INFERENCE_MODEL]
+    )
     contract = getattr(config, "contract", None)
     if contract and contract.get("imports", []):
         raise ValueError("contract.imports requires trust_user_code=True")
@@ -227,16 +154,7 @@ def _validate_untrusted_config(config: DictConfig, bundled_modules: set[str]) ->
             "This inference config references bundled user code. "
             "Set trust_user_code=True to allow imports from the published bundle."
         )
-    disallowed = _disallowed_targets(config)
-    if disallowed:
-        raise ValueError(
-            "This inference config instantiates targets outside the "
-            "namespaces a published bundle may build from: "
-            + ", ".join(disallowed)
-            + ". Hydra executes every `_target_`, so loading this "
-            "bundle would run them. Set trust_user_code=True only if "
-            "you trust the publisher of this bundle."
-        )
+    check_targets(config, "This inference config")
     output_fn = getattr(config, "output_fn", None)
     if output_fn:
         raise ValueError(
@@ -361,14 +279,25 @@ class InferenceModel:
         is inserted into ``sys.path`` and the config is reloaded so import-based
         objects resolve against the newly trusted code.
 
+        With ``trust_user_code=False`` the bundle may build only the classes in
+        :data:`espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`: the
+        ESPnet2 inference backends and the shared provider and runners. Bundles
+        of ESPnet3 system backends need ``trust_user_code=True``. The
+        ``dataset`` block is removed, since this class never builds it. While
+        the model is built, the training configs and model files the backend
+        reads must lie in the bundle and may not select S3PRL (see
+        :mod:`espnet2.utils.untrusted_bundle`).
+
         Args:
             pack_dir: Path to the output directory created by
                 ``espnet3.utils.publication_utils.pack_model()``. This directory must
                 contain ``conf/inference.yaml`` and any files referenced by
                 that config.
             trust_user_code: Set to ``True`` to allow importing bundled recipe
-                code from the pack directory. Required when the inference
-                config references modules shipped inside the bundle.
+                code from the pack directory and building targets outside
+                the allowlist. Required when the inference config references
+                modules shipped inside the bundle. Set it only for bundles
+                whose publisher you trust.
             device: Optional runtime device override. Set it to ``"auto"`` to
                 let the provider select a device automatically.
             **model_overrides: Constructor arguments merged into ``model``
@@ -381,8 +310,11 @@ class InferenceModel:
         Raises:
             FileNotFoundError: If the bundle directory, ``meta.yaml``, or the
                 referenced inference config is missing.
-            ValueError: If the config requires bundled user code but
-                ``trust_user_code`` is ``False``.
+            ValueError: If the config requires bundled user code, names a
+                target outside the allowlist, passes positional arguments,
+                or makes the backend read a file outside the bundle or a
+                training config that selects S3PRL, but ``trust_user_code``
+                is ``False``.
 
         Notes:
             ``meta.yaml`` is treated as the source of truth for locating the
@@ -457,6 +389,8 @@ class InferenceModel:
             list(contract_config.get("imports", [])) if contract_config else []
         )
         if not trust_user_code:
+            for key in UNUSED_BY_INFERENCE_MODEL:
+                inference_config.pop(key, None)
             _validate_untrusted_config(inference_config, bundled_modules)
 
         if _uses_bundled_code(inference_config, bundled_modules) or contract_imports:
@@ -481,7 +415,18 @@ class InferenceModel:
             else:
                 OmegaConf.update(inference_config, "device", device, force_add=True)
 
-        return cls(inference_config)
+        if trust_user_code:
+            return cls(inference_config)
+        try:
+            with untrusted_bundle(bundle_root):
+                return cls(inference_config)
+        except InstantiationException as e:
+            cause = e.__cause__
+            while cause is not None and not isinstance(cause, UntrustedBundleError):
+                cause = cause.__cause__
+            if cause is None:
+                raise
+            raise cause from e
 
     @classmethod
     def from_pretrained(

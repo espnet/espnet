@@ -2,16 +2,19 @@ import logging
 import string
 from argparse import ArgumentParser
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import torch
 import yaml
 
+from espnet2.bin import asr_inference_streaming
 from espnet2.bin.asr_inference import Speech2Text, get_parser, main
 from espnet2.bin.asr_inference_streaming import Speech2TextStreaming
 from espnet2.bin.whisper_export_vocabulary import export_vocabulary
 from espnet2.legacy.nets.beam_search import Hypothesis
+from espnet2.legacy.nets.beam_search_timesync import BeamSearchTimeSync
 from espnet2.tasks.asr import ASRTask
 from espnet2.tasks.enh_s2t import EnhS2TTask
 from espnet2.tasks.lm import LMTask
@@ -19,6 +22,22 @@ from espnet2.tasks.lm import LMTask
 
 def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
+
+
+def test_get_parser_transducer_conf():
+    base = [
+        "--output_dir",
+        "out",
+        "--data_path_and_name_and_type",
+        "wav.scp,speech,sound",
+    ]
+    args = get_parser().parse_args(base)
+    assert args.transducer_conf is None
+
+    args = get_parser().parse_args(
+        base + ["--transducer_conf", "{search_type: tsd, max_sym_exp: 3}"]
+    )
+    assert args.transducer_conf == {"search_type": "tsd", "max_sym_exp": 3}
 
 
 def test_get_parser_hugging_face_decoder_conf():
@@ -123,6 +142,42 @@ def test_Speech2Text_quantized(asr_config_file, lm_config_file):
         assert isinstance(token[0], str)
         assert isinstance(token_int[0], int)
         assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(10)
+def test_Speech2Text_time_sync(asr_config_file, lm_config_file):
+    speech2text = Speech2Text(
+        asr_train_config=asr_config_file,
+        lm_train_config=lm_config_file,
+        beam_size=2,
+        ctc_weight=0.5,
+        time_sync=True,
+    )
+    assert isinstance(speech2text.beam_search, BeamSearchTimeSync)
+    speech = np.random.randn(1000)
+    results = speech2text(speech)
+    assert len(results) > 0
+    for text, token, token_int, hyp in results:
+        assert isinstance(text, str)
+        assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(30)
+def test_Speech2Text_s4_decoder(asr_config_file):
+    config = yaml.safe_load(asr_config_file.read_text())
+    config["encoder_conf"] = {"output_size": 16, "hidden_size": 16, "num_layers": 1}
+    config["decoder"] = "s4"
+    config["decoder_conf"] = {
+        "n_layers": 1,
+        "layer": [{"_name_": "s4", "keops": True}, {"_name_": "mha", "n_head": 4}],
+        "residual": "residual",
+        "norm": "layer",
+    }
+    asr_config_file.write_text(yaml.safe_dump(config))
+    speech2text = Speech2Text(asr_train_config=asr_config_file, beam_size=2)
+    results = speech2text(np.random.randn(1000))
+    assert results
+    assert isinstance(results[0][-1], Hypothesis)
 
 
 @pytest.fixture()
@@ -277,6 +332,46 @@ def test_Speech2Text_batch_decode_rtf_log_contract(asr_config_file_transformer, 
     # each start line must parse the way calculate_rtf.py parses it
     for line in starts:
         int(line.split("speech length: ")[1])
+
+
+@pytest.mark.parametrize("lengths", [(3,), (9, 3), (8, 4, 5)])
+def test_streaming_simulated_chunks(tmp_path, monkeypatch, lengths):
+    task = Mock()
+    decoder = Mock(return_value=[])
+    monkeypatch.setattr(asr_inference_streaming, "ASRTask", task)
+    monkeypatch.setattr(
+        asr_inference_streaming, "Speech2TextStreaming", Mock(return_value=decoder)
+    )
+    task.build_streaming_iterator.return_value = [
+        ([str(i)], {"speech": torch.arange(n).unsqueeze(0)})
+        for i, n in enumerate(lengths)
+    ]
+    asr_inference_streaming.main(
+        [
+            "--output_dir",
+            str(tmp_path),
+            "--asr_train_config",
+            "config.yaml",
+            "--asr_model_file",
+            "model.pth",
+            "--data_path_and_name_and_type",
+            "wav.scp,speech,sound",
+            "--sim_chunk_length",
+            "4",
+        ]
+    )
+
+    chunks = []
+    utterances = []
+    for call in decoder.call_args_list:
+        chunks.append(call.args[0] if call.args else call.kwargs["speech"])
+        if call.kwargs["is_final"]:
+            utterances.append(torch.cat(chunks))
+            chunks = []
+    assert not chunks
+    assert len(utterances) == len(lengths)
+    for speech, length in zip(utterances, lengths):
+        torch.testing.assert_close(speech, torch.arange(length))
 
 
 @pytest.fixture()

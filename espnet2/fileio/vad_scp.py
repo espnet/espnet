@@ -37,7 +37,7 @@ class VADScpReader(collections.abc.Mapping):
 
     def __getitem__(self, key):
         vads = self.data[key]
-        vads = vads.split(" ")
+        vads = vads.split()
         vad_info = []
         for vad in vads:
             start, end = vad.split(":")

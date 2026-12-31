@@ -101,7 +101,11 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
             maxlenratio (float): Input length ratio to obtain max output length.
                 If maxlenratio=0.0 (default), it uses a end-detect function
                 to automatically find maximum hypothesis lengths
+                If maxlenratio<0.0, its absolute value is interpreted
+                as a constant max output length.
             minlenratio (float): Input length ratio to obtain min output length.
+                If minlenratio<0.0, its absolute value is interpreted
+                as a constant min output length.
 
         Returns:
             list[Hypothesis]: N-best decoding results
@@ -120,19 +124,11 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
             h = x
 
         # set length bounds
-        if maxlenratio == 0:
-            maxlen = x.shape[0]
-        else:
-            maxlen = max(1, int(maxlenratio * x.size(0)))
-
-        if minlenratio < 0:
-            minlen = -1 * int(minlenratio)
-        else:
-            minlen = int(minlenratio * x.size(0))
-
-        logging.info("decoder input length: " + str(x.shape[0]))
-        logging.info("max output length: " + str(maxlen))
-        logging.info("min output length: " + str(minlen))
+        (maxlen,), (minlen,) = self._length_bounds(
+            [x.size(0)], maxlenratio, minlenratio
+        )
+        # The search below ends only after at least one position.
+        maxlen = max(1, maxlen)
 
         # main loop of prefix search
         running_hyps = self.init_hyp(h)
@@ -153,6 +149,12 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
             self.extend(h, running_hyps)
 
             while process_idx < maxlen:
+                # The search at position maxlen - 1 ends every hypothesis, so run it
+                # on the whole input.
+                if process_idx == maxlen - 1 and cur_end_frame < x.shape[0]:
+                    cur_end_frame = x.shape[0]
+                    break
+
                 logging.debug("position " + str(process_idx))
                 best = self.search(running_hyps, h)
 
@@ -226,10 +228,14 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
                 process_idx += 1
 
         if self.normalize_length:
-            # Note (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             nbest_hyps = sorted(
-                ended_hyps, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended_hyps,
+                key=lambda x: x.score / (len(x.yseq) - n_primer),
+                reverse=True,
             )
         else:
             nbest_hyps = sorted(ended_hyps, key=lambda x: x.score, reverse=True)
@@ -248,12 +254,14 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
 
         # report the best result
         best = nbest_hyps[0]
+        # tokens after the primer, <eos> included, as `normalize_length` counts
+        n_generated = len(best.yseq) - self._primer_length()
         for k, v in best.scores.items():
             logging.info(
                 f"{v:6.2f} * {self.weights[k]:3} = {v * self.weights[k]:6.2f} for {k}"
             )
         logging.info(f"total log probability: {best.score:.2f}")
-        logging.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
+        logging.info(f"normalized log probability: {best.score / n_generated:.2f}")
         logging.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
         if self.token_list is not None:
             logging.info(
@@ -261,10 +269,10 @@ class BatchBeamSearchOnlineSim(BatchBeamSearch):
                 + "".join([self.token_list[x] for x in best.yseq[1:-1]])
                 + "\n"
             )
-        if best.yseq[1:-1].shape[0] == x.shape[0]:
+        if n_generated - 1 == maxlen:
             logging.warning(
                 "best hypo length: {} == max output length: {}".format(
-                    best.yseq[1:-1].shape[0], maxlen
+                    n_generated - 1, maxlen
                 )
             )
             logging.warning(

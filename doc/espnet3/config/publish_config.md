@@ -235,10 +235,7 @@ import soundfile as sf
 
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained(
-    "espnet/your-model-tag",
-    trust_user_code=True,
-)
+model = InferenceModel.from_pretrained("espnet/your-model-tag")
 
 audio, sample_rate = sf.read("sample.wav", dtype="float32")
 result = model(audio)
@@ -251,6 +248,10 @@ print(result)
   Hub bundle first, then delegates to `from_packed`.
 - Pass `trust_user_code=True` when the packed `inference.yaml` references
   bundled `src.*` modules; the bundle root is then added to `sys.path`.
+- Also pass `trust_user_code=True` for a bundle whose backend is not an
+  ESPnet2 inference class (`espnet2.bin`), such as F5-TTS, LACE or SNOAR.
+  Without it a bundle may build only the classes in
+  `espnet3.utils.untrusted_targets.UNTRUSTED_ALLOWED_TARGETS`.
 
 See [Publication stages](../stages/publish.html) for stage flow.
 

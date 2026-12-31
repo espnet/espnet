@@ -274,7 +274,7 @@ class CommonPreprocessor(AbsPreprocessor):
                 self.noise_db_low, self.noise_db_high = float(sps[0]), float(sps[1])
             else:
                 raise ValueError(
-                    "Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
+                    f"Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
                 )
         else:
             self.noises = None
@@ -1188,9 +1188,10 @@ class EnhPreprocessor(CommonPreprocessor):
                     count += 1
 
         if self.speech_volume_normalize is not None:
-            sps = speech_volume_normalize.split("_")
+            # A single value in a yaml config arrives as a number
+            sps = str(speech_volume_normalize).split("_")
             if len(sps) == 1:
-                self.volume_low, self.volume_high = float(sps[0])
+                self.volume_low = self.volume_high = float(sps[0])
             elif len(sps) == 2:
                 self.volume_low, self.volume_high = float(sps[0]), float(sps[1])
             else:
@@ -1366,7 +1367,7 @@ class EnhPreprocessor(CommonPreprocessor):
 
         if self.train:
             if self.speech_segment is not None:
-                speech_segment = self.speech_segment // self.sample_rate * fs
+                speech_segment = self.speech_segment * fs // self.sample_rate
                 start, end = self._random_crop_range(
                     data, num_spk, speech_segment, uid=uid
                 )
@@ -2580,6 +2581,78 @@ class LIDPreprocessor(CommonPreprocessor):
         return data
 
 
+class LIDLabelSetPreprocessor(LIDPreprocessor):
+    """Base preprocessor for LID targets given as a set of language labels.
+
+    ``LIDPreprocessor`` maps a single language string to one integer class id.
+    This class keeps the same speech processing path but parses ``lid_labels``
+    as whitespace separated language labels (e.g. ``"eng"`` or ``"ara eng"``)
+    and lets subclasses map the class ids to a float32 target of shape
+    ``(nclasses,)`` in ``_label_set_target``. Data without ``lid_labels``
+    (inference, statistics collection) is passed through unchanged.
+    ``lang2vec_table`` is not supported, since a label set has no single
+    language vector.
+    """
+
+    def __init__(self, *args, lang2vec_table: Optional[str] = None, **kwargs):
+        """Initialize the preprocessor; see ``LIDPreprocessor`` for the args."""
+        if lang2vec_table is not None:
+            raise ValueError(f"{type(self).__name__} does not support lang2vec_table")
+        super().__init__(*args, **kwargs)
+
+    def _label_set_target(self, indices: List[int]) -> np.ndarray:
+        """Convert the class ids of one utterance to a target vector."""
+        raise NotImplementedError
+
+    def _text_process(
+        self, data: Dict[str, Union[str, np.ndarray]]
+    ) -> Dict[str, np.ndarray]:
+        """Convert the language label set of one utterance to a dense target."""
+        if "lid_labels" not in data:
+            return data
+        labels = data["lid_labels"].split()
+        if not labels:
+            raise ValueError("empty LID label set")
+        if len(set(labels)) != len(labels):
+            raise ValueError(f"duplicate LID label: {labels}")
+        unknown = [label for label in labels if label not in self.lang2label]
+        if unknown:
+            raise KeyError(f"unknown LID label: {unknown}")
+
+        indices = [self.lang2label[label] for label in labels]
+        data["lid_labels"] = self._label_set_target(indices)
+        return data
+
+
+class LIDSoftLabelPreprocessor(LIDLabelSetPreprocessor):
+    """Preprocessor for soft LID targets.
+
+    The labels are mapped to a uniform distribution over the listed
+    languages: ``"eng"`` -> 1.0 for eng and ``"ara eng"`` -> 0.5 for ara and
+    0.5 for eng.
+    """
+
+    def _label_set_target(self, indices: List[int]) -> np.ndarray:
+        """Return a uniform distribution over ``indices``."""
+        target = np.zeros(len(self.lang2label), dtype=np.float32)
+        target[indices] = 1.0 / len(indices)
+        return target
+
+
+class LIDMultiLabelPreprocessor(LIDLabelSetPreprocessor):
+    """Preprocessor for multi-hot (sigmoid/BCE) LID targets.
+
+    The labels are mapped to a multi-hot vector: ``"eng"`` gives 1.0 for
+    English, while ``"ara eng"`` gives 1.0 for both Arabic and English.
+    """
+
+    def _label_set_target(self, indices: List[int]) -> np.ndarray:
+        """Return a multi-hot vector over ``indices``."""
+        target = np.zeros(len(self.lang2label), dtype=np.float32)
+        target[indices] = 1.0
+        return target
+
+
 class S2TPreprocessor(CommonPreprocessor):
     def __init__(
         self,
@@ -2606,7 +2679,8 @@ class S2TPreprocessor(CommonPreprocessor):
         text_ctc_name: str = "text_ctc",
         fs: int = 16000,
         na_symbol: str = "<na>",  # text is not available e.g. for prev or ctc
-        speech_length: float = 30,  # pad or trim speech to this value in seconds
+        # pad or trim speech to this value in seconds, or keep its length with None
+        speech_length: Optional[float] = 30,
         speech_resolution: float = 0.02,  # speech time resolution
         speech_init_silence: float = 1.0,  # max silence before speech for data aug
         text_prev_apply_prob: float = 0.5,  # whether to condition on text_prev
@@ -2645,7 +2719,7 @@ class S2TPreprocessor(CommonPreprocessor):
         )
         self.text_prev_name = text_prev_name
         self.text_ctc_name = text_ctc_name
-        self.speech_length = int(speech_length * fs)
+        self.speech_length = None if speech_length is None else int(speech_length * fs)
         self.speech_resolution = int(speech_resolution * fs)
         self.speech_init_silence = int(speech_init_silence * fs)
         self.text_prev_apply_prob = text_prev_apply_prob
@@ -2663,7 +2737,7 @@ class S2TPreprocessor(CommonPreprocessor):
     ) -> Tuple[Dict[str, Union[str, np.ndarray]], int]:
 
         init_pad = 0
-        if self.speech_name in data:
+        if self.speech_name in data and self.speech_length is not None:
             speech = data[self.speech_name]
 
             # speech: (Nmic, Time)
@@ -2789,7 +2863,8 @@ class S2TCTCPreprocessor(CommonPreprocessor):
         text_ctc_name: str = "text_ctc",
         fs: int = 16000,
         na_symbol: str = "<na>",  # text is not available e.g. for prev or ctc
-        speech_length: float = 30,  # pad or trim speech to this value in seconds
+        # pad or trim speech to this value in seconds, or keep its length with None
+        speech_length: Optional[float] = 30,
         speech_init_silence: float = 1.0,  # max silence before speech for data aug
         text_prev_apply_prob: float = 0.5,  # whether to condition on text_prev
         lang_apply_prob: float = 0.5,  # whether to use groundtruth language or unknown
@@ -2825,7 +2900,7 @@ class S2TCTCPreprocessor(CommonPreprocessor):
         )
         self.text_prev_name = text_prev_name
         self.text_ctc_name = text_ctc_name
-        self.speech_length = int(speech_length * fs)
+        self.speech_length = None if speech_length is None else int(speech_length * fs)
         self.speech_init_silence = int(speech_init_silence * fs)
         self.text_prev_apply_prob = text_prev_apply_prob
         self.lang_apply_prob = lang_apply_prob
@@ -2840,7 +2915,7 @@ class S2TCTCPreprocessor(CommonPreprocessor):
     ) -> Tuple[Dict[str, Union[str, np.ndarray]], int]:
 
         init_pad = 0
-        if self.speech_name in data:
+        if self.speech_name in data and self.speech_length is not None:
             speech = data[self.speech_name]
 
             # speech: (Nmic, Time)

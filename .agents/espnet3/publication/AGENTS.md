@@ -9,6 +9,13 @@ artifacts into a portable bundle. Preserve relative-path rewriting and metadata
 validation; the bundle must load outside the recipe checkout. When the bundle
 schema changes, update its producer, versioning, loader, and tests together.
 
+A bundle is published, so no packed config may name a path from the machine that
+packed it. `_rewrite_paths_for_bundle` is the one place that decides this, and it
+can only rewrite a path whose target was copied into the bundle and registered in
+`copied_sources`. Register it there rather than sanitizing values, which cannot
+tell a path from text that merely resembles one, and register before the `conf/`
+files are written, since that is when the rewrite runs.
+
 The supported consumer API is `espnet3.publication.InferenceModel`. Load a
 local packed directory with `InferenceModel.from_packed(path)` or a Hub model
 with `InferenceModel.from_pretrained("namespace/model")`, then call the result

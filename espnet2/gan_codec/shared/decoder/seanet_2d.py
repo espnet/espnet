@@ -316,7 +316,7 @@ class SEANetDecoder2d(nn.Module):
         lstm: int = 2,
         trim_right_ratio: float = 1.0,
         res_seq=True,
-        last_out_padding: List[Union[int, int]] = [(0, 1), (0, 0)],
+        last_out_padding: List[Tuple[int, int]] = [(0, 1), (0, 0)],
         tr_conv_group_ratio: int = -1,
         conv_group_ratio: int = -1,
     ):

@@ -32,10 +32,11 @@ if [ -z "${SINHALA}" ]; then
 fi
 
 if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
-    if [ ! -e "${SINHALA}/LICENCE" ]; then
-	echo "stage 1: Download data to ${SINHALA}"
+    if [ ! -e "${SINHALA}/LICENSE" ]; then
+        log "stage 1: Download the data set to ${SINHALA} (see README.md for the link)"
+        exit 1
     else
-        log "stage 1: ${SINHALA}/LICENCE is already existing. Skip data downloading"
+        log "stage 1: ${SINHALA}/LICENSE is already existing. Skip data downloading"
     fi
 fi
 
@@ -48,7 +49,9 @@ if [ ${stage} -le 2 ] && [ ${stop_stage} -ge 2 ]; then
             sort data/${x}/${f} -o data/${x}/${f}
         done
         utils/utt2spk_to_spk2utt.pl data/${x}/utt2spk > "data/${x}/spk2utt"
-        utils/validate_data_dir.sh --no-feats data/${x} || exit 1
+        # The transcripts contain U+200D (zero width joiner), which Sinhala
+        # script uses to form conjuncts and which the check counts as non-printable.
+        utils/validate_data_dir.sh --no-feats --non-print data/${x} || exit 1
     done
 fi
 

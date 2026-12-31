@@ -10,10 +10,10 @@ import numpy as np
 import torch
 from typeguard import typechecked
 
-from espnet2.asr.encoder.contextual_block_conformer_encoder import (  # noqa: H301
+from espnet2.asr.encoder.contextual_block_conformer_encoder import (
     ContextualBlockConformerEncoder,
 )
-from espnet2.asr.encoder.contextual_block_transformer_encoder import (  # noqa: H301
+from espnet2.asr.encoder.contextual_block_transformer_encoder import (
     ContextualBlockTransformerEncoder,
 )
 from espnet2.asr.frontend.s3prl import S3prlFrontend
@@ -32,6 +32,7 @@ from espnet2.text.token_id_converter import TokenIDConverter
 from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
+from espnet2.utils.nested_dict_action import NestedDictAction
 from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
@@ -747,7 +748,9 @@ def get_parser():
         help="Input length ratio to obtain max output length. "
         "If maxlenratio=0.0 (default), it uses a end-detect "
         "function "
-        "to automatically find maximum hypothesis lengths",
+        "to automatically find maximum hypothesis lengths. "
+        "If maxlenratio<0.0, its absolute value is interpreted "
+        "as a constant max output length",
     )
     group.add_argument(
         "--minlenratio",
@@ -814,6 +817,7 @@ def get_parser():
     )
     group.add_argument(
         "--transducer_conf",
+        action=NestedDictAction,
         default=None,
         help="The keyword arguments for transducer beam search.",
     )

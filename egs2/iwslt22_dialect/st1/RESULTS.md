@@ -10,7 +10,7 @@
 
 ## st_train_st_conformer_ctc0.3_lr2e-3_warmup15k_newspecaug_raw_bpe_tc1000_sp
   - Model link: [huggingface](https://huggingface.co/espnet/brianyan918_iwslt22_dialect_train_st_conformer_ctc0.3_lr2e-3_warmup15k_newspecaug)
-  - ST config: [.conf/train_st_conformer.yaml](.conf/train_st_conformer.yaml)
+  - ST config: [conf/train_st_conformer.yaml](conf/train_st_conformer.yaml)
   - Inference config: [./conf/decode_st_conformer.yaml](./conf/decode_st_conformer.yaml)
 ### BLEU
 
@@ -20,7 +20,7 @@ pen2_st_model_valid.acc.ave|13.9|44.0/21.8/11.4/6.2 (BP = 0.859 ratio = 0.868 hy
 
 ## st_transformer_fisherlike_4gpu_bbins16m_fix_raw_bpe_tc1000_sp
   - Model link: [huggingface](https://huggingface.co/espnet/brianyan918_iwslt22_dialect_st_transformer_fisherlike_4gpu_bbins16m_fix)
-  - ST config: [.conf/train_st_transformer.yaml](.conf/train_st_transformer.yaml)
+  - ST config: [conf/train_st_transformer.yaml](conf/train_st_transformer.yaml)
   - Inference config: [./conf/decode_st_transformer.yaml](./conf/decode_st_transformer.yaml)
 ### BLEU
 

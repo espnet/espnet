@@ -16,6 +16,22 @@ def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
 
 
+def test_get_parser_transducer_conf():
+    base = [
+        "--output_dir",
+        "out",
+        "--data_path_and_name_and_type",
+        "wav.scp,speech,sound",
+    ]
+    args = get_parser().parse_args(base)
+    assert args.transducer_conf is None
+
+    args = get_parser().parse_args(
+        base + ["--transducer_conf", "{search_type: tsd, max_sym_exp: 3}"]
+    )
+    assert args.transducer_conf == {"search_type": "tsd", "max_sym_exp": 3}
+
+
 def test_main():
     with pytest.raises(SystemExit):
         main()

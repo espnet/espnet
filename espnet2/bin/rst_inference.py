@@ -226,7 +226,12 @@ def _restore(waveform, model, vocoder, device, chunk_sec, overlap_sec):
     output = np.zeros(output_length, np.float32)
     weight = np.zeros(output_length, np.float32)
     for start in range(0, len(waveform), hop):
-        piece = waveform[start : start + chunk]
+        end = start + chunk
+        # Keep a sub-100 ms final remainder in a full window instead of
+        # submitting it to the model as a separate, undersized chunk.
+        if len(waveform) - (start + hop) < 1600:
+            end = len(waveform)
+        piece = waveform[start:end]
         if len(piece) < 1600:
             continue
         restored = _restore_chunk(piece, model, vocoder, device)
@@ -238,7 +243,7 @@ def _restore(waveform, model, vocoder, device, chunk_sec, overlap_sec):
         fade = min(overlap * 3, len(restored))
         if fade > 0 and start:
             envelope[:fade] = np.linspace(0, 1, fade)
-        if fade > 0 and start + chunk < len(waveform):
+        if fade > 0 and end < len(waveform):
             envelope[-fade:] = np.minimum(envelope[-fade:], np.linspace(1, 0, fade))
         output[destination : destination + len(restored)] += restored * envelope
         weight[destination : destination + len(restored)] += envelope

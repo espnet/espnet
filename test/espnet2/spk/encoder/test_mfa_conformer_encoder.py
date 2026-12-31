@@ -62,3 +62,20 @@ def test_abs_pos_keeps_every_batch_item():
         single = encoder(x[1:])
     assert out.shape == (2, 16, 7)
     assert torch.allclose(out[1:], single, atol=1e-5)
+
+
+@pytest.mark.parametrize("use_legacy_block_inputs", [False, True])
+def test_block_inputs_match_checkpoint_layout(use_legacy_block_inputs):
+    encoder_conf = {}
+    if use_legacy_block_inputs:
+        encoder_conf["use_legacy_block_inputs"] = True
+    encoder = _encoder("latest", "rel_pos", "rel_selfattn", **encoder_conf).eval()
+    x = torch.randn(2, 20, 16)
+
+    with torch.inference_mode():
+        subsampled, mask = encoder.embed(x, None)
+        first, _ = encoder.encoders[0](subsampled, mask)
+        second_input = subsampled if use_legacy_block_inputs else first
+        second, _ = encoder.encoders[1](second_input, mask)
+        expected = encoder.ln(torch.cat((first[0], second[0]), dim=-1)).transpose(1, 2)
+        torch.testing.assert_close(encoder(x), expected)

@@ -28,6 +28,7 @@ from espnet2.text.whisper_token_id_converter import OpenAIWhisperTokenIDConverte
 from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
+from espnet2.utils.nested_dict_action import NestedDictAction
 from espnet2.utils.pretrained import download_pretrained
 from espnet2.utils.types import str2bool, str2triple_str, str_or_none
 
@@ -778,18 +779,18 @@ def inference(
             batch = {k: v[0] for k, v in batch.items() if not k.endswith("_lengths")}
 
             # N-best list of (text, token, token_int, hyp_object)
+            asr_results = None
             try:
                 results = speech2text(**batch)
-                # If multi-decoder, then also write ASR results
-                if len(results) == 2:
-                    asr_results = results[-1]
-                    results = results[0]
-                else:
-                    asr_results = None
+                if isinstance(results, tuple):
+                    results, asr_results = results
             except TooShortUttError as e:
                 logging.warning(f"Utterance {keys} {e}")
                 hyp = Hypothesis(score=0.0, scores={}, states={}, yseq=[])
-                results = [[" ", ["<space>"], [2], hyp]] * nbest
+                placeholder = (" ", ["<space>"], [2], hyp)
+                results = [placeholder] * nbest
+                if speech2text.st_model.use_multidecoder:
+                    asr_results = [(*placeholder, None)] * asr_nbest
 
             # Only supporting batch_size==1
             key = keys[0]
@@ -1006,6 +1007,7 @@ def get_parser():
 
     group.add_argument(
         "--transducer_conf",
+        action=NestedDictAction,
         default=None,
         help="The keyword arguments for transducer beam search.",
     )

@@ -30,7 +30,7 @@ class CommonCollateFn:
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value})"
+            f"int_pad_value={self.int_pad_value})"
         )
 
     def __call__(
@@ -42,6 +42,42 @@ class CommonCollateFn:
             int_pad_value=self.int_pad_value,
             not_sequence=self.not_sequence,
         )
+
+
+class DiarCollateFn(CommonCollateFn):
+    """common_collate_fn() with the speaker labels widened to num_spk columns.
+
+    A recording in which fewer than num_spk speakers speak, e.g. one without
+    speech (an RTTM with only its END line gives a (length, 0) label), gets
+    all-zero columns up to num_spk, so that it can share a mini-batch with
+    the others. Labels with more than num_spk columns are kept as they are.
+    """
+
+    @typechecked
+    def __init__(
+        self,
+        num_spk: int,
+        float_pad_value: Union[float, int] = 0.0,
+        int_pad_value: int = -32768,
+        label_key: str = "spk_labels",
+    ):
+        super().__init__(float_pad_value=float_pad_value, int_pad_value=int_pad_value)
+        self.num_spk = num_spk
+        self.label_key = label_key
+
+    def __call__(
+        self, data: Collection[Tuple[str, Dict[str, np.ndarray]]]
+    ) -> Tuple[List[str], Dict[str, torch.Tensor]]:
+        widened = []
+        for uid, d in data:
+            label = d.get(self.label_key)
+            if label is not None and label.ndim == 2 and label.shape[1] < self.num_spk:
+                d = dict(d)
+                d[self.label_key] = np.pad(
+                    label, ((0, 0), (0, self.num_spk - label.shape[1]))
+                )
+            widened.append((uid, d))
+        return super().__call__(widened)
 
 
 class HuBERTCollateFn(CommonCollateFn):
@@ -113,7 +149,7 @@ class HuBERTCollateFn(CommonCollateFn):
                 self.noise_db_low, self.noise_db_high = float(sps[0]), float(sps[1])
             else:
                 raise ValueError(
-                    "Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
+                    f"Format error: '{noise_db_range}' e.g. -3_4 -> [-3db,4db]"
                 )
         else:
             self.noises = None
@@ -235,7 +271,7 @@ class HuBERTCollateFn(CommonCollateFn):
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value}, "
+            f"int_pad_value={self.int_pad_value}, "
             f"label_downsampling={self.label_downsampling}, "
             f"pad_value={self.pad}, rand_crop={self.rand_crop}) "
         )
@@ -390,24 +426,24 @@ def common_collate_fn(
 
     """
     uttids = [u for u, _ in data]
-    data = [d for _, d in data]
+    samples = [d for _, d in data]
 
-    assert all(set(data[0]) == set(d) for d in data), "dict-keys mismatching"
+    assert all(set(samples[0]) == set(d) for d in samples), "dict-keys mismatching"
     assert all(
-        not k.endswith("_lengths") for k in data[0]
-    ), f"*_lengths is reserved: {list(data[0])}"
+        not k.endswith("_lengths") for k in samples[0]
+    ), f"*_lengths is reserved: {list(samples[0])}"
 
     output = {}
-    for key in data[0]:
+    for key in samples[0]:
         # NOTE(kamo):
         # Each models, which accepts these values finally, are responsible
         # to repaint the pad_value to the desired value for each tasks.
-        if data[0][key].dtype.kind == "i":
+        if samples[0][key].dtype.kind == "i":
             pad_value = int_pad_value
         else:
             pad_value = float_pad_value
 
-        array_list = [d[key] for d in data]
+        array_list = [d[key] for d in samples]
 
         # Assume the first axis is length:
         # tensor_list: Batch x (Length, ...)
@@ -418,7 +454,7 @@ def common_collate_fn(
 
         # lens: (Batch,)
         if key not in not_sequence:
-            lens = torch.tensor([d[key].shape[0] for d in data], dtype=torch.long)
+            lens = torch.tensor([d[key].shape[0] for d in samples], dtype=torch.long)
             output[key + "_lengths"] = lens
 
     output = (uttids, output)

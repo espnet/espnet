@@ -54,6 +54,8 @@ the publication template excludes `last.ckpt` and `**/step*.ckpt`.
 ### Conv-TasNet
 
 - Training config: `conf/training_conv_tasnet.yaml` (SI-SNR loss)
+- Inference config: `conf/inference.yaml`
+- Metrics config: `conf/metrics.yaml`
 - Test set: 824 utterances
 
 | Model | SI-SNR (dB) | PESQ | STOI |
@@ -61,4 +63,6 @@ the publication template excludes `last.ckpt` and `**/step*.ckpt`.
 | Conv-TasNet | 19.61 | 2.58 | 0.940 |
 | Noisy baseline | 8.45 | 1.968 | 0.921 |
 
-Pretrained model: [espnet/vctk_noisy_esp2_enh_training_conv_tasnet](https://huggingface.co/espnet/vctk_noisy_esp2_enh_training_conv_tasnet)
+#### Pretrained model
+
+- [`espnet/vctk_noisy_esp2_enh_training_conv_tasnet`](https://huggingface.co/espnet/vctk_noisy_esp2_enh_training_conv_tasnet)

@@ -7,6 +7,7 @@ This code is modified from https://github.com/kan-bayashi/ParallelWaveGAN.
 
 """
 
+import copy
 import logging
 import math
 from typing import Any, Dict, Optional
@@ -62,6 +63,7 @@ class ParallelWaveGANGenerator(torch.nn.Module):
             upsample_params (Dict[str, Any]): Upsampling network parameters.
 
         """
+        upsample_params = copy.deepcopy(upsample_params)
         super().__init__()
         self.in_channels = in_channels
         self.out_channels = out_channels

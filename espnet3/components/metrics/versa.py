@@ -330,10 +330,12 @@ class VersaMetric(BaseMetric):
     ) -> Dict[str, float]:
         """Score one test set with versa and return averaged metrics.
 
-        The rows are read from the `infer` stage's SCP files with their own
-        utterance ids, so ``result.json`` is keyed as the test set is; this
-        is why the files are read here rather than through :meth:`update`,
-        which numbers rows itself.
+        Set the evaluation directory before calling :meth:`compute` so VERSA
+        can write its files while scoring. If ``output_dir`` is omitted,
+        ``compute`` uses a temporary directory.
+
+        Read the original utterance IDs from the SCP files so the keys in
+        ``result.json`` match the test set.
 
         Args:
             data: Mapping from input alias to the SCP file path written by

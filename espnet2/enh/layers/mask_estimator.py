@@ -17,7 +17,7 @@ class MaskEstimator(torch.nn.Module):
         super().__init__()
         subsample = np.ones(layers + 1, dtype=np.int64)
 
-        typ = type.lstrip("vgg").rstrip("p")
+        typ = type.removeprefix("vgg").removesuffix("p")
         if type[-1] == "p":
             self.brnn = RNNP(idim, layers, units, projs, subsample, dropout, typ=typ)
         else:

@@ -8,13 +8,6 @@ the real trainer loop. Values are checked, not only calls.
 """
 
 import copy
-from test.espnet3.systems.esp2_codec._gan_dummies import (
-    DummyGANModel,
-    make_gan_training_config,
-    make_train_batch,
-    make_valid_batch,
-    prepare_manual_optimization,
-)
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +21,13 @@ from espnet2.train.abs_gan_espnet_model import AbsGANESPnetModel
 from espnet3.systems.esp2_codec.src.gan_trainer import GANLightningTrainer
 from espnet3.systems.esp2_codec.src.models.gan_lightning_module import (
     GANLightningModule,
+)
+from test.espnet3.systems.esp2_codec._gan_dummies import (
+    DummyGANModel,
+    make_gan_training_config,
+    make_train_batch,
+    make_valid_batch,
+    prepare_manual_optimization,
 )
 
 
