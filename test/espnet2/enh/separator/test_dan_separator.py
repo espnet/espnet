@@ -90,6 +90,31 @@ def test_dan_separator_forward_backward_real(
     masked[0].abs().mean().backward()
 
 
+@pytest.mark.parametrize("num_spk", [2, 3, 4])
+def test_dan_separator_with_silent_frames(num_spk):
+    """Bins that are zero for every speaker count for the last speaker only."""
+    model = DANSeparator(input_dim=5, layer=1, unit=8, dropout=0.0, num_spk=num_spk)
+    model.train()
+    x = torch.rand(2, 10, 5)
+    x_lens = torch.tensor([10, 6], dtype=torch.long)
+    ref = [torch.rand(2, 10, 5) for _ in range(num_spk)]
+    for r in ref:
+        r[0, 4] = 0
+        r[1, 6:] = 0
+
+    _, _, others = model(x, x_lens, additional={"feature_ref": ref})
+
+    dominant = torch.stack(ref).argmax(0)
+    dominant[0, 4] = num_spk - 1
+    dominant[1, 6:] = num_spk - 1
+    emb = model.nonlinear(model.linear(model.blstm(x, x_lens)[0])).view(2, 50, -1)
+    target = torch.nn.functional.one_hot(dominant, num_spk).view(2, 50, -1).float()
+    attractor = emb.transpose(1, 2) @ target / (target.sum(1, keepdim=True) + 1e-8)
+    expected = torch.softmax(emb @ attractor, dim=2).view(2, 10, 5, num_spk)
+    masks = torch.stack([others[f"mask_spk{i + 1}"] for i in range(num_spk)], dim=-1)
+    torch.testing.assert_close(masks, expected)
+
+
 def test_dan_separator_invalid_type():
     with pytest.raises(ValueError):
         DANSeparator(
