@@ -555,17 +555,6 @@ if ! "${skip_eval}"; then
                 for i in $(seq "${_nj}"); do
                      cat "${_logdir}/output.${i}/codec/codec.scp"
                 done | LC_ALL=C sort -k1 > "${_dir}/codec/codec.scp"
-                # Keep decoding metadata with the aggregated token index.
-                _metadata="${_logdir}/output.1/codec/metadata.json"
-                if [ -f "${_metadata}" ]; then
-                    for i in $(seq "${_nj}"); do
-                        if ! cmp -s "${_metadata}" "${_logdir}/output.${i}/codec/metadata.json"; then
-                            log "Inconsistent codec metadata in inference job ${i}"
-                            exit 1
-                        fi
-                    done
-                    cp "${_metadata}" "${_dir}/codec/metadata.json"
-                fi
             fi
             if [ -e "${_logdir}/output.${_nj}/wav" ]; then
                 mkdir -p "${_dir}"/wav

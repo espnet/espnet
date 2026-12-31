@@ -3,7 +3,6 @@
 """Script to run the inference of text-to-speeech model."""
 
 import argparse
-import json
 import logging
 import shutil
 import sys
@@ -141,7 +140,8 @@ class AudioCoding:
     ) -> Dict[str, torch.Tensor]:
         """Decode codes using the iteration count selected during WaveRVQ encoding.
 
-        Saved token metadata omits per-utterance sample counts. The decoded
+        Pass the target_iter used for encoding, in the constructor or in
+        decode_conf. Codes do not store the original sample count, so the decoded
         waveform can retain trailing frame padding.
         """
 
@@ -261,7 +261,6 @@ def inference(
 
     # 4. Start for-loop
     output_dir_path = Path(output_dir)
-    codec_metadata_written = False
     (output_dir_path / "codec").mkdir(parents=True, exist_ok=True)
     (output_dir_path / "wav").mkdir(parents=True, exist_ok=True)
 
@@ -307,26 +306,6 @@ def inference(
 
             if output_dict.get("codes") is not None:
                 codec_writer[key] = output_dict["codes"].cpu().numpy()
-                if not codec_metadata_written and isinstance(
-                    audio_coding.codec, WaveRVQSoundStream
-                ):
-                    generator = audio_coding.codec.generator
-                    iterations = generator._resolve_iterations(target_iter)
-                    metadata = {
-                        "format_version": 1,
-                        "stream_order": "iteration_major",
-                        "target_iter": iterations,
-                        "target_bw": generator._resolve_bandwidth(target_bandwidth),
-                        "quantizers_per_iteration": (
-                            output_dict["codes"].size(0) // iterations
-                        ),
-                        "frame_shift": int(generator.downsample_rate),
-                    }
-                    metadata_path = output_dir_path / "codec" / "metadata.json"
-                    metadata_path.write_text(
-                        json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
-                    )
-                    codec_metadata_written = True
 
     # remove files if those are not included in output dict
     if output_dict.get("codes") is None:
@@ -445,9 +424,9 @@ def get_parser():
         type=str2bool,
         default=False,
         help=(
-            "Save codec tokens without reconstructing audio. WaveRVQ token metadata "
-            "omits the original sample count, so decoding saved tokens may retain "
-            "trailing frame padding."
+            "Save codec tokens without reconstructing audio. To decode WaveRVQ tokens "
+            "later, use the same target_iter. The original sample count is not saved, "
+            "so the decoded audio may retain trailing frame padding."
         ),
     )
     group.add_argument(

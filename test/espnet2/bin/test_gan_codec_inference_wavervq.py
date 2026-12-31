@@ -4,7 +4,6 @@
 """Check WaveRVQ token layout across the inference API and file writer."""
 
 import argparse
-import json
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -88,6 +87,11 @@ class TestWaveRVQAudioCoding(unittest.TestCase):
         self.assertEqual(parsed.target_iter, 2)
         with self.assertRaises(SystemExit):
             parser.parse_args([*args, "--target_iter", "1.5"])
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "decode.yaml"
+            config.write_text("target_iter: 2\n", encoding="utf-8")
+            parsed = parser.parse_args([*args, "--config", str(config)])
+        self.assertEqual(parsed.target_iter, 2)
 
     @torch.no_grad()
     def test_encode_skips_final_decoder(self):
@@ -147,7 +151,7 @@ class TestWaveRVQAudioCoding(unittest.TestCase):
         torch.testing.assert_close(decoded.view(-1)[:33], expected["resyn_audio"])
         self.assertEqual(coding.decode_conf["target_iter"], 3)
 
-    def test_cli_saves_layout_metadata_for_independent_decoding(self):
+    def test_cli_saves_codes_for_independent_decoding(self):
         loader = [
             (
                 ["utterance"],
@@ -180,15 +184,9 @@ class TestWaveRVQAudioCoding(unittest.TestCase):
                 allow_variable_data_keys=False,
             )
             path = Path(directory) / "codec"
-            metadata = json.loads((path / "metadata.json").read_text())
-            self.assertEqual(metadata["target_iter"], 2)
-            self.assertEqual(metadata["target_bw"], self.bandwidth)
-            self.assertEqual(metadata["quantizers_per_iteration"], 2)
-            self.assertEqual(metadata["frame_shift"], 4)
-            self.assertEqual(metadata["stream_order"], "iteration_major")
             codes = np.load(path / "utterance.npy")
-            coding = AudioCoding()  # No remembered iteration or bandwidth options.
-            decoded = coding.decode(codes, decode_conf=metadata)["resyn_audio"]
+            # Decoding needs only the iteration count used for encoding.
+            decoded = AudioCoding(target_iter=2).decode(codes)["resyn_audio"]
             self.assertEqual(decoded.size(-1), 36)
             with torch.no_grad():
                 expected = self.model.reconstruct(
