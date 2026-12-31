@@ -187,7 +187,7 @@ asr = [
   "ctc-segmentation==1.7.5",
   "editdistance",
   "opt_einsum",
-  "jiwer",
+  "jiwer>=4.0.0",  # Empty references count only insertions.
 ]
 
 tts = [
@@ -243,6 +243,8 @@ s2t = [
   # compile with MSVC, so it is not installed on Windows.
   "meeteval; sys_platform != 'win32'",
   "pyannote.metrics",
+  # espnet3/systems/esp2_s2t/metrics/error_rate.py: CER, WER and TER.
+  "jiwer>=4.0.0",  # Empty references count only insertions.
 ]
 
 spk = [

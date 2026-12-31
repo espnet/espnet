@@ -72,7 +72,7 @@ if [ ${stage} -le 3 ] && [ ${stop_stage} -ge 3 ]; then
         cut -d ' ' -f 2- data/${set}/text.ta > data/${set}/ta.org
         cut -d ' ' -f 1 data/${set}/text.ta > data/${set}/uttlist
         # remove punctuation
-        remove_punctuation.pl < data/${set}/ta.org > data/${set}/ta.rm
+        ../../../utils/remove_punctuation.pl < data/${set}/ta.org > data/${set}/ta.rm
         paste -d ' ' data/${set}/uttlist data/${set}/ta.rm > data/${set}/text.tc.rm.ta
 
         cut -d ' ' -f 2- data/${set}/text.en > data/${set}/en.org
