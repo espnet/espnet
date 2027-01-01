@@ -150,3 +150,33 @@ def test_asr_runner_preserves_all_channels_for_native_backend():
     assert seen[0].shape == (160, 2)
     np.testing.assert_array_equal(seen[0], source.T)
     assert result["text"] == "ok"
+
+
+def test_short_batch_retries_in_order_and_preserves_other_errors():
+    from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import (
+        TooShortUttError,
+    )
+
+    calls = []
+
+    def model(speech):
+        calls.append(speech)
+        if isinstance(speech, list) or speech == "short":
+            raise TooShortUttError("too short", 1, 7)
+        if speech == "bad":
+            raise ValueError("bad input")
+        return [(speech, [], [], None)]
+
+    dataset = [{"speech": s} for s in ["first", "short", "last", "bad"]]
+    assert ASRInferenceRunner.forward(
+        [0, 1, 2], dataset=dataset, model=model, input_key="speech"
+    ) == [{"text": "first"}, {"text": " "}, {"text": "last"}]
+    assert calls == [["first", "short", "last"], "first", "short", "last"]
+    model.nbest = 2
+    fallback = ASRInferenceRunner.call_model(
+        model, {"speech": "short"}, {}, batched=False
+    )
+    assert len(fallback) == 2
+    assert all(hyp[0] == " " and len(hyp) == 4 for hyp in fallback)
+    with pytest.raises(ValueError, match="bad input"):
+        ASRInferenceRunner.forward(3, dataset=dataset, model=model, input_key="speech")

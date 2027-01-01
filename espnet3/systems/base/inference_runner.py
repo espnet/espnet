@@ -383,7 +383,9 @@ class InferenceRunner(BaseRunner):
             inputs_dict[key] = values if batched else values[0]
         inputs_dict = cls.prepare_model_inputs(inputs_dict)
         try:
-            result = model(**inputs_dict, **dict(model_kwargs))
+            result = cls.call_model(
+                model, inputs_dict, dict(model_kwargs), batched=batched
+            )
         except Exception as exc:  # noqa: BLE001
             if not batched or not _is_out_of_memory_error(exc):
                 raise
@@ -407,6 +409,11 @@ class InferenceRunner(BaseRunner):
                 result, idx, contract, model, original, kwargs.get("idx_key", "utt_id")
             )
         return result
+
+    @staticmethod
+    def call_model(model, inputs, model_kwargs, *, batched):
+        """Call the configured model with prepared inputs."""
+        return model(**inputs, **model_kwargs)
 
     @staticmethod
     def prepare_model_inputs(inputs):

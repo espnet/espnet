@@ -2,12 +2,42 @@
 
 from __future__ import annotations
 
+import logging
+
+from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_runner import InferenceRunner
+
+logger = logging.getLogger(__name__)
 
 
 class ASRInferenceRunner(InferenceRunner):
     """Convert ESPnet2 ASR n-best results to the contracted ``text`` field."""
+
+    @staticmethod
+    def call_model(model, inputs, model_kwargs, *, batched):
+        """Keep short utterances as empty hypotheses, as ESPnet2 scoring does."""
+        try:
+            return model(**inputs, **model_kwargs)
+        except TooShortUttError as exc:
+            if batched:
+                logger.warning("%s; retrying the batch one utterance at a time", exc)
+                return [
+                    ASRInferenceRunner.call_model(
+                        model,
+                        {key: values[i] for key, values in inputs.items()},
+                        model_kwargs,
+                        batched=False,
+                    )
+                    for i in range(len(next(iter(inputs.values()))))
+                ]
+            logger.warning("%s; scoring an empty hypothesis", exc)
+            from espnet2.bin.asr_inference import _too_short_result
+
+            return [
+                tuple(hyp)
+                for hyp in _too_short_result(getattr(model, "nbest", 1), False, model)
+            ]
 
     @staticmethod
     def prepare_model_inputs(inputs):
