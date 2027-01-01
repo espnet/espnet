@@ -1177,75 +1177,61 @@ fi
 
 if ! "${skip_scoring}"; then
     if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ]; then
-        _gen_dir=${tts_exp}/${inference_tag}/${test_sets}
-        log "Stage 9: Scoring: TTS scoring via versa logs on ${_gen_dir}"
-        _data=${data_feats}/${test_sets}
-
-        log "Scoring TTS evaluation via VERSA, using default ${versa_config}. You can visit https://github.com/wavlab-speech/versa?tab=readme-ov-file#list-of-metrics for more supported metrics."
-        _opts=
-        _eval_dir=${_gen_dir}/scoring/versa_eval
-        mkdir -p ${_eval_dir}
-
-        _pred_file=${_gen_dir}/wav/wav_test.scp
-        _score_config=${versa_config}
-        _gt_file=${_data}/wav_test.scp
-
-        _nj=$(( inference_nj < $(wc -l < "${_pred_file}") ? inference_nj : $(wc -l < "${_pred_file}") ))
-
-        _split_files=""
-        for n in $(seq ${_nj}); do
-            _split_files+="${_eval_dir}/pred.${n} "
-        done
-        utils/split_scp.pl ${_pred_file} ${_split_files}
-
-        if [ -n "${_gt_file}" ]; then
-            _split_files=""
-            for n in $(seq ${_nj}); do
-                _split_files+="${_eval_dir}/gt.${n} "
-            done
-            utils/split_scp.pl ${_gt_file} ${_split_files}
-            _opts+="--gt ${_eval_dir}/gt.JOB"
-        fi
+        log "Stage 9: Scoring with VERSA: training_dir=${tts_exp}"
+        log "Metrics: ${versa_config}. See https://github.com/wavlab-speech/versa?tab=readme-ov-file#list-of-metrics for more metrics."
 
         if ${gpu_inference}; then
             _cmd="${cuda_cmd}"
             _ngpu=1
-			use_gpu_flag="--use_gpu"
+            _opts="--use_gpu"
         else
             _cmd="${decode_cmd}"
             _ngpu=0
-			use_gpu_flag=""
+            _opts=
         fi
 
-        ${_cmd} --gpu "${_ngpu}" JOB=1:"${_nj}" "${_eval_dir}"/versa_eval.JOB.log \
-            python -m versa.bin.scorer \
-                --pred ${_eval_dir}/pred.JOB \
-                --score_config ${_score_config} \
-                --cache_folder ${_eval_dir}/cache \
-				--gt ${_gt_file} \
-                --text ${_data}/text \
-                ${use_gpu_flag} \
-                --output_file ${_eval_dir}/result.JOB.txt \
-                --io soundfile \
-                ${_opts} 2>&1;
+        for dset in ${test_sets}; do
+            _data="${data_feats}/${dset}"
+            _gen_dir="${tts_exp}/${inference_tag}/${dset}"
+            _eval_dir="${_gen_dir}/scoring/versa_eval"
+            mkdir -p "${_eval_dir}"
+            rm -f "${_eval_dir}"/result.*.txt
 
+            # 1. Split the generated speech
+            _pred_file="${_gen_dir}/wav/wav.scp"
+            _nj=$(min "${inference_nj}" "$(<${_pred_file} wc -l)")
+            _split_files=""
+            for n in $(seq "${_nj}"); do
+                _split_files+="${_eval_dir}/pred.${n} "
+            done
+            # shellcheck disable=SC2086
+            utils/split_scp.pl "${_pred_file}" ${_split_files}
 
-        python pyscripts/utils/aggregate_eval.py \
-            --logdir ${_eval_dir} \
-            --scoredir ${_eval_dir} \
-            --nj ${_nj}
+            # 2. Submit scoring jobs. VERSA looks up the reference speech and text
+            # by utterance ID, so every job reads the complete files.
+            log "Scoring started... log: '${_eval_dir}/versa_eval.*.log'"
+            # shellcheck disable=SC2086
+            ${_cmd} --gpu "${_ngpu}" JOB=1:"${_nj}" "${_eval_dir}"/versa_eval.JOB.log \
+                ${python} -m versa.bin.scorer \
+                    --pred "${_eval_dir}"/pred.JOB \
+                    --gt "${_data}/wav.scp" \
+                    --text "${_data}/text" \
+                    --score_config "${versa_config}" \
+                    --cache_folder "${expdir}/versa_cache" \
+                    --output_file "${_eval_dir}"/result.JOB.txt \
+                    --io soundfile \
+                    --strict \
+                    ${_opts}
 
-        _log_dir="${_eval_dir}"
-        _count=0
-        for f in "${_log_dir}"/result.*.txt; do
-            if [ -f "$f" ]; then
-                c=$(wc -l < "$f")
-                _count=$(( _count + c ))
-            fi
+            # 3. Average the scores
+            ${python} pyscripts/utils/aggregate_eval.py \
+                --logdir "${_eval_dir}" \
+                --scoredir "${_eval_dir}" \
+                --nj "${_nj}"
+            echo "sentences: $(cat "${_eval_dir}"/result.*.txt | wc -l)" >> "${_eval_dir}/avg_result.txt"
+            ./scripts/utils/show_tts_results.sh "${_gen_dir}"
+            log "Finished scoring ${dset}, results are in ${_eval_dir}"
         done
-        echo "sentences: ${_count}" >> "${_eval_dir}/avg_result.txt"
-        ./scripts/utils/show_tts_results.sh ${_gen_dir}
-        log "Finished scoring evaluation, results are in ${_eval_dir}"
     fi
 fi
 
