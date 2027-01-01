@@ -95,3 +95,36 @@ def test_S4Decoder_batch_beam_search(
             maxlenratio=0.0,
             minlenratio=0.0,
         )
+
+
+@pytest.mark.execution_timeout(10)
+def test_S4Decoder_batch_score_keeps_each_state():
+    layer = [
+        {"_name_": "s4", "keops": True},  # Do not use custom Cauchy kernel
+        {"_name_": "mha", "n_head": 4},
+        {"_name_": "ff"},
+    ]
+    decoder = S4Decoder(
+        vocab_size=10,
+        encoder_output_size=12,
+        n_layers=2,
+        layer=layer,
+        norm="layer",
+        residual="residual",
+    ).eval()
+    for module in decoder.modules():
+        if hasattr(module, "setup_step"):
+            module.setup_step()
+
+    xs = torch.randn(3, 9, 12)
+    ys = torch.tensor([[9, 1, 2, 3], [9, 4, 5, 6], [9, 7, 8, 1]])
+    states = [decoder.init_state(x) for x in xs]
+    alone = [[decoder.init_state(x)] for x in xs]
+    with torch.no_grad():
+        for i in range(1, ys.size(1) + 1):
+            logp, states = decoder.batch_score(ys[:, :i], states, xs)
+            for b in range(len(ys)):
+                expected, alone[b] = decoder.batch_score(
+                    ys[b : b + 1, :i], alone[b], xs[b : b + 1]
+                )
+                torch.testing.assert_close(logp[b], expected[0], atol=1e-5, rtol=1e-5)

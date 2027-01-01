@@ -78,7 +78,7 @@ for x in dev test tr; do
       find $split_data -name *${mic}_CH${ch}.wav  | sort -u | awk '{n=split($1, lst, "/"); split(lst[n], wav, "_"); print(wav[1],$1)}' > $tmpdir/${ddir}/wav_mic${mic}_ch${ch}.scp
     done
   done
-  mix-mono-wav-scp.py $tmpdir/${ddir}/wav_mic*_ch*.scp | sort -u> $data/${ddir}_multich/wav.scp
+  ../../../utils/mix-mono-wav-scp.py $tmpdir/${ddir}/wav_mic*_ch*.scp | sort -u> $data/${ddir}_multich/wav.scp
 
   awk '{split($1, lst, "-"); spk=lst[1]; print($1, spk)}' $data/${ddir}_multich/wav.scp | \
     sort -u> $data/${ddir}_multich/utt2spk

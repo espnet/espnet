@@ -89,7 +89,7 @@ environment.
 To build it locally, or to build one for a release other than the current one:
 
 ```sh
-docker build -f inference.dockerfile --build-arg ESPNET_VERSION=202612.post1 -t espnet-inference .
+docker build -f inference.dockerfile --build-arg ESPNET_VERSION=202612.post2 -t espnet-inference .
 ```
 
 ### Development images
@@ -113,4 +113,4 @@ Built on the prebuilt bases in [`prebuilt/`](prebuilt). `run.sh` wraps
 Python 3.12, Pytorch 2.11.0, No warp-ctc:
 
 - [`cuda12.6` (*docker/prebuilt/gpu.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/gpu.dockerfile)
-- [`cpu-u24` (*docker/prebuilt/devel.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile/Dockerfile)
+- [`cpu-u24` (*docker/prebuilt/devel.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile)

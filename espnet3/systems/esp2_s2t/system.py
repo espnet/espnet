@@ -129,17 +129,14 @@ class ESP2S2TSystem(BaseSystem):
         Notes:
             Do not replace this method with ``collect_stats`` from
             ``espnet3.systems.base.training``. That function removes
-            ``normalize`` and ``normalize_conf`` from ``config.model``, and
+            ``normalize`` and ``normalize_conf`` from its model config, and
             ``espnet2.tasks.s2t`` sets ``default="utterance_mvn"`` for
             ``normalize``. Removing the key therefore adds the default
             normalizer.
 
             A recipe that fine-tunes Whisper sets ``normalize: null``,
             because the Whisper encoder expects its own log-mel scaling. An
-            extra normalizer changes the input features, and training then
-            runs on the wrong features without an error. The keys are also
-            removed in place, so the change would reach a ``train`` stage
-            that runs in the same process.
+            extra normalizer is not part of the model that ``train`` builds.
 
             A recipe that trains from scratch sets ``normalize: global_mvn``,
             whose ``stats_file`` is what this stage writes. ``GlobalMVN``

@@ -23,7 +23,7 @@
 #                   deviations: text_cleaner whisper_basic is Whisper's
 #                   BasicTextNormalizer, which replaces punctuation with a
 #                   SPACE ("don't" -> "don t", two words) where the official
-#                   script deletes it; and VersaMetric reports the
+#                   script deletes it; and Versa reports the
 #                   corpus-level WER (edit counts summed over all utterances,
 #                   then divided), not the mean of per-utterance WERs. On the
 #                   same hypotheses the two conventions differ by a few tenths
@@ -63,7 +63,7 @@
 #                   comparable to arXiv 2410.06885 Table 9. Paper-comparable
 #                   SIM still requires running the official scorer externally.
 #
-# F5-TTS recipes use the shared VersaMetric for scoring.
+# F5-TTS recipes use the shared Versa for scoring.
 #
 # `infer` writes only what the model produced (`wav.scp`). The two scoring
 # references are columns of the test set, read as `dataset:<column>`:
@@ -82,7 +82,7 @@ dataset:
 
 metrics:
   - metric:
-      _target_: espnet3.components.metrics.versa.VersaMetric
+      _target_: espnet3.components.metrics.versa.Versa
       score_config:
         - name: fwhisper_wer
           model_tag: large-v3
@@ -99,7 +99,7 @@ metrics:
       # The scores this protocol promises; `measure` fails if VERSA drops one
       # (a metric whose dependency is missing is disabled without failing the
       # run). `fwhisper_wer` / `fwhisper_cer` are the corpus-level rates
-      # VersaMetric pools from the edit counts; every other VERSA key is
+      # Versa pools from the edit counts; every other VERSA key is
       # returned as well.
       outputs: [fwhisper_wer, fwhisper_cer, spk_similarity, utmos]
       wav_key:  wav

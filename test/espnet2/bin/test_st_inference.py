@@ -1,6 +1,7 @@
 import string
 from argparse import ArgumentParser
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from espnet2.bin.st_inference import Speech2Text, get_parser, main
 from espnet2.bin.st_inference_streaming import Speech2TextStreaming
 from espnet2.bin.st_inference_streaming import get_parser as get_streaming_parser
 from espnet2.legacy.nets.beam_search import Hypothesis
+from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 from espnet2.tasks.st import STTask
 
 
@@ -55,6 +57,71 @@ def test_get_streaming_parser_transducer_conf():
 def test_main():
     with pytest.raises(SystemExit):
         main()
+
+
+def run_inference(monkeypatch, tmp_path, outputs, *, multidecoder=False, nbest=1):
+    decoder = Mock(side_effect=outputs.values())
+    decoder.st_model.use_multidecoder = multidecoder
+    loader = [([key], {"speech": torch.zeros(1, 10)}) for key in outputs]
+    monkeypatch.setattr(Speech2Text, "from_pretrained", Mock(return_value=decoder))
+    monkeypatch.setattr(STTask, "build_streaming_iterator", Mock(return_value=loader))
+    monkeypatch.setattr(STTask, "build_preprocess_fn", Mock())
+    monkeypatch.setattr(STTask, "build_collate_fn", Mock())
+    main(
+        [
+            "--output_dir",
+            str(tmp_path),
+            "--data_path_and_name_and_type",
+            "wav.scp,speech,sound",
+            "--nbest",
+            str(nbest),
+            "--asr_nbest",
+            "2",
+        ]
+    )
+
+
+def test_inference_two_best(monkeypatch, tmp_path):
+    rows = [
+        ("first", ["first"], [3], Hypothesis(yseq=[], score=0.9)),
+        ("second", ["second"], [4], Hypothesis(yseq=[], score=0.5)),
+    ]
+    run_inference(monkeypatch, tmp_path, {"A": rows}, nbest=2)
+    for rank, (text, _, _, hyp) in enumerate(rows, 1):
+        output = tmp_path / f"{rank}best_recog"
+        assert (output / "text").read_text() == f"A {text}\n"
+        assert (output / "score").read_text() == f"A {hyp.score}\n"
+    assert not (tmp_path / "1asr_best_recog").exists()
+
+
+def test_inference_short_first(monkeypatch, tmp_path):
+    run_inference(monkeypatch, tmp_path, {"A": TooShortUttError("short", 1, 7)})
+    assert (tmp_path / "1best_recog/token").read_text() == "A <space>\n"
+    assert not (tmp_path / "1asr_best_recog").exists()
+
+
+def test_inference_multidecoder_short_utterances(monkeypatch, tmp_path):
+    def decode(key):
+        translation = (key, [key], [3], Hypothesis(yseq=[], score=1.0))
+        asr = [
+            (f"{key}{i}", [key], [i], Hypothesis(yseq=[], score=-i), None)
+            for i in (4, 5)
+        ]
+        return [translation], asr
+
+    outputs = {
+        "A": decode("A"),
+        "B": TooShortUttError("short", 1, 7),
+        "D": TooShortUttError("short", 1, 7),
+        "C": decode("C"),
+    }
+    run_inference(monkeypatch, tmp_path, outputs, multidecoder=True)
+    assert (tmp_path / "1best_recog/text").read_text() == "A A\nB  \nD  \nC C\n"
+    for rank, i in enumerate((4, 5), 1):
+        output = tmp_path / f"{rank}asr_best_recog"
+        assert (output / "asr_text").read_text() == f"A A{i}\nB  \nD  \nC C{i}\n"
+        assert (output / "asr_token_int").read_text() == f"A {i}\nB 2\nD 2\nC {i}\n"
+        assert (output / "asr_score").read_text() == f"A {-i}\nB 0.0\nD 0.0\nC {-i}\n"
 
 
 @pytest.fixture()

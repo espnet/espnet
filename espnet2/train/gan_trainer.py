@@ -147,16 +147,16 @@ class GANTrainer(Trainer):
                 # (Jinchuan) skip some updates of discriminator to avoid
                 # being over-powered. Synchronized globally.
                 if skip_discriminator_prob > 0.0 and turn == "discriminator":
+                    skip_disc = torch.rand(1).to("cuda" if ngpu > 0 else "cpu")
                     if torch.distributed.is_initialized():
-                        skip_disc = torch.rand(1)
-                        torch.distributed.broadcast(torch.rand(1).cuda(), src=0)
-                    else:
-                        skip_disc = torch.rand(1)
+                        # All ranks use the draw of rank 0. DDP stops or hangs
+                        # when only some ranks run the discriminator.
+                        torch.distributed.broadcast(skip_disc, src=0)
                     if skip_disc.item() < skip_discriminator_prob:
                         if isinstance(model, DDP):
-                            model.module.codec._cache = None
+                            model.module.clear_generator_cache()
                         elif isinstance(model, torch.nn.Module):
-                            model.codec._cache = None
+                            model.clear_generator_cache()
                         else:
                             raise RuntimeError("cannot get model for cache cleaning")
                         continue
