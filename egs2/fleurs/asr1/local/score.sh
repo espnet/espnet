@@ -21,7 +21,7 @@ fi
 
 if [ "${score_lang_id}" = false ]; then
     echo "Training without language id, skip language identification scoring"
-    exit 1
+    exit 0
 fi
 
 echo "Preparing model output for language identification scoring"
