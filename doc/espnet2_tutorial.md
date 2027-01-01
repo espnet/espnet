@@ -750,8 +750,8 @@ u_max: Maximum expected target sequence length. (int, default = 50)
 ```yaml
 search_type: maes
 nstep: Number of maximum expansion steps at each time step (int, default = 2)
-expansion_gamma: Number of additional candidates in expanded hypotheses selection. (int, default = 2)
-expansion_beta: Allowed logp difference for prune-by-value method. (float, default = 2.3)
+expansion_gamma: Allowed logp difference for prune-by-value method. (float, default = 2.3)
+expansion_beta: Number of additional candidates in expanded hypotheses selection. (int, default = 2)
 ```
 
 ***Note:*** Except for the default algorithm, the described parameters are used to control the performance and decoding speed. The optimal values for each parameter are task-dependent; a high value will typically increase decoding time to focus on performance while a low value will improve decoding time at the expense of performance.
