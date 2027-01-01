@@ -240,7 +240,7 @@ class Speech2Text:
                 multi_blank_durations=multi_blank_durations,
                 multi_blank_indices=multi_blank_indices,
                 token_list=token_list,
-                **transducer_conf,
+                **{"nbest": nbest, **transducer_conf},
             )
             beam_search = None
             hugging_face_model = None

@@ -15,8 +15,7 @@
 #   `${inference_dir}` subdirectories.
 # - Scores are computed with VERSA (https://github.com/wavlab-speech/versa),
 #   which must be installed in the evaluation environment
-#   (`VERSA_REF=9b1950979356661f2038e83c3b6e497812c63b40 ./installers/install_versa.sh`
-#   from `tools/`) together with `pesq` and `pystoi`.
+#   (`./installers/install_versa.sh` from `tools/`). STOI needs v1.2.0 or later.
 #
 # Common speech enhancement metrics:
 # - si_snr: SI-SNR in dB (VERSA's `signal_metric`; it also writes sdr, sar,
@@ -26,7 +25,7 @@
 #
 # WARNING: VERSA's `signal_metric` calls `calculate_si_snr` without exposing
 # `zero_mean` (not a `score_config` option at any VERSA version to date,
-# including the pinned ref above; see `versa/sequence_metrics/signal_metric.py`,
+# including v1.2.0; see `versa/sequence_metrics/signal_metric.py`,
 # which hardcodes the call and literally has `# TODO(jiatong): pass zero_mean
 # ... to the function`). `espnet2.enh.loss.criterions.time_domain.SISNRLoss`
 # (what esp2_enh's bespoke SISNR metric used before this system switched to

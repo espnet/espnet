@@ -136,15 +136,15 @@ class DPCLE2ESeparator(AbsSeparator):
         count = 0
         while True:
             # Compute weight
-            gamma_exp = torch.empty(B, T * F, self.num_outputs, device=input.device)
+            dist = torch.empty(B, T * F, self.num_outputs, device=input.device)
             new_centers = torch.empty(B, self.num_outputs, self.D, device=input.device)
             for i in range(self.num_outputs):
-                gamma_exp[:, :, i] = torch.exp(
-                    -self.alpha
-                    * torch.sum(V - centers[:, i, :].unsqueeze(1) ** 2, dim=2)
+                dist[:, :, i] = torch.sum(
+                    (V - centers[:, i, :].unsqueeze(1)) ** 2, dim=2
                 )
-            # To avoid grad becomes nan, we add a small constant in denominator
-            gamma = gamma_exp / (torch.sum(gamma_exp, dim=2, keepdim=True) + 1.0e-8)
+            # softmax is exp(-alpha * dist) normalized over the clusters, without
+            # underflowing to an all-zero row when every center is far away
+            gamma = torch.softmax(-self.alpha * dist, dim=2)
             # Update centers
             for i in range(self.num_outputs):
                 new_centers[:, i, :] = torch.sum(

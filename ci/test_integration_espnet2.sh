@@ -632,6 +632,10 @@ if [ "${task}" == "codec" ] || [ "${task}" == "all" ]; then
     gen_dummy_coverage
     echo "==== [ESPnet2] Codec ==="
     ./run.sh --ngpu 0 --stage 1 --stop_stage 6 --python "${python}"
+    # Reuse the prepared mini_an4 data for iterative codec inference.
+    ./run.sh --ngpu 0 --stage 4 --stop_stage 6 --python "${python}" \
+        --train_config conf/train_wavervq_debug.yaml \
+        --target_iters "1 2"
     # Remove generated files in order to reduce the disk usage
     rm -rf exp dump data
     cd "${cwd}"

@@ -1253,6 +1253,7 @@ class BatchBeamSearch(BeamSearch):
         logger.info(f"{tag}total log probability: {best.score:.2f}")
         logger.info(f"{tag}normalized log probability: {best.score / n_generated:.2f}")
         logger.info(f"{tag}total number of ended hypotheses: {len(nbest)}")
+        self._log_unk_rate(best, tag)
         if self.token_list is not None:
             # NOTE: `pyscripts/utils/calculate_rtf.py` looks for "INFO: " with
             # "best hypo" immediately after it, so the utterance goes at the

@@ -48,15 +48,6 @@ def make_codec(shared=True, cache=False, **kwargs):
 
 
 class TestWaveRVQCodec(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.threads = torch.get_num_threads()
-        torch.set_num_threads(1)
-
-    @classmethod
-    def tearDownClass(cls):
-        torch.set_num_threads(cls.threads)
-
     def test_model_forward_with_non_frame_aligned_audio(self):
         torch.manual_seed(7)
         codec = make_codec()

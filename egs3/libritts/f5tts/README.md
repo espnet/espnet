@@ -73,6 +73,8 @@ Scored by the `measure` stage through VERSA on the 1127 LibriSpeech-PC test-clea
 
 WER and CER are corpus-level rates from faster-whisper large-v3, and SIM uses the `espnet/voxcelebs12_ecapa_wavlm_joint` speaker model, so they are not on the scale of the F5-TTS paper; `egs3/TEMPLATE/f5tts/conf/metrics.yaml` describes the differences from the official scorer.
 
+These results come from a model trained before batch padding was kept out of the text ConvNeXt blocks (#7282). That change affects training for samples shorter than the longest one in their batch, so a newly trained model may score slightly differently. Inference with the released model is unchanged, since it synthesizes one sample at a time.
+
 #### Pretrained model
 
 - Model: [`espnet/libritts_f5tts_training`](https://huggingface.co/espnet/libritts_f5tts_training)
