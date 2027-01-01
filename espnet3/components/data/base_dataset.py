@@ -53,6 +53,18 @@ class BaseDataset(TorchDataset, ABC):
     def __getitem__(self, index) -> Mapping[str, Any]:
         """Return one item, as a mapping holding every declared field."""
 
+    def get_metadata(self, index: int) -> dict:
+        """Return optional facts about an utterance for data reports.
+
+        Args:
+            index: The same index as for ``__getitem__``.
+
+        Returns:
+            A dict that may contain a ``speaker`` ID and a ``gender`` label.
+            Defaults to an empty dict. These values stay out of training items.
+        """
+        return {}
+
 
 def _checked_once(getitem: Callable) -> Callable:
     """Wrap ``getitem`` to check its first result against ``self.fields``."""
