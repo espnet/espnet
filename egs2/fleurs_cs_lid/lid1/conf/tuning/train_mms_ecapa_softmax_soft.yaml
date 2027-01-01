@@ -40,7 +40,7 @@ loss_conf:
 num_att_plot: 0
 num_workers: 8
 cudnn_deterministic: false
-cudnn_benchmark: true
+cudnn_benchmark: false
 log_interval: 100
 unused_parameters: true
 use_amp: true
