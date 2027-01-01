@@ -13,10 +13,11 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 
 import numpy as np
+import soundfile as sf
 import torch
 
 from espnet3.components.data.base_dataset import BaseDataset
-from espnet3.contract.kinds.audio import Audio
+from espnet3.contract.kinds.audio import Audio, NonFiniteAudioError
 
 
 def build_row(
@@ -36,11 +37,12 @@ def build_row(
         audio_key: The waveform to compare, e.g. ``speech_mix`` for enhancement.
 
     Returns:
-        Duration in seconds, a fingerprint of the decoded audio, the original
-        text and optional speaker and gender metadata. Absent fields are omitted.
+        Local index, original text, optional metadata and measurements of
+        the decoded audio. A failed read, empty audio or non-finite samples
+        set ``audio_error``. Bare arrays and tensors have no known source rate.
 
     Raises:
-        ValueError: If a bare waveform lacks a sample rate or the audio is empty.
+        ValueError: If a bare waveform lacks a sample rate.
 
     Examples:
         >>> from espnet3.contract import Field
@@ -51,29 +53,51 @@ def build_row(
         >>> build_row(Recipe(), 0, sample_rate=16000)["duration_s"]
         0.5
     """
-    item = dataset[index]
+    row = {"index": index}
+    try:
+        item = dataset[index]
+        if "text" in item:
+            row["text"] = item["text"]
+        if audio_key in item:
+            row.update(_audio_fields(item[audio_key], sample_rate))
+    except NonFiniteAudioError:
+        row["audio_error"] = "non_finite"
+    except OSError:
+        row["audio_error"] = "unreadable"
+    except RuntimeError as error:
+        # Older soundfile versions raised a plain RuntimeError on open.
+        soundfile_error = isinstance(error, getattr(sf, "SoundFileError", ()))
+        if not soundfile_error and not str(error).startswith("Error opening "):
+            raise
+        row["audio_error"] = "unreadable"
     metadata = dataset.get_metadata(index)
-    row = {
-        key: str(metadata[key])
-        for key in ("speaker", "gender")
-        if metadata.get(key) is not None
-    }
-    if "text" in item:
-        row["text"] = item["text"]
-    if audio_key in item:
-        value = item[audio_key]
-        # Passing a rate to Audio.coerce would resample files and (rate, samples).
-        bare = isinstance(value, (np.ndarray, torch.Tensor))
-        if bare and sample_rate is None:
-            raise ValueError(f"Specify sample_rate for the bare waveform {audio_key!r}")
-        audio = Audio.coerce(value, sample_rate if bare else None)
-        if not audio.array.size:
-            raise ValueError(f"Empty audio in {audio_key!r} at index {index}")
-        digest = hashlib.sha256(f"{audio.rate}:{audio.channels}:".encode())
-        digest.update(audio.array.astype("<f4", copy=False))
-        row["duration_s"] = audio.duration
-        row["audio_sha256"] = digest.hexdigest()
+    for key in ("speaker", "gender"):
+        if metadata.get(key) is not None:
+            row[key] = str(metadata[key])
     return row
+
+
+def _audio_fields(value, sample_rate):
+    """Measure every channel at the original rate before dropping the waveform."""
+    # Passing a rate to Audio.coerce would resample files and (rate, samples).
+    bare = isinstance(value, (np.ndarray, torch.Tensor))
+    if bare and sample_rate is None:
+        raise ValueError("Specify sample_rate for a bare waveform")
+    audio = Audio.coerce(value, sample_rate if bare else None)
+    if not audio.array.size:
+        return {"audio_error": "empty_audio"}
+    digest = hashlib.sha256(f"{audio.rate}:{audio.channels}:".encode())
+    digest.update(audio.array.astype("<f4", copy=False))
+    low, high = float(audio.array.min()), float(audio.array.max())
+    return {
+        "duration_s": audio.duration,
+        "audio_sha256": digest.hexdigest(),
+        "channels": audio.channels,
+        "source_rate": None if bare else audio.rate,
+        "silent": low == high == 0,
+        # A peak at either PCM16 limit flags possible clipping for inspection.
+        "clipped": low <= -1 or high >= 32767 / 32768,
+    }
 
 
 def _duration_stats(seconds):
@@ -104,15 +128,137 @@ def _hours(rows):
     return None
 
 
-def describe_split(rows: Sequence[dict]) -> dict:
+def _points(values):
+    """Report observed values, including the tails of the distribution."""
+    if not values:
+        return None
+    points = np.percentile(values, [0, 0.1, 1, 50, 99, 99.9, 100], method="nearest")
+    labels = ("min", "p0.1", "p1", "p50", "p99", "p99.9", "max")
+    return {key: round(value, 2) for key, value in zip(labels, points.tolist())}
+
+
+def _script_shares(characters):
+    """Group code points by Unicode Script, including Common and Inherited."""
+    if not characters:
+        return None
+    try:
+        from fontTools.unicodedata import script, script_name
+    except ImportError:
+        return None
+    counts = Counter()
+    for char, count in characters.items():
+        counts[script_name(script(char))] += count
+    total = sum(counts.values())
+    return {name: round(100 * n / total, 2) for name, n in sorted(counts.items())}
+
+
+def _speaker_balance(rows):
+    """Aggregate unrounded seconds without publishing speaker IDs."""
+    seconds = Counter()
+    for row in rows:
+        seconds[row["speaker"]] += row["duration_s"]
+    hours = [s / 3600 for s in seconds.values()]
+    total = sum(hours)
+    return {
+        "min_hours": round(min(hours), 6),
+        "median_hours": round(statistics.median(hours), 6),
+        "max_hours": round(max(hours), 6),
+        "largest_pct": round(100 * max(hours) / total, 2) if total else None,
+    }
+
+
+def _repeats(items):
+    """Flag occurrences after the first, ignoring blank transcripts."""
+    seen = set()
+    for index, value in items:
+        if value.strip():
+            yield index, value in seen
+            seen.add(value)
+
+
+def _quality(rows, local_issues):
+    """Measure each property on the rows where it can be checked."""
+    result = {}
+
+    def count(name, checks):
+        """Keep indices local and distinguish no matches from no observations."""
+        hits = checked = 0
+        if local_issues is not None:
+            local_issues[name] = []
+        for index, flagged in checks:
+            checked += 1
+            if flagged:
+                hits += 1
+                if local_issues is not None:
+                    local_issues[name].append(index)
+        result[name] = hits if checked else None
+        if not checked and local_issues is not None:
+            local_issues[name] = None
+
+    def items(key):
+        """Pair available values with dataset indices, falling back to row order."""
+        for i, row in enumerate(rows):
+            if row.get(key) is not None:
+                yield row.get("index", i), row[key]
+
+    texts = list(items("text"))
+    result["duration_s"] = _points([s for _, s in items("duration_s")])
+    result["text_characters"] = _points([len(text) for _, text in texts])
+    result["text_words"] = _points([len(text.split()) for _, text in texts])
+    rates = [
+        (row.get("index", i), len(row["text"]) / row["duration_s"])
+        for i, row in enumerate(rows)
+        if row.get("text") is not None and (row.get("duration_s") or 0) > 0
+    ]
+    values = [rate for _, rate in rates]
+    result["characters_per_second"] = _points(values)
+    median = statistics.median(values) if values else None
+    count(
+        "rate_outliers",
+        ((i, not median / 2 <= rate <= 2 * median) for i, rate in rates),
+    )
+    count("empty_text", ((i, not text.strip()) for i, text in texts))
+    count("silent", items("silent"))
+    count("clipped", items("clipped"))
+    # An unreadable file tells us nothing about its samples.
+    attempts = [
+        (row.get("index", i), row.get("audio_error"))
+        for i, row in enumerate(rows)
+        if "audio_error" in row or "silent" in row
+    ]
+    count("unreadable", ((i, error == "unreadable") for i, error in attempts))
+    for name in ("non_finite", "empty_audio"):
+        count(
+            name, ((i, error == name) for i, error in attempts if error in (None, name))
+        )
+    count("duplicate_text", _repeats(texts))
+    count("duplicate_audio", _repeats(items("audio_sha256")))
+    for key in ("source_rate", "channels"):
+        result[key] = dict(Counter(value for _, value in items(key))) or None
+    characters = Counter(c for _, text in texts for c in text)
+    result["character_counts"] = dict(sorted(characters.items())) if texts else None
+    result["script_pct"] = _script_shares(characters)
+    return result
+
+
+def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) -> dict:
     """Summarize one split using raw, whitespace-separated words.
 
     Args:
         rows: Utterance dicts as returned by ``build_row``.
+        local_issues: Optional dict to fill with flagged dataset indices by
+            check. Keep this separate from the published report. For rows
+            without an index, positions in ``rows`` are used.
 
     Returns:
         Counts, hours, duration statistics and a breakdown by recorded gender.
-        An unavailable or incomplete statistic is ``None``.
+        Totals require complete data. The ``quality`` checks use available
+        observations and return ``None`` when there are none. Percentiles use
+        the nearest observation. Rates count raw Unicode code points, including
+        spaces. Outliers fall outside half to twice the unrounded median
+        (the mean of the middle pair for even sample counts).
+        Clipping flags peaks at either PCM16 limit. Duplicate counts exclude
+        the first occurrence. Script shares require fontTools.
 
     Raises:
         ValueError: If a duration is negative or non-finite.
@@ -145,6 +291,10 @@ def describe_split(rows: Sequence[dict]) -> dict:
     if rows and all(row.get("text") is not None for row in rows):
         counts = Counter(word for row in rows for word in row["text"].split())
         words, unique_words = sum(counts.values()), len(counts)
+    quality = _quality(rows, local_issues)
+    quality["speaker_balance"] = (
+        _speaker_balance(rows) if speakers and hours is not None else None
+    )
     return {
         "clips": len(rows),
         "hours": hours,
@@ -153,7 +303,36 @@ def describe_split(rows: Sequence[dict]) -> dict:
         "durations": _duration_stats(seconds) if hours is not None else None,
         "words": words,
         "unique_words": unique_words,
+        "quality": quality,
     }
+
+
+def _vocabulary_overlap(evaluation, training):
+    """Count unseen characters and words without publishing words."""
+    result = {
+        "unseen_characters": None,
+        "unknown_words": None,
+        "unknown_word_types": None,
+    }
+    for rows in (evaluation, training):
+        if any(row.get("text") is None for row in rows) or not any(
+            row["text"].strip() for row in rows
+        ):
+            return result
+    characters = {c for row in training for c in row["text"]}
+    unseen = Counter(
+        c for row in evaluation for c in row["text"] if c not in characters
+    )
+    result["unseen_characters"] = dict(sorted(unseen.items()))
+    known = {w for row in training for w in row["text"].split()}
+    words = Counter(w for row in evaluation for w in row["text"].split())
+    unknown = words.keys() - known
+    for key, hits, total in (
+        ("unknown_words", sum(words[w] for w in unknown), sum(words.values())),
+        ("unknown_word_types", len(unknown), len(words)),
+    ):
+        result[key] = {"count": hits, "of": total, "pct": round(100 * hits / total, 2)}
+    return result
 
 
 def calculate_overlap(
@@ -170,6 +349,8 @@ def calculate_overlap(
         speaker counts. A missing field on either side gives ``None`` for that
         comparison. Text is compared verbatim. Blank transcripts never match,
         but count towards the split size when there is text to compare.
+        Unseen characters are counted by code point. Unknown word shares
+        use all whitespace-separated evaluation words and distinct words.
 
     Examples:
         >>> rows = [{"text": "hello"}, {"text": "Hello"}]
@@ -204,4 +385,5 @@ def calculate_overlap(
         "audio": compare("audio_sha256"),
         "distinct_speakers_in_train": len(shared) if shared is not None else None,
         "distinct_speakers": len(speakers) if speakers is not None else None,
+        **_vocabulary_overlap(evaluation_rows, training_rows),
     }
