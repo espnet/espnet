@@ -53,7 +53,11 @@ def build_row(
     """
     item = dataset[index]
     metadata = dataset.get_metadata(index)
-    row = {key: metadata[key] for key in ("speaker", "gender") if key in metadata}
+    row = {
+        key: str(metadata[key])
+        for key in ("speaker", "gender")
+        if metadata.get(key) is not None
+    }
     if "text" in item:
         row["text"] = item["text"]
     if audio_key in item:
@@ -126,7 +130,9 @@ def describe_split(rows: Sequence[dict]) -> dict:
     if any(row.get("gender") is not None for row in rows):
         groups = defaultdict(list)
         for row in rows:
-            groups[row.get("gender") or "(empty)"].append(row)
+            label = row.get("gender")
+            label = "" if label is None else str(label).strip()
+            groups[label or "(empty)"].append(row)
         gender = {}
         for label, group in sorted(groups.items()):
             ids = _speakers(group)

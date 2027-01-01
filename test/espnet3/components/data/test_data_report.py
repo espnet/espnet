@@ -49,6 +49,31 @@ def test_metadata_is_optional_and_separate_from_training_items():
         assert value not in published
 
 
+@pytest.mark.parametrize(
+    "labels, expected",
+    [([0, 1], {"0", "1"}), ([1, None], {"1", "(empty)"}), ([1, " "], {"1", "(empty)"})],
+)
+def test_numeric_gender_labels(labels, expected):
+    class Labeled(Recipe):
+        def get_metadata(self, index):
+            return {"gender": labels[index]}
+
+    dataset = Labeled((8000, np.ones(8)))
+    rows = [build_row(dataset, i) for i in range(len(labels))]
+    assert set(describe_split(rows)["gender"]) == expected
+
+
+def test_speaker_id_matches_across_label_types():
+    class Labeled(Recipe):
+        def get_metadata(self, index):
+            return {"speaker": [12, "12"][index]}
+
+    dataset = Labeled((8000, np.ones(8)))
+    rows = [build_row(dataset, i) for i in range(2)]
+    assert describe_split(rows)["speakers"] == 1
+    assert calculate_overlap(rows[:1], rows[1:])["speaker"]["pct"] == 100
+
+
 def test_text_only_items_are_reported_without_audio():
     class TextOnly(BaseDataset):
         fields = (Field("text", "text"),)
