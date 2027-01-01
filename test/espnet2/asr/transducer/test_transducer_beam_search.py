@@ -66,3 +66,32 @@ def test_transducer_beam_search(rnn_type, search_params):
 
     with torch.no_grad():
         _ = beam(enc_out)
+
+
+def test_maes_lm_scores_match_rescoring():
+    torch.manual_seed(0)
+    vocab_size = 10
+    size = 8
+
+    decoder = TransducerDecoder(vocab_size, hidden_size=size).eval()
+    joint_net = JointNetwork(vocab_size, size, size, joint_space_size=size).eval()
+    lm = SequentialRNNLM(vocab_size, unit=size, nhid=size, nlayers=1).eval()
+
+    beam = BeamSearchTransducer(
+        decoder,
+        joint_net,
+        beam_size=4,
+        lm=lm,
+        search_type="maes",
+        nstep=2,
+        nbest=4,
+    )
+
+    with torch.no_grad():
+        hyps = beam.search_algorithm(torch.randn(10, size))
+
+        assert max(len(hyp.yseq) for hyp in hyps) > 3
+        for hyp in hyps:
+            # The LM run over the whole label sequence gives the expected scores
+            logits, _ = lm(torch.tensor([hyp.yseq]), None)
+            torch.testing.assert_close(hyp.lm_scores, logits[0, -1].log_softmax(-1))

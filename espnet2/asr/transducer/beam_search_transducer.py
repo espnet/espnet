@@ -915,7 +915,7 @@ class BeamSearchTransducer:
                             hyp.dec_state = self.decoder.select_state(beam_state, i)
 
                             if self.use_lm:
-                                hyp.lm_states = beam_lm_states[i]
+                                hyp.lm_state = beam_lm_states[i]
                                 hyp.lm_scores = beam_lm_scores[i]
 
                         kept_hyps = sorted(
