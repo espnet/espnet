@@ -34,7 +34,7 @@ loss_conf:
   margin: 0.5
   scale: 30
   K: 3
-  mp: 0.06
+  mp: 0.0
   k_top: 5
 
 num_att_plot: 0
