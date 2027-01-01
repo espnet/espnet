@@ -61,8 +61,13 @@ def test_concat_reads_split_files_as_one(tmp_path):
 @pytest.fixture
 def archives(tmp_path):
     """VoxCeleb1 wav zips and a VoxCeleb2 m4a zip that is split into two files."""
-    if not (shutil.which("ffmpeg") and shutil.which("sox")):
-        pytest.skip("ffmpeg and sox are needed")
+    for command in (["ffmpeg", "-version"], ["sox", "--version"]):
+        # An installed ffmpeg can still fail to start without its libraries.
+        if (
+            shutil.which(command[0]) is None
+            or subprocess.run(command, capture_output=True).returncode != 0
+        ):
+            pytest.skip(f"{command[0]} does not run")
     src = tmp_path / "archives"
     (src / "vox1").mkdir(parents=True)
     (src / "vox2").mkdir()
