@@ -40,58 +40,36 @@ cat << EOF
   - Commit date: \`$(git log -1 --format='%cd')\`
 EOF
 
+# get_count <file> <score name>: print the total count of the score
+get_count() {
+    awk -v name="$2:" '$1 == name {print $2}' "$1"
+}
+
 find "$expdir" -type f -name "avg_result.txt" | while IFS= read -r filepath; do
-    wer_snt=0
-    wer_corr=0
-    wer_substitute=0
-    wer_del=0
-    wer_ins=0
+    snt=$(get_count "$filepath" sentences)
 
-    cer_snt=0
-    cer_corr=0
-    cer_substitute=0
-    cer_del=0
-    cer_ins=0
-
-    while IFS= read -r line; do
-        heading="$(echo "$line" | cut -d ":" -f 1)"
-        value="$(echo "$line" | cut -d ":" -f 2 | tr -d ' ')"
-
-        case "$heading" in
-            "espnet_wer_delete") wer_del="$value" ;;
-            "espnet_wer_insert") wer_ins="$value" ;;
-            "espnet_wer_replace") wer_substitute="$value" ;;
-            "espnet_wer_equal") wer_corr="$value" ;;
-            "espnet_cer_delete") cer_del="$value" ;;
-            "espnet_cer_insert") cer_ins="$value" ;;
-            "espnet_cer_replace") cer_substitute="$value" ;;
-            "espnet_cer_equal") cer_corr="$value" ;;
-            "sentences") wer_snt="$value"; cer_snt="$value" ;;
-        esac
-    done < "$filepath"
-
-    wer_wrd=$(awk -v corr="$wer_corr" -v repl="$wer_substitute" -v del="$wer_del" 'BEGIN {print corr + repl + del}')
-    wer_err=$(awk -v repl="$wer_substitute" -v del="$wer_del" -v ins="$wer_ins" -v wrd="$wer_wrd" 'BEGIN {printf "%.3f", (repl + del + ins) / wrd}')
-
-    cer_wrd=$(awk -v corr="$cer_corr" -v repl="$cer_substitute" -v del="$cer_del" 'BEGIN {print corr + repl + del}')
-    cer_err=$(awk -v repl="$cer_substitute" -v del="$cer_del" -v ins="$cer_ins" -v wrd="$cer_wrd" 'BEGIN {printf "%.3f", (repl + del + ins) / wrd}')
-
-    echo "## WER"
-    echo "|Snt|Wrd|Corr|Sub|Del|Ins|Err|"
-    echo "|---|---|---|---|---|---|---|"
-    echo "|$wer_snt|$wer_wrd|$wer_corr|$wer_substitute|$wer_del|$wer_ins|$wer_err|"
-    echo
-
-    echo "## CER"
-    echo "|Snt|Wrd|Corr|Sub|Del|Ins|Err|"
-    echo "|---|---|---|---|---|---|---|"
-    echo "|$cer_snt|$cer_wrd|$cer_corr|$cer_substitute|$cer_del|$cer_ins|$cer_err|"
-    echo
+    # Each ASR model has its own error counts, e.g. espnet_wer_equal.
+    sed -n 's/_wer_equal:.*//p' "$filepath" | while IFS= read -r asr; do
+        for type in wer cer; do
+            corr=$(get_count "$filepath" "${asr}_${type}_equal")
+            sub=$(get_count "$filepath" "${asr}_${type}_replace")
+            del=$(get_count "$filepath" "${asr}_${type}_delete")
+            ins=$(get_count "$filepath" "${asr}_${type}_insert")
+            echo "## $(echo "$type" | tr '[:lower:]' '[:upper:]') (${asr})"
+            echo "|Snt|Wrd|Corr|Sub|Del|Ins|Err|"
+            echo "|---|---|---|---|---|---|---|"
+            awk -v snt="$snt" -v corr="$corr" -v sub_="$sub" -v del="$del" -v ins="$ins" 'BEGIN {
+                wrd = corr + sub_ + del
+                printf "|%d|%d|%d|%d|%d|%d|%.3f|\n", snt, wrd, corr, sub_, del, ins, (sub_ + del + ins) / wrd
+            }'
+            echo
+        done
+    done
 
     while IFS= read -r line; do
         heading="$(echo "$line" | cut -d ":" -f 1)"
         case "$heading" in
-            "espnet_wer_delete"|"espnet_wer_insert"|"espnet_wer_replace"|"espnet_wer_equal"|"espnet_cer_delete"|"espnet_cer_insert"|"espnet_cer_replace"|"espnet_cer_equal"|"sentences")
+            *_wer|*_cer|*_wer_*|*_cer_*|*_wer\ *|*_cer\ *|"sentences")
                 continue
                 ;;
             *)
