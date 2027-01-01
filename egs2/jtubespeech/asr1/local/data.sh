@@ -67,7 +67,7 @@ fi
 if [ ${stage} -le 2 ] && [ ${stop_stage} -ge 2 ]; then
     log "remove too long or too short utterances"
     rm -fr data/local/data${data_tag}_top${nutt}
-    remove_longshortdata.sh --maxchars ${maxchars} data/local/data${data_tag} data/local/data${data_tag}_trim
+    ../../../utils/remove_longshortdata.sh --maxchars ${maxchars} data/local/data${data_tag} data/local/data${data_tag}_trim
 fi
 
 #if [ ${stage} -le 3 ] && [ ${stop_stage} -ge 3 ]; then

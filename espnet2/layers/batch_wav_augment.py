@@ -200,10 +200,14 @@ class BatchWavAugment(torch.nn.Module):
             utterance.
         telephone_companding_prob: Probability of 8-bit companding at 8 kHz,
             per telephone utterance; mu-law (G.711 mu, 255) or A-law (G.711 A,
-            87.6) with equal probability. Each utterance is scaled to its peak
-            before companding, so the quantisation noise follows the
-            utterance's own level; on a real line a quiet talker gets a lower
-            SQNR than a loud one.
+            87.6) with equal probability.
+        telephone_full_scale: Fixed peak amplitude for companding, e.g. 1.0
+            for normalized audio. Samples outside this range saturate and
+            quiet speech gets a lower signal-to-quantisation-noise ratio.
+            The level is the one after reverberation and the additive signals,
+            before the final division by the peak, so a mixture whose peak
+            exceeds this value is clipped.
+            By default each utterance is scaled to its own peak.
         telephone_transition_hz: Width in Hz of the raised-cosine transition of
             the low-pass and the high-pass.
         lowpass_apply_prob: Probability of the wide-band low-pass, per utterance
@@ -260,6 +264,7 @@ class BatchWavAugment(torch.nn.Module):
         rotate_log: Optional[str] = None,
         rotate_pin_memory: bool = False,
         additive_weighting: str = "file",
+        telephone_full_scale: Optional[float] = None,
         packet_loss_prob: float = 0.0,
         packet_ms: float = 20.0,
     ):
@@ -320,6 +325,9 @@ class BatchWavAugment(torch.nn.Module):
         self.telephone_highpass_hz = float(telephone_highpass_hz)
         self.telephone_highpass_prob = telephone_highpass_prob
         self.telephone_companding_prob = telephone_companding_prob
+        if telephone_full_scale is not None and not 0 < telephone_full_scale < np.inf:
+            raise ValueError("telephone_full_scale must be finite and positive")
+        self.telephone_full_scale = telephone_full_scale
         if telephone_apply_prob > 0 and float(telephone_transition_hz) <= 0:
             raise ValueError(
                 f"telephone_transition_hz must be > 0: {telephone_transition_hz}"
@@ -422,6 +430,7 @@ class BatchWavAugment(torch.nn.Module):
             f"telephone_highpass_hz={self.telephone_highpass_hz}, "
             f"telephone_highpass_prob={self.telephone_highpass_prob}, "
             f"telephone_companding_prob={self.telephone_companding_prob}, "
+            f"telephone_full_scale={self.telephone_full_scale}, "
             f"lowpass_apply_prob={self.lowpass_apply_prob}, "
             f"lowpass_cutoff_range=({self.lowpass_cutoff_low}, "
             f"{self.lowpass_cutoff_high}), "
@@ -967,7 +976,7 @@ class BatchWavAugment(torch.nn.Module):
         at ``cutoff`` (B,) Hz and, where ``highpass``, a high-pass at
         telephone_highpass_hz; the band up to 4 kHz is then taken as an 8 kHz
         signal, companded to 8 bits where ``compand`` (A-law where ``alaw``,
-        else mu-law; each row scaled to its peak first and back afterwards),
+        else mu-law; scaled by the row peak or a fixed full scale),
         and resampled back to fs by zero-padding its spectrum. Returns (B, T).
         """
         b, t = x.shape
@@ -997,10 +1006,18 @@ class BatchWavAugment(torch.nn.Module):
             # wrap around), so a loud context transient does not crush SQNR.
             c8 = self.context // ratio
             t8 = -(-t // ratio)
-            peak = x8[:, c8:t8].abs().amax(1, keepdim=True).clamp(min=1e-10)
-            y = (x8 / peak).clamp(-1, 1)
+            peak = x8[:, c8:t8].abs().amax(1, keepdim=True)
+            scale = (
+                peak.clamp(min=1e-10)
+                if self.telephone_full_scale is None
+                else self.telephone_full_scale
+            )
+            y = (x8 / scale).clamp(-1, 1)
             y = torch.where(alaw.to(device)[:, None], a_law_8bit(y), mu_law_8bit(y))
-            x8 = torch.where(compand.to(device)[:, None], y * peak, x8)
+            if self.telephone_full_scale is not None:
+                # The midrise quantisers have no zero code. Keep silent rows silent.
+                y = y.masked_fill(peak == 0, 0)
+            x8 = torch.where(compand.to(device)[:, None], y * scale, x8)
         out = torch.fft.rfft(x8, n8) * ratio
         # the 4 kHz bin (the Nyquist bin of the 8 kHz signal) is dropped: the
         # pass band ends below it, and companding noise there has no image

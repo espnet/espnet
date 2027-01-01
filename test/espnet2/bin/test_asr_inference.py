@@ -2,12 +2,14 @@ import logging
 import string
 from argparse import ArgumentParser
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import torch
 import yaml
 
+from espnet2.bin import asr_inference_streaming
 from espnet2.bin.asr_inference import Speech2Text, get_parser, main
 from espnet2.bin.asr_inference_streaming import Speech2TextStreaming
 from espnet2.bin.whisper_export_vocabulary import export_vocabulary
@@ -330,6 +332,46 @@ def test_Speech2Text_batch_decode_rtf_log_contract(asr_config_file_transformer, 
     # each start line must parse the way calculate_rtf.py parses it
     for line in starts:
         int(line.split("speech length: ")[1])
+
+
+@pytest.mark.parametrize("lengths", [(3,), (9, 3), (8, 4, 5)])
+def test_streaming_simulated_chunks(tmp_path, monkeypatch, lengths):
+    task = Mock()
+    decoder = Mock(return_value=[])
+    monkeypatch.setattr(asr_inference_streaming, "ASRTask", task)
+    monkeypatch.setattr(
+        asr_inference_streaming, "Speech2TextStreaming", Mock(return_value=decoder)
+    )
+    task.build_streaming_iterator.return_value = [
+        ([str(i)], {"speech": torch.arange(n).unsqueeze(0)})
+        for i, n in enumerate(lengths)
+    ]
+    asr_inference_streaming.main(
+        [
+            "--output_dir",
+            str(tmp_path),
+            "--asr_train_config",
+            "config.yaml",
+            "--asr_model_file",
+            "model.pth",
+            "--data_path_and_name_and_type",
+            "wav.scp,speech,sound",
+            "--sim_chunk_length",
+            "4",
+        ]
+    )
+
+    chunks = []
+    utterances = []
+    for call in decoder.call_args_list:
+        chunks.append(call.args[0] if call.args else call.kwargs["speech"])
+        if call.kwargs["is_final"]:
+            utterances.append(torch.cat(chunks))
+            chunks = []
+    assert not chunks
+    assert len(utterances) == len(lengths)
+    for speech, length in zip(utterances, lengths):
+        torch.testing.assert_close(speech, torch.arange(length))
 
 
 @pytest.fixture()
@@ -1092,12 +1134,58 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(asr_config_file_transf
     from_list = batched.batch_decode(
         [padded[i, :n].numpy() for i, n in enumerate(lengths)]
     )
+    from_vectors = batched.batch_decode(
+        [padded[0, : lengths[0], None], padded[1, None, : lengths[1]], padded[2]]
+    )
     with_int_lengths = batched.batch_decode(padded, lengths)
     with_numpy_ints = batched.batch_decode(padded, [np.int64(x) for x in lengths])
-    for actual in (from_numpy, from_list, with_int_lengths, with_numpy_ints):
+    for actual in (
+        from_numpy,
+        from_list,
+        from_vectors,
+        with_int_lengths,
+        with_numpy_ints,
+    ):
         assert len(actual) == len(expected)
         for exp, act in zip(expected, actual):
             assert [e[1] for e in exp] == [a[1] for a in act]
             np.testing.assert_allclose(
                 [float(e[3].score) for e in exp], [float(a[3].score) for a in act]
             )
+
+
+def test_Speech2Text_batch_decode_keeps_channels(
+    asr_config_file_transformer, monkeypatch
+):
+    """The list path must give the encoder the same samples as a padded batch."""
+    model = Speech2Text(asr_train_config=asr_config_file_transformer, beam_size=1)
+    encode = Mock(wraps=model.asr_model.encode)
+    monkeypatch.setattr(model.asr_model, "encode", encode)
+    short = torch.randn(2, 4000).T
+    long = torch.randn(6000, 2)
+
+    model([short.numpy(), long])
+
+    encode.assert_called_once()
+    batch = encode.call_args.kwargs
+    # The batch is sorted by decreasing sample count before encoding.
+    assert batch["speech_lengths"].tolist() == [6000, 4000]
+    torch.testing.assert_close(batch["speech"][0], long)
+    torch.testing.assert_close(batch["speech"][1, :4000], short)
+    assert not batch["speech"][1, 4000:].any()
+
+
+def test_Speech2Text_mixed_channel_counts(asr_config_file_transformer):
+    """A mono recording must not be broadcast to the other recording's channels."""
+    model = Speech2Text(asr_train_config=asr_config_file_transformer, beam_size=1)
+    mono = torch.randn(4000)
+    stereo = torch.randn(6000, 2)
+    expected = [model(w)[0][2] for w in (mono, stereo)]
+    for waves, tokens in [
+        ([mono, stereo], expected),
+        ([stereo, mono[:, None]], expected[::-1]),
+    ]:
+        assert [result[0][2] for result in model(waves)] == tokens
+
+    with pytest.raises(ValueError, match="samples"):
+        model([torch.zeros(2, 3, 4)])

@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from mir_eval.separation import bss_eval_sources
 from pystoi import stoi
+from scipy.optimize import linear_sum_assignment
 from typeguard import typechecked
 
 from espnet2.enh.loss.criterions.time_domain import SISNRLoss
@@ -46,6 +47,26 @@ def read_audio(reader, key, audio_format="sound"):
         return reader[key]
     else:
         raise ValueError(f"Unknown audio format: {audio_format}")
+
+
+def match_speakers(ref: np.ndarray, inf: np.ndarray) -> Dict[int, int]:
+    """Assign estimates to references by the highest total SI-SNR.
+
+    Args:
+        ref: References (num_ref, num_samples)
+        inf: Estimates (num_inf, num_samples)
+
+    Returns:
+        Index of the estimate for each matched reference. It has
+        min(num_ref, num_inf) entries.
+    """
+    loss = si_snr_loss(
+        torch.from_numpy(ref).repeat_interleave(len(inf), dim=0),
+        torch.from_numpy(inf).repeat(len(ref), 1),
+    ).view(len(ref), len(inf))
+    # The loss is infinite for a perfect or a silent estimate
+    cost = np.nan_to_num(loss.numpy(), nan=1e4, posinf=1e4, neginf=-1e4)
+    return {int(i): int(j) for i, j in zip(*linear_sum_assignment(cost))}
 
 
 @typechecked
@@ -119,7 +140,6 @@ def scoring(
 
     if not flexible_numspk:
         assert len(ref_scp) == len(inf_scp), ref_scp
-    num_spk = len(ref_scp)
 
     keys = [
         line.rstrip().split(maxsplit=1)[0] for line in open(key_file, encoding="utf-8")
@@ -146,6 +166,7 @@ def scoring(
     with DatadirWriter(output_dir) as writer:
         for n, key in enumerate(keys):
             logging.info(f"[{n}] Scoring {key}")
+            key_readers = inf_readers
             if not flexible_numspk:
                 ref_audios = [
                     read_audio(ref_reader, key, audio_format=ref_audio_format)
@@ -161,10 +182,10 @@ def scoring(
                     for ref_reader in ref_readers
                     if key in ref_reader.keys()
                 ]
+                key_readers = [r for r in inf_readers if key in r.keys()]
                 inf_audios = [
                     read_audio(inf_reader, key, audio_format=inf_audio_format)
-                    for inf_reader in inf_readers
-                    if key in inf_reader.keys()
+                    for inf_reader in key_readers
                 ]
             ref = np.array(ref_audios)
             inf = np.array(inf_audios)
@@ -178,30 +199,34 @@ def scoring(
                 # multi-channel reference and output
                 ref = ref[..., ref_channel]
                 inf = inf[..., ref_channel]
-            if not flexible_numspk:
+            num_ref, num_inf = len(ref), len(inf)
+            if num_ref == num_inf:
                 assert ref.shape == inf.shape, (ref.shape, inf.shape)
+                sdr, sir, sar, perm = bss_eval_sources(
+                    ref, inf, compute_permutation=not is_tse
+                )
+                perm = dict(enumerate(perm))
             else:
-                # epsilon value to avoid divergence
-                # caused by zero-value, e.g., log(0)
-                eps = 0.000001
-                # if num_spk of ref > num_spk of inf
-                if ref.shape[0] > inf.shape[0]:
-                    p = np.full((ref.shape[0] - inf.shape[0], inf.shape[1]), eps)
-                    inf = np.concatenate([inf, p])
-                    num_spk = ref.shape[0]
-                # if num_spk of ref < num_spk of inf
-                elif ref.shape[0] < inf.shape[0]:
-                    p = np.full((inf.shape[0] - ref.shape[0], ref.shape[1]), eps)
-                    ref = np.concatenate([ref, p])
-                    num_spk = inf.shape[0]
+                assert flexible_numspk, (ref.shape, inf.shape)
+                if is_tse:
+                    perm = {i: i for i in range(min(num_ref, num_inf))}
                 else:
-                    num_spk = ref.shape[0]
+                    perm = match_speakers(ref, inf)
+                # bss_eval_sources needs one estimate for each reference and
+                # rejects silence. The scores of an estimate do not depend on
+                # the other estimates.
+                matched = np.full(ref.shape, 1e-6, dtype=inf.dtype)
+                for i, j in perm.items():
+                    matched[i] = inf[j]
+                sdr, sir, sar, _ = bss_eval_sources(
+                    ref, matched, compute_permutation=False
+                )
+            if flexible_numspk:
+                # A speaker without a counterpart is counted and gets no scores
+                writer["num_missing_spk"][key] = str(max(num_ref - num_inf, 0))
+                writer["num_extra_spk"][key] = str(max(num_inf - num_ref, 0))
 
-            sdr, sir, sar, perm = bss_eval_sources(
-                ref, inf, compute_permutation=not is_tse
-            )
-
-            for i in range(num_spk):
+            for i in perm:
                 stoi_score = stoi(ref[i], inf[int(perm[i])], fs_sig=sample_rate)
                 estoi_score = stoi(
                     ref[i], inf[int(perm[i])], fs_sig=sample_rate, extended=True
@@ -273,16 +298,21 @@ def scoring(
                 writer[f"SAR_spk{i + 1}"][key] = str(sar[i])
                 writer[f"SIR_spk{i + 1}"][key] = str(sir[i])
                 # save permutation assigned script file
-                if i < len(ref_scp):
-                    if inf_audio_format == "sound":
-                        writer[f"wav_spk{i + 1}"][key] = inf_readers[perm[i]].data[key]
-                    elif inf_audio_format == "kaldi_ark":
-                        # NOTE: SegmentsExtractor is not supported
-                        writer[f"wav_spk{i + 1}"][key] = inf_readers[
-                            perm[i]
-                        ].loader._dict[key]
-                    else:
-                        raise ValueError(f"Unknown audio format: {inf_audio_format}")
+                reader = key_readers[perm[i]]
+                if inf_audio_format == "sound":
+                    writer[f"wav_spk{i + 1}"][key] = reader.data[key]
+                elif inf_audio_format == "kaldi_ark":
+                    # NOTE: SegmentsExtractor is not supported
+                    writer[f"wav_spk{i + 1}"][key] = reader.loader._dict[key]
+                else:
+                    raise ValueError(f"Unknown audio format: {inf_audio_format}")
+
+    if flexible_numspk:
+        # The recipes read the files of every reference, also if they have no line
+        paths = Path(output_dir).glob("*_spk[0-9]*")
+        for name in {path.name.rsplit("_spk", 1)[0] for path in paths}:
+            for i in range(len(ref_scp)):
+                Path(output_dir, f"{name}_spk{i + 1}").touch()
 
 
 def get_parser():

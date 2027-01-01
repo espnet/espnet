@@ -468,3 +468,30 @@ def test_collect_feats(extract_feats):
     )
 
     assert set(("feats", "feats_lengths")) == feats_dict.keys()
+
+
+def test_ctc_dropout_only_in_training():
+    encoder = Encoder(8, [{"block_type": "conv1d", "output_size": 8, "kernel_size": 1}])
+    decoder = StatelessDecoder(5, embed_size=4)
+    model = ESPnetASRTransducerModel(
+        5,
+        ["<blank>", "a", "b", "c", "<sos/eos>"],
+        frontend=None,
+        specaug=None,
+        normalize=None,
+        encoder=encoder,
+        decoder=decoder,
+        joint_network=JointNetwork(5, 8, 4, 8),
+        auxiliary_ctc_weight=0.5,
+        auxiliary_ctc_dropout_rate=0.5,
+    )
+    encoder_out = torch.randn(2, 10, encoder.output_size)
+    target = torch.tensor([[1, 2, 3], [3, 1, 0]])
+    t_len, u_len = torch.tensor([10, 9]), torch.tensor([3, 2])
+
+    def ctc_loss():
+        return model._calc_ctc_loss(encoder_out, target, t_len, u_len)
+
+    assert ctc_loss() != ctc_loss()
+    model.eval()
+    assert ctc_loss() == ctc_loss()

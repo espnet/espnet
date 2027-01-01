@@ -1293,7 +1293,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_slu_model_file}" "${slu_exp}"
-    ln -sf "${_slu_train_config}" "${slu_exp}"
+    ln -sf "${_slu_train_config}" "${slu_exp}/config.yaml"
     inference_slu_model=$(basename "${_slu_model_file}")
 
     if [ "$(<${slu_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1304,7 +1304,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 
