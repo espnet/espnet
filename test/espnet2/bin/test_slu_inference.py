@@ -1,11 +1,14 @@
 import string
+import sys
 from argparse import ArgumentParser
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import torch
 
+from espnet2.asr.transducer.beam_search_transducer import Hypothesis as TransHypothesis
 from espnet2.bin.slu_inference import Speech2Understand, get_parser, main
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.lm import LMTask
@@ -78,6 +81,32 @@ def test_Speech2Understand(slu_config_file):
         assert isinstance(token[0], str)
         assert isinstance(token_int[0], int)
         assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(20)
+@pytest.mark.parametrize("transducer_conf, expected", [(None, 3), ({"nbest": 2}, 2)])
+def test_Speech2Understand_transducer_nbest(
+    monkeypatch, tmp_path, token_list, transducer_conf, expected
+):
+    # The model builds its training loss, which decoding does not use
+    monkeypatch.setitem(sys.modules, "warprnnt_pytorch", Mock())
+    cmd = (
+        f"--dry_run true --output_dir {tmp_path} --token_list {token_list} "
+        "--token_type char --encoder_conf hidden_size=4 --encoder_conf output_size=4 "
+        "--decoder transducer --decoder_conf hidden_size=4 "
+        "--joint_net_conf joint_space_size=4"
+    )
+    SLUTask.main(cmd=cmd.split())
+    decode = Speech2Understand(
+        slu_train_config=tmp_path / "config.yaml",
+        beam_size=3,
+        nbest=3,
+        transducer_conf=transducer_conf,
+    )
+    results = decode(np.random.randn(1000))
+    assert len(results) == expected
+    for _, _, _, hyp in results:
+        assert isinstance(hyp, TransHypothesis)
 
 
 @pytest.mark.execution_timeout(50)

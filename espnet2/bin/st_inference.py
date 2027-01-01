@@ -187,6 +187,9 @@ class Speech2Text:
 
         # 4. Build BeamSearch object
         if st_model.st_use_transducer_decoder:
+            if transducer_conf is None:
+                transducer_conf = {}
+
             beam_search_transducer = BeamSearchTransducer(
                 decoder=st_model.decoder,
                 joint_network=st_model.st_joint_network,
@@ -194,7 +197,7 @@ class Speech2Text:
                 lm=scorers["lm"] if "lm" in scorers else None,
                 lm_weight=lm_weight,
                 token_list=token_list,
-                **transducer_conf,
+                **{"nbest": nbest, **transducer_conf},
             )
 
             beam_search = None
