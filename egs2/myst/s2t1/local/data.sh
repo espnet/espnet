@@ -145,7 +145,8 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
                 cat "${logdir}/output.${n}/${f}"
             done | LC_ALL=C sort > "${dst}/${f}"
         done
-        cp "${src}/wav.scp" "${dst}/wav.scp"
+        awk '{ print $2 }' "${dst}/segments" | sort -u \
+            | utils/filter_scp.pl - "${src}/wav.scp" > "${dst}/wav.scp"
         utils/utt2spk_to_spk2utt.pl "${dst}/utt2spk" > "${dst}/spk2utt"
         utils/validate_data_dir.sh --no-feats --non-print "${dst}"
     done
