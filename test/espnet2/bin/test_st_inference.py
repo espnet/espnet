@@ -1,4 +1,5 @@
 import string
+import sys
 from argparse import ArgumentParser
 from pathlib import Path
 from unittest.mock import Mock
@@ -8,6 +9,7 @@ import pytest
 import torch
 import yaml
 
+from espnet2.asr.transducer.beam_search_transducer import Hypothesis as TransHypothesis
 from espnet2.bin.st_inference import Speech2Text, get_parser, main
 from espnet2.bin.st_inference_streaming import Speech2TextStreaming
 from espnet2.bin.st_inference_streaming import get_parser as get_streaming_parser
@@ -166,6 +168,33 @@ def st_config_file(tmp_path: Path, token_list, src_token_list):
     return tmp_path / "st" / "config.yaml"
 
 
+@pytest.mark.execution_timeout(20)
+@pytest.mark.parametrize("transducer_conf, expected", [(None, 3), ({"nbest": 2}, 2)])
+def test_Speech2Text_transducer_nbest(
+    monkeypatch, tmp_path, token_list, src_token_list, transducer_conf, expected
+):
+    # The model builds its training loss, which decoding does not use
+    monkeypatch.setitem(sys.modules, "warprnnt_pytorch", Mock())
+    cmd = (
+        f"--dry_run true --output_dir {tmp_path} --token_list {token_list} "
+        f"--src_token_list {src_token_list} "
+        "--token_type char --encoder_conf hidden_size=4 --encoder_conf output_size=4 "
+        "--decoder transducer --decoder_conf hidden_size=4 "
+        "--st_joint_net_conf joint_space_size=4"
+    )
+    STTask.main(cmd=cmd.split())
+    decode = Speech2Text(
+        st_train_config=tmp_path / "config.yaml",
+        beam_size=3,
+        nbest=3,
+        transducer_conf=transducer_conf,
+    )
+    results = decode(np.random.randn(1000))
+    assert len(results) == expected
+    for _, _, _, hyp in results:
+        assert isinstance(hyp, TransHypothesis)
+
+
 @pytest.fixture()
 def st_config_file_streaming(tmp_path: Path, token_list, src_token_list):
     STTask.main(
@@ -227,6 +256,56 @@ def test_Speech2TextStreaming_from_pretrained_tag(
     )
     assert isinstance(speech2text, Speech2TextStreaming)
     assert speech2text.beam_search.beam_size == 1
+
+
+@pytest.mark.execution_timeout(20)
+@pytest.mark.parametrize(
+    "nbest, transducer_nbest, incremental_decode, expected, warns",
+    [
+        (1, None, False, 1, False),
+        (3, None, False, 1, True),
+        (3, 3, False, 3, False),
+        (3, 3, True, 1, True),
+    ],
+)
+def test_Speech2TextStreaming_transducer_nbest_warning(
+    monkeypatch,
+    caplog,
+    tmp_path,
+    token_list,
+    src_token_list,
+    nbest,
+    transducer_nbest,
+    incremental_decode,
+    expected,
+    warns,
+):
+    # The model builds its training loss, which decoding does not use
+    monkeypatch.setitem(sys.modules, "warprnnt_pytorch", Mock())
+    cmd = (
+        f"--dry_run true --output_dir {tmp_path} --token_list {token_list} "
+        f"--src_token_list {src_token_list} "
+        "--token_type char --encoder_conf hidden_size=4 --encoder_conf output_size=4 "
+        "--decoder transducer --decoder_conf hidden_size=4 "
+        "--st_joint_net_conf joint_space_size=4"
+    )
+    STTask.main(cmd=cmd.split())
+    transducer_conf = {"search_type": "tsd"}
+    if transducer_nbest is not None:
+        transducer_conf["nbest"] = transducer_nbest
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        decode = Speech2TextStreaming(
+            st_train_config=tmp_path / "config.yaml",
+            beam_size=3,
+            nbest=nbest,
+            time_sync=True,
+            incremental_decode=incremental_decode,
+            transducer_conf=transducer_conf,
+        )
+    assert (f"nbest={nbest} is given" in caplog.text) == warns
+    results = decode(np.random.randn(1000), is_final=True)
+    assert len(results) == expected
 
 
 @pytest.mark.execution_timeout(5)
