@@ -395,20 +395,26 @@ def test_iter_long_yields_each_utterance_as_it_is_decoded(s2t_long_form_config_f
 
 @pytest.mark.parametrize("threshold, num_windows", [(0.2, 3), (0.5, 3), (0.6, 2)])
 def test_decode_long_skips_a_short_last_chunk(
-    s2t_long_form_config_file, threshold, num_windows
+    s2t_long_form_config_file, threshold, num_windows, caplog
 ):
-    """The last 0.5 s of a 2.5 s recording are skipped only below the threshold."""
+    """The last 0.5 s of a 2.5 s recording are skipped only below the threshold.
+
+    A warning names the threshold when they are decoded.
+    """
     speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file, beam_size=1)
     ids = speech2text.converter.token2id
     tokens = [ids["<eng>"], ids["<asr>"], ids["<0.00>"], ids["a"], ids["<1.00>"]]
     speech2text.__call__ = lambda **kw: [("a", ["a"], list(tokens), "a", None)]
-    utterances = speech2text.decode_long(
-        np.zeros(5000),
-        lang_sym="<eng>",
-        task_sym="<asr>",
-        skip_last_chunk_threshold=threshold,
-    )
+    with caplog.at_level("WARNING"):
+        utterances = speech2text.decode_long(
+            np.zeros(5000),
+            lang_sym="<eng>",
+            task_sym="<asr>",
+            skip_last_chunk_threshold=threshold,
+        )
     assert utterances == [(float(i), i + 1.0, "a") for i in range(num_windows)]
+    warned = "The last chunk is only 0.50s long" in caplog.text
+    assert warned == (num_windows == 3)
 
 
 def test_iter_long_always_moves_on(s2t_long_form_config_file, caplog):

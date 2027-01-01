@@ -1616,6 +1616,12 @@ class Speech2Text:
                 )
                 offset += segment_len
                 continue
+            if offset > 0 and len(segment) / fs < 1.0:
+                logging.warning(
+                    f"The last chunk is only {len(segment) / fs:.2f}s long. Some "
+                    "models repeat words on such a chunk. If that happens, skip "
+                    "it with a larger skip_last_chunk_threshold, e.g. 1.0"
+                )
 
             # segment will be padded in __call__
             result = self.__call__(
