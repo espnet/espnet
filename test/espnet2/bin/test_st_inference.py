@@ -241,6 +241,18 @@ def test_Speech2Text(st_config_file):
         assert isinstance(hyp, Hypothesis)
 
 
+def test_Speech2Text_normalize_length(st_config_file, st_config_file_streaming):
+    speech2text = Speech2Text(
+        st_train_config=st_config_file, beam_size=1, normalize_length=True
+    )
+    assert speech2text.beam_search.normalize_length
+
+    speech2text_streaming = Speech2TextStreaming(
+        st_train_config=st_config_file_streaming, beam_size=1, normalize_length=True
+    )
+    assert speech2text_streaming.beam_search.normalize_length
+
+
 @pytest.mark.parametrize("speech_length", [16000, 16050])
 @pytest.mark.parametrize("chunk", [128, 205, 410, 640, 1000, 1600])
 @pytest.mark.parametrize(
