@@ -29,8 +29,52 @@ See the following pages before asking the question:
 - [ESPnet2 Tutorial](https://espnet.github.io/espnet/espnet2_tutorial.html)
 - [ESPnet2 TTS FAQ](../../TEMPLATE/tts1/README.md#faq)
 
-NOTE: The recipe now uses the normalized text (the third column of `transcript.v.1.4.txt`).
-All of the results and pretrained models below were trained with the original text (the second column).
+NOTE: The recipe uses the normalized text (the third column of `transcript.v.1.4.txt`).
+The FIFTH RESULTS section gives the VERSA scores with this text. The pretrained models in the sections after it were trained with the original text (the second column) and have no VERSA scores.
+
+
+# FIFTH RESULTS
+
+- JETS model trained with the normalized text
+- Scored with [VERSA](https://github.com/wavlab-speech/versa) in stage 9, using `conf/versa.yaml`
+
+```sh
+# Install VERSA with tools/installers/install_versa.sh, and run with the following command:
+./run.sh \
+    --tts_task gan_tts \
+    --fs 24000 \
+    --n_fft 1024 \
+    --n_shift 256 \
+    --win_length null \
+    --train_config conf/tuning/train_jets.yaml \
+    --write_collected_feats true \
+    --train_args "--max_epoch 100" \
+    --gpu_inference true
+```
+
+## Environments
+- date: `Thu Dec 31 22:58:51 JST 2026`
+- python version: `3.12.8`
+- espnet version: `espnet 202611`
+- pytorch version: `pytorch 2.13.0+cu129`
+- versa version: `versa 1.1.0`
+- Git hash: `58b5d9cd24bef38af666411653b83822a4fc358d`
+  - Commit date: `Wed Dec 30 17:39:32 2026 -0500`
+
+## Scores
+
+|Model|Set|CER (%)|WER (%)|UTMOS|MCD (dB)|F0 RMSE (Hz)|F0 corr.|
+|---|---|---|---|---|---|---|---|
+|Recording|dev|2.40|8.76|3.44|-|-|-|
+|Recording|eval1|2.84|10.29|3.35|-|-|-|
+|JETS, 100k iterations, normalized text|dev|2.83|10.21|3.43|6.94|58.6|0.644|
+|JETS, 100k iterations, normalized text|eval1|4.47|14.65|3.48|6.66|56.8|0.669|
+|[imdanboy/kss_jets](https://huggingface.co/imdanboy/kss_jets), original text|dev|2.51|9.57|3.51|6.80|56.2|0.669|
+|[imdanboy/kss_jets](https://huggingface.co/imdanboy/kss_jets), original text|eval1|3.70|12.55|3.56|6.49|56.7|0.672|
+
+- Each set has 250 sentences. Both models synthesized the normalized text.
+- CER and WER use Whisper large-v3. Whisper often writes numbers as digits while the reference spells them out, so correctly read numbers can count as errors, also for the recordings.
+- `imdanboy/kss_jets` is configured for 1M iterations, 10 times more than the other model, so the table does not compare the two training texts. With 100k iterations for both texts, CER and WER show no measurable difference (see [#7280](https://github.com/espnet/espnet/pull/7280)).
 
 
 # FOURTH RESULTS
