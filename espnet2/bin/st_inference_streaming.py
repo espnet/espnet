@@ -108,9 +108,15 @@ class Speech2TextStreaming:
                 raise NotImplementedError(
                     "hierarchical encoder not supported with blockwise encoder"
                 )
-            block_size = st_train_args.encoder_conf["block_size"]
+            # the search rewinds by blocks, so it needs the encoder's own sizes
+            block_conf = dict(
+                block_size=st_model.encoder.block_size,
+                hop_size=st_model.encoder.hop_size,
+                look_ahead=st_model.encoder.look_ahead,
+            )
         else:
-            block_size = 0  # recompute encoder with every new chunk
+            # the encoder output is recomputed for the whole input at every call
+            block_conf = dict(block_size=0)
 
         decoder = st_model.decoder
         if hasattr(st_model, "st_ctc"):
@@ -204,7 +210,7 @@ class Speech2TextStreaming:
                 encoded_feat_length_limit=encoded_feat_length_limit,
                 incremental_decode=incremental_decode,
                 time_sync=time_sync,
-                block_size=block_size,
+                **block_conf,
                 ctc=st_model.st_ctc if hasattr(st_model, "st_ctc") else None,
                 hold_n=hold_n,
             )
@@ -235,11 +241,13 @@ class Speech2TextStreaming:
                 vocab_size=len(token_list),
                 token_list=token_list,
                 pre_beam_score_key="full",
+                normalize_length=normalize_length,
                 disable_repetition_detection=disable_repetition_detection,
                 decoder_text_length_limit=decoder_text_length_limit,
                 encoded_feat_length_limit=encoded_feat_length_limit,
                 incremental_decode=incremental_decode,
                 time_sync=time_sync,
+                **block_conf,
                 ctc=st_model.st_ctc if hasattr(st_model, "st_ctc") else None,
                 hold_n=hold_n,
                 transducer_conf=transducer_conf,
