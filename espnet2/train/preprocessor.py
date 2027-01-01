@@ -2807,8 +2807,10 @@ class S2TPreprocessor(CommonPreprocessor):
                                     text_ints > self.last_time,
                                 )
                             ]
-                            # First two tokens are <category> and <task>
-                            text_ints = np.insert(text_ints, 2, self.notime)
+                            # First two tokens are <category> and <task>.
+                            # Data without timestamps already has <notimestamps>
+                            if self.notime not in text_ints:
+                                text_ints = np.insert(text_ints, 2, self.notime)
 
                         # Shift timestamps
                         text_ints[

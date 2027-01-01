@@ -132,6 +132,41 @@ def test_the_s2t_preprocessors_pass_the_augmentation_through(preprocessor_class)
     assert preprocessor.data_aug_prob == 1.0
 
 
+@pytest.mark.parametrize(
+    "text, time_apply_prob, expected",
+    [
+        # Data without timestamps has <notimestamps> in the text file
+        (
+            "<eng> <asr> <notimestamps> hello",
+            0.0,
+            "<eng> <asr> <notimestamps> hello",
+        ),
+        (
+            "<eng> <asr> <notimestamps> hello",
+            1.0,
+            "<eng> <asr> <notimestamps> hello",
+        ),
+        ("<eng> <asr> <0.00> hello <0.02>", 0.0, "<eng> <asr> <notimestamps> hello"),
+        ("<eng> <asr> <0.00> hello <0.02>", 1.0, "<eng> <asr> <0.00> hello <0.02>"),
+    ],
+)
+def test_s2t_preprocessor_has_one_notimestamps_symbol(text, time_apply_prob, expected):
+    token_list = ["<unk>", "<space>", "<eng>", "<asr>", "hello", "<notimestamps>"]
+    token_list += ["<0.00>", "<0.02>", "<30.00>"]
+    preprocessor = S2TPreprocessor(
+        train=True,
+        token_type="word",
+        token_list=token_list,
+        speech_init_silence=0.0,
+        time_apply_prob=time_apply_prob,
+    )
+
+    # The preprocessor drops the first token, which is a space for BPE
+    out = preprocessor("utt", {"text": "<space> " + text})
+
+    assert " ".join(token_list[i] for i in out["text"]) == expected
+
+
 @pytest.fixture()
 def lang2utt(tmp_path):
     """Write a three-language lang2utt file."""
