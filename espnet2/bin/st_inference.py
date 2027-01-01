@@ -299,6 +299,7 @@ class Speech2Text:
                 vocab_size=len(token_list),
                 token_list=token_list,
                 pre_beam_score_key="full",
+                normalize_length=normalize_length,
             )
             # TODO(karita): make all scorers batchfied
             if batch_size == 1:
