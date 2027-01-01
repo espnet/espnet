@@ -91,9 +91,9 @@ The test set differs slightly from that of [2], so the error rates here and
 those of SSVD below are not strictly comparable.
 
 WER by the length of the utterance. The model is trained on utterances of up to
-30 s without timestamps, and `decode_long` cuts longer audio at timestamps. Many
-of the long utterances end in repeated words (see
-https://github.com/espnet/espnet/issues/7350).
+30 s without timestamps, and `decode_long` cuts longer audio at timestamps. 48
+utterances have 20 or more inserted words. 45 of them are longer than 30 s, and
+28 repeat the same words (see https://github.com/espnet/espnet/issues/7350).
 
 |Length|Snt|Wrd|Sub|Del|Ins|Err|
 |---|---|---|---|---|---|---|
