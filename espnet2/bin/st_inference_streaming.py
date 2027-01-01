@@ -221,6 +221,7 @@ class Speech2TextStreaming:
                 vocab_size=len(token_list),
                 token_list=token_list,
                 pre_beam_score_key="full",
+                normalize_length=normalize_length,
                 disable_repetition_detection=disable_repetition_detection,
                 decoder_text_length_limit=decoder_text_length_limit,
                 encoded_feat_length_limit=encoded_feat_length_limit,
