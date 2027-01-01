@@ -8,8 +8,8 @@ Get the corpus from LDC and set `MYST` in `db.sh` as described in
 [../asr1](../asr1). Then:
 
 ```bash
-./run.sh                                                       # LoRA
-./run.sh --s2t_config conf/tuning/peft_tuning_owsm_ssvd.yaml   # another backend
+./run.sh                                                       # SSVD
+./run.sh --s2t_config conf/tuning/peft_tuning_owsm_lora.yaml   # another backend
 ```
 
 ## Data
@@ -25,7 +25,7 @@ large-v2, and removes an utterance if
 This follows [4], which [2] uses with Whisper large-v2. The papers do not give
 all the decoding options, so the numbers of utterances can differ slightly from
 those of [2]: 55,703 (train), 9,047 (dev) and 10,328 (test). Compare them before
-comparing error rates with the results below, which use the data of [2].
+comparing error rates with the SSVD results below, which use the data of [2].
 
 ## PEFT
 
@@ -72,7 +72,60 @@ in place. The checkpoints of PiSSA, SVFT and SSVD also hold the SVD factors that
 the adapters are defined on. For SVFT and SSVD these are as large as the adapted
 weights or larger.
 
+**Training again.** To continue with the same adapter, add the trained model to
+`init_param`: only the trained model with `all`, or the pretrained model and then
+the trained model with `adapter_only`. To start a new adapter on the trained
+model, also set `ignore_init_mismatch: true` and use another `adapter_type` or
+rank. This needs a model saved with `all`, and it is not possible for DoRA, which
+does not merge its adapter into the weight.
+
 # RESULTS
+
+## exp/s2t_train_s2t_raw_bpe50000 (LoRA, data of this recipe)
+
+Configuration: `conf/tuning/peft_tuning_owsm_lora.yaml`, 15 epochs, 1 GPU.
+
+`local/data.sh` kept 57,332 (train), 9,159 (dev) and 10,288 (test) utterances.
+Without the utterances longer than 30 s, 55,237 (train) and 8,934 (dev) remain.
+The test set differs slightly from that of [2], so the error rates here and
+those of SSVD below are not strictly comparable.
+
+WER by the length of the utterance. The model is trained on utterances of up to
+30 s without timestamps, and `decode_long` cuts longer audio at timestamps. Many
+of the long utterances end in repeated words (see
+https://github.com/espnet/espnet/issues/7350).
+
+|Length|Snt|Wrd|Sub|Del|Ins|Err|
+|---|---|---|---|---|---|---|
+|up to 25 s|9796|158069|8.2|2.6|2.7|13.6|
+|25 s to 30 s|222|11794|7.9|2.0|2.8|12.8|
+|over 30 s|270|19438|8.5|2.6|17.2|28.3|
+
+## Environments (LoRA)
+- date: `Sat Jan  2 07:32:50 JST 2027`
+- python version: `3.12.8 | Intel Corporation | (main, Mar 31 2025, 23:28:18) [GCC 14.2.0]`
+- espnet2 version: `espnet2 202611`
+- pytorch version: `pytorch 2.13.0+cu129`
+- Git hash: `eee0d398b290a9fffccd3c459c2cc032c66a9ad9`
+  - Commit date: `Thu Dec 31 17:27:29 2026 -0500`
+
+### WER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_s2t_s2t_model_15epoch/test_filter|10288|189301|89.2|8.2|2.6|4.2|15.0|68.7|
+
+### CER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_s2t_s2t_model_15epoch/test_filter|10288|949567|95.1|2.0|3.0|5.0|10.0|68.7|
+
+### TER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_s2t_s2t_model_15epoch/test_filter|10288|689128|93.4|3.4|3.2|4.6|11.2|68.7|
 
 ## exp/s2t_peft_tuning_owsm_ssvd (current espnet master)
 
