@@ -33,7 +33,6 @@ from espnet2.iterators.chunk_iter_factory import ChunkIterFactory
 from espnet2.iterators.multiple_iter_factory import MultipleIterFactory
 from espnet2.iterators.sequence_iter_factory import SequenceIterFactory
 from espnet2.layers.create_adapter import create_adapter
-from espnet2.layers.lora import load_adapted_state_dict
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.main_funcs.collect_stats import collect_stats
 from espnet2.optimizers.optim_groups import configure_optimizer
@@ -2992,7 +2991,10 @@ class AbsTask(ABC):
                 if "state_dict" in state_dict:
                     state_dict = state_dict["state_dict"]
 
-                load_adapted_state_dict(model, state_dict)
+                model.load_state_dict(
+                    state_dict,
+                    strict=False,
+                )
             except UnsafeLoadRefusedError:
                 raise
             except RuntimeError:
@@ -3018,9 +3020,7 @@ class AbsTask(ABC):
                             ): v
                             for k, v in state_dict.items()
                         }
-                        load_adapted_state_dict(
-                            model, state_dict, strict=not use_adapter
-                        )
+                        model.load_state_dict(state_dict, strict=not use_adapter)
                     else:
                         if any(["postdecoder" in k for k in state_dict.keys()]):
                             model.load_state_dict(

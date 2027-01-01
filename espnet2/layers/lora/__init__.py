@@ -1,4 +1,4 @@
-"""Self-contained LoRA / PEFT backends used by ESPnet."""
+"""LoRA and related PEFT layers."""
 
 from espnet2.layers.lora.layers import (
     DoraLinear,
@@ -9,13 +9,7 @@ from espnet2.layers.lora.layers import (
     SSVDLinear,
     SVFTLinear,
 )
-from espnet2.layers.lora.utils import (
-    adapter_buffer_names,
-    adapter_param_names,
-    load_adapted_state_dict,
-    lora_state_dict,
-    mark_only_lora_as_trainable,
-)
+from espnet2.layers.lora.utils import lora_state_dict
 
 LINEAR_BACKENDS = {
     "lora": Linear,
@@ -34,9 +28,5 @@ __all__ = [
     "PiSSALinear",
     "SSVDLinear",
     "SVFTLinear",
-    "adapter_buffer_names",
-    "adapter_param_names",
-    "load_adapted_state_dict",
     "lora_state_dict",
-    "mark_only_lora_as_trainable",
 ]

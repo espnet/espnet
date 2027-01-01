@@ -120,8 +120,10 @@ def load_pretrained_model(
         if callable(getattr(module, "upgrade_state_dict", None)):
             module.upgrade_state_dict(src_state, f"{name}." if name else "")
 
-    dst_state = obj.state_dict()
     if ignore_init_mismatch:
-        src_state = filter_state_dict(dst_state, src_state)
-    dst_state.update(src_state)
-    obj.load_state_dict(dst_state)
+        src_state = filter_state_dict(obj.state_dict(), src_state)
+    # Load only the keys in the file. An adapted layer behaves differently if the
+    # file has no weight for it (see espnet2.layers.lora.LoRALayer).
+    unexpected = obj.load_state_dict(src_state, strict=False).unexpected_keys
+    if unexpected:
+        raise RuntimeError(f"Unexpected key(s) in {path}: {unexpected}")

@@ -1,4 +1,3 @@
-import logging
 from typing import List, Optional
 
 import torch
@@ -93,33 +92,23 @@ def create_lora_adapter(
     adapter_type: str = "lora",
     **kwargs,
 ):
-    """Create a LoRA-family adapter for the base model.
+    """Replace the target modules by LoRA layers, or by a related PEFT method.
 
-    The backend used for ``torch.nn.Linear`` modules is selected by
-    ``adapter_type``. Supported values (see :mod:`espnet2.layers.lora`):
-
-        * ``"lora"``  -- vanilla LoRA (Hu et al., 2021).
-        * ``"dora"``  -- DoRA (Liu et al., 2024).
-        * ``"pissa"`` -- PiSSA (Meng et al., 2024).
-        * ``"svft"``  -- SVFT (Lingam et al., 2024).
-        * ``"ssvd"``  -- SSVD (Wang et al., ASRU 2025).
-
-    ``nn.Embedding`` modules always receive the plain LoRA embedding
-    adapter.
+    The pretrained weights of the replaced modules are frozen. ``freeze_param``
+    of the task selects the other parameters to train, e.g. the biases.
 
     Args:
-        model: Base model to be adapted (mutated in place).
-        rank: Rank of the LoRA matrices. Defaults to 8.
-        alpha: Scaling constant for LoRA updates. Defaults to 8.
-        dropout_rate: Dropout probability for LoRA layers.
-        target_modules: List of module suffix strings to apply the adapter to,
-            e.g. ``["linear_q"]`` or ``["encoder.encoders.0.attn.linear_q"]``.
-        bias_type: Bias-training policy. One of ``"none"``, ``"all"``,
-            ``"lora_only"``.
-        adapter_type: Backend selector for adapted Linear modules.
-        **kwargs: Backend-specific keyword arguments forwarded to the layer
-            constructor (e.g. ``rotation_ratio`` for ``"ssvd"`` or
-            ``off_diag`` for ``"svft"``).
+        model: Base model. It is changed in place.
+        rank: Rank of the LoRA matrices.
+        alpha: The LoRA update is multiplied by ``alpha / rank``.
+        dropout_rate: Dropout before the LoRA matrices.
+        target_modules: Suffixes of the names of the modules to adapt, e.g.
+            ``["linear_q"]`` or ``["encoder.encoders.0.attn.linear_q"]``.
+        bias_type: Not used. Kept for existing configurations.
+        adapter_type: ``"lora"``, ``"dora"``, ``"pissa"``, ``"svft"`` or
+            ``"ssvd"``. ``torch.nn.Embedding`` supports only ``"lora"``.
+        **kwargs: Options of the method, e.g. ``rotation_ratio`` for ``"ssvd"``
+            or ``off_diag`` for ``"svft"``.
     """
 
     is_traget_module_exists = False
@@ -226,50 +215,38 @@ def create_new_lora_module(
     alpha: int,
     dropout_rate: float,
     adapter_type: str = "lora",
-    **backend_kwargs,
+    **kwargs,
 ):
-    """Create a new LoRA-family module for the given target module."""
-    bias = hasattr(target_module, "bias") and target_module.bias is not None
+    """Create the adapted module for the given target module."""
+    if adapter_type not in LINEAR_BACKENDS:
+        raise ValueError(
+            f"Unsupported adapter_type '{adapter_type}'. "
+            f"Available types: {sorted(LINEAR_BACKENDS)}."
+        )
 
     if isinstance(target_module, torch.nn.Embedding):
-        # Only the vanilla LoRA embedding adapter exists; the SVD-based
-        # backends are defined for Linear layers only. Say so instead of
-        # silently applying a different adapter than the one requested.
-        if adapter_type.lower() != "lora":
-            logging.warning(
-                f"adapter_type='{adapter_type}' has no torch.nn.Embedding "
-                f"implementation; falling back to the vanilla LoRA embedding "
-                f"adapter for this module. Drop the embedding from "
-                f"`target_modules` if that is not what you want."
-            )
-        if backend_kwargs:
-            logging.warning(
-                f"Ignoring backend kwargs {sorted(backend_kwargs)} for the "
-                f"torch.nn.Embedding adapter."
+        if adapter_type != "lora":
+            raise ValueError(
+                f"adapter_type '{adapter_type}' does not support torch.nn.Embedding. "
+                f"Remove the embedding from target_modules."
             )
         return LoraEmbedding(
             target_module.num_embeddings,
             target_module.embedding_dim,
             r=rank,
             lora_alpha=alpha,
+            padding_idx=target_module.padding_idx,
         )
 
     if isinstance(target_module, torch.nn.Linear):
-        adapter_type_lower = adapter_type.lower()
-        if adapter_type_lower not in LINEAR_BACKENDS:
-            raise ValueError(
-                f"Unsupported adapter_type '{adapter_type}' for torch.nn.Linear. "
-                f"Available types: {sorted(LINEAR_BACKENDS.keys())}."
-            )
-        backend_cls = LINEAR_BACKENDS[adapter_type_lower]
-        return backend_cls(
+        return LINEAR_BACKENDS[adapter_type](
             target_module.in_features,
             target_module.out_features,
-            bias=bias,
+            bias=target_module.bias is not None,
             r=rank,
             lora_alpha=alpha,
             lora_dropout=dropout_rate,
-            **backend_kwargs,
+            **kwargs,
         )
 
     raise ValueError(
