@@ -28,8 +28,6 @@ def build_beam_search(cls=BatchBeamSearchOnline, **kwargs):
         sos=SOS,
         eos=EOS,
         token_list=[str(i) for i in range(VOCAB_SIZE)],
-        # the block_size == 0 branch builds its initial hypothesis straight from
-        # hyp_primer and hard-codes its length to 2, so the primer needs 2 tokens
         hyp_primer=[SOS, SOS],
         time_sync=False,
         **kwargs,
@@ -215,6 +213,30 @@ def test_max_length_reached_before_the_final_block(maxlenratio, maxlen, chunk_si
             )
 
     # yseq also holds <sos> and <eos>
+    assert len(nbest[0].yseq) - 2 == maxlen
+
+
+@pytest.mark.parametrize("incremental_decode", [False, True])
+@pytest.mark.parametrize("maxlenratio, maxlen", [(-1, 1), (-7, 7), (0.25, 5)])
+def test_block_size_zero_recomputed_input(maxlenratio, maxlen, incremental_decode):
+    """With block_size == 0, each call passes the whole input so far.
+
+    No primer is set, and the maximum length can be reached before the final
+    call.
+    """
+    beam = build_decoder_beam_search(
+        BatchBeamSearchOnline,
+        block_size=0,
+        incremental_decode=incremental_decode,
+        disable_repetition_detection=True,
+    )
+    x = torch.randn(20, 4)
+    with torch.no_grad():
+        for end in (5, 10, 15, 20):
+            nbest = beam(x[:end], maxlenratio=maxlenratio, is_final=end == len(x))
+            assert len(beam.encbuffer) == end
+
+    assert nbest[0].yseq[0] == SOS
     assert len(nbest[0].yseq) - 2 == maxlen
 
 

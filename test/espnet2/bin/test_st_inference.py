@@ -253,6 +253,56 @@ def test_Speech2Text_normalize_length(st_config_file, st_config_file_streaming):
     assert speech2text_streaming.beam_search.normalize_length
 
 
+@pytest.mark.parametrize("block_size,hop_size,look_ahead", [(40, 16, 16), (20, 8, 8)])
+def test_Speech2TextStreaming_block_size(
+    st_config_file_streaming, block_size, hop_size, look_ahead
+):
+    """The search uses the block sizes of the encoder."""
+    config = yaml.safe_load(st_config_file_streaming.read_text())
+    config["encoder_conf"].update(
+        block_size=block_size, hop_size=hop_size, look_ahead=look_ahead
+    )
+    st_config_file_streaming.write_text(yaml.safe_dump(config))
+    beam_search = Speech2TextStreaming(
+        st_train_config=st_config_file_streaming, beam_size=1
+    ).beam_search
+    assert beam_search.block_size == block_size
+    assert beam_search.hop_size == hop_size
+    assert beam_search.look_ahead == look_ahead
+
+
+@pytest.mark.execution_timeout(20)
+def test_Speech2TextStreaming_recompute(st_config_file_streaming):
+    """Without a blockwise encoder, the search sees each input frame once.
+
+    Every call passes the whole input so far, as simuleval_agent.py does with
+    --recompute true.
+    """
+    config = yaml.safe_load(st_config_file_streaming.read_text())
+    config["encoder"] = "transformer"
+    config["encoder_conf"] = {}
+    st_config_file_streaming.write_text(yaml.safe_dump(config))
+    speech2text = Speech2TextStreaming(
+        st_train_config=st_config_file_streaming, beam_size=1, maxlenratio=0.1
+    )
+    speech = torch.randn(16000, generator=torch.Generator().manual_seed(0))
+    with torch.no_grad():
+        enc, _ = speech2text.st_model.encode(speech[None], torch.tensor([16000]))
+    frames = []
+    forward = speech2text.beam_search.forward
+
+    def record(*args, **kwargs):
+        nbest = forward(*args, **kwargs)
+        frames.append(len(speech2text.beam_search.encbuffer))
+        return nbest
+
+    speech2text.beam_search.forward = record
+    for end in (8000, 12000, 16000):
+        results = speech2text(speech[:end], is_final=end == 16000)
+    assert frames[-1] == enc.size(1)
+    assert len(results[0][3].yseq) - 2 <= max(1, int(0.1 * enc.size(1)))
+
+
 @pytest.mark.parametrize("speech_length", [16000, 16050])
 @pytest.mark.parametrize("chunk", [128, 205, 410, 640, 1000, 1600])
 @pytest.mark.parametrize(
