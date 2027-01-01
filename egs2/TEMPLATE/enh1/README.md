@@ -264,7 +264,7 @@ Make sure to sort the scp and other related files as in Kaldi. Also, remember to
 
 > Please follow the style in other recipes as much as possible. Check [egs2/chime4/enh1/local/data.sh](https://github.com/espnet/espnet/blob/master/egs2/chime4/enh1/local/data.sh) for reference.
 >
-> Remember to check your new scripts with `shellcheck`, otherwise they may fail the tests in [ci/test_shell.sh](https://github.com/espnet/espnet/blob/master/ci/test_shell.sh).
+> Remember to check your new scripts with `shellcheck`, otherwise they may fail the tests in [ci/test_shell_espnet2.sh](https://github.com/espnet/espnet/blob/master/ci/test_shell_espnet2.sh).
 
 #### Step 3 Prepare training configuration
 Prepare training configuration files (e.g. [train.yaml](https://github.com/espnet/espnet/blob/master/egs2/wsj0_2mix/enh1/conf/tuning/train_enh_rnn_tf.yaml)) under `conf/`.
