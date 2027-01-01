@@ -165,6 +165,27 @@ class CTCPrefixScorer(BatchPartialScorerInterface):
         """
         return self.impl.index_select_state(state, best_ids)
 
+    def recompute_state(self, y: torch.Tensor, x: torch.Tensor):
+        """Replace the posteriors and compute the states of the prefixes again.
+
+        This is for streaming decoding with an encoder that is recomputed for
+        the whole input, where the posteriors of the earlier frames change too.
+
+        Args:
+            y (torch.Tensor): Prefixes of one utterance, sos included `(n_hyp, L)`
+            x (torch.Tensor): The recomputed encoder output `(T, D)`
+
+        Returns:
+            Tuple of the prefix scores `(n_hyp,)` and the list of states
+
+        """
+        self.batch_init_state(x)
+        n_hyp = y.size(0)
+        if n_hyp == 0 or y.size(1) == 1:  # no label yet
+            return x.new_zeros(n_hyp), [None] * n_hyp
+        r, s, f_min, f_max = self.impl.prefix_state(y)
+        return s[:, 0], [(r[:, :, i], s[i], f_min, f_max) for i in range(n_hyp)]
+
     def extend_prob(self, x: torch.Tensor):
         """Extend probs for decoding.
 

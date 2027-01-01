@@ -331,3 +331,32 @@ def test_a_window_follows_the_posteriors_when_they_are_extended():
     exact = _follow_in_two_blocks(x, labels[0], first=6, margin=0)
     windowed = _follow_in_two_blocks(x, labels[0], first=6, margin=10)
     numpy.testing.assert_allclose(windowed, exact, atol=1e-6)
+
+
+@pytest.mark.parametrize("margin", [0, 100])
+@pytest.mark.parametrize("n_labels", [1, 2, 5])
+def test_prefix_state_equals_scoring_the_labels_one_by_one(margin, n_labels):
+    """`prefix_state` gives the state and the next scores of the recursion."""
+    torch.manual_seed(n_labels)
+    vocab, n_utt, n_hyps = 6, 2, 3
+    x = torch.randn(n_utt, 12, vocab, dtype=torch.float64).log_softmax(-1)
+    xlens = torch.tensor([12, 9])
+    labels = torch.randint(1, vocab - 1, (n_utt * n_hyps, n_labels))
+    labels[0] = 2  # the same label again and again
+    y = torch.cat([torch.full((n_utt * n_hyps, 1), vocab - 1), labels], dim=1)
+
+    scorer = CTCPrefixScoreTH(x.clone(), xlens, 0, vocab - 1, margin)
+    state = None
+    beam = torch.arange(n_hyps).repeat(n_utt) * vocab
+    for n in range(n_labels):
+        _, state = scorer(y[:, : n + 1], state)
+        best = (beam + labels[:, n]).view(n_utt, n_hyps)
+        state = scorer.index_select_state(state, best)
+    r, s, f_min, f_max = scorer.prefix_state(y)
+
+    # an impossible alignment has about logzero, which is not exact
+    numpy.testing.assert_allclose(r.clamp(min=-1e9), state[0].clamp(min=-1e9))
+    numpy.testing.assert_allclose(s, state[1])
+    expected, _ = scorer(y, state)
+    scores, _ = scorer(y, (r, s, f_min, f_max))
+    numpy.testing.assert_allclose(scores.clamp(min=-1e9), expected.clamp(min=-1e9))
