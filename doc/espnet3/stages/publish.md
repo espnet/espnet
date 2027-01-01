@@ -68,7 +68,9 @@ For a full list of options, see [Publication Configuration](../config/publish_co
 `pack_model` builds the bundle in this order:
 
 1. **Bulk copy** — copies `${exp_dir}` into the bundle, then each path in
-   `include`. `exclude` patterns apply only to this step.
+   `include`. `exclude` patterns apply only to this step. With
+   `model.normalize: global_mvn`, the statistics file named by
+   `model.normalize_conf.stats_file` in the training config is copied too.
 2. **Named artifacts (`files`)** — copies each entry individually and
    registers it in `meta.yaml`; `exclude` does not apply here.
 3. **Named YAML artifacts (`yaml_files`)** — same as `files`, but paths
