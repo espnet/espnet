@@ -29,9 +29,10 @@ d - dimension
 """
 
 # Ported from SWivid/F5-TTS ``src/f5_tts/model/modules.py``, verbatim
-# except for one change: ``ConvNeXtV2Block.forward`` takes an optional
+# except for two changes: ``ConvNeXtV2Block.forward`` takes an optional
 # ``mask`` and zeroes padded positions before the GRN, so batch padding
-# does not enter its statistics.
+# does not enter its statistics, and a ``flash_attn`` that cannot be
+# imported is an error only with ``attn_backend="flash_attn"``.
 # That project is MIT-licensed and the notice above is its own.
 #
 # Kept close to upstream, so ruff is not enforced on this file
@@ -51,7 +52,6 @@ from librosa.filters import mel as librosa_mel_fn
 from torch import nn
 
 from espnet3.systems.f5tts.src.rotary import apply_rotary_pos_emb
-from espnet3.systems.f5tts.src.utils import is_package_available
 
 # raw wav to mel spec
 
@@ -518,9 +518,15 @@ class Attention(nn.Module):
 
 # Attention processor
 
-if is_package_available("flash_attn"):
+# flash_attn can be installed without a working compiled extension, and then
+# importing it fails. Only attn_backend="flash_attn" needs it, so keep the error
+# and report it there.
+_flash_attn_error = None
+try:
     from flash_attn import flash_attn_func, flash_attn_varlen_func
     from flash_attn.bert_padding import pad_input, unpad_input
+except ImportError as e:
+    _flash_attn_error = str(e)
 
 
 class AttnProcessor:
@@ -533,9 +539,9 @@ class AttnProcessor:
         attn_mask_enabled: bool = True,
     ):
         if attn_backend == "flash_attn":
-            assert is_package_available(
-                "flash_attn"
-            ), "Please install flash-attn first."
+            assert (
+                _flash_attn_error is None
+            ), f"Please install flash-attn first ({_flash_attn_error})."
         if attn_backend == "torch" and attn_mask_enabled:
             warnings.warn(
                 "attn_mask_enabled=True with attn_backend='torch' "
@@ -660,9 +666,9 @@ class JointAttnProcessor:
         attn_mask_enabled: bool = True,
     ):
         if attn_backend == "flash_attn":
-            assert is_package_available(
-                "flash_attn"
-            ), "Please install flash-attn first."
+            assert (
+                _flash_attn_error is None
+            ), f"Please install flash-attn first ({_flash_attn_error})."
         if attn_backend == "torch" and attn_mask_enabled:
             warnings.warn(
                 "attn_mask_enabled=True with attn_backend='torch' "
