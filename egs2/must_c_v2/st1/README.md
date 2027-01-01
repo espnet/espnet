@@ -72,8 +72,6 @@ The offline models above, decoded with [local/simuleval.sh](./local/simuleval.sh
 
     `local/simuleval.sh --exp exp/espnet/brianyan918_mustc-v2_en-de_st_ctc_conformer_asrinit_v2_raw_en_de_bpe_tc4000_sp --hugging_face_decoder false --ctc_weight 0.3 --sim_chunk_length 32768`
 
-- `simuleval.sh` also needs `pyscripts/utils/merge_simuleval_logs.py` to merge the logs of the parallel jobs. This script is not in the repository yet.
-
 |model|ctc_weight|sim_chunk_length (samples)|BLEU|LAAL (ms)|
 |---|---|---|---|---|
 |Attentional Enc-Dec|0.0|32768 (2.048 s)|12.9|1482|
