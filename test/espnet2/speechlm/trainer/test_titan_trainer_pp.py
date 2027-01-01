@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from espnet2.speechlm.trainer.titan_trainer_pp import TitanPPTrainer
+from test.speechlm_trainer_cases import STEP_INTERVALS
 
 
 # ---------------------------------------------------------------------------
@@ -173,25 +174,18 @@ class _FakeStage(torch.nn.Module):
 
 
 class TestRunStepAccounting:
-    @pytest.mark.parametrize(
-        "start, max_step, requests, checkpoints",
-        [
-            (4, 5, [(16, 4)], [5]),
-            (0, 5, [(0, 8), (8, 8), (16, 4)], [2, 4, 5]),
-            (0, 4, [(0, 8), (8, 8)], [2, 4]),
-            (5, 5, [], []),
-        ],
-    )
+    @pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
     def test_run_counts_microbatches_and_stops_at_max_step(
-        self, start, max_step, requests, checkpoints
+        self, start, max_step, intervals, checkpoints
     ):
         """Offsets and lengths count micro-batches; saving stops at max_step."""
         lr_scheduler = MagicMock()
         lr_scheduler.get_last_lr.return_value = [1e-4]
+        microbatches = 4
         trainer = _make_bare_trainer(
             model=torch.nn.ModuleList([_FakeStage()]),
             count_normalized_keys={"loss"},
-            gradient_accumulation_steps=4,
+            gradient_accumulation_steps=microbatches,
             save_interval=2,
             global_step=start,
             max_step=max_step,
@@ -230,7 +224,8 @@ class TestRunStepAccounting:
             trainer.run()
 
         assert trainer.train_data_factory.build_iter.call_args_list == [
-            call(global_step=offset, length=length) for offset, length in requests
+            call(global_step=offset * microbatches, length=length * microbatches)
+            for offset, length in intervals
         ]
         assert trainer.pp_schedule.step.call_count == max_step - start
         assert trainer.optimizer.step.call_count == max_step - start

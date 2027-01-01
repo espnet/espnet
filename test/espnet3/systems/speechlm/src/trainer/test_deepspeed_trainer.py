@@ -11,6 +11,8 @@ import pytest
 import torch
 import torch.nn as nn
 
+from test.speechlm_trainer_cases import STEP_INTERVALS
+
 
 class _MockEngine(nn.Module):
     def __init__(self, model):
@@ -219,17 +221,9 @@ def test_all_reduce_stats_and_train_dtype(ds_mod, trainer):
     assert ds_mod.DeepSpeedTrainer.train_dtype(None, {}) == torch.float
 
 
-@pytest.mark.parametrize(
-    "start, max_step, requests, checkpoints",
-    [
-        (4, 5, [(4, 1)], [5]),
-        (0, 5, [(0, 2), (2, 2), (4, 1)], [2, 4, 5]),
-        (0, 4, [(0, 2), (2, 2)], [2, 4]),
-        (5, 5, [], []),
-    ],
-)
+@pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
 def test_train_valid_and_run_save_checkpoint(
-    ds_mod, trainer, start, max_step, requests, checkpoints
+    ds_mod, trainer, start, max_step, intervals, checkpoints
 ):
     trainer.global_step = start
     trainer.max_step = max_step
@@ -247,7 +241,7 @@ def test_train_valid_and_run_save_checkpoint(
         trainer.run()
 
     assert build_iter.call_args_list == [
-        call(global_step=offset, length=length) for offset, length in requests
+        call(global_step=offset, length=length) for offset, length in intervals
     ]
     assert step_engine.call_count == max_step - start
     assert trainer.global_step == max_step

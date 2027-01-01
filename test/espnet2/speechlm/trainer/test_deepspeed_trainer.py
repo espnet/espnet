@@ -7,6 +7,8 @@ import pytest
 import torch
 import torch.nn as nn
 
+from test.speechlm_trainer_cases import STEP_INTERVALS
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -373,17 +375,9 @@ class TestRun:
 
         assert len(save_calls) > 0
 
-    @pytest.mark.parametrize(
-        "start, max_step, requests, checkpoints",
-        [
-            (4, 5, [(4, 1)], [5]),
-            (0, 5, [(0, 2), (2, 2), (4, 1)], [2, 4, 5]),
-            (0, 4, [(0, 2), (2, 2)], [2, 4]),
-            (5, 5, [], []),
-        ],
-    )
+    @pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
     def test_run_stops_at_max_step(
-        self, trainer, start, max_step, requests, checkpoints
+        self, trainer, start, max_step, intervals, checkpoints
     ):
         """Each interval is capped so training and saving stop at max_step."""
         trainer.global_step = start
@@ -403,7 +397,7 @@ class TestRun:
             trainer.run()
 
         assert build_iter.call_args_list == [
-            call(global_step=offset, length=length) for offset, length in requests
+            call(global_step=offset, length=length) for offset, length in intervals
         ]
         assert step_engine.call_count == max_step - start
         assert trainer.global_step == max_step

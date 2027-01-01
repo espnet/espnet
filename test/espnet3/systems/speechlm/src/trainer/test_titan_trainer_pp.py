@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 import torch
 
+from test.speechlm_trainer_cases import STEP_INTERVALS
+
 pytest.importorskip("torchtitan.distributed.parallel_dims")
 
 from espnet3.systems.speechlm.src.trainer import titan_trainer_pp as mod  # noqa: E402
@@ -117,17 +119,9 @@ def test_pp_process_group_handles_fsdp_and_hsdp():
     assert trainer._pp_process_group() == "flattened_dp_group"
 
 
-@pytest.mark.parametrize(
-    "start, max_step, requests, checkpoints",
-    [
-        (4, 5, [(16, 4)], [5]),
-        (0, 5, [(0, 8), (8, 8), (16, 4)], [2, 4, 5]),
-        (0, 4, [(0, 8), (8, 8)], [2, 4]),
-        (5, 5, [], []),
-    ],
-)
+@pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
 def test_pp_run_counts_microbatches_without_dp_reduce(
-    start, max_step, requests, checkpoints
+    start, max_step, intervals, checkpoints
 ):
     class _FakeStage(torch.nn.Module):
         def __init__(self):
@@ -141,7 +135,8 @@ def test_pp_run_counts_microbatches_without_dp_reduce(
     trainer = TitanPPTrainer.__new__(TitanPPTrainer)
     trainer.model = torch.nn.ModuleList([_FakeStage()])
     trainer.count_normalized_keys = {"loss"}
-    trainer.gradient_accumulation_steps = 4
+    microbatches = 4
+    trainer.gradient_accumulation_steps = microbatches
     trainer.save_interval = 2
     trainer.global_step = start
     trainer.max_step = max_step
@@ -182,7 +177,8 @@ def test_pp_run_counts_microbatches_without_dp_reduce(
 
     mock_reduce.assert_not_called()
     assert trainer.train_data_factory.build_iter.call_args_list == [
-        call(global_step=offset, length=length) for offset, length in requests
+        call(global_step=offset * microbatches, length=length * microbatches)
+        for offset, length in intervals
     ]
     assert trainer.pp_schedule.step.call_count == max_step - start
     assert trainer.optimizer.step.call_count == max_step - start
