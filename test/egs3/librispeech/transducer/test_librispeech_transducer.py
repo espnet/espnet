@@ -81,7 +81,7 @@ def test_960h_config_reads_what_its_builder_dumps(tmp_path, monkeypatch):
     builder.build(**paths, num_workers=0)
 
     assert builder.is_built(**paths)
-    config = _load("training_pruned_rnnt.yaml")
+    config = _load("training_pruned_rnnt_e12_d512_sp.yaml")
     for entry in list(config.dataset.train) + list(config.dataset.valid):
         split = entry.data_src_args.split
         data_src = importlib.import_module(entry.data_src)

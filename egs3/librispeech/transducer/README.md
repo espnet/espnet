@@ -16,7 +16,7 @@ It reads the corpus from `$LIBRISPEECH`, or downloads it into `download/`:
 export OMNIIO_DUMP_ROOT=/path/to/omniio
 export LIBRISPEECH=/path/to/LibriSpeech  # omit to download
 python run.py --stages create_dataset \
-    --training_config conf/training_pruned_rnnt.yaml
+    --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml
 ```
 
 Skip the stage if you already have a dump of this layout.
@@ -29,16 +29,18 @@ includes `triton`.
 
 ```bash
 python run.py --stages train_tokenizer collect_stats \
-    --training_config conf/training_pruned_rnnt.yaml
+    --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml
 # A separate call: collect_stats drops the normalization from its config.
-python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
+python run.py --stages train \
+    --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml
 python run.py --stages infer measure \
-    --training_config conf/training_pruned_rnnt.yaml \
-    --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
+    --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml \
+    --inference_config conf/inference_beam10_d512.yaml \
+    --metrics_config conf/metrics.yaml
 ```
 
-The batches are planned from the lengths in the dump, so `collect_stats` can be
-left out. For the other models, replace the configs as listed under Results.
+For TDT, use `conf/training_pruned_tdt_e12_d512_sp.yaml` with
+`conf/inference_tdt_d512.yaml`.
 
 ## Results
 
@@ -54,10 +56,6 @@ published.
 | pruned RNN-T | `training_pruned_rnnt_e12_d512_sp.yaml` | `inference_beam10_d512.yaml` | 2.57 / 0.89 | 6.67 / 3.01 | 2.83 / 0.96 | 6.67 / 2.89 |
 | pruned RNN-T | `training_pruned_rnnt_e12_d512_sp.yaml` | `inference_wind.yaml` | 2.56 / 0.89 | 6.78 / 3.09 | 2.83 / 0.97 | 6.74 / 2.93 |
 | pruned TDT | `training_pruned_tdt_e12_d512_sp.yaml` | `inference_tdt_d512.yaml` | 2.95 / 1.02 | 7.34 / 3.34 | 3.05 / 1.01 | 7.37 / 3.24 |
-
-`training_pruned_rnnt.yaml` and `training_pruned_tdt.yaml` are smaller
-256-dimensional models, decoded with `inference.yaml` and `inference_tdt.yaml`;
-no results of the current code are reported for them.
 
 ## Comparison with ESPnet2
 

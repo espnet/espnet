@@ -48,9 +48,9 @@ keeps the size of a tile constant.
 
 ## GPU memory and time in training
 
-One training step (forward and backward) of the 256-dimensional model of the
-LibriSpeech recipe with its CTC loss, on 15 s utterances of 60 labels, with
-each transducer loss in turn. NVIDIA H200, torch 2.11.0. Memory is the peak of
+One training step (forward and backward) of a model with a Conformer encoder of
+15 blocks and 256 dimensions and a CTC loss, on 15 s utterances of 60 labels,
+with each transducer loss in turn. NVIDIA H200, torch 2.11.0. Memory is the peak of
 `torch.cuda.max_memory_allocated`, so it includes weights and activations but
 no optimizer state; time is the median of 3 steps. One run on random audio, with
 a script that is not part of the repository.
