@@ -216,17 +216,17 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         self.l1_quantization_loss = torch.nn.L1Loss(reduction="mean")
         self.l2_quantization_loss = torch.nn.MSELoss(reduction="mean")
 
-    def forward(self, x: torch.Tensor, use_dual_decoder: bool = False):
-        """Soundstream forward propagation.
+    def forward(self, x: torch.Tensor):
+        """Reconstruct the waveform and compute quantization losses.
 
         Args:
             x (torch.Tensor): Input tensor of shape (B, 1, T).
-            use_dual_decoder (bool): Whether to use dual decoder for encoder out
+
         Returns:
             torch.Tensor: resynthesized audio with the original input length.
             torch.Tensor: commitment loss.
-            torch.Tensor: quantization loss
-            torch.Tensor: resynthesized audio from encoder.
+            torch.Tensor: quantization loss.
+            None: auxiliary reconstruction output.
         """
 
         max_idx = len(self.target_bandwidths) - 1
@@ -268,9 +268,5 @@ class WaveRVQSoundStreamGenerator(WaveRVQInferenceMixin, nn.Module):
         commit_loss = torch.mean(torch.stack(all_commit_losses))
         quantization_loss = torch.mean(torch.stack(all_quant_losses))
 
-        if use_dual_decoder:
-            raise NotImplementedError
-        else:
-            resyn_audio_real = None
         resyn_audio = resyn_audio[..., :num_samples]
-        return resyn_audio, commit_loss, quantization_loss, resyn_audio_real
+        return resyn_audio, commit_loss, quantization_loss, None
