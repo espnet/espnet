@@ -13,6 +13,10 @@ SECONDS=0
 stage=-1
 stop_stage=1
 trim_all_silence=true
+archives_dir= # Directory with {dev-clean,test-clean,train-clean-100,train-clean-360}.tar.gz.
+              # If set, they are packed into Omni-IO without extracting them. It needs
+              # --trim_all_silence false, and codec.sh with --feats_type raw_copy
+              # --audio_format omniio.
 
 log "$0 $*"
 . utils/parse_options.sh
@@ -25,6 +29,27 @@ fi
 . ./path.sh || exit 1;
 . ./cmd.sh || exit 1;
 . ./db.sh || exit 1;
+
+if [ -n "${archives_dir}" ]; then
+    if "${trim_all_silence}"; then
+        log "Error: --archives_dir needs --trim_all_silence false"
+        exit 2
+    fi
+    parts=(dev-clean test-clean train-clean-100 train-clean-360)
+    log "Pack the archives in ${archives_dir}"
+    mkdir -p data/omniio/logs
+    # shellcheck disable=SC2154
+    ${train_cmd} JOB=1:"${#parts[@]}" data/omniio/logs/pack.JOB.log \
+        python3 local/pack_archive.py --archives_dir "${archives_dir}" \
+            --parts "${parts[@]}" --index JOB --out data/omniio --data data
+    for name in "${parts[@]}"; do
+        utils/validate_data_dir.sh --no-feats --non-print "data/${name}"
+    done
+    utils/combine_data.sh --extra_files utt2num_samples \
+        data/train-clean-460 data/train-clean-100 data/train-clean-360
+    log "Successfully finished. [elapsed=${SECONDS}s]"
+    exit 0
+fi
 
 if [ -z "${LIBRITTS}" ]; then
    log "Fill the value of 'LIBRITTS' of db.sh"
@@ -46,8 +71,10 @@ if [ ${stage} -le -1 ] && [ ${stop_stage} -ge -1 ]; then
         log "Already done. Skiped."
     fi
 
-    # download the additional labels
-    if [ ! -e "${db_root}"/LibriTTS/.lab_complete ]; then
+    # download the additional labels, which only local/trim_all_silence.py reads
+    if ! "${trim_all_silence}"; then
+        log "Skip the labels because of --trim_all_silence false"
+    elif [ ! -e "${db_root}"/LibriTTS/.lab_complete ]; then
         git clone https://github.com/kan-bayashi/LibriTTSCorpusLabel.git "${db_root}/LibriTTSCorpusLabel"
         cat "${db_root}"/LibriTTSCorpusLabel/lab.tar.gz-* > "${db_root}/LibriTTS/lab.tar.gz"
         cwd=$(pwd)
