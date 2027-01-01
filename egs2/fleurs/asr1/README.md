@@ -22,8 +22,8 @@ To accommplish this, we can modify `run.sh` with additional parameters.
 
 # Ex:
 ./asr.sh \
-      --auxiliary_data_tags "LID " \
-      --post_process_local_data_opts "--stage 3" \
+      --auxiliary_data_tags "lid_utt " \
+      --post_process_local_data_opts "--stage 2" \
 ```
 
 Where `auxiliary_data_tags` specifies the auxiliary task name(s) separated by spaces.`post_process_local_data_opts` indicates the `local/data.sh` stage in which the data is created, along with any other necessary parameters.
