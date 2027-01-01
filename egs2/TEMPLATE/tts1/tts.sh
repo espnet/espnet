@@ -1220,6 +1220,7 @@ if ! "${skip_scoring}"; then
                     --cache_folder "${expdir}/versa_cache" \
                     --output_file "${_eval_dir}"/result.JOB.txt \
                     --io soundfile \
+                    --strict \
                     ${_opts}
 
             # 3. Average the scores

@@ -20,6 +20,7 @@ import json
 parser = argparse.ArgumentParser()
 for name in "pred gt text score_config cache_folder output_file io".split():
     parser.add_argument(f"--{name}", required=True)
+parser.add_argument("--strict", action="store_true", required=True)
 args = parser.parse_args()
 
 
