@@ -59,14 +59,13 @@ Peak GiB / seconds per step:
 
 | Loss | 5k, batch 8 | 5k, batch 16 | 5k, batch 32 | 50k, batch 16 |
 | --- | --- | --- | --- | --- |
-| none (CTC only) | 3.37 / 0.046 | 6.51 / 0.066 | 12.75 / 0.115 | 10.67 / 0.080 |
-| RNN-T | 10.24 / 0.111 | 13.92 / 0.202 | 19.86 / 0.402 | 14.90 / 1.396 |
-| RNN-T, pruned | 3.82 / 0.085 | 7.21 / 0.208 | 13.17 / 0.203 | 10.98 / 0.281 |
-| TDT | 4.66 / 0.132 | 7.67 / 0.230 | 13.61 / 0.445 | 10.79 / 1.627 |
-| TDT, pruned | 4.10 / 0.086 | 7.68 / 0.128 | 13.64 / 0.196 | 10.98 / 0.299 |
+| none (CTC only) | 3.37 / 0.048 | 6.51 / 0.066 | 12.75 / 0.116 | 10.67 / 0.081 |
+| RNN-T | 10.24 / 0.113 | 13.92 / 0.203 | 19.86 / 0.400 | 14.90 / 1.378 |
+| RNN-T, pruned | 3.82 / 0.066 | 7.21 / 0.095 | 13.17 / 0.163 | 10.94 / 0.257 |
+| TDT | 4.67 / 0.129 | 7.67 / 0.226 | 13.61 / 0.446 | 10.75 / 1.600 |
+| TDT, pruned | 4.10 / 0.068 | 7.68 / 0.099 | 13.64 / 0.169 | 10.94 / 0.275 |
 
 - With pruned losses the step needs little more than CTC alone.
-- The pruned rows were measured before the band was chosen by k2's rule.
 - For RNN-T, `max_joint_rows` was 200000, and a tenth of that for the 50k
   column.
 
@@ -85,37 +84,51 @@ To add one, subclass `search.base.BaseTransducerSearch`.
 
 Search time only (the encoder outputs are computed beforehand) for 200
 utterances of LibriSpeech dev-clean, 1543 s of audio, on an NVIDIA H200. One
-run; the RNN-T model is the 512-dimensional and the TDT model the
-256-dimensional one of the [LibriSpeech recipe](../../librispeech/transducer),
-so their error rates are not comparable. The script of this measurement is not
-part of the repository either.
+run; both models are the 512-dimensional ones of the
+[LibriSpeech recipe](../../librispeech/transducer) (91.75M parameters). The
+script of this measurement is not part of the repository either.
 
 Search seconds / WER (%):
 
 | Search | Batch | RNN-T | TDT |
 | --- | --- | --- | --- |
-| greedy, frame by frame | 1 | 4.38 / 2.40 | 2.37 / 3.17 |
-| label looping, window 1 | 1 | 15.59 / 2.40 | 5.95 / 3.17 |
-| label looping, window 4 | 1 | 6.39 / 2.40 | 10.39 / 3.17 |
-| label looping, window 8 | 1 | 4.55 / 2.40 | 11.70 / 3.17 |
-| label looping, window 16 | 1 | 4.09 / 2.40 | 19.14 / 3.17 |
-| label looping, window 1 | 32 | 2.90 / 2.40 | 0.97 / 3.17 |
-| label looping, window 4 | 32 | 1.13 / 2.40 | 1.76 / 3.17 |
-| label looping, window 8 | 32 | 0.69 / 2.40 | 1.75 / 3.17 |
-| label looping, window 16 | 32 | 0.54 / 2.40 | 2.36 / 3.17 |
-| beam default, size 5 | 1 | 55.19 / 2.31 | - |
-| beam TSD, size 5 | 1 | 98.69 / 2.24 | - |
-| beam mAES, size 5 | 1 | 17.27 / 2.21 | - |
+| greedy, frame by frame | 1 | 4.29 / 2.35 | 2.09 / 2.68 |
+| label looping, window 1 | 1 | 14.55 / 2.35 | 5.42 / 2.68 |
+| label looping, window 4 | 1 | 5.85 / 2.35 | 9.94 / 2.68 |
+| label looping, window 8 | 1 | 4.31 / 2.35 | 11.64 / 2.68 |
+| label looping, window 16 | 1 | 3.78 / 2.35 | 16.92 / 2.68 |
+| label looping, window 1 | 32 | 2.66 / 2.35 | 0.95 / 2.68 |
+| label looping, window 4 | 32 | 0.94 / 2.35 | 1.85 / 2.68 |
+| label looping, window 8 | 32 | 0.61 / 2.35 | 1.82 / 2.68 |
+| label looping, window 16 | 32 | 0.49 / 2.35 | 1.97 / 2.68 |
+| beam default, size 5 | 1 | 51.85 / 2.45 | - |
+| beam TSD, size 5 | 1 | 99.04 / 2.33 | - |
+| beam mAES, size 5 | 1 | 16.23 / 2.35 | - |
 
-- A window (WIND) speeds up RNN-T without changing its output: 5.4 times at
-  window 16 and batch 32.
+- A window (WIND) speeds up RNN-T without changing its error rate here: 5.4
+  times at window 16 and batch 32.
 - For TDT, which already skips frames by its durations, a window made the
   search slower here. Keep `window: 1`.
 - With one utterance at a time, label looping is no faster than the
   frame-by-frame search.
-- Beam search takes much longer than greedy search, and gave fewer errors here.
-  It is ESPnet2's implementation, one hypothesis at a time; nothing has been
-  done yet to speed it up.
+- Beam search takes much longer than greedy search, and did not make clearly
+  fewer errors here. It is ESPnet2's implementation, one hypothesis at a time;
+  nothing has been done yet to speed it up.
+
+## Accuracy next to ESPnet2
+
+LibriSpeech 960h, WER / CER (%). Both models have 91.75M parameters in the
+encoder, prediction network and joint network, and a 5000-unit BPE vocabulary.
+
+| Model | Decoding | dev-clean | dev-other | test-clean | test-other |
+| --- | --- | --- | --- | --- | --- |
+| [this recipe](../../librispeech/transducer), pruned RNN-T | beam 10, no LM | 2.57 / 0.89 | 6.67 / 3.01 | 2.83 / 0.96 | 6.67 / 2.89 |
+| this recipe, pruned TDT | greedy, no LM | 2.95 / 1.02 | 7.34 / 3.34 | 3.05 / 1.01 | 7.37 / 3.24 |
+| [ESPnet2](../../../egs2/librispeech/asr1) | beam 10, no LM | 2.6 / 0.9 | 6.8 / 3.0 | 2.8 / 0.9 | 6.6 / 2.8 |
+| ESPnet2 | beam 10, LM weight 0.4 | 2.2 / 0.8 | 5.7 / 2.7 | 2.4 / 0.9 | 5.6 / 2.5 |
+
+The ESPnet2 numbers are copied from its README. The ones of this recipe are one
+run each, average of the 10 best checkpoints.
 
 ## Limitations
 

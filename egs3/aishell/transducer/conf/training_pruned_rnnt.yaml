@@ -4,7 +4,9 @@
 # AISHELL-1, character units, Conformer encoder, pruned RNN-T loss with the
 # Triton kernels (needs a CUDA build of torch) and an auxiliary CTC loss.
 #   python -m egs3.aishell.transducer.src.token_list
+#   python run.py --stages collect_stats --training_config conf/training_pruned_rnnt.yaml
 #   python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
+# Two separate calls: collect_stats drops the normalization from its config.
 task:
 
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
@@ -63,7 +65,7 @@ model:
   frontend:
     _target_: espnet2.asr.frontend.default.DefaultFrontend
     n_fft: 512
-    win_length: 400
+    win_length: 512
     hop_length: 160
 
   specaug:
@@ -79,7 +81,8 @@ model:
     num_time_mask: 10
 
   normalize:
-    _target_: espnet2.layers.utterance_mvn.UtteranceMVN
+    _target_: espnet2.layers.global_mvn.GlobalMVN
+    stats_file: ${stats_dir}/train/feats_stats.npz
 
   encoder:
     _target_: espnet2.asr_transducer.encoder.encoder.Encoder
@@ -147,7 +150,7 @@ scheduler:
 ##########################################################
 best_model_criterion:
   - - valid/loss
-    - 5
+    - 10
     - min
 
 ##########################################################

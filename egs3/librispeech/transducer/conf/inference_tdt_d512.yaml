@@ -1,0 +1,39 @@
+##########################################################
+#                   INFERENCE SETTING                    #
+##########################################################
+#   python run.py --stages infer measure \
+#       --training_config conf/training_pruned_tdt_e12_d512_sp.yaml \
+#       --inference_config conf/inference_tdt_d512.yaml --metrics_config conf/metrics.yaml
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+dataset:
+  test:
+    - name: dev-clean
+      data_src: egs3.librispeech.transducer.dataset
+      data_src_args:
+        split: dev-clean
+        dump_root: ${omniio_dump_root}
+    - name: dev-other
+      data_src: egs3.librispeech.transducer.dataset
+      data_src_args:
+        split: dev-other
+        dump_root: ${omniio_dump_root}
+    - name: test-clean
+      data_src: egs3.librispeech.transducer.dataset
+      data_src_args:
+        split: test-clean
+        dump_root: ${omniio_dump_root}
+    - name: test-other
+      data_src: egs3.librispeech.transducer.dataset
+      data_src_args:
+        split: test-other
+        dump_root: ${omniio_dump_root}
+
+model:
+  # Average of the 10 best checkpoints, as in egs2/librispeech/asr1.
+  model_file: ${exp_dir}/valid.loss.ave_10best.pth
+  bpemodel: ${recipe_dir}/data/bpe_5000/bpe.model
+  search:
+    _target_: espnet3.systems.transducer.src.search.label_looping.LabelLoopingSearch
+
+batch_size: 16

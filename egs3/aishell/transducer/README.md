@@ -32,6 +32,8 @@ includes `triton`.
 
 ```bash
 python -m egs3.aishell.transducer.src.token_list  # data/char/tokens.txt
+python run.py --stages collect_stats --training_config conf/training_pruned_rnnt.yaml
+# A separate call: collect_stats drops the normalization from its config.
 python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
 python run.py --stages infer measure \
     --training_config conf/training_pruned_rnnt.yaml \
@@ -44,20 +46,18 @@ python run.py --stages infer measure \
 
 - Training: `conf/training_pruned_rnnt.yaml`
 - Inference: `conf/inference.yaml` (label looping with a window of 4 frames)
-- Checkpoint: average of the 5 checkpoints with the lowest validation loss
-  (`valid.loss.ave_5best.pth`)
+- Checkpoint: average of the 10 checkpoints with the lowest validation loss
+  (`valid.loss.ave_10best.pth`)
 
 | dev CER (%) | test CER (%) |
 | --- | --- |
-| 5.21 | 5.72 |
+| 5.35 | 5.67 |
 
-The log of the run is `exp/training_pruned_rnnt/train.log` and is not part of
-the repository. No pretrained model is published. The numbers come from a
-development version of this system and have not been reproduced with the
-current code.
+One run. Its log is not part of the repository, and no pretrained model is
+published.
 
 ## Comparison with ESPnet2
 
 [`egs2/aishell/asr1`](../../../egs2/aishell/asr1/README.md) reports no transducer
 result. Its E-Branchformer, a CTC/attention model decoded without an LM, has
-4.2 % dev and 4.5 % test CER, lower than the 5.21 % and 5.72 % above.
+4.2 % dev and 4.5 % test CER, lower than the 5.35 % and 5.67 % above.

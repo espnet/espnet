@@ -3,13 +3,14 @@
 ##########################################################
 # LibriSpeech 960h, 5000 BPE units, Conformer encoder, pruned RNN-T loss with
 # the Triton kernels (needs a CUDA build of torch) and an auxiliary CTC loss.
-#   python run.py --stages train_tokenizer train \
+#   python run.py --stages train_tokenizer collect_stats \
+#       --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml
+#   python run.py --stages train \
 #       --training_config conf/training_pruned_rnnt_e12_d512_sp.yaml
 #
-# The data is read from an omniio dump (see README.md), which records the
-# length of every utterance: no collect_stats stage is needed, because the
-# batches are planned from those lengths and the features are normalized per
-# utterance.
+# Frontend, SpecAug, global normalization and checkpoint averaging follow
+# egs2/librispeech/asr1. The two commands are separate calls: collect_stats
+# drops the normalization from its config.
 task:
 
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
@@ -107,7 +108,7 @@ model:
   frontend:
     _target_: espnet2.asr.frontend.default.DefaultFrontend
     n_fft: 512
-    win_length: 400
+    win_length: 512
     hop_length: 160
 
   specaug:
@@ -116,14 +117,15 @@ model:
     time_warp_window: 5
     time_warp_mode: bicubic
     apply_freq_mask: true
-    freq_mask_width_range: [0, 27]
+    freq_mask_width_range: [0, 30]
     num_freq_mask: 2
     apply_time_mask: true
-    time_mask_width_ratio_range: [0.0, 0.05]
-    num_time_mask: 5
+    time_mask_width_range: [0, 40]
+    num_time_mask: 2
 
   normalize:
-    _target_: espnet2.layers.utterance_mvn.UtteranceMVN
+    _target_: espnet2.layers.global_mvn.GlobalMVN
+    stats_file: ${stats_dir}/train/feats_stats.npz
 
   encoder:
     _target_: espnet2.asr_transducer.encoder.encoder.Encoder
@@ -191,7 +193,7 @@ scheduler:
 ##########################################################
 best_model_criterion:
   - - valid/loss
-    - 5
+    - 10
     - min
 
 ##########################################################
