@@ -100,7 +100,6 @@ batch_size: 8
 accum_grad: 4
 num_iters_per_epoch: 2000
 max_epoch: 15
-patience: 3
 init: none
 best_model_criterion:
 -   - valid
