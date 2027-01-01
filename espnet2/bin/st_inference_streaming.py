@@ -212,6 +212,20 @@ class Speech2TextStreaming:
             self.hugging_face_linear_in = hugging_face_linear_in
 
         else:
+            if time_sync and transducer_conf is not None:
+                # incremental_decode returns only the fixed prefix of the best one
+                max_nbest = 1 if incremental_decode else transducer_conf.get("nbest", 1)
+                if nbest > max_nbest:
+                    hint = (
+                        "incremental_decode supports only the best hypothesis."
+                        if incremental_decode
+                        else "Set nbest in transducer_conf to get more."
+                    )
+                    logging.warning(
+                        f"nbest={nbest} is given, but the streaming transducer "
+                        f"search returns at most {max_nbest}. {hint}"
+                    )
+
             beam_search = BatchBeamSearchOnline(
                 beam_size=beam_size,
                 weights=weights,
@@ -748,7 +762,9 @@ def get_parser():
         help="Input length ratio to obtain max output length. "
         "If maxlenratio=0.0 (default), it uses a end-detect "
         "function "
-        "to automatically find maximum hypothesis lengths",
+        "to automatically find maximum hypothesis lengths. "
+        "If maxlenratio<0.0, its absolute value is interpreted "
+        "as a constant max output length",
     )
     group.add_argument(
         "--minlenratio",

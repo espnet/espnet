@@ -576,6 +576,16 @@ def _write_meta(
     (out_dir / "meta.yaml").write_text(OmegaConf.to_yaml(meta), encoding="utf-8")
 
 
+def _get_normalize_stats_file(
+    training_config: DictConfig, recipe_root: Path
+) -> Path | None:
+    """Return the statistics file that ``global_mvn`` reads to build the model."""
+    if OmegaConf.select(training_config, "model.normalize") != "global_mvn":
+        return None
+    stats_file = OmegaConf.select(training_config, "model.normalize_conf.stats_file")
+    return recipe_root / stats_file if stats_file else None
+
+
 def pack_model(
     training_config: DictConfig,
     publication_config: DictConfig,
@@ -583,6 +593,9 @@ def pack_model(
     metrics_config: DictConfig | None = None,
 ) -> Path:
     """Pack model artifacts for publishing.
+
+    With ``model.normalize: global_mvn``, the bundle also gets
+    ``model.normalize_conf.stats_file``, which is read when the model is built.
 
     Args:
         training_config: Training configuration with ``recipe_dir`` and
@@ -679,6 +692,9 @@ def pack_model(
             if isinstance(include_cfg, (list, tuple, ListConfig))
             else [Path(include_cfg)]
         )
+    stats_file = _get_normalize_stats_file(training_config, recipe_root)
+    if stats_file is not None:
+        raw_pack_paths.append(str(stats_file))
     pack_paths = _expand_pack_paths([str(path) for path in raw_pack_paths], recipe_root)
 
     for path in pack_paths:

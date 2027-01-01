@@ -525,27 +525,27 @@ if [ -z "${inference_tag}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 "
+    skip_stages+=" 1 2 3 4 5 "
 fi
 if "${skip_train}"; then
-    skip_stages+="2 4 5 6 7 8 9 10 11 "
+    skip_stages+=" 2 4 5 6 7 8 9 10 11 "
 elif ! "${use_lm}"; then
-    skip_stages+="6 7 8 "
+    skip_stages+=" 6 7 8 "
 fi
 if ! "${use_ngram}"; then
-    skip_stages+="9 "
+    skip_stages+=" 9 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="12 13 "
+    skip_stages+=" 12 13 "
 fi
 if [ -n "${download_model}" ]; then
-    skip_stages+="14 "
+    skip_stages+=" 14 "
 fi
 if "${skip_upload}"; then
-    skip_stages+="14 15 "
+    skip_stages+=" 14 15 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="14 16 "
+    skip_stages+=" 14 16 "
 fi
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
 log "Skipped stages: ${skip_stages}"
@@ -1507,7 +1507,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_s2t_model_file}" "${s2t_exp}"
-    ln -sf "${_s2t_train_config}" "${s2t_exp}"
+    ln -sf "${_s2t_train_config}" "${s2t_exp}/config.yaml"
     inference_s2t_model=$(basename "${_s2t_model_file}")
 
     if [ "$(<${s2t_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1518,7 +1518,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 

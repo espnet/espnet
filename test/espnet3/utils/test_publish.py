@@ -5,10 +5,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
+import torch
 from huggingface_hub.errors import HfHubHTTPError
 from omegaconf import OmegaConf
 
+from espnet2.layers.global_mvn import GlobalMVN
+from espnet3.publication.inference_model import InferenceModel
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.utils import publication_utils as publish
 from espnet3.utils.publication_utils import (
@@ -20,6 +24,7 @@ from espnet3.utils.publication_utils import (
     _resolve_results,
     _rewrite_paths_for_bundle,
 )
+from espnet3.utils.task_utils import get_espnet_model, save_espnet_config
 
 
 def _make_system(
@@ -941,6 +946,117 @@ def test_pack_model_includes_extra_data_dir(tmp_path):
     out_dir = system.pack_model()
 
     assert (out_dir / "data" / "bpe_30" / "tokens.txt").exists()
+
+
+def _pack_asr_model_with_stats(recipe_dir, model_config, pack_config, monkeypatch):
+    """Pack an untrained ASR model of a recipe that has feature statistics."""
+    training_config = OmegaConf.create(
+        {
+            "exp_dir": str(recipe_dir / "exp" / "run"),
+            "recipe_dir": str(recipe_dir),
+            "task": "espnet3.systems.esp2_asr.task.ASRTask",
+            "model": {
+                "token_list": ["<blank>", "<unk>", "a", "<sos/eos>"],
+                "token_type": "char",
+                "frontend_conf": {"n_fft": 64, "hop_length": 32, "n_mels": 8},
+                "specaug": None,
+                "encoder": "rnn",
+                "encoder_conf": {
+                    "num_layers": 1,
+                    "hidden_size": 4,
+                    "output_size": 4,
+                },
+                "decoder": "rnn",
+                "decoder_conf": {"hidden_size": 4},
+                **model_config,
+            },
+        }
+    )
+    exp_dir = recipe_dir / "exp" / "run"
+    exp_dir.mkdir(parents=True)
+    stats_dir = recipe_dir / "exp" / "stats" / "train"
+    stats_dir.mkdir(parents=True)
+    np.savez(
+        stats_dir / "feats_stats.npz",
+        count=np.array(2),
+        sum=np.arange(8.0),
+        sum_square=np.full(8, 50.0),
+    )
+    # run.py works in the recipe directory, where relative paths resolve.
+    monkeypatch.chdir(recipe_dir)
+    task = training_config.task
+    save_espnet_config(task, training_config, str(exp_dir))
+    model = get_espnet_model(task, training_config.model)
+    torch.save(model.state_dict(), exp_dir / "model.pth")
+    return publish.pack_model(
+        training_config=training_config,
+        publication_config=OmegaConf.create({"pack_model": pack_config}),
+        inference_config=OmegaConf.create(
+            {
+                "recipe_dir": str(recipe_dir),
+                "model": {
+                    "_target_": "espnet2.bin.asr_inference.Speech2Text",
+                    "asr_train_config": str(exp_dir / "config.yaml"),
+                    "asr_model_file": str(exp_dir / "model.pth"),
+                    "beam_size": 1,
+                    "maxlenratio": -2,
+                },
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "stats_file",
+    ["./exp/stats/train/feats_stats.npz", "exp/stats/train/feats_stats.npz"],
+)
+@pytest.mark.parametrize("include", [[], ["exp/stats/train/feats_stats.npz"]])
+def test_pack_model_bundles_global_mvn_stats(
+    stats_file, include, tmp_path, monkeypatch
+):
+    """The bundle loads after the recipe directory is gone."""
+    recipe_dir = tmp_path / "recipe"
+    out_dir = _pack_asr_model_with_stats(
+        recipe_dir,
+        {"normalize": "global_mvn", "normalize_conf": {"stats_file": stats_file}},
+        {"out_dir": str(tmp_path / "pack"), "include": include},
+        monkeypatch,
+    )
+    monkeypatch.chdir(tmp_path)
+    recipe_dir.rename(tmp_path / "moved")
+
+    model = InferenceModel.from_packed(out_dir, device="cpu")
+
+    normalize = model.model.asr_model.normalize
+    assert isinstance(normalize, GlobalMVN)
+    np.testing.assert_allclose(normalize.mean.numpy(), np.arange(8.0) / 2)
+    model(np.random.default_rng(0).normal(size=1600).astype(np.float32))
+
+
+@pytest.mark.parametrize(
+    "model_config",
+    [
+        {"normalize": "utterance_mvn", "normalize_conf": {}},
+        {"normalize": None},
+        # A leftover stats_file is not read without global_mvn.
+        {
+            "normalize": None,
+            "normalize_conf": {"stats_file": "exp/stats/train/feats_stats.npz"},
+        },
+    ],
+)
+def test_pack_model_leaves_out_stats_the_model_does_not_read(
+    model_config, tmp_path, monkeypatch
+):
+    out_dir = _pack_asr_model_with_stats(
+        tmp_path / "recipe",
+        model_config,
+        {"out_dir": str(tmp_path / "pack")},
+        monkeypatch,
+    )
+
+    assert not (out_dir / "exp" / "stats").exists()
+    InferenceModel.from_packed(out_dir, device="cpu")
 
 
 def test_pack_model_expands_globbed_include_paths(tmp_path):

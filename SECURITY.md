@@ -29,6 +29,7 @@ issue even if it is in the same function; please say so in the report.
 | [GHSA-64f6-3gqc-r926](https://github.com/espnet/espnet/security/advisories/GHSA-64f6-3gqc-r926) | Code execution via `torch.load(weights_only=False)` when loading pretrained models | 202609 |
 | [GHSA-rvjf-ppg9-9rwg](https://github.com/espnet/espnet/security/advisories/GHSA-rvjf-ppg9-9rwg) | Code execution via unsafe `yaml.Loader` in the ParallelWaveGAN vocoder config loader | 202609.post2 |
 | [GHSA-rhch-h54f-88x9](https://github.com/espnet/espnet/security/advisories/GHSA-rhch-h54f-88x9) | Code execution via Hydra `_target_` instantiation when loading an ESPnet3 model bundle without `trust_user_code=True` | 202612.post1 |
+| [GHSA-q956-wxp9-mf6h](https://github.com/espnet/espnet/security/advisories/GHSA-q956-wxp9-mf6h) | Code execution via `eval` of `subtask_series` in the config of a joint enhancement model (`enh_s2t_task`), including an ESPnet3 model bundle loaded without `trust_user_code=True` | 202612.post2 |
 
 ## Loading untrusted models
 

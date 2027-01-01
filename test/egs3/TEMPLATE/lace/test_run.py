@@ -213,7 +213,7 @@ def test_libritts_metrics_config_reads_the_reference_from_the_data():
         resolve=False,
     )
     (metric,) = config.metrics
-    assert metric.metric._target_ == "espnet3.components.metrics.versa.VersaMetric"
+    assert metric.metric._target_ == "espnet3.components.metrics.versa.Versa"
     assert dict(metric.inputs) == {"wav": "resyn_audio", "ref": "dataset:wav_path"}
     assert "utmos" in metric.metric.outputs
     assert "sir" not in metric.metric.outputs and "sar" not in metric.metric.outputs
@@ -223,7 +223,7 @@ def test_libritts_metrics_config_reads_the_reference_from_the_data():
 
 
 def test_libritts_metrics_config_binds_the_declared_metric_inputs():
-    """``VersaMetric``'s declared ``wav``/``ref`` inputs are the bound sources."""
+    """``Versa``'s declared ``wav``/``ref`` inputs are the bound sources."""
     from hydra.utils import instantiate
 
     from espnet3.contract.metrics import check_metric_inputs

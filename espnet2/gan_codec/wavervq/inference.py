@@ -71,7 +71,9 @@ class WaveRVQInferenceMixin:
         x: torch.Tensor,
         target_bw: Optional[float],
         target_iter: Optional[int],
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        *,
+        return_waveform: bool,
+    ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
         iterations = self._resolve_iterations(target_iter)
         bandwidth = self._resolve_bandwidth(target_bw)
         if x.ndim != 3 or any(size == 0 for size in x.shape):
@@ -79,16 +81,19 @@ class WaveRVQInferenceMixin:
                 "audio must have nonempty (batch, channels, samples) shape"
             )
         residual = F.pad(x, (0, self.get_pad_length(x.size(-1))))
-        reconstructed = torch.zeros_like(residual)
+        reconstructed = torch.zeros_like(residual) if return_waveform else None
         all_codes = []
         for index in range(iterations):
             encoder, decoder = self._iteration_modules(index)
             quantizer = self.quantizer[index]
             codes = quantizer.encode(encoder(residual), self.frame_rate, bandwidth)
+            all_codes.append(codes)
+            if not return_waveform and index == iterations - 1:
+                break
             decoded = decoder(quantizer.decode(codes))
             residual = residual - decoded
-            reconstructed = reconstructed + decoded
-            all_codes.append(codes)
+            if reconstructed is not None:
+                reconstructed = reconstructed + decoded
         return torch.cat(all_codes, dim=0), reconstructed
 
     def encode(
@@ -102,7 +107,7 @@ class WaveRVQInferenceMixin:
         ``None`` uses the last configured bandwidth. ``-1`` uses every
         quantizer. Returns integer codes of shape ``(streams, batch, frames)``.
         """
-        codes, _ = self._encode(x, target_bw, target_iter)
+        codes, _ = self._encode(x, target_bw, target_iter, return_waveform=False)
         return codes
 
     def decode(
@@ -140,5 +145,6 @@ class WaveRVQInferenceMixin:
         target_iter: Optional[int] = None,
     ) -> torch.Tensor:
         """Reconstruct audio without repeating the decoders used by encode."""
-        _, reconstructed = self._encode(x, target_bw, target_iter)
+        _, reconstructed = self._encode(x, target_bw, target_iter, return_waveform=True)
+        assert reconstructed is not None
         return reconstructed[..., : x.size(-1)]

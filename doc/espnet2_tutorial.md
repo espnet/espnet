@@ -533,7 +533,7 @@ main_conf:
   smish_beta: Beta value for Smish variant activation formulation. (float, default = 1.0)
   softplus_beta: Beta value for softplus activation formulation in Mish activation. (float, default = 1.0)
   softplus_threshold: Values above this revert to a linear function in Mish activation. (int, default = 20)
-  swish_beta: Beta value for E-Swish activation formulation. (float, default = 20)
+  swish_beta: Beta value for E-Swish activation formulation. (float, default = 1.0)
 
 input_conf:
   block_type: Input block type, either "conv2d" or "vgg". (str, default = "conv2d")
@@ -702,7 +702,7 @@ Currently, we only propose the standard joint network module composed of three l
 
     joint_network_conf:
       joint_space_size: Size of the joint space (int, default = 256).
-      joint_act_type: Type of activation in the joint network (str, default = "tanh").
+      joint_activation_type: Type of activation in the joint network (str, default = "tanh").
 
 The options related to the activation functions can also be modified through the parameters introduced in the Encoder section (See `main_conf` description).
 
@@ -750,8 +750,8 @@ u_max: Maximum expected target sequence length. (int, default = 50)
 ```yaml
 search_type: maes
 nstep: Number of maximum expansion steps at each time step (int, default = 2)
-expansion_gamma: Number of additional candidates in expanded hypotheses selection. (int, default = 2)
-expansion_beta: Allowed logp difference for prune-by-value method. (float, default = 2.3)
+expansion_gamma: Allowed logp difference for prune-by-value method. (float, default = 2.3)
+expansion_beta: Number of additional candidates in expanded hypotheses selection. (int, default = 2)
 ```
 
 ***Note:*** Except for the default algorithm, the described parameters are used to control the performance and decoding speed. The optimal values for each parameter are task-dependent; a high value will typically increase decoding time to focus on performance while a low value will improve decoding time at the expense of performance.

@@ -120,7 +120,9 @@ This is the smallest user override; `pack_model` uses its TEMPLATE defaults.
 `pack_model` builds the bundle in this order:
 
 1. **Bulk copy** — copy `${exp_dir}`, then each path in `include`, into the
-   bundle. `exclude` patterns are applied only during this step.
+   bundle. `exclude` patterns are applied only during this step. With
+   `model.normalize: global_mvn`, `model.normalize_conf.stats_file` of the
+   training config is copied too, because the model reads it when it is built.
 2. **Named artifacts (`files`)** — copy each entry individually and register
    it in `meta.yaml`. `exclude` does not apply here.
 3. **Named YAML artifacts (`yaml_files`)** — same as `files`, but paths inside

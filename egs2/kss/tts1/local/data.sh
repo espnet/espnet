@@ -14,7 +14,7 @@ log() {
 SECONDS=0
 
 stage=-1
-stop_stage=2
+stop_stage=3
 text_format=raw
 threshold=35
 nj=32

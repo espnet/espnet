@@ -30,6 +30,7 @@ dir=`pwd`/data/local/data
 mkdir -p $dir
 local=`pwd`/local
 utils=`pwd`/utils
+main_utils=$(pwd)/../../../utils
 odir=`pwd`/data
 
 if [[ "$track" == "2" ]]; then
@@ -108,7 +109,7 @@ elif [[ "$track" == "6" ]]; then
 
   for x in $list_set; do
     sed -E "s#${audio_dir}/(.*)\.CH1.wav#${audio_dir}/\1.CH0.wav#g" ${x}_wav.CH1.scp > ${x}_spk1_wav.scp
-    mix-mono-wav-scp.py ${x}_wav.CH{1,3,4,5,6}.scp > ${x}_wav.scp
+    $main_utils/mix-mono-wav-scp.py ${x}_wav.CH{1,3,4,5,6}.scp > ${x}_wav.scp
   done
 fi
 

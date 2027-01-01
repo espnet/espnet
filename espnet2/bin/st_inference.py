@@ -187,6 +187,9 @@ class Speech2Text:
 
         # 4. Build BeamSearch object
         if st_model.st_use_transducer_decoder:
+            if transducer_conf is None:
+                transducer_conf = {}
+
             beam_search_transducer = BeamSearchTransducer(
                 decoder=st_model.decoder,
                 joint_network=st_model.st_joint_network,
@@ -194,7 +197,7 @@ class Speech2Text:
                 lm=scorers["lm"] if "lm" in scorers else None,
                 lm_weight=lm_weight,
                 token_list=token_list,
-                **transducer_conf,
+                **{"nbest": nbest, **transducer_conf},
             )
 
             beam_search = None
@@ -779,18 +782,18 @@ def inference(
             batch = {k: v[0] for k, v in batch.items() if not k.endswith("_lengths")}
 
             # N-best list of (text, token, token_int, hyp_object)
+            asr_results = None
             try:
                 results = speech2text(**batch)
-                # If multi-decoder, then also write ASR results
-                if len(results) == 2:
-                    asr_results = results[-1]
-                    results = results[0]
-                else:
-                    asr_results = None
+                if isinstance(results, tuple):
+                    results, asr_results = results
             except TooShortUttError as e:
                 logging.warning(f"Utterance {keys} {e}")
                 hyp = Hypothesis(score=0.0, scores={}, states={}, yseq=[])
-                results = [[" ", ["<space>"], [2], hyp]] * nbest
+                placeholder = (" ", ["<space>"], [2], hyp)
+                results = [placeholder] * nbest
+                if speech2text.st_model.use_multidecoder:
+                    asr_results = [(*placeholder, None)] * asr_nbest
 
             # Only supporting batch_size==1
             key = keys[0]
