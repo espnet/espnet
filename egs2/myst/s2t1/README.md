@@ -21,11 +21,19 @@ large-v2, and removes an utterance if
 - its transcript has fewer than three words, or
 - the word error rate of Whisper against the transcript is higher than 50%.
 
-`s2t.sh` then removes training and development utterances longer than 30 s.
-This follows [4], which [2] uses with Whisper large-v2. The papers do not give
-all the decoding options, so the numbers of utterances can differ slightly from
-those of [2]: 55,703 (train), 9,047 (dev) and 10,328 (test). Compare them before
-comparing error rates with the SSVD results below, which use the data of [2].
+OWSM decodes audio longer than 30 s with timestamps, so it must not forget them in
+fine-tuning. `local/add_timestamps.py` aligns the words of the training and
+development data with the CTC head of
+[OWSM v4 base](https://huggingface.co/espnet/owsm_v4_base_102M). It also cuts
+utterances longer than 30 s at pauses, which the papers leave out. Half of the
+training examples use the timestamps (`time_apply_prob`). To train without them,
+use `--train_set train_filter --valid_set dev_filter`.
+
+The choice of the utterances follows [4], which [2] uses with Whisper large-v2.
+The papers do not give all the decoding options, so the numbers of utterances can
+differ slightly from those of [2]: 55,703 (train), 9,047 (dev) and 10,328 (test).
+Compare them before comparing error rates with the SSVD results below, which use
+the data of [2].
 
 ## PEFT
 
@@ -81,7 +89,7 @@ does not merge its adapter into the weight.
 
 # RESULTS
 
-## exp/s2t_train_s2t_raw_bpe50000 (LoRA, data of this recipe)
+## exp/s2t_train_s2t_raw_bpe50000 (LoRA, data of this recipe without timestamps)
 
 Configuration: `conf/tuning/peft_tuning_owsm_lora.yaml`, 15 epochs, 1 GPU.
 

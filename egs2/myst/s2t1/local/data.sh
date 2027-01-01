@@ -23,6 +23,9 @@ owsm_repo=espnet/owsm_v3.1_ebf
 owsm_revision=059604e0f950d49f0eb1672e2e166b4a85405ecb
 owsm_dir=exp/owsm_v3.1_ebf
 token_dir=data/token_list/bpe_unigram50000
+# The small OWSM that aligns the words in stage 6.
+align_model=espnet/owsm_v4_base_102M@b1895fccb0af5ad22465d04053a74fa26cab772e
+align_nj=64          # number of CPU jobs per data set in stage 6
 
 log "$0 $*"
 . utils/parse_options.sh
@@ -109,6 +112,43 @@ if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
         --revision "${owsm_revision}" \
         --out_dir "${owsm_dir}" \
         --token_dir "${token_dir}"
+fi
+
+if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
+    log "stage 6: Add timestamps to the training and development data"
+    # Download the model once, before the jobs start.
+    python3 -c "import sys; from espnet2.utils.pretrained import download_pretrained; download_pretrained(sys.argv[1])" \
+        "${align_model}"
+    for dset in ${dsets//,/ }; do
+        if [[ "${dset}" == *test ]]; then
+            continue
+        fi
+        src=data/${dset}_filter
+        dst=${src}_time
+        logdir=${dst}/align
+        mkdir -p "${logdir}"
+        split_scps=""
+        for n in $(seq "${align_nj}"); do
+            split_scps+=" ${logdir}/keys.${n}.scp"
+        done
+        # shellcheck disable=SC2086
+        utils/split_scp.pl "${src}/wav.scp" ${split_scps}
+        # shellcheck disable=SC2154
+        ${train_cmd} JOB=1:"${align_nj}" "${logdir}/align.JOB.log" \
+            python3 local/add_timestamps.py \
+                --data_dir "${src}" \
+                --key_file "${logdir}/keys.JOB.scp" \
+                --out_dir "${logdir}/output.JOB" \
+                --model_tag "${align_model}"
+        for f in segments utt2spk text text.ctc text.prev; do
+            for n in $(seq "${align_nj}"); do
+                cat "${logdir}/output.${n}/${f}"
+            done | LC_ALL=C sort > "${dst}/${f}"
+        done
+        cp "${src}/wav.scp" "${dst}/wav.scp"
+        utils/utt2spk_to_spk2utt.pl "${dst}/utt2spk" > "${dst}/spk2utt"
+        utils/validate_data_dir.sh --no-feats --non-print "${dst}"
+    done
 fi
 
 log "Successfully finished. [elapsed=${SECONDS}s]"

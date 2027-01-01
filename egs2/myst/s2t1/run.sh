@@ -5,8 +5,8 @@ set -e
 set -u
 set -o pipefail
 
-train_set="train_filter"
-valid_set="dev_filter"
+train_set="train_filter_time"
+valid_set="dev_filter_time"
 test_sets="test_filter"
 
 # conf/tuning/peft_tuning_owsm_{lora,dora,pissa,svft,ssvd}.yaml
