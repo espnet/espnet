@@ -105,11 +105,6 @@ python run.py --stages infer measure --training_config $train_config \
     --inference_config $inference_config --metrics_config conf/metrics.yaml
 ```
 
-Run `collect_stats` and `train` as separate commands: `collect_stats` removes
-`model.normalize` from the training config it was given, so a `train` stage
-in the same command builds the model without global mean/variance
-normalization.
-
 Both models use the same data, BPE-5000 tokenizer and frontend, so `data/`
 and `exp/stats` are shared: once one model has run `collect_stats`, the other
 can start from `train`.
