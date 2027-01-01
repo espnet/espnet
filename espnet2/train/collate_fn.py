@@ -174,7 +174,7 @@ class HuBERTCollateFn(CommonCollateFn):
 
         We cache the audio in memory to reduce I/O.
         """
-        rir_path = np.random.choice(self.rir_paths)
+        rir_path = self.rir_paths[np.random.choice(len(self.rir_paths))]
         rir = None
         if rir_path is not None:
             if rir_path in self.rirs:
@@ -192,7 +192,7 @@ class HuBERTCollateFn(CommonCollateFn):
 
         We cache the audio in memory to reduce I/O.
         """
-        noise_path = np.random.choice(self.noise_paths)
+        noise_path = self.noise_paths[np.random.choice(len(self.noise_paths))]
         noise = None
         if noise_path is not None:
             if noise_path in self.noises:

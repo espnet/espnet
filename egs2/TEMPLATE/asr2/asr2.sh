@@ -606,25 +606,25 @@ if [ -z "${inference_tag}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 6 "
+    skip_stages+=" 1 2 3 4 5 6 "
 fi
 if "${skip_train}"; then
-    skip_stages+="5 6 7 8 9 10 11 12 13 "
+    skip_stages+=" 5 6 7 8 9 10 11 12 13 "
 elif ! "${use_lm}"; then
-    skip_stages+="8 9 10 "
+    skip_stages+=" 8 9 10 "
 fi
 if ! "${use_ngram}"; then
-    skip_stages+="11 "
+    skip_stages+=" 11 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="14 15 "
+    skip_stages+=" 14 15 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="16 "
+    skip_stages+=" 16 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="17 "
+    skip_stages+=" 17 "
 fi
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
 log "Skipped stages: ${skip_stages}"
@@ -947,11 +947,10 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ] && ! [[ " ${skip_stages} " =~ [
             _dsets="${train_set} ${valid_set} ${test_sets}"
         fi
     fi
-    if [ "${feats_type}" = raw ]; then
+    if [ "${feats_type}" = raw ] && [ "${tokenization_choice}" == "codec" ]; then
         # NOTE(Jinchuan): data prep with codec tokenization has been done. Skip this part
-        if [ "${tokenization_choice}" == "codec"]; then
-            continue
-        fi
+        log "Stage 6: stage 5 has already written the codec data to ${data_feats}"
+    elif [ "${feats_type}" = raw ]; then
         log "Stage 6: ${data_extract} -> ${data_feats}"
 
         _suf=

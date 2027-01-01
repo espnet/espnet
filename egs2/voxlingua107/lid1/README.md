@@ -127,6 +127,12 @@ To train the model from scratch, simply run:
 ./run.sh
 ```
 
+If you have already downloaded the VoxLingua107 zip files (`dev.zip` and one file per language), you can prepare the data without extracting them. This packs the audio into a few large Omni-IO files instead of 2.5 million wav files:
+
+```bash
+./run.sh --local_data_opts "--archives_dir /path/to/zips" --feats_type raw_copy --audio_format omniio
+```
+
 For using pretrained checkpoints, please see the Hugging Face repository [espnet/lid_voxlingua107_mms_ecapa](https://huggingface.co/espnet/lid_voxlingua107_mms_ecapa).
 
 ## Train and Evaluation Datasets

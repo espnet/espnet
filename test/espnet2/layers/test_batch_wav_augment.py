@@ -342,9 +342,7 @@ def _cpu_reference(tmp_path, monkeypatch, wav, rir_path, noise_path, offset, snr
         noise_db_range=str(snr),
         short_noise_thres=0.0,
     )
-    choices = iter([p for p in (rir_path, noise_path) if p])
     monkeypatch.setattr(np.random, "random", lambda: 0.0)  # apply both
-    monkeypatch.setattr(np.random, "choice", lambda items: next(choices))
     monkeypatch.setattr(np.random, "randint", lambda low, high=None: offset)
     out = pre._speech_process({"speech": wav.astype(np.float64)})["speech"]
     monkeypatch.undo()
