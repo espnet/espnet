@@ -580,17 +580,137 @@ class Trainer:
         # processes, send stop-flag to the other processes if iterator is finished
         iterator_stop = torch.tensor(0).to("cuda" if ngpu > 0 else "cpu")
 
-        start_time = time.perf_counter()
-        for iiter, (utt_id, batch) in enumerate(
-            reporter.measure_iter_time(iterator, "iter_time"), 1
-        ):
-            assert isinstance(batch, dict), type(batch)
+        def step(optim_idx):
+            nonlocal all_steps_are_invalid, start_time
+            if scaler is not None:
+                # Unscales the gradients of optimizer's assigned params in-place
+                for iopt, optimizer in enumerate(optimizers):
+                    if optim_idx is not None and iopt != optim_idx:
+                        continue
+                    scaler.unscale_(optimizer)
 
+            # gradient noise injection
+            if grad_noise:
+                add_gradient_noise(
+                    model,
+                    reporter.get_total_count(),
+                    duration=100,
+                    eta=1.0,
+                    scale_factor=0.55,
+                )
+
+            # compute the gradient norm to check if it is normal or not
+            grad_norm = torch.nn.utils.clip_grad_norm_(
+                model.parameters(),
+                max_norm=grad_clip,
+                norm_type=grad_clip_type,
+            )
+            # PyTorch<=1.4, clip_grad_norm_ returns float value
+            if not isinstance(grad_norm, torch.Tensor):
+                grad_norm = torch.tensor(grad_norm)
+
+            if not torch.isfinite(grad_norm):
+                logging.warning(
+                    f"The grad norm is {grad_norm}. Skipping updating the model."
+                )
+
+                # Must invoke scaler.update() if unscale_() is used in the iteration
+                # to avoid the following error:
+                #   RuntimeError: unscale_() has already been called
+                #   on this optimizer since the last update().
+                # Note that if the gradient has inf/nan values,
+                # scaler.step skips optimizer.step().
+                if scaler is not None:
+                    for iopt, optimizer in enumerate(optimizers):
+                        if optim_idx is not None and iopt != optim_idx:
+                            continue
+                        scaler.step(optimizer)
+                        scaler.update()
+
+            else:
+                reporter.register(
+                    {
+                        "grad_norm": grad_norm,
+                        "clip": torch.where(
+                            grad_norm > grad_clip,
+                            grad_norm.new_tensor(100),
+                            grad_norm.new_tensor(0),
+                        ),
+                        "loss_scale": scaler.get_scale() if scaler else 1.0,
+                    }
+                )
+                all_steps_are_invalid = False
+                with reporter.measure_time("optim_step_time"):
+                    for iopt, (optimizer, scheduler) in enumerate(
+                        zip(optimizers, schedulers)
+                    ):
+                        if optim_idx is not None and iopt != optim_idx:
+                            continue
+                        if scaler is not None:
+                            # scaler.step() first unscales the gradients of
+                            # the optimizer's assigned params.
+                            scaler.step(optimizer)
+                            # Updates the scale for next iteration.
+                            scaler.update()
+                        else:
+                            optimizer.step()
+                        if isinstance(scheduler, AbsBatchStepScheduler):
+                            scheduler.step()
+            for iopt, optimizer in enumerate(optimizers):
+                if optim_idx is not None and iopt != optim_idx:
+                    continue
+                optimizer.zero_grad()
+
+            # Register lr and train/load time[sec/step],
+            # where step refers to accum_grad * mini-batch
+            reporter.register(
+                dict(
+                    {
+                        f"optim{i}_lr{j}": pg["lr"]
+                        for i, optimizer in enumerate(optimizers)
+                        for j, pg in enumerate(optimizer.param_groups)
+                        if "lr" in pg
+                    },
+                    train_time=time.perf_counter() - start_time,
+                ),
+            )
+            start_time = time.perf_counter()
+
+        # Keep the latest batch open until exhaustion is known, so a tail step
+        # can register its metrics on that batch without adding a report step.
+        def timed_batches():
+            source = iter(iterator)
+            while True:
+                started = time.perf_counter()
+                try:
+                    batch = next(source)
+                except StopIteration:
+                    return
+                yield time.perf_counter() - started, batch
+
+        def finish_batch(iiter):
+            reporter.next()
+            if iiter % log_interval == 0:
+                logging.info(reporter.log_message(-log_interval))
+                if summary_writer is not None:
+                    reporter.tensorboard_add_scalar(summary_writer, -log_interval)
+                if use_wandb:
+                    reporter.wandb_log()
+
+        start_time = time.perf_counter()
+        pending = 0
+        processed = 0
+        for iter_time, (utt_id, batch) in timed_batches():
             if distributed:
                 torch.distributed.all_reduce(iterator_stop, ReduceOp.SUM)
                 if iterator_stop > 0:
                     break
-
+            if processed:
+                finish_batch(processed)
+            processed += 1
+            iiter = processed
+            reporter.register({"iter_time": iter_time})
+            assert isinstance(batch, dict), type(batch)
             batch["utt_id"] = utt_id
 
             # The data loader pins its batches (pin_memory=ngpu > 0), so the copy
@@ -715,114 +835,19 @@ class Trainer:
             # waits for the GPU, which would otherwise hold back the backward pass.
             reporter.register(stats, weight)
 
-            if iiter % accum_grad == 0:
-                if scaler is not None:
-                    # Unscales the gradients of optimizer's assigned params in-place
-                    for iopt, optimizer in enumerate(optimizers):
-                        if optim_idx is not None and iopt != optim_idx:
-                            continue
-                        scaler.unscale_(optimizer)
-
-                # gradient noise injection
-                if grad_noise:
-                    add_gradient_noise(
-                        model,
-                        reporter.get_total_count(),
-                        duration=100,
-                        eta=1.0,
-                        scale_factor=0.55,
-                    )
-
-                # compute the gradient norm to check if it is normal or not
-                grad_norm = torch.nn.utils.clip_grad_norm_(
-                    model.parameters(),
-                    max_norm=grad_clip,
-                    norm_type=grad_clip_type,
-                )
-                # PyTorch<=1.4, clip_grad_norm_ returns float value
-                if not isinstance(grad_norm, torch.Tensor):
-                    grad_norm = torch.tensor(grad_norm)
-
-                if not torch.isfinite(grad_norm):
-                    logging.warning(
-                        f"The grad norm is {grad_norm}. Skipping updating the model."
-                    )
-
-                    # Must invoke scaler.update() if unscale_() is used in the iteration
-                    # to avoid the following error:
-                    #   RuntimeError: unscale_() has already been called
-                    #   on this optimizer since the last update().
-                    # Note that if the gradient has inf/nan values,
-                    # scaler.step skips optimizer.step().
-                    if scaler is not None:
-                        for iopt, optimizer in enumerate(optimizers):
-                            if optim_idx is not None and iopt != optim_idx:
-                                continue
-                            scaler.step(optimizer)
-                            scaler.update()
-
-                else:
-                    reporter.register(
-                        {
-                            "grad_norm": grad_norm,
-                            "clip": torch.where(
-                                grad_norm > grad_clip,
-                                grad_norm.new_tensor(100),
-                                grad_norm.new_tensor(0),
-                            ),
-                            "loss_scale": scaler.get_scale() if scaler else 1.0,
-                        }
-                    )
-                    all_steps_are_invalid = False
-                    with reporter.measure_time("optim_step_time"):
-                        for iopt, (optimizer, scheduler) in enumerate(
-                            zip(optimizers, schedulers)
-                        ):
-                            if optim_idx is not None and iopt != optim_idx:
-                                continue
-                            if scaler is not None:
-                                # scaler.step() first unscales the gradients of
-                                # the optimizer's assigned params.
-                                scaler.step(optimizer)
-                                # Updates the scale for next iteration.
-                                scaler.update()
-                            else:
-                                optimizer.step()
-                            if isinstance(scheduler, AbsBatchStepScheduler):
-                                scheduler.step()
-                for iopt, optimizer in enumerate(optimizers):
-                    if optim_idx is not None and iopt != optim_idx:
-                        continue
-                    optimizer.zero_grad()
-
-                # Register lr and train/load time[sec/step],
-                # where step refers to accum_grad * mini-batch
-                reporter.register(
-                    dict(
-                        {
-                            f"optim{i}_lr{j}": pg["lr"]
-                            for i, optimizer in enumerate(optimizers)
-                            for j, pg in enumerate(optimizer.param_groups)
-                            if "lr" in pg
-                        },
-                        train_time=time.perf_counter() - start_time,
-                    ),
-                )
-                start_time = time.perf_counter()
-
-            # NOTE(kamo): Call log_message() after next()
-            reporter.next()
-            if iiter % log_interval == 0:
-                logging.info(reporter.log_message(-log_interval))
-                if summary_writer is not None:
-                    reporter.tensorboard_add_scalar(summary_writer, -log_interval)
-                if use_wandb:
-                    reporter.wandb_log()
+            pending += 1
+            if pending == accum_grad:
+                step(optim_idx)
+                pending = 0
 
         else:
             if distributed:
                 iterator_stop.fill_(1)
                 torch.distributed.all_reduce(iterator_stop, ReduceOp.SUM)
+        if pending:
+            step(optim_idx)
+        if processed:
+            finish_batch(processed)
         return all_steps_are_invalid
 
     @classmethod
