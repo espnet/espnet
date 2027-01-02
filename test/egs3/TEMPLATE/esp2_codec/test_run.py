@@ -109,7 +109,7 @@ def test_metrics_defaults_score_with_versa_against_the_test_set() -> None:
     """The template declares the VERSA metric; a recipe adds only its test sets."""
     config = load_default_config("metrics.yaml", PACKAGE)
     (entry,) = config.metrics
-    assert get_class(entry.metric._target_).__name__ == "VersaMetric"
+    assert get_class(entry.metric._target_).__name__ == "Versa"
     assert [m.name for m in entry.metric.score_config] == [
         "signal_metric",
         "pseudo_mos",

@@ -97,8 +97,8 @@ class BaseErrorRate(BaseMetric):
         return cleaner(text).strip()
 
     def _prepare(self, text: str, cleaner: TextCleaner) -> str:
-        """Return what jiwer scores, with a placeholder for an empty line."""
-        return self._clean(text, cleaner) or "."
+        """Keep tag-only lines empty so they contribute no reference units."""
+        return self._clean(text, cleaner)
 
     def update(self, *, ref: Sequence[str], hyp: Sequence[str]) -> None:
         """Add the error counts of one batch to the state.
@@ -117,7 +117,7 @@ class BaseErrorRate(BaseMetric):
         if jiwer is None:
             raise RuntimeError(
                 f"jiwer is required to compute {self.name}. "
-                "Please install it with `pip install espnet[asr]`."
+                "Please install it with `pip install espnet[s2t]`."
             )
         if not ref:
             return
@@ -149,7 +149,10 @@ class BaseErrorRate(BaseMetric):
         """
         n = self.hits + self.substitutions + self.deletions
         if n == 0:
-            raise ValueError(f"nothing to score: the references have no {self.unit}")
+            raise ValueError(
+                f"nothing to score: the references have no {self.unit} "
+                f"(insertions={self.insertions})"
+            )
         errors = self.substitutions + self.deletions + self.insertions
         return {self.name: round(100 * errors / n, 2)}
 
@@ -253,7 +256,7 @@ class TER(BaseErrorRate):
         """Return the pieces space-joined for jiwer."""
         cleaned = self._clean(text, cleaner)
         tokens = self.tokenizer.text2tokens(cleaned) if cleaned else []
-        return " ".join(tokens) if tokens else "."
+        return " ".join(tokens)
 
     @staticmethod
     def _process(refs, hyps):

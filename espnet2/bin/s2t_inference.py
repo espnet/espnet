@@ -696,6 +696,28 @@ class Speech2Text:
             return speech[..., :speech_length]
         return F.pad(speech, (0, speech_length - speech.size(-1)))
 
+    def _first_channel(
+        self, speech: Union[torch.Tensor, np.ndarray]
+    ) -> Union[torch.Tensor, np.ndarray]:
+        """Return the first channel of `(..., nsamples, nchannels)` speech.
+
+        The first multichannel input is reported with a warning.
+        """
+        nsamples, nchannels = speech.shape[-2:]
+        if nchannels > nsamples > 0:
+            # e.g. (nchannels, nsamples), or a batch given as one utterance
+            raise ValueError(
+                f"speech of size {tuple(speech.shape)} is not supported: "
+                "the last axis must be the channels"
+            )
+        if nchannels > 1 and not getattr(self, "_warned_multichannel", False):
+            self._warned_multichannel = True
+            logging.warning(
+                f"The input has {nchannels} channels. The first channel "
+                "is used. This warning is shown only once."
+            )
+        return speech[..., 0]
+
     @torch.no_grad()
     @typechecked
     def batch_decode(
@@ -721,7 +743,11 @@ class Speech2Text:
         Args:
             speech: Padded speech of shape `(n_utt, nsamples)`, a tensor or a
                 numpy array, or a list of unpadded utterances of shape
-                `(nsamples,)`, which is padded here.
+                `(nsamples,)`, which is padded here. The model takes
+                single-channel speech: of a multichannel utterance
+                `(nsamples, nchannels)`, or a padded batch
+                `(n_utt, nsamples, nchannels)`, the first channel is
+                used, with a warning.
             speech_lengths: Unused, and accepted only so that a collated
                 batch can be passed straight through. Every utterance is
                 padded or trimmed to the same fixed length, and the collated
@@ -738,15 +764,29 @@ class Speech2Text:
             One n-best list of `(text, token, token_int, text_nospecial, hyp)`
             per utterance, in the order the utterances were given.
 
+        Raises:
+            ValueError: If the shape of the speech is not one of the above.
+
         """
         if isinstance(speech, (list, tuple)):
-            speech = torch.nn.utils.rnn.pad_sequence(
-                [torch.as_tensor(w).reshape(-1) for w in speech], batch_first=True
-            )
+            waves = []
+            for w in speech:
+                wave = torch.as_tensor(w)
+                if wave.dim() == 2 and wave.size(0) == 1:
+                    wave = wave.squeeze(0)  # (1, nsamples) -> (nsamples,)
+                if wave.dim() == 2:
+                    wave = self._first_channel(wave)
+                if wave.dim() != 1:
+                    raise ValueError(
+                        f"speech of size {tuple(wave.shape)} is not supported"
+                    )
+                waves.append(wave)
+            speech = torch.nn.utils.rnn.pad_sequence(waves, batch_first=True)
         elif isinstance(speech, np.ndarray):
             speech = torch.as_tensor(speech)
-        if speech.dim() == 3 and speech.size(2) == 1:
-            speech = speech.squeeze(2)  # (n_utt, nsamples, 1) -> (n_utt, nsamples)
+        if speech.dim() == 3:
+            # (n_utt, nsamples, nchannels) -> (n_utt, nsamples)
+            speech = self._first_channel(speech)
         if speech.dim() != 2:
             raise ValueError(f"speech of size {tuple(speech.shape)} is not supported")
         n_utt = speech.size(0)
@@ -1008,19 +1048,26 @@ class Speech2Text:
         :meth:`best_path` is best-path decoding, and is much faster.
 
         Args:
-            speech: input speech of shape (nsamples,) or (nsamples, nchannels=1)
+            speech: input speech of shape (nsamples,) or (nsamples, nchannels).
+                The first channel is used, with a warning when there are
+                several.
             text_prev: previous text used as condition (optional)
 
         Returns:
             n-best list of (text, token, token_int, text_nospecial, hyp)
 
         """
+        if isinstance(speech, np.ndarray):
+            speech = torch.tensor(speech)
+        if speech.dim() == 2:
+            speech = self._first_channel(speech)
+        if speech.dim() != 1:
+            raise ValueError(f"speech of size {tuple(speech.shape)} is not supported")
+
         if self.ctc_only:
             # The prompt is an encoder input for a CTC-only model, not a
             # decoder prefix, so there is no hyp primer to set and nothing to
             # pad: the search still runs, over the CTC scorer alone.
-            if isinstance(speech, np.ndarray):
-                speech = torch.tensor(speech)
             enc, intermediate_outs = self._encode(
                 speech.unsqueeze(0).to(getattr(torch, self.dtype)),
                 text_prev,
@@ -1038,17 +1085,6 @@ class Speech2Text:
         self.beam_search.set_hyp_primer(
             self._build_hyp_primer(lang_sym, task_sym, predict_time, text_prev)
         )
-
-        # Preapre speech
-        if isinstance(speech, np.ndarray):
-            speech = torch.tensor(speech)
-
-        # Only support single-channel speech
-        if speech.dim() > 1:
-            assert (
-                speech.dim() == 2 and speech.size(1) == 1
-            ), f"speech of size {speech.size()} is not supported"
-            speech = speech.squeeze(1)  # (nsamples, 1) --> (nsamples,)
 
         # Pad or trim speech to the fixed length
         speech = self._pad_or_trim(speech)
@@ -1160,13 +1196,16 @@ class Speech2Text:
         and it is public for the same reason: a caller that cuts a recording
         up itself should not have to repeat the resampling, nor guess the
         rate the checkpoint wants.
+
+        The first channel of a multichannel file or array
+        `(nsamples, nchannels)` is used, with a warning.
         """
         if isinstance(speech, (str, Path)):
             import soundfile as sf
 
             speech, rate = sf.read(str(speech), dtype="float32", always_2d=False)
             if speech.ndim > 1:
-                speech = speech.mean(axis=1)
+                speech = self._first_channel(speech)
             if self.sample_rate is not None and rate != self.sample_rate:
                 import librosa
 
@@ -1177,8 +1216,8 @@ class Speech2Text:
         if isinstance(speech, torch.Tensor):
             speech = speech.cpu().numpy()
         speech = np.asarray(speech, dtype=np.float32)
-        if speech.ndim == 2 and speech.shape[1] == 1:
-            speech = speech[:, 0]
+        if speech.ndim == 2:
+            speech = self._first_channel(speech)
         if speech.ndim != 1:
             raise ValueError(f"speech of size {speech.shape} is not one recording")
         return speech

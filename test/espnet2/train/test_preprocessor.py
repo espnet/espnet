@@ -1,16 +1,21 @@
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import soundfile
 
+from espnet2.train.collate_fn import HuBERTCollateFn
 from espnet2.train.preprocessor import (
     CommonPreprocessor,
     EnhPreprocessor,
     LIDMultiLabelPreprocessor,
+    LIDPreprocessor,
     LIDSoftLabelPreprocessor,
     Qwen2AudioPreprocessor,
     S2TCTCPreprocessor,
     S2TPreprocessor,
+    SpkPreprocessor,
 )
 
 
@@ -130,6 +135,41 @@ def test_the_s2t_preprocessors_pass_the_augmentation_through(preprocessor_class)
     )
     assert preprocessor.data_aug is not None
     assert preprocessor.data_aug_prob == 1.0
+
+
+@pytest.mark.parametrize(
+    "text, time_apply_prob, expected",
+    [
+        # Data without timestamps has <notimestamps> in the text file
+        (
+            "<eng> <asr> <notimestamps> hello",
+            0.0,
+            "<eng> <asr> <notimestamps> hello",
+        ),
+        (
+            "<eng> <asr> <notimestamps> hello",
+            1.0,
+            "<eng> <asr> <notimestamps> hello",
+        ),
+        ("<eng> <asr> <0.00> hello <0.02>", 0.0, "<eng> <asr> <notimestamps> hello"),
+        ("<eng> <asr> <0.00> hello <0.02>", 1.0, "<eng> <asr> <0.00> hello <0.02>"),
+    ],
+)
+def test_s2t_preprocessor_has_one_notimestamps_symbol(text, time_apply_prob, expected):
+    token_list = ["<unk>", "<space>", "<eng>", "<asr>", "hello", "<notimestamps>"]
+    token_list += ["<0.00>", "<0.02>", "<30.00>"]
+    preprocessor = S2TPreprocessor(
+        train=True,
+        token_type="word",
+        token_list=token_list,
+        speech_init_silence=0.0,
+        time_apply_prob=time_apply_prob,
+    )
+
+    # The preprocessor drops the first token, which is a space for BPE
+    out = preprocessor("utt", {"text": "<space> " + text})
+
+    assert " ".join(token_list[i] for i in out["text"]) == expected
 
 
 @pytest.fixture()
@@ -401,6 +441,61 @@ def test_s2t_preprocessor_speech_length_none_keeps_the_length(
     np.testing.assert_array_equal(
         out["speech"].reshape(-1)[: min(n_in, n_out)], speech[:n_out]
     )
+
+
+class _CountingPaths:
+    """A list of paths that counts how many of them are read."""
+
+    def __init__(self, paths):
+        self.paths = paths
+        self.num_reads = 0
+
+    def __len__(self):
+        return len(self.paths)
+
+    def __getitem__(self, index):
+        path = self.paths[index]
+        self.num_reads += 1
+        return path
+
+
+_SPEECH = np.ones((1, 100))
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda paths: CommonPreprocessor._convolve_rir(None, _SPEECH, 1.0, paths)[1],
+        lambda paths: CommonPreprocessor._add_noise(None, _SPEECH, 1.0, paths, 0, 0)[1],
+        lambda paths: SpkPreprocessor._convolve_rir(None, _SPEECH, paths)[1],
+        lambda paths: SpkPreprocessor._load_noise(None, _SPEECH, 0.0, paths, 0, 0),
+        lambda paths: LIDPreprocessor._convolve_rir(None, _SPEECH, paths)[1],
+        lambda paths: LIDPreprocessor._load_noise(None, _SPEECH, 0.0, paths, 0, 0),
+        lambda paths: HuBERTCollateFn._read_rir_audio_(
+            SimpleNamespace(rir_paths=paths, rirs={})
+        ),
+        lambda paths: HuBERTCollateFn._read_noise_audio_(
+            SimpleNamespace(noise_paths=paths, noises={})
+        ),
+    ],
+)
+def test_rir_and_noise_choice_reads_one_path(tmp_path, read):
+    """One path is read, and it is the one np.random.choice(paths) returns."""
+    paths = []
+    for i in range(10):
+        paths.append(str(tmp_path / f"{i}.wav"))
+        audio = np.zeros(100)
+        audio[i] = 0.5  # the position of the peak identifies the file
+        soundfile.write(paths[-1], audio, 16000)
+
+    for seed in range(5):
+        np.random.seed(seed)
+        expected = paths.index(np.random.choice(paths))
+        counting = _CountingPaths(paths)
+        np.random.seed(seed)
+        audio = read(counting)
+        assert int(np.argmax(np.abs(audio))) == expected
+        assert counting.num_reads == 1
 
 
 @pytest.mark.parametrize("train", [True, False])

@@ -1436,7 +1436,7 @@ class MultiheadAttention(nn.Module):
                 key=k,
                 value=v,
                 attn_mask=attn_mask,
-                dropout_p=self.dropout_module.p,
+                dropout_p=self.dropout_module.p if self.training else 0.0,
                 is_causal=False,
             )  # B x H x T x D
             attn = attn.transpose(0, 1).contiguous().view(tgt_len, bsz, embed_dim)

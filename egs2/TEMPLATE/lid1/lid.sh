@@ -209,14 +209,14 @@ fi
 
 # Determine which stages to skip
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 "
+    skip_stages+=" 1 2 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="9 "
+    skip_stages+=" 9 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="10 "
+    skip_stages+=" 10 "
 fi
 
 test_sets_ood="" # out-of-domain test sets
@@ -402,6 +402,15 @@ if [ ${stage} -le 3 ] && [ ${stop_stage} -ge 3 ]; then
     fi
 fi
 
+if [[ "${audio_format}" == *ark* ]]; then
+    _type=kaldi_ark
+elif [[ "${audio_format}" == omniio ]]; then
+    _type=omniio
+else
+    # sound supports "wav", "flac", etc.
+    _type=sound
+fi
+
 if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
     echo "Stage 4: Collect stats"
     _lid_train_dir="${data_feats}/${train_set}"
@@ -409,15 +418,6 @@ if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
 
     if [ -n "${lid_config}"  ]; then
         _opts+="--config ${lid_config} "
-    fi
-
-    if [[ "${audio_format}" == *ark* ]]; then
-        _type=kaldi_ark
-    elif [[ "${audio_format}" == omniio ]]; then
-        _type=omniio
-    else
-        # sound supports "wav", "flac", etc.
-        _type=sound
     fi
 
     # 1. Split key file
@@ -504,10 +504,10 @@ if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
             ${pretrained_model:+--init_param $pretrained_model} \
             --ignore_init_mismatch ${ignore_init_mismatch} \
             --output_dir ${lid_exp} \
-            --train_data_path_and_name_and_type ${_lid_train_dir}/wav.scp,speech,sound \
+            --train_data_path_and_name_and_type ${_lid_train_dir}/wav.scp,speech,${_type} \
             --train_data_path_and_name_and_type ${_lid_train_dir}/${lid_label_file},lid_labels,text \
             --train_shape_file ${lid_stats_dir}/train/speech_shape \
-            --valid_data_path_and_name_and_type ${_lid_valid_dir}/wav.scp,speech,sound \
+            --valid_data_path_and_name_and_type ${_lid_valid_dir}/wav.scp,speech,${_type} \
             --valid_data_path_and_name_and_type ${_lid_valid_dir}/${lid_label_file},lid_labels,text \
             --lang2utt ${_lid_train_dir}/lang2utt \
             --lang_num $(wc -l ${_lid_train_dir}/lang2utt | cut -f1 -d" ") \
@@ -560,7 +560,7 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
             ${python} -m espnet2.bin.lid_inference \
                 --output_dir ${infer_exp} \
                 --dtype float32 \
-                --data_path_and_name_and_type "${_inference_dir}/wav.scp,speech,sound" \
+                --data_path_and_name_and_type "${_inference_dir}/wav.scp,speech,${_type}" \
                 --valid_batch_size ${inference_batch_size} \
                 --lid_train_config "${lid_exp}/config.yaml" \
                 --lid_model_file "${lid_exp}"/${inference_model} \
@@ -631,7 +631,7 @@ if [ ${stage} -le 8 ] && [ ${stop_stage} -ge 8 ]; then
         ${python} -m espnet2.bin.lid_inference \
             --output_dir ${infer_exp} \
             --dtype float32 \
-            --data_path_and_name_and_type "${_inference_dir}/wav.scp,speech,sound" \
+            --data_path_and_name_and_type "${_inference_dir}/wav.scp,speech,${_type}" \
             --data_path_and_name_and_type "${_inference_dir}/${lid_label_file},lid_labels,text" \
             --valid_batch_size ${inference_batch_size} \
             --lid_train_config "${lid_exp}/config.yaml" \

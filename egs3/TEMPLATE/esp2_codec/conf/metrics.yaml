@@ -15,7 +15,7 @@
 #
 # A recipe adds its test sets under `dataset.test`.
 #
-# Codec recipes use the shared VersaMetric for scoring.
+# Codec recipes use the shared Versa for scoring.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
@@ -29,7 +29,7 @@ exp_dir: ${recipe_dir}/exp/${exp_tag}
 ##########################################################
 metrics:
   - metric:
-      _target_: espnet3.components.metrics.versa.VersaMetric
+      _target_: espnet3.components.metrics.versa.Versa
       score_config:
         # signal related metrics: sdr, si-snr, ci-sdr (versa also computes
         # sir and sar, which only mean something with several sources; for

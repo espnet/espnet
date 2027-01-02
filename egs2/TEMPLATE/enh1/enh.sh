@@ -36,6 +36,7 @@ nj=32                   # The number of parallel jobs.
 dumpdir=dump            # Directory to dump features.
 inference_nj=32         # The number of parallel jobs in inference.
 gpu_inference=false     # Whether to perform gpu inference.
+gpu_scoring=false       # Whether to use gpu for scoring. Only DNSMOS in scoring_opts can use it.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands
 split_by_length=true    # Split collect-stats and inference jobs by total utt2num_samples, not line count.
@@ -129,6 +130,7 @@ Options:
     --nj                 # The number of parallel jobs (default="${nj}").
     --inference_nj       # The number of parallel jobs in inference (default="${inference_nj}").
     --gpu_inference      # Whether to use gpu for inference (default="${gpu_inference}").
+    --gpu_scoring        # Whether to use gpu for scoring; only DNSMOS in scoring_opts can use it (default="${gpu_scoring}").
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
@@ -829,7 +831,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_enh_model_file}" "${enh_exp}"
-    ln -sf "${_enh_train_config}" "${enh_exp}"
+    ln -sf "${_enh_train_config}" "${enh_exp}/config.yaml"
     inference_model=$(basename "${_enh_model_file}")
 fi
 
@@ -943,9 +945,8 @@ if ! "${skip_eval}"; then
 
     if [ ${stage} -le 8 ] && [ ${stop_stage} -ge 8 ]; then
         log "Stage 8: Scoring"
-        _cmd=${decode_cmd}
 
-        if ${gpu_inference}; then
+        if ${gpu_scoring}; then
             _cmd=${cuda_cmd}
             _ngpu=1
         else

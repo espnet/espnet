@@ -72,17 +72,15 @@ Components that require shape or stats files (e.g. `model`, `dataloader`) should
 
 For more information, see [Training Configuration](../config/train_config.html).
 
-::: note `collect_stats` strips `model.normalize` from its own config only
+::: note `collect_stats` strips `model.normalize` from a copy of the config
 `collect_stats()`
 ([`espnet3/systems/base/training.py`](https://github.com/espnet/espnet/blob/master/espnet3/systems/base/training.py))
-pops `model.normalize` / `model.normalize_conf` before building the trainer, so the model is
+copies the training config and pops `model.normalize` / `model.normalize_conf` from the copy
+before building the trainer, so the model is
 instantiated with no normalizer — the stats/shape files a configured normalizer would read (e.g.
-`global_mvn`'s `stats_file`) do not exist yet on a first run. This only affects the `collect_stats`
-stage's own config: `BaseSystem` builds a fresh, independent `DictConfig` per stage (see
-`self.stage_configs` in
-[`espnet3/systems/base/system.py`](https://github.com/espnet/espnet/blob/master/espnet3/systems/base/system.py)),
-so popping a key while collecting stats does not affect the `train` stage's config, even when both
-stages run in the same `run.py --stages all` invocation.
+`global_mvn`'s `stats_file`) do not exist yet on a first run. The `train`
+stage still uses the configured normalizer, even when both stages run in the same
+`run.py --stages all` invocation.
 :::
 
 Example:

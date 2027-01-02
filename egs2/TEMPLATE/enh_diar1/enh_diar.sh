@@ -590,7 +590,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_diar_model_file}" "${diar_exp}"
-    ln -sf "${_diar_train_config}" "${diar_exp}"
+    ln -sf "${_diar_train_config}" "${diar_exp}/config.yaml"
     inference_diar_model=$(basename "${_diar_model_file}")
 
 fi

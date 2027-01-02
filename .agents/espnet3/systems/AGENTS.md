@@ -58,7 +58,7 @@ Place System-specific metrics in the System's `metrics/` package. Include
 for input and output declarations and the behavior of `update()` and
 `compute()`.
 
-For Systems that use shared metrics such as `VersaMetric`, note the shared
+For Systems that use shared metrics such as `Versa`, note the shared
 implementation in the template's `conf/metrics.yaml`. Reserve the System's
 `metrics/` package for metrics defined by that System, such as those that
 reproduce a training criterion or have no shared equivalent.

@@ -152,13 +152,12 @@ class S4Decoder(AbsDecoder, BatchScorerInterface):
                 and next state list for ys.
 
         """
-        # merge states
+        # transpose state of [batch, layer] into [layer, batch]
         n_batch = len(ys)
+        states = [
+            torch.cat(state) if state[0] is not None else None for state in zip(*states)
+        ]
         ys = self.embed(ys[:, -1:])
-
-        # workaround for remaining beam width of 1
-        if type(states[0]) is list:
-            states = states[0]
 
         assert ys.size(1) == 1, ys.shape
         ys = ys.squeeze(1)
