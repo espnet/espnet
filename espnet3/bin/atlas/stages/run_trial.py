@@ -132,6 +132,6 @@ class RunTrialStage(BaseStage):
         if metrics_files:
             shutil.copyfile(metrics_files[-1], trial_dir / "training_metrics.csv")
             shutil.copyfile(metrics_files[-1], attempt_dir / "training_metrics.csv")
-        metrics = trial_dir / "inference" / "metrics.json"
+        metrics = trial_dir / "inference" / "metrics" / "metrics.json"
         if metrics.exists():
             shutil.copyfile(metrics, trial_dir / "metrics.json")

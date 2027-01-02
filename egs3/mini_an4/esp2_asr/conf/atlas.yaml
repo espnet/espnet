@@ -28,7 +28,7 @@ atlas:
     name: wer
     mode: min
     extraction:
-      - path: "inference/metrics.json"
+      - path: "inference/metrics/metrics.json"
         name: wer
         key: "espnet3.systems.esp2_asr.metrics.wer.WER.test.WER"
 

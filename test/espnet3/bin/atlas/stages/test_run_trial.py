@@ -68,8 +68,9 @@ def test_run_trial_runs_train_then_eval_and_marks_completion(env, popen):
     """Run the two command groups, record the attempt and collect outputs."""
     context = _trial_context(env)
     trial_dir = env.trial_dir()
-    (trial_dir / "inference").mkdir()
-    (trial_dir / "inference" / "metrics.json").write_text('{"wer": 1}')
+    metrics_dir = trial_dir / "inference" / "metrics"
+    metrics_dir.mkdir(parents=True)
+    (metrics_dir / "metrics.json").write_text('{"wer": 1}')
     csv_dir = trial_dir / "exp" / "csv_logs" / "v0"
     csv_dir.mkdir(parents=True)
     (csv_dir / "metrics.csv").write_text("step,loss\n")

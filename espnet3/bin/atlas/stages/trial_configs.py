@@ -43,6 +43,7 @@ def runtime_patch(context, trial_dir: Path, trial_id: str, inference=False) -> d
     }
     if inference:
         patch["inference_dir"] = str(trial_dir / "inference")
+        patch["metrics_dir"] = str(trial_dir / "inference" / "metrics")
     return patch
 
 
@@ -211,7 +212,7 @@ def failed_stage(context, trial: Trial) -> str | None:
 
 def _sanitize_inference_patch(patch: dict) -> tuple[dict, list[str]]:
     """Drop inference keys that could redirect trial-owned outputs."""
-    inference_runtime_keys = RUNTIME_KEYS | {"inference_dir"}
+    inference_runtime_keys = RUNTIME_KEYS | {"inference_dir", "metrics_dir"}
     removed = []
     kept = {}
     for key, value in patch.items():
