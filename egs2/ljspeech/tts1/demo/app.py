@@ -97,9 +97,9 @@ if tts.use_spembs or tts.use_speech:
 # checkpoint reached through TTS_MODEL_TAG fills them without an edit.
 SPEAKERS = list(range(tts.tts.spks)) if tts.use_sids else []
 LANGUAGES = list(range(tts.tts.langs)) if tts.use_lids else []
-# Duration scaling is offered by VITS, FastSpeech and FastSpeech2 and not by
-# Tacotron 2 or Transformer-TTS; the decoding config the model built for
-# itself is what says which of them this is.
+# Duration scaling is offered by the models that predict durations, such as
+# VITS, FastSpeech2 and JETS, and not by Tacotron 2 or Transformer-TTS; the
+# decoding config the model built for itself is what says which of them this is.
 HAS_SPEED = "alpha" in tts.decode_conf
 
 EXAMPLE_TEXT = (

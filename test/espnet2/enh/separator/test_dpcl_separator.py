@@ -109,3 +109,16 @@ def test_dpcl_separator_output():
         assert len(specs) == num_spk, len(specs)
         for n in range(num_spk):
             assert "tf_embedding" in others
+
+
+def test_dpcl_separator_clustering_keeps_embeddings():
+    model = DPCLSeparator(input_dim=5, layer=1, unit=8)
+    model.eval()
+    embeddings = []
+    model.nonlinear.register_forward_hook(
+        lambda module, inputs, output: embeddings.extend([output, output.clone()])
+    )
+
+    model(torch.rand(2, 10, 5), torch.tensor([10, 8]))
+
+    torch.testing.assert_close(embeddings[0], embeddings[1], rtol=0, atol=0)

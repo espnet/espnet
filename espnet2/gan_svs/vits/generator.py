@@ -756,7 +756,8 @@ class VISingerGenerator(torch.nn.Module):
             lids (Optional[Tensor]): Batch of language IDs (B, 1).
             noise_scale (float): Noise scale parameter for flow.
             noise_scale_dur (float): Noise scale parameter for duration predictor.
-            alpha (float): Alpha parameter to control the speed of generated speech.
+            alpha (float): Scale of the durations, both predicted and given in gt_dur.
+                Not used with teacher forcing.
             max_len (Optional[int]): Maximum length of acoustic feature sequence.
             use_teacher_forcing (bool): Whether to use teacher forcing.
 
@@ -841,13 +842,18 @@ class VISingerGenerator(torch.nn.Module):
             if gt_dur is None:
                 predict_dur = self.duration_predictor(dur_input, x_mask, g=g)
                 predict_dur = (torch.exp(predict_dur) - 1) * x_mask
-                predict_dur = predict_dur * self.sample_rate / self.hop_length
+                predict_dur = predict_dur * self.sample_rate / self.hop_length * alpha
 
                 predict_dur = torch.max(predict_dur, torch.ones_like(predict_dur).to(x))
                 predict_dur = torch.ceil(predict_dur).long()
                 predict_dur = predict_dur[:, 0, :]
             else:
                 predict_dur = gt_dur
+                if alpha != 1.0:
+                    # A phone with at least one frame keeps at least one frame
+                    predict_dur = torch.maximum(
+                        torch.round(gt_dur * alpha).long(), gt_dur.clamp(max=1)
+                    )
             y_lengths = torch.clamp_min(torch.sum(predict_dur, [1]), 1).long()
 
             # LR

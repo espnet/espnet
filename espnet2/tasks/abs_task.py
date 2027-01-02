@@ -719,7 +719,8 @@ class AbsTask(ABC):
             "--accum_grad",
             type=int,
             default=1,
-            help="The number of gradient accumulation",
+            help="Number of batches to accumulate. An incomplete epoch-end "
+            "window is stepped with each loss still divided by accum_grad.",
         )
         group.add_argument(
             "--no_forward_run",

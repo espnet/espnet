@@ -36,15 +36,6 @@ def generator_args():
 
 
 class TestWaveRVQGenerator(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.threads = torch.get_num_threads()
-        torch.set_num_threads(1)
-
-    @classmethod
-    def tearDownClass(cls):
-        torch.set_num_threads(cls.threads)
-
     def make_generator(self, shared):
         torch.manual_seed(17)
         return WaveRVQSoundStreamGenerator(**generator_args(), param_share=shared)

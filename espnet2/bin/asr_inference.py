@@ -245,7 +245,7 @@ class Speech2Text:
                 multi_blank_durations=multi_blank_durations,
                 multi_blank_indices=multi_blank_indices,
                 token_list=token_list,
-                **transducer_conf,
+                **{"nbest": nbest, **transducer_conf},
             )
             beam_search = None
             hugging_face_model = None
@@ -552,10 +552,11 @@ class Speech2Text:
         """Inference
 
         Args:
-            speech: One utterance of shape `(nsamples,)`, or a list of them.
-                A list is decoded as one minibatch by :meth:`batch_decode`
-                and returns one n-best list per utterance, in the given order;
-                this is what the ESPnet3 inference runner passes when its
+            speech: One utterance of shape `(nsamples,)` or
+                `(nsamples, channels)`, or a list of them.
+                A list goes through :meth:`batch_decode`, which returns
+                one n-best list per utterance in the given order.
+                The ESPnet3 inference runner passes a list when its
                 `batch_size` is set.
         Returns:
             text, token, token_int, hyp
@@ -761,9 +762,11 @@ class Speech2Text:
         the legacy relative-position attention) can differ slightly.
 
         Args:
-            speech: Padded speech of shape `(n_utt, nsamples)`, a tensor or a
-                numpy array, together with `speech_lengths`; or a list of
-                unpadded utterances of shape `(nsamples,)`, which is padded here.
+            speech: Padded speech of shape `(n_utt, nsamples)` or
+                `(n_utt, nsamples, channels)` with `speech_lengths`, or a
+                list of unpadded utterances with time first. Row and column
+                vectors in a list are treated as mono. Utterances with
+                different channel counts are decoded individually.
             speech_lengths: Number of valid samples of each utterance,
                 of shape `(n_utt,)`, a tensor, a numpy array or a list of ints.
                 Required for a padded array, ignored for a list of utterances.
@@ -773,6 +776,7 @@ class Speech2Text:
             in the order the utterances were given.
 
         Raises:
+            ValueError: If an utterance in a list is not 1-D or 2-D.
             RuntimeError: When a single utterance does not fit in the
                 accelerator's memory even on its own. A *batch* that does not
                 fit is not an error: it is split in halves and retried, with a
@@ -780,11 +784,22 @@ class Speech2Text:
 
         """
         if isinstance(speech, (list, tuple)):
-            waves = [
-                torch.as_tensor(w).reshape(-1).to(getattr(torch, self.dtype))
-                for w in speech
-            ]
-            speech_lengths = torch.tensor([w.numel() for w in waves], dtype=torch.long)
+            waves = []
+            for w in speech:
+                wave = torch.as_tensor(w).to(getattr(torch, self.dtype))
+                if wave.dim() not in (1, 2):
+                    raise ValueError(
+                        "Expected (samples,) or (samples, channels), "
+                        f"got {tuple(wave.shape)}"
+                    )
+                if wave.dim() == 2 and 1 in wave.shape:
+                    wave = wave.reshape(-1)  # keep singleton-channel mono inputs
+                waves.append(wave)
+            # Only pad time. Padding incompatible channel layouts can broadcast
+            # a single channel across other microphones or fail in the reverse order.
+            if len({w.shape[1:] for w in waves}) > 1:
+                return [self.batch_decode([w])[0] for w in waves]
+            speech_lengths = torch.tensor([w.size(0) for w in waves], dtype=torch.long)
             speech = torch.nn.utils.rnn.pad_sequence(waves, batch_first=True)
         else:
             if isinstance(speech, np.ndarray):

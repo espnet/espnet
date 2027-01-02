@@ -191,17 +191,17 @@ class JETSGenerator(torch.nn.Module):
             pitch_predictor_layers (int): Number of pitch predictor layers.
             pitch_predictor_chans (int): Number of pitch predictor channels.
             pitch_predictor_kernel_size (int): Kernel size of pitch predictor.
-            pitch_predictor_dropout_rate (float): Dropout rate in pitch predictor.
-            pitch_embed_kernel_size (float): Kernel size of pitch embedding.
-            pitch_embed_dropout_rate (float): Dropout rate for pitch embedding.
+            pitch_predictor_dropout (float): Dropout rate in pitch predictor.
+            pitch_embed_kernel_size (int): Kernel size of pitch embedding.
+            pitch_embed_dropout (float): Dropout rate for pitch embedding.
             stop_gradient_from_pitch_predictor: Whether to stop gradient from pitch
                 predictor to encoder.
             energy_predictor_layers (int): Number of energy predictor layers.
             energy_predictor_chans (int): Number of energy predictor channels.
             energy_predictor_kernel_size (int): Kernel size of energy predictor.
-            energy_predictor_dropout_rate (float): Dropout rate in energy predictor.
-            energy_embed_kernel_size (float): Kernel size of energy embedding.
-            energy_embed_dropout_rate (float): Dropout rate for energy embedding.
+            energy_predictor_dropout (float): Dropout rate in energy predictor.
+            energy_embed_kernel_size (int): Kernel size of energy embedding.
+            energy_embed_dropout (float): Dropout rate for energy embedding.
             stop_gradient_from_energy_predictor: Whether to stop gradient from energy
                 predictor to encoder.
             spks (Optional[int]): Number of speakers. If set to > 1, assume that the
@@ -658,6 +658,7 @@ class JETSGenerator(torch.nn.Module):
         spembs: Optional[torch.Tensor] = None,
         lids: Optional[torch.Tensor] = None,
         use_teacher_forcing: bool = False,
+        alpha: float = 1.0,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Run inference.
 
@@ -672,6 +673,8 @@ class JETSGenerator(torch.nn.Module):
             spembs (Optional[Tensor]): Speaker embedding tensor (B, spk_embed_dim).
             lids (Optional[Tensor]): Language index tensor (B,) or (B, 1).
             use_teacher_forcing (bool): Whether to use teacher forcing.
+            alpha (float): Scale of the predicted durations. Not used with teacher
+                forcing.
 
         Returns:
             Tensor: Generated waveform tensor (B, T_wav).
@@ -721,6 +724,9 @@ class JETSGenerator(torch.nn.Module):
             p_outs = self.pitch_predictor(hs, h_masks.unsqueeze(-1))
             e_outs = self.energy_predictor(hs, h_masks.unsqueeze(-1))
             d_outs = self.duration_predictor.inference(hs, h_masks)
+            if alpha != 1.0:
+                assert alpha > 0
+                d_outs = torch.round(d_outs.float() * alpha).long()
 
         p_embs = self.pitch_embed(p_outs.transpose(1, 2)).transpose(1, 2)
         e_embs = self.energy_embed(e_outs.transpose(1, 2)).transpose(1, 2)

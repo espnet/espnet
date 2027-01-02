@@ -13,11 +13,8 @@
 #                    PATHS AND INPUTS                    #
 ##########################################################
 recipe_dir: .
-# When both `--training_config` and `--inference_config` are passed, `launch()`
-# copies `exp_tag` and `exp_dir` from the training config.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
+# The selected training instance supplies exp_dir. Standalone recipes may
+# set inference_dir explicitly when loading a released model.
 inference_dir: ${exp_dir}/${self_name:}
 
 # Test split definitions for `infer`. Each item under `dataset.test` names a

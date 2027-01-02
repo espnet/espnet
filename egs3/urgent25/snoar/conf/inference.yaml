@@ -16,5 +16,5 @@ dataset:
         manifest: ${data_dir}/manifest/dev.jsonl
 
 model:
-  model_dir: ${exp_dir}/export
+  model_dir: ${oc.select:export.out_dir,${exp_dir}/export}
   device: auto

@@ -12,26 +12,15 @@
 #
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.
-# - `measure` writes `metrics.json` under `${inference_dir}`.
-# - If `${inference_dir}` contains that `metrics.json`, `pack_model` bundles it
-#   and uses it when rendering the README.
+# - `measure` writes `metrics.json` under its `${metrics_dir}` child node.
+# - Results are never selected implicitly. Put the metrics leaves to publish
+#   in `pack_model.results`.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass both `--training_config` and `--publication_config`
-# - `run.py` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `pack_model` also receives `inference_config` and `metrics_config` when
-#   they were provided to `run.py`
-#
-# Override `inference_dir` only when publication should read results from a
-# different inference output directory.
-exp_tag: ${self_name:}
-exp_dir: exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 
 ##########################################################
 #                   PACK MODEL SETTING                   #
@@ -73,9 +62,14 @@ data_dir: ${recipe_dir}/data
 # is rewritten to the bundled copy. Without that entry the packed config points
 # at a file that is not in the bundle and `InferenceModel.from_packed` fails.
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # User-selected result leaves. [] publishes no evaluation result.
+  # The first selected result becomes bundle-root metrics.json; additional
+  # results are retained under results/.
+  results: []
   # Always include static model summary metrics in the README.
   # Set this true to also include `repr(model)`.
   include_model_detail: false
