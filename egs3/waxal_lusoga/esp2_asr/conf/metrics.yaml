@@ -1,0 +1,27 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# WER and CER of every set under the inference directory.
+#
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Reference and hypothesis are both normalized text: the dataset gives the
+# normalized transcript (dataset/text.py), and the model was trained on it.
+
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_asr.metrics.wer.WER
+      clean_types:
+    inputs:
+      ref: dataset:text  # the test set's transcript
+      hyp: text          # the model's output
+
+  - metric:
+      _target_: espnet3.systems.esp2_asr.metrics.cer.CER
+      clean_types:
+    inputs:
+      ref: dataset:text
+      hyp: text
