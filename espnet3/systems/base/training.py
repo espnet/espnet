@@ -81,7 +81,12 @@ def _ensure_directories(config: DictConfig) -> None:
 
 
 def collect_stats(config: DictConfig) -> None:
-    """Collect statistics required by the training pipeline."""
+    """Collect statistics required by the training pipeline.
+
+    The model is built without ``model.normalize`` and ``model.normalize_conf``,
+    because a normalizer such as ``global_mvn`` loads the statistics that this
+    stage writes. The original config is left unchanged.
+    """
     _ensure_directories(config)
     start = time.perf_counter()
 
@@ -93,6 +98,9 @@ def collect_stats(config: DictConfig) -> None:
 
     torch.set_float32_matmul_precision("high")
 
+    # Copy the config before removing the keys. The train stage reads the same
+    # config object when both stages run in one command.
+    config = copy.deepcopy(config)
     if "normalize" in config.model:
         config.model.pop("normalize")
     if "normalize_conf" in config.model:

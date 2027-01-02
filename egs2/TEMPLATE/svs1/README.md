@@ -118,7 +118,9 @@ See also:
 ### 8. Objective evaluation
 
 Evaluation stage.
-It conducts four objective evaluations.
+It scores the generated singing with [VERSA](https://github.com/wavlab-speech/versa), and then computes the semitone accuracy and the voiced / unvoiced error rate.
+The default VERSA metrics are in `egs2/TEMPLATE/svs1/conf/versa.yaml` (MCD, F0 RMSE, F0 correlation, SingMOS, SHEET SSQA, speaker similarity). Use `--versa_config` for another set of metrics, or `--skip_versa true` to skip VERSA. The stage stops when a VERSA metric fails, for example because a package is missing.
+The averages are written to `<svs_exp>/<inference_tag>/<test_set>/scoring/versa_eval/avg_result.txt`.
 See also:
 - [Evaluation](#evaluation)
 

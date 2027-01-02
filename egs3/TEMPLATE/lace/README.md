@@ -38,7 +38,7 @@ During training a rate is sampled per forward pass in `[min_rate, max_rate]`; va
 
 ## Metrics
 
-The template's `conf/metrics.yaml` leaves `metrics` empty; a recipe declares the VERSA metric (`espnet3.components.metrics.versa.VersaMetric`), which scores each resynthesized utterance against the test set's own waveform.
+The template's `conf/metrics.yaml` leaves `metrics` empty; a recipe declares the VERSA metric (`espnet3.components.metrics.versa.Versa`), which scores each resynthesized utterance against the test set's own waveform.
 A recipe's `metrics.yaml` lists the scores its configuration promises under `outputs`, and the stage fails when VERSA drops one instead of reporting a partial table.
 `measure` needs `versa` (`tools/installers/install_versa.sh`).
 
@@ -77,9 +77,11 @@ A packed model loads without the recipe:
 ```python
 from espnet3.publication import InferenceModel
 
-model = InferenceModel.from_pretrained("<hf_repo>")
+# trust_user_code=True: LACE rebuilds the codec from configs in the bundle.
+# Load only bundles whose publisher you trust.
+model = InferenceModel.from_pretrained("<hf_repo>", trust_user_code=True)
 audio = model("speech.wav")["resyn_audio"]  # an Audio: audio.array (float32) at audio.rate
 
 # Any LACEAudioCoding argument replaces the packed one, which is how a rate sweep reads:
-model = InferenceModel.from_pretrained("<hf_repo>", rate=0.25)
+model = InferenceModel.from_pretrained("<hf_repo>", trust_user_code=True, rate=0.25)
 ```

@@ -579,6 +579,12 @@ if ! "${skip_data_prep}"; then
                     --audio-format "${audio_format}" --fs "${fs}" ${_opts} \
                     "data/${dset}/wav.scp" "${data_feats}${_suf}/${dset}"
 
+                if "${silence_trim}"; then
+                    # Keep the scoring metadata aligned with the trimmed wav.scp.
+                    utils/fix_data_dir.sh --utt_extra_files utt2num_samples \
+                        "${data_feats}${_suf}/${dset}"
+                fi
+
                 echo "${feats_type}" > "${data_feats}${_suf}/${dset}/feats_type"
             done
 
@@ -1400,7 +1406,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_uasr_model_file}" "${uasr_exp}"
-    ln -sf "${_uasr_train_config}" "${uasr_exp}"
+    ln -sf "${_uasr_train_config}" "${uasr_exp}/config.yaml"
     inference_uasr_model=$(basename "${_uasr_model_file}")
 
     if [ "$(<${uasr_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1411,7 +1417,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 

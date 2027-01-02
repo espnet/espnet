@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
@@ -208,6 +210,7 @@ def test_lid_infer_and_measure_pipeline(tmp_path, monkeypatch, extract_embd):
     inference_config = OmegaConf.merge(
         _template(),
         {
+            "exp_dir": str(tmp_path),
             "inference_dir": str(inference_dir),
             "dataset": {
                 "_target_": f"{__name__}.DummyOrganizer",
@@ -245,7 +248,7 @@ def test_lid_infer_and_measure_pipeline(tmp_path, monkeypatch, extract_embd):
         "0 eng\n1 fra\n"
     )
     assert (inference_dir / "dev/lid_per_language.json").is_file()
-    assert (inference_dir / "metrics.json").is_file()
+    assert (Path(metrics_config.metrics_dir) / "metrics.json").is_file()
 
 
 @pytest.mark.parametrize("extract_embd", [False, True])
@@ -267,6 +270,7 @@ def test_inference_model_serves_a_bundle_with_the_template_config(
         {
             "recipe_dir": ".",
             "exp_tag": "training",
+            "exp_dir": "${recipe_dir}/exp",
             "model": {
                 "lid_train_config": "${recipe_dir}/exp/config.yaml",
                 "lid_model_file": "${recipe_dir}/exp/model.pth",
@@ -287,7 +291,8 @@ def test_inference_model_serves_a_bundle_with_the_template_config(
         pack / "meta.yaml",
     )
 
-    model = InferenceModel.from_packed(pack, device="cpu")
+    # Speech2Language is an ESPnet3 system backend: trust_user_code is needed.
+    model = InferenceModel.from_packed(pack, device="cpu", trust_user_code=True)
     result = model(np.zeros(160, dtype=np.float32))
     batch = model.forward_batch([np.zeros(160), np.zeros(320)])
 
@@ -341,6 +346,8 @@ def test_pack_model_bundle_with_the_template_configs_loads(tmp_path, monkeypatch
         {
             "recipe_dir": str(recipe),
             "exp_tag": "training",
+            "exp_dir": str(exp_dir),
+            "stats_dir": str(stats_dir),
             "pack_model": {"out_dir": str(tmp_path / "pack"), "readme": None},
             "upload_model": {"hf_repo": "user/model"},
         },
@@ -354,5 +361,6 @@ def test_pack_model_bundle_with_the_template_configs_loads(tmp_path, monkeypatch
     )
 
     assert (pack / "exp" / "stats" / "train" / "lang2utt").is_file()
-    model = InferenceModel.from_packed(pack, device="cpu")
+    # Speech2Language is an ESPnet3 system backend: trust_user_code is needed.
+    model = InferenceModel.from_packed(pack, device="cpu", trust_user_code=True)
     assert model(np.zeros(160, dtype=np.float32))["language"] == "jpn"

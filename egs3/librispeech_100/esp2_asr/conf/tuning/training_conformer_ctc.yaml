@@ -4,7 +4,7 @@
 # Conformer encoder trained with the CTC loss only (no attention decoder).
 # Port of egs2/librispeech_100/asr1/conf/tuning/train_conformer_ctc.yaml.
 #
-# Quick usage (run `collect_stats` and `train` as separate commands; see README):
+# Quick usage:
 #   python run.py --stages create_dataset train_tokenizer collect_stats \
 #       --training_config conf/tuning/training_conformer_ctc.yaml
 #   python run.py --stages train \

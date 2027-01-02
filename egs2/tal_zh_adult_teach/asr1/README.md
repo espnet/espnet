@@ -14,7 +14,7 @@
 <!-- https://huggingface.co/espnet/xun_tal_zh_adult_teach_branchformer -->
 
 - Model link: [https://huggingface.co/espnet/xun_tal_zh_adult_teach_branchformer](https://huggingface.co/espnet/xun_tal_zh_adult_teach_branchformer)
-- ASR config: [./conf/train_asr_branchformer_e24_amp.yaml](./conf/train/train_asr_branchformer_e24_amp.yaml)
+- ASR config: [./conf/train_asr_branchformer_e24_amp.yaml](./conf/train_asr_branchformer_e24_amp.yaml)
 
 ### CER
 

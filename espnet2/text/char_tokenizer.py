@@ -1,10 +1,26 @@
 import warnings
 from pathlib import Path
-from typing import Iterable, List, Optional, Union
+from typing import Iterable, List, Optional, Tuple, Union
 
 from typeguard import typechecked
 
 from espnet2.text.abs_tokenizer import AbsTokenizer
+
+
+def split_symbol_and_index(value: str) -> Tuple[str, Optional[int]]:
+    """Split "<symbol>:<index>" into the stripped symbol name and the index.
+
+    The index is taken after the last ":", so the symbol itself may contain
+    ":". If the text after the last ":" is not an integer, or there is no ":",
+    the whole value is the symbol name and the index is None.
+    """
+    name, sep, idx = value.rpartition(":")
+    if sep:
+        try:
+            return name.strip(), int(idx)
+        except ValueError:
+            pass
+    return value.strip(), None
 
 
 class CharTokenizer(AbsTokenizer):
@@ -33,7 +49,7 @@ class CharTokenizer(AbsTokenizer):
         self.nonsplit_symbols = (
             set()
             if nonsplit_symbols is None
-            else set([sym.split(":")[0] for sym in nonsplit_symbols])
+            else set(split_symbol_and_index(sym)[0] for sym in nonsplit_symbols)
         )
         # An empty symbol, e.g. from a blank line of the file, matches at every
         # position and text2tokens would never advance.

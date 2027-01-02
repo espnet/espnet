@@ -24,3 +24,11 @@ python run.py --stages train infer measure \
 Other configs exercise the streaming path (`conf/training_asr_streaming.yaml`) and the transducer paths (`conf/training_asr_transducer.yaml` and `conf/training_transducer_asr_conformer_rnnt.yaml`, the latter decoded with `conf/inference_transducer.yaml`). CI runs all of them and uses the streaming config to check that serial and two-worker inference give the same output.
 
 Every config trains a tiny model for one batch of one epoch. Its recognition scores are not benchmark results, and no pretrained model is provided.
+
+## Results
+
+### Transformer (tiny)
+
+- Training configuration: [`conf/training_asr_transformer.yaml`](conf/training_asr_transformer.yaml), a tiny Transformer trained for one epoch of one batch.
+- Results: not meaningful; the scores only show that every stage ran.
+- Published model: none.

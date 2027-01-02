@@ -21,6 +21,13 @@ echo "::group::=== Check mutated default arguments ==="
 python3 ci/check_mutated_defaults.py --repo .
 echo "::endgroup::"
 
+# Loads that can run code from their input (pickle, joblib, torch.load with
+# weights_only=False, unsafe YAML loaders, eval). Three advisories came from
+# such calls; a new one fails here unless ci/check_unsafe_loads.py allows it.
+echo "::group::=== Check unsafe loads ==="
+python3 ci/check_unsafe_loads.py --repo .
+echo "::endgroup::"
+
 # test/espnet2/layers/test_create_adapter*.py build an S3prlFrontend at import
 # time, so the hubert_base checkpoint is fetched during pytest collection. When
 # huggingface.co rate limits the download, s3prl writes the HTML error page to

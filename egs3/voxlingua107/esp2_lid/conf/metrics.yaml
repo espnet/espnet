@@ -7,8 +7,6 @@
 #       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 
-inference_dir: ${exp_dir}/inference
-
 # `ref` is the test set's `lid_labels` column, read from the data;
 # `hyp` is `<test_name>/language.scp`, written by `infer`.
 metrics:

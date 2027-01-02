@@ -383,7 +383,9 @@ To enable online decoding, the argument `--use_streaming true` should be added t
 
 ## Real-Time-Factor and Latency
 
-In order to calculate real-time-factor and (non-streaming) latency the script `utils/calculate_rtf.py` has been reworked and can now be used for both ESPnet1 and ESPnet2. The script calculates inference times based on time markers in the decoding log files and reports the average real-time-factor (RTF) and average latency over all decoded utterances. For ESPnet2, the script will automatically be run (see [Limitations](#limitations) section below) after the decoding stage has finished but can also be run as a stand-alone script:
+The script `utils/calculate_rtf.py` calculates real-time factor (RTF) and non-streaming latency from markers in decoding logs. Total decoding time is the union of the utterance intervals within each job, excluding idle gaps, summed across jobs. RTF is this total divided by the total audio duration. RTFs previously reported with `batch_size > 1` are not directly comparable, because overlapping intervals were counted once per utterance.
+
+Latency is the mean time per utterance from the `speech length` marker, just before the encoder, to the `best hypo` marker after beam search. It excludes data loading and waiting for a batch to form. In a batch, each utterance has roughly the processing time of the whole batch, since results are available when the batch finishes. For ESPnet2, the script runs automatically after decoding (see [Limitations](#limitations)) and can also be run as a stand-alone script:
 
 ### Usage
 
@@ -394,7 +396,8 @@ usage: calculate_rtf.py [-h] [--log-dir LOG_DIR]
                         [--start-times-marker {input lengths,speech length}]
                         [--end-times-marker {prediction,best hypo}]
 
-calculate real time factor (RTF)
+Calculate real time factor (RTF) and latency from decoding logs.
+...
 
 optional arguments:
   -h, --help            show this help message and exit
@@ -533,7 +536,7 @@ main_conf:
   smish_beta: Beta value for Smish variant activation formulation. (float, default = 1.0)
   softplus_beta: Beta value for softplus activation formulation in Mish activation. (float, default = 1.0)
   softplus_threshold: Values above this revert to a linear function in Mish activation. (int, default = 20)
-  swish_beta: Beta value for E-Swish activation formulation. (float, default = 20)
+  swish_beta: Beta value for E-Swish activation formulation. (float, default = 1.0)
 
 input_conf:
   block_type: Input block type, either "conv2d" or "vgg". (str, default = "conv2d")
@@ -702,7 +705,7 @@ Currently, we only propose the standard joint network module composed of three l
 
     joint_network_conf:
       joint_space_size: Size of the joint space (int, default = 256).
-      joint_act_type: Type of activation in the joint network (str, default = "tanh").
+      joint_activation_type: Type of activation in the joint network (str, default = "tanh").
 
 The options related to the activation functions can also be modified through the parameters introduced in the Encoder section (See `main_conf` description).
 
@@ -750,8 +753,8 @@ u_max: Maximum expected target sequence length. (int, default = 50)
 ```yaml
 search_type: maes
 nstep: Number of maximum expansion steps at each time step (int, default = 2)
-expansion_gamma: Number of additional candidates in expanded hypotheses selection. (int, default = 2)
-expansion_beta: Allowed logp difference for prune-by-value method. (float, default = 2.3)
+expansion_gamma: Allowed logp difference for prune-by-value method. (float, default = 2.3)
+expansion_beta: Number of additional candidates in expanded hypotheses selection. (int, default = 2)
 ```
 
 ***Note:*** Except for the default algorithm, the described parameters are used to control the performance and decoding speed. The optimal values for each parameter are task-dependent; a high value will typically increase decoding time to focus on performance while a low value will improve decoding time at the expense of performance.

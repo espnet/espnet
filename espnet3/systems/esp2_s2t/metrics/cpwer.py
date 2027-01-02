@@ -192,16 +192,6 @@ class UtteranceGroupCpWER(BaseMetric):
                 "Please install it with `pip install espnet[s2t]`."
             )
 
-    def __call__(self, data, test_name, output_dir=None):
-        """Score one test set from its SCP files, as the ``measure`` stage does.
-
-        This works like ``BaseMetric.__call__``, but it keeps ``data``, so that
-        :meth:`write_artifacts` can use the utterance ids, which :meth:`update`
-        does not receive.
-        """
-        self._data = data
-        return super().__call__(data, test_name, output_dir)
-
     def update(self, *, ref, hyp) -> None:
         """Add the error counts of each utterance group in the batch."""
         self._ensure_meeteval()
@@ -242,7 +232,7 @@ class UtteranceGroupCpWER(BaseMetric):
         Args:
             test_dir: Directory for the two JSON files.
         """
-        utt_ids = [utt_id for utt_id, _ in self.iter_inputs(self._data, "hyp")]
+        utt_ids = [utt_id for utt_id, _ in self.iter_inputs(self._scored_data, "hyp")]
         if len(utt_ids) != len(self.groups):
             raise RuntimeError(
                 f"{len(self.groups)} scored groups for {len(utt_ids)} hypotheses"

@@ -211,3 +211,32 @@ def test_self_training_needs_two_examples_per_batch(tmp_path, mode):
     m.eval()  # validation with a single recording is fine
     loss, _, weight = m(speech_mix=torch.randn(1, T))
     assert torch.isfinite(loss) and int(weight) == 1
+
+
+def test_load_trained_model_does_not_unpickle_checkpoint(tmp_path, monkeypatch):
+    """GHSA-rhch-h54f-88x9: a seed checkpoint goes through safe_torch_load.
+
+    A checkpoint that needs arbitrary unpickling is refused instead of being
+    loaded with ``weights_only=False``, which would run its payload.
+    """
+    import os
+
+    from espnet2.torch_utils.safe_torch_load import UnsafeLoadRefusedError
+    from espnet3.systems.snoar.src import model as snoar_model
+
+    probe = tmp_path / "pickle_ran"
+
+    class _Payload:
+        def __reduce__(self):
+            return os.makedirs, (str(probe),)
+
+    checkpoint = tmp_path / "last.ckpt"
+    torch.save({"state_dict": {"w": _Payload()}}, checkpoint)
+    monkeypatch.delenv("ESPNET_ALLOW_UNSAFE_TORCH_LOAD", raising=False)
+    monkeypatch.setattr(
+        snoar_model, "build_model", lambda config: SNOARModel("dnf", net=tiny_net(2))
+    )
+
+    with pytest.raises(UnsafeLoadRefusedError):
+        snoar_model.load_trained_model({"mode": "dnf"}, checkpoint)
+    assert not probe.exists()

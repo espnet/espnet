@@ -7,7 +7,6 @@ from omegaconf import OmegaConf
 
 from espnet3.systems.esp2_lid.system import ESP2LIDSystem
 from espnet3.utils.config_utils import load_and_merge_config, load_default_config
-from espnet3.utils.publication_utils import pack_model
 
 
 def test_lid_template_configs_define_inference_measure_and_publication():
@@ -110,11 +109,12 @@ def test_voxlingua_training_overrides_default_sampler():
 def test_voxlingua_model_pack_includes_lang2utt(tmp_path):
     """Bundle the collected training inventory and rewrite its references."""
     recipe_dir = tmp_path / "recipe"
-    exp_dir = recipe_dir / "exp" / "run"
+    exp_dir = recipe_dir / "data" / "exp" / "run"
     exp_dir.mkdir(parents=True)
     (exp_dir / "config.yaml").write_text("dummy: true\n", encoding="utf-8")
 
-    lang2utt = recipe_dir / "exp" / "stats" / "train" / "lang2utt"
+    stats_dir = recipe_dir / "data" / "custom_stats"
+    lang2utt = stats_dir / "train" / "lang2utt"
     lang2utt.parent.mkdir(parents=True)
     lang2utt.write_text("eng 0\nfra 1\n", encoding="utf-8")
 
@@ -124,15 +124,15 @@ def test_voxlingua_model_pack_includes_lang2utt(tmp_path):
         default_package="egs3.TEMPLATE.esp2_lid",
         resolve=False,
     )
-    publication.recipe_dir = str(recipe_dir)
     publication.pack_model.out_dir = str(tmp_path / "pack")
     publication.pack_model.readme = None
-    OmegaConf.resolve(publication)
 
     training = OmegaConf.create(
         {
             "recipe_dir": str(recipe_dir),
             "exp_dir": str(exp_dir),
+            "exp_tag": "run",
+            "stats_dir": str(stats_dir),
             "dataset": {
                 "preprocessor": {"lang2utt": str(lang2utt)},
             },
@@ -145,23 +145,28 @@ def test_voxlingua_model_pack_includes_lang2utt(tmp_path):
         }
     )
 
-    out_dir = pack_model(
-        training_config=training,
-        publication_config=publication,
-        inference_config=inference,
+    system = ESP2LIDSystem(
+        configs={
+            "training": training,
+            "publication": publication,
+            "inference": inference,
+        },
+        stages_to_run=["pack_model"],
     )
+    out_dir = system.pack_model()
 
-    assert (out_dir / "exp/stats/train/lang2utt").read_text(encoding="utf-8") == (
+    relative_lang2utt = "data/custom_stats/train/lang2utt"
+    assert (out_dir / relative_lang2utt).read_text(encoding="utf-8") == (
         "eng 0\nfra 1\n"
     )
     bundle_inference_path = out_dir / "conf" / "inference.yaml"
     bundle_training_path = out_dir / "conf" / "training.yaml"
-    assert "lang2utt: ${recipe_dir}/exp/stats/train/lang2utt" in (
+    assert f"lang2utt: ${{recipe_dir}}/{relative_lang2utt}" in (
         bundle_inference_path.read_text(encoding="utf-8")
     )
-    assert "lang2utt: ${recipe_dir}/exp/stats/train/lang2utt" in (
+    assert f"lang2utt: ${{recipe_dir}}/{relative_lang2utt}" in (
         bundle_training_path.read_text(encoding="utf-8")
     )
     assert OmegaConf.load(bundle_inference_path).model.lang2utt == (
-        "./exp/stats/train/lang2utt"
+        f"./{relative_lang2utt}"
     )

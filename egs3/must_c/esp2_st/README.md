@@ -2,13 +2,15 @@
 
 ## Data Preparation
 
-This egs3 data module reads the **raw MuST-C v1** corpus release directly —
-no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
+Run `create_dataset` to build the Hugging Face (HF) cache from the raw
+**MuST-C v1** release before using the Dataset. The builder reads the corpus
+directly, so you can skip the Kaldi data preparation script
+(`egs2/must_c/st1/local/data.sh`).
 
 - Language pair: **en-de** (English speech, German translation), matching
   `src_lang`/`tgt_lang` in `egs2/must_c/st1/run.sh`. It is the builder's
   default (`dataset/config.yaml`) and is named explicitly in
-  `conf/tuning/train_st_conformer.yaml`. One cache holds one pair; pass
+  `conf/tuning/training_st_conformer.yaml`. One cache holds one pair; pass
   `tgt_lang` to read another, and point `cache.cache_dir` at that pair's
   cache.
 - Corpus version: **v1** (`MUSTC_v1.0_en-de.tar.gz` from
@@ -44,7 +46,7 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 - Each example returns three keys: `speech` (float32 waveform, native MuST-C
   sample rate), `text` (the target text selected by `task`, default `"st"` →
   target-language translation; `task="asr"` → English transcript), and
-  `src_text` (English). Passing `return_utt_id=True` adds `utt_id`, which
+  `src_text` (English). Passing `inference=True` adds `utt_id`, which
   `conf/inference.yaml` does for its test entries.
 
   Training cannot carry `utt_id`: `CommonCollateFn` pads and stacks every value
@@ -83,6 +85,30 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 
 - Scope: this module reproduces the **egs2 ST recipe** (`egs2/must_c/st1`).
 
+### Dataset usage
+
+```python
+from egs3.must_c.esp2_st.dataset import Dataset, DatasetBuilder
+
+# The Dataset only reads the HF cache; it raises if the cache is missing,
+# directing you to build it first, as below (`--stages create_dataset` does
+# the same build).
+cache = {"enabled": True, "backend": "hf", "cache_dir": "data/hf/en_de"}
+
+builder = DatasetBuilder()
+if not builder.is_built(recipe_dir=".", cache=cache):
+    builder.build(recipe_dir=".", cache=cache, tgt_lang="de")
+
+# tgt_lang="de" reproduces egs2 and is the builder default, so it may be
+# omitted; it is spelled out because the pair decides which cache is written.
+#
+# Lengths are post-filter: the cache holds the corpus as released (229,703
+# train segments) and the Dataset drops the ones st.sh stage 4 would.
+train = Dataset(split="train", recipe_dir=".", cache=cache, tgt_lang="de")  # 220,466
+test = Dataset(split="test", recipe_dir=".", cache=cache, tgt_lang="de")    # 2,641,
+                                                            # aliased to tst-COMMON
+```
+
 ## Commands
 
 ### Conformer ST
@@ -90,14 +116,15 @@ no Kaldi data preparation (`egs2/must_c/st1/local/data.sh`) is required.
 Run these commands from `egs3/must_c/esp2_st/` after preparing the corpus:
 
 ```bash
+. ./path.sh
 python run.py --stages create_dataset train_tokenizer collect_stats \
-    --training_config conf/tuning/train_st_conformer.yaml
+    --training_config conf/tuning/training_st_conformer.yaml
 
 python run.py --stages train \
-    --training_config conf/tuning/train_st_conformer.yaml
+    --training_config conf/tuning/training_st_conformer.yaml
 
 python run.py --stages infer measure \
-    --training_config conf/tuning/train_st_conformer.yaml \
+    --training_config conf/tuning/training_st_conformer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 ```
@@ -106,11 +133,11 @@ python run.py --stages infer measure \
 
 ### Conformer ST
 
-- Training config: `conf/tuning/train_st_conformer.yaml`
+- Training config: `conf/tuning/training_st_conformer.yaml`
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-MuST-C en-de, conformer ST (`conf/tuning/train_st_conformer.yaml`), trained on
+MuST-C en-de, conformer ST (`conf/tuning/training_st_conformer.yaml`), trained on
 the **v1** release (`dataset/config.yaml: version: v1`), decoded with
 `conf/inference.yaml` (beam 10) and scored with `conf/metrics.yaml`
 (sacreBLEU, `tok:13a`). This is both passes `st.sh` runs: case-sensitive, and
@@ -129,7 +156,7 @@ Reproduce with:
 
 ```bash
 python run.py --stages infer measure \
-    --training_config conf/tuning/train_st_conformer.yaml \
+    --training_config conf/tuning/training_st_conformer.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 ```
@@ -137,7 +164,7 @@ python run.py --stages infer measure \
 #### Pretrained model
 
 The converged model is published at
-**<https://huggingface.co/espnet/must_c_esp2_st_train_st_conformer>**, packed with
+**<https://huggingface.co/espnet/must_c_esp2_st_training_st_conformer>**, packed with
 `--stages pack_model upload_model` and `conf/publication.yaml`. The bundle
 carries the averaged checkpoint, BOTH BPE vocabularies (an ST bundle missing
 either side cannot be loaded), the `global_mvn` statistics the config
@@ -147,7 +174,7 @@ references, and `metrics.json` for the numbers above.
 from espnet3.publication.inference_model import InferenceModel
 
 model = InferenceModel.from_pretrained(
-    "espnet/must_c_esp2_st_train_st_conformer",
+    "espnet/must_c_esp2_st_training_st_conformer",
     trust_user_code=True,
 )
 print(model("utt.wav")["text"])
@@ -166,27 +193,3 @@ row -- the same architecture and the same `valid.acc.ave_10best` selection --
 at **25.7** BLEU on tst-COMMON, against **24.22** here. That row is MuST-C
 **v2**, a larger release than the **v1.2** this recipe uses, so the gap is not
 a like-for-like deficit -- treat it as indicative rather than a target.
-
-
-## Dataset usage
-
-```python
-from egs3.must_c.esp2_st.dataset import Dataset, DatasetBuilder
-
-# The Dataset reads the HF cache and nothing else; it builds the cache on
-# first use if it is missing. `--stages create_dataset` does the same thing.
-cache = {"enabled": True, "backend": "hf", "cache_dir": "data/hf/en_de"}
-
-builder = DatasetBuilder()
-if not builder.is_built(recipe_dir=".", cache=cache):
-    builder.build(recipe_dir=".", cache=cache, tgt_lang="de")
-
-# tgt_lang="de" reproduces egs2 and is the builder default, so it may be
-# omitted; it is spelled out because the pair decides which cache is written.
-#
-# Lengths are post-filter: the cache holds the corpus as released (229,703
-# train segments) and the Dataset drops the ones st.sh stage 4 would.
-train = Dataset(split="train", recipe_dir=".", cache=cache, tgt_lang="de")  # 220,466
-test = Dataset(split="test", recipe_dir=".", cache=cache, tgt_lang="de")    # 2,641,
-                                                            # aliased to tst-COMMON
-```
