@@ -4,7 +4,17 @@ import copy
 import json
 from io import StringIO
 from pathlib import Path
-from typing import Callable, Collection, Dict, Iterator, List, Optional, Tuple, Union
+from typing import (
+    Callable,
+    Collection,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import numpy as np
 import soundfile
@@ -88,7 +98,7 @@ class IterableESPnetDataset(IterableDataset):
     @typechecked
     def __init__(
         self,
-        path_name_type_list: Collection[Tuple[str, str, str]],
+        path_name_type_list: Collection[Sequence[str]],
         preprocess: Optional[
             Callable[[str, Dict[str, np.ndarray]], Dict[str, np.ndarray]]
         ] = None,

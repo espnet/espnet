@@ -436,6 +436,31 @@ class TestForwardLossEmbedAndInference:
         assert (sampled >= 0).all()
         assert (sampled < len(parallel_model.vocab)).all()
 
+    @pytest.mark.parametrize(
+        "modalities,endings,expected",
+        [
+            (["text"], ["eot", "eos"], ["text"]),
+            (["text", "audio"], ["eos", "eot", "eos"], ["text", "audio"]),
+            ([], ["eot", "eos"], ["text", "text"]),
+        ],
+    )
+    def test_inference_stops_after_requested_modalities(
+        self, parallel_model, monkeypatch, modalities, endings, expected
+    ):
+        parallel_model.eval()
+        parallel_model.prepare_inference()
+        # Tied logits select text, the first allowed modality in the test vocabulary.
+        with torch.no_grad():
+            parallel_model.lm_head.weight.zero_()
+        tokens = (getattr(parallel_model, f"{end}_token") for end in endings)
+        monkeypatch.setattr(
+            parallel_model, "_logits_to_token", lambda logits, **kw: next(tokens)
+        )
+        options = {"max_step": 1, "min_step": 0, "temperature": 0, "topk": 1}
+        config = {"enforce_modality": modalities, "text": options, "audio": options}
+        messages, _ = parallel_model.inference(config, seqs=parallel_model.text_token)
+        assert [modality for _, modality, _ in messages] == expected
+
 
 def test_configure_moe_model_preserves_native_experts(moe_model):
     experts = [layer.mlp.experts for layer in moe_model.model.layers]

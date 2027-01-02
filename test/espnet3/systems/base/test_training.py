@@ -1,12 +1,16 @@
 import lightning
+import numpy as np
 import pytest
 import torch
+import yaml
 from omegaconf import OmegaConf
 
 import espnet3.components.trainers.trainer as trainer_mod
 import espnet3.systems.base.training as train_mod
+from espnet2.layers.global_mvn import GlobalMVN
 from espnet3.components.data import data_organizer as data_organizer_module
 from espnet3.components.modeling.lightning_module import ESPnetLightningModule
+from espnet3.systems.base.system import BaseSystem
 from espnet3.systems.base.training import _build_trainer, _instantiate_model
 from espnet3.utils.config_utils import load_config_with_defaults
 
@@ -48,8 +52,13 @@ def test_collect_stats_runs_pipeline(tmp_path, monkeypatch):
             "model": {"normalize": True, "normalize_conf": {"foo": "bar"}},
         }
     )
+    original = OmegaConf.to_container(cfg, resolve=False)
     trainer = DummyTrainer()
     calls = {}
+
+    def fake_build_trainer(config):
+        calls["config"] = config
+        return trainer
 
     def fake_set_parallel(arg):
         calls.setdefault("parallel", arg)
@@ -60,7 +69,7 @@ def test_collect_stats_runs_pipeline(tmp_path, monkeypatch):
     def fake_set_precision(precision):
         calls.setdefault("precision", precision)
 
-    monkeypatch.setattr(train_mod, "_build_trainer", lambda _cfg: trainer)
+    monkeypatch.setattr(train_mod, "_build_trainer", fake_build_trainer)
     monkeypatch.setattr(train_mod, "set_parallel", fake_set_parallel)
     monkeypatch.setattr(train_mod.L, "seed_everything", fake_seed_everything)
     monkeypatch.setattr(
@@ -73,8 +82,88 @@ def test_collect_stats_runs_pipeline(tmp_path, monkeypatch):
     assert calls["parallel"] == {"backend": "dummy"}
     assert calls["seed"] == 777
     assert calls["precision"] == "high"
-    assert "normalize" not in cfg.model
-    assert "normalize_conf" not in cfg.model
+    assert "normalize" not in calls["config"].model
+    assert "normalize_conf" not in calls["config"].model
+    assert calls["config"].stats_dir == str(tmp_path / "stats")
+    assert OmegaConf.to_container(cfg, resolve=False) == original
+
+
+_GLOBAL_MVN = {
+    "normalize": "global_mvn",
+    "normalize_conf": {"stats_file": "${stats_dir}/train/feats_stats.npz"},
+}
+_UTTERANCE_MVN_WITH_VARIANCE = {
+    "normalize": "utterance_mvn",
+    "normalize_conf": {"norm_means": True, "norm_vars": True},
+}
+_NO_NORMALIZATION = {"normalize": None}
+
+
+@pytest.mark.parametrize(
+    "normalize_config, expected",
+    [
+        (_GLOBAL_MVN, "GlobalMVN(stats_file={stats_file}, "),
+        (_UTTERANCE_MVN_WITH_VARIANCE, "UtteranceMVN(norm_means=True, norm_vars=True)"),
+        (_NO_NORMALIZATION, "None"),
+    ],
+)
+def test_train_after_collect_stats_keeps_normalize(
+    normalize_config, expected, tmp_path, monkeypatch
+):
+    """Both stages of one system read the same training config."""
+    config = OmegaConf.create(
+        {
+            "exp_dir": str(tmp_path / "exp"),
+            "stats_dir": str(tmp_path / "stats"),
+            "task": "espnet3.systems.esp2_asr.task.ASRTask",
+            "model": {
+                "token_list": ["<blank>", "<unk>", "a", "<sos/eos>"],
+                "frontend_conf": {"n_fft": 64, "hop_length": 32, "n_mels": 8},
+                "specaug": None,
+                **normalize_config,
+                "encoder": "rnn",
+                "encoder_conf": {
+                    "num_layers": 1,
+                    "hidden_size": 4,
+                    "output_size": 4,
+                },
+                "decoder": "rnn",
+                "decoder_conf": {"hidden_size": 4},
+            },
+        }
+    )
+    # espnet3.systems.launch resolves the configs before it builds the system.
+    OmegaConf.resolve(config)
+    model_config = OmegaConf.to_container(config.model)
+    stats_file = tmp_path / "stats" / "train" / "feats_stats.npz"
+    models = []
+
+    class StatsTrainer(DummyTrainer):
+        def collect_stats(self):
+            stats_file.parent.mkdir(parents=True)
+            np.savez(
+                stats_file,
+                count=np.array(2),
+                sum=np.zeros(8),
+                sum_square=np.full(8, 2.0),
+            )
+
+    def fake_build_trainer(config):
+        models.append(_instantiate_model(config))
+        return StatsTrainer()
+
+    monkeypatch.setattr(train_mod, "_build_trainer", fake_build_trainer)
+
+    system = BaseSystem(training_config=config)
+    system.collect_stats()
+    system.train()
+
+    stats_model, train_model = models
+    assert not isinstance(stats_model.normalize, GlobalMVN)
+    assert str(train_model.normalize).startswith(expected.format(stats_file=stats_file))
+    saved = yaml.safe_load((tmp_path / "exp" / "config.yaml").read_text())
+    for key in normalize_config:
+        assert saved[key] == model_config[key]
 
 
 def test_train_saves_config_and_calls_fit(tmp_path, monkeypatch):

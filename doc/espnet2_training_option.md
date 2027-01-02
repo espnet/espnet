@@ -596,13 +596,21 @@ while optimizer's updating is invoked every the number of forwarding just like f
 
 ```python
 # accum_grad is the number of pieces
-for i, batch in enumerate(iterator):
+i = 0
+for i, batch in enumerate(iterator, 1):
     loss = net(batch)
     (loss / accum_grad).backward() # Gradients are accumulated
-    if i % accum_grad:
-        optim.update()
-        optim.zero_grads()
+    if i % accum_grad == 0:
+        optim.step()
+        optim.zero_grad()
+# After the loop, step once more if a window is incomplete.
+if i % accum_grad != 0:
+    optim.step()
+    optim.zero_grad()
 ```
+
+At the end of an epoch, an incomplete window is also stepped. Its losses remain
+divided by `accum_grad`, and the batch scheduler advances with this extra step.
 
 Give `--accum_grad <int>` to use this option.
 

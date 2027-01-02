@@ -1,6 +1,7 @@
 import pytest
 import torch
 
+from espnet2.asr_transducer.activation import get_activation
 from espnet2.asr_transducer.decoder.stateless_decoder import StatelessDecoder
 from espnet2.asr_transducer.encoder.encoder import Encoder
 from espnet2.asr_transducer.espnet_transducer_model import ESPnetASRTransducerModel
@@ -85,3 +86,22 @@ def test_activation(act_type, act_params):
     )
 
     _ = model(feats, feat_len, labels, label_len)
+
+
+@pytest.mark.parametrize("mean_shift", [0.0, -0.1])
+def test_ftswish_thresholds_the_input(mean_shift):
+    threshold = -0.2
+    ftswish = get_activation(
+        "ftswish", ftswish_threshold=threshold, ftswish_mean_shift=mean_shift
+    )
+
+    # x * sigmoid(x) < 0.2 for 0 < x < 0.34: these must not be flattened.
+    x = torch.tensor([0.1, 0.2, 0.3, 0.4, 2.0], requires_grad=True)
+    y = ftswish(x)
+    torch.testing.assert_close(y, x * torch.sigmoid(x) + threshold - mean_shift)
+
+    y.sum().backward()
+    assert (x.grad > 0).all()
+
+    x = torch.tensor([-2.0, -0.1, 0.0])
+    torch.testing.assert_close(ftswish(x), torch.full((3,), threshold - mean_shift))

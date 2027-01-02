@@ -14,10 +14,8 @@ from espnet3.publication import InferenceModel
 from espnet3.systems.speechlm.src.inference import PAPER_DECODING, LocalBagpiper
 from espnet3.systems.speechlm.system import SpeechLMSystem
 from espnet3.utils.config_utils import load_and_merge_config
-from espnet3.utils.run_utils import (
-    apply_training_experiment_context,
-    resolve_loaded_configs,
-)
+from espnet3.utils.stage_configs import resolve_stage_configs, snapshot_config
+from espnet3.utils.stages_utils import run_stages
 
 
 @pytest.fixture
@@ -84,6 +82,30 @@ def test_collect_stats(config):
         ],
         check=True,
     )
+
+
+def test_train_snapshot_preserves_native_config_and_restores_parent(config):
+    exp_dir = Path(config.exp_dir)
+    native_yaml = exp_dir / "train.yaml"
+    native_yaml.parent.mkdir()
+    native_yaml.write_text("job_type: speechlm\n", encoding="utf-8")
+    configs = {"training": config}
+    stages, keys, _ = resolve_stage_configs(SpeechLMSystem, ["train"], configs, {})
+    system = SpeechLMSystem(configs=configs, resolved_configs=(stages, keys))
+    with patch("subprocess.run", autospec=True) as run:
+        run_stages(system, ["train"])
+        assert run.call_args.args[0][2] == "torch.distributed.run"
+    assert native_yaml.read_text(encoding="utf-8") == "job_type: speechlm\n"
+    assert (exp_dir / "train_stage.yaml").is_file()
+    assert (exp_dir / "train.done").is_file()
+    with pytest.raises(RuntimeError, match="completed stage node"):
+        run_stages(system, ["train"])
+    inference = OmegaConf.create({"inference_dir": "${exp_dir}/infer_trial"})
+    resolved, _, _ = resolve_stage_configs(
+        SpeechLMSystem, ["infer"], {"inference": inference}, {"exp_dir": str(exp_dir)}
+    )
+    assert Path(resolved["infer"].inference_dir) == exp_dir / "infer_trial"
+    assert resolved["infer"].speechlm_config == config.speechlm_config
 
 
 @pytest.mark.parametrize("num_device,save_state", [(1, False), (2, True)])
@@ -298,8 +320,6 @@ def test_pack_model_and_load_with_inference_model(
     tmp_path, monkeypatch, infer_yaml, sample, model_reply, expected_text
 ):
     """Verify pack_model -> InferenceModel.from_packed with trust_user_code."""
-    import logging
-
     repo_root = Path(__file__).resolve().parents[4]
     recipe_src = repo_root / "egs3/bagpiper/speechlm"
     recipe_dir = tmp_path / "recipe"
@@ -336,20 +356,30 @@ def test_pack_model_and_load_with_inference_model(
         default_package="egs3.TEMPLATE.speechlm",
         resolve=False,
     )
-    apply_training_experiment_context(
-        training_config=training_cfg,
-        inference_config=inference_cfg,
-        metrics_config=None,
-        publication_config=publication_cfg,
-        log=logging.getLogger(__name__),
+    configs = {
+        "training": training_cfg,
+        "inference": inference_cfg,
+        "publication": publication_cfg,
+    }
+    training_stages, training_keys, _ = resolve_stage_configs(
+        SpeechLMSystem, ["train"], {"training": training_cfg}, {}
     )
-    resolve_loaded_configs(training_cfg, inference_cfg, publication_cfg)
-
-    pack_dir = SpeechLMSystem(
-        training_config=training_cfg,
-        inference_config=inference_cfg,
-        publication_config=publication_cfg,
-    ).pack_model()
+    snapshot_config(
+        exp_dir,
+        "train",
+        training_stages["train"],
+        own_keys=training_keys["train"],
+        snapshot_stem="train_stage",
+    )
+    resolved, keys, _ = resolve_stage_configs(
+        SpeechLMSystem, ["pack_model"], configs, {}
+    )
+    system = SpeechLMSystem(configs=configs, resolved_configs=(resolved, keys))
+    run_stages(system, ["pack_model"])
+    pack_dir = Path(resolved["pack_model"].pack_model.out_dir).resolve()
+    assert (
+        Path(resolved["pack_model"].pack_model.meta_dir) / "pack_model.yaml"
+    ).is_file()
 
     assert (pack_dir / "meta.yaml").is_file()
     assert (pack_dir / "README.md").is_file()
@@ -361,6 +391,8 @@ def test_pack_model_and_load_with_inference_model(
     )
     assert "trust_user_code" not in readme
     assert (pack_dir / "exp" / "bagpiper_lora" / "model.pt").is_file()
+    assert (pack_dir / "exp" / "bagpiper_lora" / "train.yaml").is_file()
+    assert not (pack_dir / "exp" / "bagpiper_lora" / "train_stage.yaml").exists()
     for excluded in ("checkpoints", "loader_state", "wandb", "understanding"):
         assert not (pack_dir / "exp" / "bagpiper_lora" / excluded).exists()
     assert not (pack_dir / "exp" / "bagpiper_lora" / "train.log").exists()

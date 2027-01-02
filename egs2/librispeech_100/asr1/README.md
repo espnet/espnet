@@ -82,6 +82,65 @@
 |decode_asr_asr_model_valid.acc.ave/test_clean|2620|66983|92.2|4.9|2.9|0.6|8.4|56.1|
 |decode_asr_asr_model_valid.acc.ave/test_other|2939|66650|81.5|13.0|5.5|2.2|20.7|80.3|
 
+## With 3-gram LM, ngram_weight 1.3
+- date: `Sat Jan  2 06:38:27 AM JST 2027`
+- python version: `3.12.8 | Intel Corporation | (main, Mar 31 2025, 23:28:18) [GCC 14.2.0]`
+- pytorch version: `pytorch 2.13.0+cu129`
+- Git hash: `7691b98d8f0f0a491792372d0f332076638807ee` (https://github.com/espnet/espnet/pull/7266), with the change of https://github.com/espnet/espnet/pull/7259 to the n-gram scorer
+  - Commit date: `Sat Dec 26 19:39:44 2026 +0900`
+
+- Inference config: [conf/tuning/decode_asr_ngram.yaml](conf/tuning/decode_asr_ngram.yaml)
+- Same ASR model as above. The weight was chosen on dev_clean and dev_other.
+- The 3-gram is trained by stage 9 on the BPE tokens of the ASR model (`bpe.model` of the model link above), from the transcripts of train_clean_100 and the [LibriSpeech LM text](http://www.openslr.org/resources/11/librispeech-lm-norm.txt.gz) (`data/local/other_text/text`, 40,446,799 lines together). Keep this `bpe.model` in `data/en_token_list/bpe_unigram5000` for stage 9; stage 5 would train a new one.
+
+|n-gram|dev_clean|dev_other|test_clean|test_other|
+|---|---|---|---|---|
+|none|6.2|16.7|6.3|17.0|
+|3-gram on words, before the fix (weight 0.1)|6.2|16.7|6.4|17.0|
+|3-gram on BPE tokens (weight 1.3)|5.4|14.6|5.6|15.0|
+
+WER (%)
+
+```bash
+lm_text="data/train_clean_100/text data/local/other_text/text"
+# Write dump/raw/lm_train.txt and train the 3-gram
+./run.sh --stage 4 --stop_stage 4 --lm_train_text "${lm_text}"
+./run.sh --stage 9 --stop_stage 9 --use_ngram true --lm_train_text "${lm_text}"
+# Decode and score
+./run.sh --stage 12 --stop_stage 13 --use_ngram true \
+    --gpu_inference false --inference_nj 32 \
+    --asr_config conf/tuning/train_asr_e_branchformer_size256_mlp1024_linear1024_e12_mactrue_edrop0.0_ddrop0.0.yaml \
+    --inference_config conf/tuning/decode_asr_ngram.yaml \
+    --inference_asr_model valid.acc.ave_10best.pth
+```
+
+### WER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/dev_clean|2703|54402|95.3|4.3|0.4|0.7|5.4|51.5|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/dev_other|2864|50948|87.3|11.3|1.4|1.9|14.6|74.1|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/test_clean|2620|52576|95.1|4.4|0.5|0.7|5.6|52.7|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/test_other|2939|52343|86.8|11.7|1.5|1.8|15.0|76.3|
+
+### CER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/dev_clean|2703|288456|98.2|1.0|0.8|0.6|2.4|51.5|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/dev_other|2864|265951|94.0|3.5|2.5|1.7|7.8|74.1|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/test_clean|2620|281530|98.2|1.0|0.8|0.5|2.4|52.7|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/test_other|2939|272758|93.9|3.4|2.6|1.7|7.7|76.3|
+
+### TER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/dev_clean|2703|69558|92.9|4.3|2.8|0.5|7.6|51.5|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/dev_other|2864|64524|83.9|11.4|4.7|2.6|18.7|74.1|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/test_clean|2620|66983|92.9|4.3|2.8|0.6|7.7|52.7|
+|decode_asr_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.acc.ave/test_other|2939|66650|83.4|11.5|5.0|2.5|19.1|76.3|
+
 # E-Branchformer with CTC
 ## Environments
 - date: `Sun Jan  1 15:05:07 CST 2023`
@@ -123,6 +182,64 @@
 |decode_ctc_bs1_asr_model_valid.cer_ctc.ave/test_clean|2620|66983|89.6|6.0|4.4|1.0|11.4|70.3|
 |decode_ctc_bs1_asr_model_valid.cer_ctc.ave/test_other|2939|66650|77.2|15.2|7.6|2.8|25.7|88.6|
 
+## With 3-gram LM, beam size 10, ngram_weight 2.0
+- date: `Sat Jan  2 06:38:27 AM JST 2027`
+- python version: `3.12.8 | Intel Corporation | (main, Mar 31 2025, 23:28:18) [GCC 14.2.0]`
+- pytorch version: `pytorch 2.13.0+cu129`
+- Git hash: `7691b98d8f0f0a491792372d0f332076638807ee` (https://github.com/espnet/espnet/pull/7266), with the change of https://github.com/espnet/espnet/pull/7259 to the n-gram scorer
+  - Commit date: `Sat Dec 26 19:39:44 2026 +0900`
+
+- Inference config: [conf/tuning/decode_ctc_bs10_ngram.yaml](conf/tuning/decode_ctc_bs10_ngram.yaml)
+- Same ASR model as above. The weight was chosen on dev_clean and dev_other.
+- The 3-gram is trained by stage 9 on the BPE tokens of the ASR model (`bpe.model` of the model link above), from the transcripts of train_clean_100 and the [LibriSpeech LM text](http://www.openslr.org/resources/11/librispeech-lm-norm.txt.gz) (`data/local/other_text/text`, 40,446,799 lines together). Keep this `bpe.model` in `data/en_token_list/bpe_unigram5000` for stage 9; stage 5 would train a new one.
+
+|n-gram|dev_clean|dev_other|test_clean|test_other|
+|---|---|---|---|---|
+|none|9.2|22.3|9.6|23.1|
+|3-gram on words, before the fix (weight 0.1)|9.2|22.2|9.6|23.1|
+|3-gram on BPE tokens (weight 2.0)|7.2|18.5|7.6|19.1|
+
+WER (%)
+
+```bash
+lm_text="data/train_clean_100/text data/local/other_text/text"
+# Write dump/raw/lm_train.txt and train the 3-gram
+./run.sh --stage 4 --stop_stage 4 --lm_train_text "${lm_text}"
+./run.sh --stage 9 --stop_stage 9 --use_ngram true --lm_train_text "${lm_text}"
+# Decode and score
+./run.sh --stage 12 --stop_stage 13 --use_ngram true \
+    --gpu_inference false --inference_nj 32 \
+    --asr_config conf/tuning/train_asr_ctc_e_branchformer_e12_mlp1024_linear1024.yaml \
+    --inference_config conf/tuning/decode_ctc_bs10_ngram.yaml \
+    --inference_asr_model valid.cer_ctc.ave_10best.pth
+```
+
+### WER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/dev_clean|2703|54402|93.6|5.7|0.7|0.8|7.2|63.2|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/dev_other|2864|50948|84.1|13.9|2.0|2.5|18.5|81.6|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/test_clean|2620|52576|93.3|5.9|0.7|0.9|7.6|63.4|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/test_other|2939|52343|83.3|14.6|2.1|2.4|19.1|84.5|
+
+### CER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/dev_clean|2703|288456|97.3|1.1|1.6|0.7|3.4|63.2|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/dev_other|2864|265951|91.7|4.0|4.3|2.1|10.4|81.6|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/test_clean|2620|281530|97.1|1.2|1.7|0.7|3.6|63.4|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/test_other|2939|272758|91.4|4.1|4.5|2.1|10.7|84.5|
+
+### TER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/dev_clean|2703|69558|90.9|5.0|4.0|0.7|9.8|63.2|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/dev_other|2864|64524|80.4|13.2|6.4|2.8|22.4|81.6|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/test_clean|2620|66983|90.8|5.2|4.0|0.8|10.0|63.4|
+|decode_ctc_bs10_ngram_ngram_ngram_bpe5000_3gram_asr_model_valid.cer_ctc.ave/test_other|2939|66650|79.8|13.3|6.9|2.8|23.1|84.5|
 
 # E-Branchformer: Transducer
 ## Environments

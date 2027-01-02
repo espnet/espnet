@@ -89,7 +89,7 @@ reports keyed by utterance ID, call
 using the metric's input alias in place of `"hyp"`.
 
 Override `__call__()` only if scoring itself needs the output directory.
-For example, `VersaMetric` sets the directory before `compute()` launches
+For example, `Versa` sets the directory before `compute()` launches
 the external scorer, which writes its results there. Explain the reason
 for the override in the subclass docstring.
 

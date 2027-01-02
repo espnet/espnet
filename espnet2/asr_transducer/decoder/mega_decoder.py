@@ -334,7 +334,7 @@ class MEGADecoder(AbsDecoder):
         """
         max_len = max([(state.size(0)) for state in state_list])
 
-        new_state = torch.zeros((len(state_list), max_len, dim))
+        new_state = state_list[0].new_zeros((len(state_list), max_len, dim))
 
         for idx, state in enumerate(state_list):
             new_state[idx, -state.size(0) :, :] = state

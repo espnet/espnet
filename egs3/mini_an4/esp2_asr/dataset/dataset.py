@@ -110,7 +110,12 @@ class MiniAn4Dataset(BaseDataset):
         """Return the manifest paths configured for this recipe."""
         return _SPLIT_MANIFEST_PATHS
 
-    def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        split: str,
+        recipe_dir: str | Path | None = None,
+        data_path: str | Path | None = None,
+    ) -> None:
         """Load the split's examples from the recipe's data directory."""
         self.split = split
         recipe_root = (
@@ -118,7 +123,11 @@ class MiniAn4Dataset(BaseDataset):
             if recipe_dir is not None
             else Path(__file__).resolve().parents[1]
         )
-        self.dataset_dir = recipe_root / type(self)._data_path()
+        self.dataset_dir = (
+            Path(data_path).resolve()
+            if data_path is not None
+            else recipe_root / type(self)._data_path()
+        )
 
         manifest_paths = self._split_manifest_paths()
         if split not in manifest_paths:
@@ -129,10 +138,9 @@ class MiniAn4Dataset(BaseDataset):
         # source and builds the manifests; building it here instead would let
         # concurrent DataLoader workers race to build it at once.
         builder = type(self)._builder_cls()()
-        if not builder.is_built(recipe_dir=recipe_root):
+        if not builder.is_built(recipe_dir=recipe_root, data_path=data_path):
             raise RuntimeError(
-                "mini_an4 dataset is not built yet. Run --stages create_dataset "
-                "first."
+                "mini_an4 dataset is not built yet. Run --stages create_dataset first."
             )
 
         manifest_path = self.dataset_dir / manifest_paths[split]
