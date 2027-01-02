@@ -153,6 +153,23 @@ def test_check_stage_contract_rejects_non_str_non_tuple_config():
         check_stage_contract(WrongType)
 
 
+@pytest.mark.parametrize(
+    "stage, log_dir",
+    [
+        ("measure", "inference_dir"),
+        ("pack_model", "exp_dir"),
+        ("upload_model", "pack_model.out_dir"),
+    ],
+)
+def test_check_stage_contract_rejects_older_layout(stage, log_dir):
+    class OlderLayout:
+        stages = (StageSpec(name=stage, config="metrics", log_dir=log_dir),)
+
+    setattr(OlderLayout, stage, lambda self: None)
+    with pytest.raises(StageContractError, match="stages_migration.md"):
+        check_stage_contract(OlderLayout)
+
+
 def test_check_stage_contract_rejects_non_str_log_dir():
     class BadLogDir:
         stages = (StageSpec(name="train", config="training", log_dir=123),)

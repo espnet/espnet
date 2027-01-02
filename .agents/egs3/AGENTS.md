@@ -186,6 +186,24 @@ training-text collection for a tokenizer, or a recipe-specific demo app. Check
 the working recipe's call sites and the target interface before implementing
 one; do not assume every recipe needs these hooks.
 
+### Stage directories
+
+Stage outputs are nested as `exp_dir/inference_dir/metrics_dir`, and a completed
+stage cannot run again. When adding or updating a recipe:
+
+- Do not set `exp_tag` or `exp_dir` in `inference.yaml`, `metrics.yaml`, or
+  `publication.yaml`; they come from the training run. A recipe without a
+  training config sets `exp_dir` in `inference.yaml`.
+- Set `pack_model.results` in `publication.yaml` to the metrics directories to
+  publish, or to `[]`. Scores are in `${metrics_dir}/metrics.json`.
+- List each stage once per run in the README.
+- Run `pytest test/egs3/test_recipe_stage_layout.py -k "<corpus>/<system>"`. It
+  checks the nesting and `results`, and runs the README commands with empty
+  stages.
+
+See [the migration guide](../../doc/espnet3/stages_migration.md), section 7, to
+update a recipe or open PR written for the older layout.
+
 ### README and validation
 
 Use the following structure in each recipe's `README.md`: a `# <corpus>

@@ -21,7 +21,11 @@ class MySystem(BaseSystem):
         StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
         # A stage needing more than one config role takes a tuple, not a
         # single string - both configs must then be given to run it.
-        StageSpec(name="pack_model", config=("training", "publication")),
+        StageSpec(
+            name="pack_model",
+            config=("training", "publication"),
+            log_dir="pack_model.meta_dir",
+        ),
     )
 ```
 
@@ -134,6 +138,10 @@ Check a migrated recipe with:
 ```bash
 pytest test/egs3/test_recipe_stage_layout.py -k "<corpus>/<system>"
 ```
+
+It checks the paths in every config, runs the README commands in order with empty
+stages, and requires an explicit `pack_model.results` in each publication config.
+A completed stage cannot run again, so list each stage once per run in the README.
 
 ### Scope
 

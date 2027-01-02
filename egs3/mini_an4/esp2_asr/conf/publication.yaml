@@ -1,5 +1,6 @@
 
 pack_model:
+  results: []  # A test recipe: publish no scores.
   include:
     - ${recipe_dir}/src
     - ${recipe_dir}/dataset
