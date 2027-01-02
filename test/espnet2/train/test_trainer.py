@@ -244,15 +244,23 @@ def test_tail_step_reported_on_last_batch(tmp_path):
         assert sub.stats["optim0_lr0"][-1].value == pytest.approx(0.01)
 
 
-def test_invalid_tail_skips_update(tmp_path):
+def test_invalid_tail_skips_update(tmp_path, caplog):
     model = ToyModel()
     before = copy.deepcopy(model.state_dict())
+
+    # Corrupt the accumulated gradient after backward computes finite values,
+    # so anomaly detection does not intercept the trainer's nonfinite check.
+    def inject_nonfinite(parameter):
+        parameter.grad.fill_(float("inf"))
+
+    model.linear.weight.register_post_accumulate_grad_hook(inject_nonfinite)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
     reporter = Reporter()
-    with reporter.observe("train", 1) as sub:
+    with torch.autograd.set_detect_anomaly(True), reporter.observe("train", 1) as sub:
         invalid = Trainer.train_one_epoch(
             model,
-            [(["x"], {"x": torch.full((1, 2), float("nan"))})],
-            [torch.optim.SGD(model.parameters(), lr=0.01)],
+            [(["x"], {"x": torch.ones(1, 2)})],
+            [optimizer],
             [None],
             None,
             sub,
@@ -261,6 +269,8 @@ def test_invalid_tail_skips_update(tmp_path):
             DistributedOption(),
         )
     assert invalid
+    assert "Skipping updating the model" in caplog.text
+    assert not optimizer.state
     assert all(p.grad is None for p in model.parameters())
     for k, value in model.state_dict().items():
         torch.testing.assert_close(value, before[k])
