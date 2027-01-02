@@ -29,6 +29,10 @@ def test_model_card_usage_matches_inference_contract(system, monkeypatch):
     seen = {}
 
     class FakeModel:
+        # The backend an example may read from; the GAN-TTS example takes the
+        # speaker embedding size from ``Text2Speech.tts.spk_embed_dim``.
+        model = SimpleNamespace(tts=SimpleNamespace(spk_embed_dim=192))
+
         def __call__(self, sample):
             seen["inputs"] = set(sample) if isinstance(sample, dict) else {"speech"}
             return {
@@ -73,6 +77,27 @@ def test_unknown_output_key_is_detected(monkeypatch):
     )
     with pytest.raises(KeyError, match="text"):
         exec(compile(code, str(root), "exec"), {})
+
+
+def test_gan_tts_usage_takes_embedding_size_from_model(monkeypatch):
+    """The GAN-TTS example sizes ``spembs`` by the loaded model, not a constant."""
+    root = Path("egs3/TEMPLATE/esp2_gan_tts")
+    template = (root / "src/hf_model_readme.md").read_text()
+    rendered = _render_readme(template, {"hf_repo": "example/model"})
+    code = re.search(r"## Usage\s+```python\n(.*?)\n```", rendered, re.DOTALL).group(1)
+    seen = {}
+
+    class FakeModel:
+        # A model trained on 256-value embeddings (``xvector.toolkit: rawnet``).
+        model = SimpleNamespace(tts=SimpleNamespace(spk_embed_dim=256))
+
+        def __call__(self, sample):
+            seen["spembs"] = sample["spembs"]
+            return {"wav": SimpleNamespace(array=None, rate=24000)}
+
+    monkeypatch.setattr(InferenceModel, "from_pretrained", lambda repo: FakeModel())
+    exec(compile(code, str(root), "exec"), {})
+    assert seen["spembs"].shape == (256,)
 
 
 def test_vctk_inherits_enhancement_model_card():
