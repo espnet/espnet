@@ -5,9 +5,27 @@ from __future__ import annotations
 import logging
 
 from espnet2.asr_transducer.utils import TooShortUttError as TransducerTooShortUttError
+from espnet2.bin.asr_inference import Speech2Text as _ESPnet2Speech2Text
 from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_runner import InferenceRunner
+from espnet3.systems.esp2_asr.task import ASRTask
+
+
+class Speech2Text(_ESPnet2Speech2Text):
+    """ESPnet2 ``Speech2Text`` that rebuilds the model with the ESPnet3 ASR task.
+
+    Use it for models that only the ESPnet3 task registers, such as the
+    ``zipformer`` encoder. Arguments, call signature and results are those of
+    ``espnet2.bin.asr_inference.Speech2Text``.
+
+    Examples:
+        >>> speech2text = Speech2Text("config.yaml", "model.pth")  # doctest: +SKIP
+        >>> text, tokens, ids, hyp = speech2text(waveform)[0]  # doctest: +SKIP
+    """
+
+    task_class = ASRTask
+
 
 logger = logging.getLogger(__name__)
 

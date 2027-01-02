@@ -471,3 +471,8 @@ ignore = ["E203", "E231", "E741"]
 ]
 # OmegaConf/Hydra ${var} interpolations look like unprefixed {var} f-strings.
 "{espnet3,egs3,test/egs3,test/espnet3}/**" = ["RUF027"]
+# Copied from icefall; kept as is to stay comparable with the original.
+"espnet3/systems/esp2_asr/src/models/zipformer/{scaling,subsampling,zipformer}.py" = [
+  "D", "B011", "E501",
+]
+"espnet3/systems/esp2_asr/src/optimizers/scaled_adam.py" = ["D", "E501", "F841"]

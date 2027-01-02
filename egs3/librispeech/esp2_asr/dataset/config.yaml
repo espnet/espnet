@@ -1,0 +1,50 @@
+builder:
+  # Corpus name shared by every modality in the omniio dump:
+  #   <dump_root>/audio/librispeech/<split>, <dump_root>/text/librispeech/<split>
+  corpus: librispeech
+
+  # Utterances of each split. A blob directory holding exactly this many is
+  # complete and is only read, whoever made it.
+  splits:
+    train-clean-100: 28539
+    train-clean-360: 104014
+    train-other-500: 148688
+    dev-clean: 2703
+    dev-other: 2864
+    test-clean: 2620
+    test-other: 2939
+
+  dump:
+    # Blob.append worker processes
+    num_workers: 8
+    # LibriSpeech is already 16-bit FLAC, so the audio is stored as-is.
+    audio:
+    text:
+      is_path: false
+      compression_level: 3
+
+dataset:
+  # Query used when a dataset entry gives only `split`: audio and text of one
+  # split joined on the utterance ID. `length` is the sample count, the unit of
+  # `batch_bins`. Utterances of `min_samples` or fewer, or `max_samples` or
+  # more, are dropped; a null bound keeps everything on that side.
+  default_query: |
+    SELECT a.id,
+           a.path AS speech_path, a.start_byte AS speech_start,
+           a.end_byte - a.start_byte AS speech_size,
+           a.samples AS length,
+           t.path AS text_path, t.start_byte AS text_start,
+           t.end_byte - t.start_byte AS text_size
+    FROM read_parquet('audio/librispeech/' || $split || '/metadata.parquet') AS a
+    JOIN read_parquet('text/librispeech/' || $split || '/metadata.parquet') AS t
+      USING (id)
+    WHERE ($min_samples IS NULL OR a.samples > $min_samples)
+      AND ($max_samples IS NULL OR a.samples < $max_samples)
+    ORDER BY a.id
+
+  # Query used by the tokenizer text builder: every transcript of `$split`.
+  text_query: |
+    SELECT id, path AS text_path, start_byte AS text_start,
+           end_byte - start_byte AS text_size
+    FROM read_parquet('text/librispeech/' || $split || '/metadata.parquet')
+    ORDER BY id
