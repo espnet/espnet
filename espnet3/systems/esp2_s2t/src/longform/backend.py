@@ -258,7 +258,8 @@ class S2TLongFormBackend:
         and carry no ``previous_text`` are grouped by their symbols and decoded
         a group at a time, with ``predict_time`` so their segments are read off
         the timestamps exactly as ``decode_long`` reads a window. Everything
-        else -- a longer recording, an item with ``previous_text``, phones on
+        else -- a longer recording, a timed clip shorter than 0.2 s,
+        an item with ``previous_text``, phones on
         an encoder-decoder checkpoint, a group of one, a CTC-only checkpoint
         with ``predict_time``, and any checkpoint without ``batch_decode`` or
         whose config does not say its window -- goes one at a time.
@@ -281,6 +282,9 @@ class S2TLongFormBackend:
                 or item.get("previous_text") is not None
                 or len(item["speech"]) > batchable
                 or self.phones_by_window(key[1])
+                # batch_decode pads even clips that iter_long would skip
+                # under its default skip_last_chunk_threshold.
+                or (self.predict_time and len(item["speech"]) / self.sample_rate < 0.2)
             ):
                 outputs[i] = self.decode(**item)
                 continue

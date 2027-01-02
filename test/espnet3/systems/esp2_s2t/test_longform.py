@@ -197,6 +197,24 @@ class _BatchModel(_Model):
         return [[("", [], [], f"{len(s) // RATE} s", None)] for s in speech]
 
 
+@pytest.mark.parametrize("rate", [8000, 16000])
+def test_timed_batch_leaves_short_clips_to_iter_long(rate):
+    class TimedModel(_BatchModel):
+        def window_utterances(self, tokens):
+            yield (0.0, 0.2, "hello")
+
+    model = TimedModel()
+    model.preprocessor_conf["fs"] = rate
+    backend = S2TLongFormBackend(model=model)
+    # iter_long skips a clip shorter than 0.2 s. The clip exactly at the
+    # threshold can still be decoded together with the longer one.
+    clips = [np.zeros(n, np.float32) for n in (rate // 5, rate // 5 - 1, rate)]
+    segment = [(0.0, 0.2, "hello")]
+    assert backend(clips) == [segment, [], segment]
+    assert model.batches == [(2, True)]
+    assert len(model.calls) == 1
+
+
 def test_timed_ctc_batch_preserves_recording_durations():
     class CTCModel(_BatchModel):
         def iter_long(self, speech, **kwargs):
@@ -218,6 +236,15 @@ def test_without_timestamps_each_recording_is_one_segment(ctc_only):
     clips = [np.zeros(RATE * 2, dtype=np.float32), np.zeros(RATE * 3, np.float32)]
     out = backend(clips, language="eng", task="asr")
     assert out == [[(0.0, 2.0, "2 s")], [(0.0, 3.0, "3 s")]]
+    assert model.batches == [(2, False)]
+    assert model.calls == []
+
+
+def test_without_timestamps_short_clips_still_batch():
+    model = _BatchModel()
+    backend = S2TLongFormBackend(model=model, predict_time=False)
+    clips = [np.zeros(RATE // 10, np.float32), np.zeros(RATE, np.float32)]
+    assert backend(clips) == [[(0.0, 0.1, "0 s")], [(0.0, 1.0, "1 s")]]
     assert model.batches == [(2, False)]
     assert model.calls == []
 
