@@ -71,7 +71,7 @@ def detect_energy_speech(
     hop: float = 0.010,
     margin_db: float = 6.0,
     floor_percentile: float = 10.0,
-    min_speech: float = 0.1,
+    min_speech: float = 0.09,
 ) -> Intervals:
     """Return speech intervals from frame energy above the noise floor.
 
@@ -90,19 +90,27 @@ def detect_energy_speech(
         margin_db: How far above the noise floor a speech frame must be.
         floor_percentile: Percentile of the frame energies taken as the
             noise floor.
-        min_speech: Shortest speech run kept, in seconds.
+        min_speech: Shortest speech run kept, in seconds, measured from the
+            start of the first active frame to the end of the last one. With
+            the default frame and hop at 16 kHz, 0.09 keeps runs of 8 or more
+            active frames (95 ms).
 
     Returns:
         Speech intervals ``[(start, end), ...]`` in seconds; empty for a
         recording shorter than one frame.
 
+    Raises:
+        ValueError: If the frame length or hop is shorter than one sample.
+
     Examples:
         >>> x = np.zeros(16000, dtype=np.float32)
         >>> x[4000:12000] = np.sin(np.arange(8000) * 0.3)
         >>> [(round(a, 2), round(b, 2)) for a, b in detect_energy_speech(x, 16000)]
-        [(0.23, 0.78)]
+        [(0.23, 0.77)]
     """
     flen, fhop = int(frame * fs), int(hop * fs)
+    if flen < 1 or fhop < 1:
+        raise ValueError("frame and hop must each span at least one sample")
     if len(x) < flen:
         return []
     n = 1 + (len(x) - flen) // fhop
@@ -114,9 +122,12 @@ def detect_energy_speech(
         if a and start is None:
             start = i
         elif not a and start is not None:
-            t0, t1 = start * hop, i * hop + frame
-            if t1 - t0 >= min_speech:
-                out.append((t0, t1))
+            # Use the same sample grid as the energy calculation. Frame i
+            # is already inactive, so the last active frame is i - 1.
+            first = start * fhop
+            stop = (i - 1) * fhop + flen
+            if (stop - first) / fs >= min_speech:
+                out.append((first / fs, stop / fs))
             start = None
     return out
 
