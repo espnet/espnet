@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "should_stop": {"type": "boolean"},
+    "reason": {"type": "string", "minLength": 1, "description": "evidence supporting the decision"},
+    "key_metrics": {
+      "type": "array",
+      "description": "metrics behind the decision, one {key: name, value} each",
+      "items": {"$ref": "_definitions.json#/$defs/key_value_pair"}
+    }
+  },
+  "required": ["should_stop", "reason", "key_metrics"]
+}

@@ -1,0 +1,24 @@
+{
+  "$defs": {
+    "key_value_pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {"type": "string"},
+        "value": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "number"},
+            {"type": "boolean"},
+            {"type": "null"},
+            {
+              "type": "array",
+              "items": {"anyOf": [{"type": "string"}, {"type": "number"}, {"type": "boolean"}]}
+            }
+          ]
+        }
+      },
+      "required": ["key", "value"]
+    }
+  }
+}
