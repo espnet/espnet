@@ -1,4 +1,4 @@
-"""Claude Code (``claude --print``) provider."""
+"""Claude Code (``claude --print``) backend."""
 
 from __future__ import annotations
 
@@ -6,17 +6,17 @@ import json
 from pathlib import Path
 from typing import Any
 
-from espnet3.bin.atlas.agents.providers import (
+from espnet3.bin.atlas.agents.backends import (
+    Backend,
     Invocation,
     ParsedOutput,
-    Provider,
     find_thread_id,
     parse_json_events,
 )
 from espnet3.bin.atlas.core.models import AgentRequest
 
 
-class ClaudeProvider(Provider):
+class ClaudeBackend(Backend):
     """Call ``claude --print`` and read its streaming-JSON output."""
 
     def build_command(

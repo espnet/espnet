@@ -145,7 +145,7 @@ def _init_args(tmp_path, application, objective=None, study_name="s1"):
         f"  application: {application}",
         "  metric: {name: wer, mode: min}",
         "  submission: {resources: {}}",
-        "  agent: {provider: codex}",
+        "  agent: {backend: codex}",
     ]
     if objective:
         lines.append(f"  objective_file: {objective}")
@@ -257,5 +257,5 @@ def test_cli_plumbing(tmp_path, monkeypatch, capsys):
     assert logging.getLogger("espnet3.bin.atlas").level == logging.INFO
     assert command._resolve_study_dir(tmp_path, "exp/s") == tmp_path / "exp/s"
     assert command._resolve_study_dir(tmp_path, tmp_path / "abs") == tmp_path / "abs"
-    agent_config = OmegaConf.create({"atlas": {"agent": {"provider": "claude"}}})
+    agent_config = OmegaConf.create({"atlas": {"agent": {"backend": "claude"}}})
     assert type(command._build_agent(agent_config, tmp_path)).__name__ == "CliAgent"

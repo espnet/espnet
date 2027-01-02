@@ -1,4 +1,4 @@
-"""Codex (``codex exec``) provider."""
+"""Codex (``codex exec``) backend."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from typing import Any
 
 from omegaconf import OmegaConf
 
-from espnet3.bin.atlas.agents.providers import (
+from espnet3.bin.atlas.agents.backends import (
+    Backend,
     Invocation,
     ParsedOutput,
-    Provider,
     find_thread_id,
     parse_json_events,
 )
@@ -92,7 +92,7 @@ def _copy_private_file(source: Path, destination: Path) -> None:
         os.unlink(temp_name)
 
 
-class CodexProvider(Provider):
+class CodexBackend(Backend):
     """Call ``codex exec`` and read its JSON-lines output."""
 
     def build_command(

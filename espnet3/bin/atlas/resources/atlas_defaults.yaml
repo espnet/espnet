@@ -12,7 +12,7 @@ atlas:
   tick_interval_sec_trial_active: 600
 
   agent:
-    provider: codex
+    backend: codex
     session_id: null   # resume this agent session instead of the study's own
 
   trial:

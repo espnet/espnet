@@ -1,4 +1,4 @@
-"""Coding-agent CLI providers: how to call one CLI and how to read its reply."""
+"""Coding-agent CLI backends: how to call one CLI and how to read its reply."""
 
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ from omegaconf import DictConfig
 
 from espnet3.bin.atlas.core.models import AgentRequest
 
-PROVIDERS = ("codex", "claude")
-
 
 @dataclass
 class Invocation:
@@ -24,7 +22,7 @@ class Invocation:
 
 @dataclass
 class ParsedOutput:
-    """What a provider read from a finished call's standard output."""
+    """What a backend read from a finished call's standard output."""
 
     content: str
     thread_id: str | None = None
@@ -57,7 +55,7 @@ def find_thread_id(events: list[dict[str, Any]]) -> str | None:
     )
 
 
-class Provider:
+class Backend:
     """Interface of one coding-agent CLI."""
 
     def __init__(self, config: DictConfig) -> None:
@@ -94,12 +92,14 @@ class Provider:
         """Write token-usage records for a finished call, if the CLI reports any."""
 
 
-def create_provider(config: DictConfig) -> Provider:
-    """Create the provider named by ``config.provider``."""
-    from espnet3.bin.atlas.agents.providers.claude import ClaudeProvider
-    from espnet3.bin.atlas.agents.providers.codex import CodexProvider
+def backend_classes() -> dict[str, type[Backend]]:
+    """Return the backend class of every supported ``atlas.agent.backend`` name."""
+    from espnet3.bin.atlas.agents.backends.claude import ClaudeBackend
+    from espnet3.bin.atlas.agents.backends.codex import CodexBackend
 
-    classes = {"codex": CodexProvider, "claude": ClaudeProvider}
-    if config.provider not in classes:
-        raise ValueError(f"Unknown agent provider: {config.provider!r}")
-    return classes[config.provider](config)
+    return {"codex": CodexBackend, "claude": ClaudeBackend}
+
+
+def create_backend(config: DictConfig) -> Backend:
+    """Create the backend named by ``config.backend``."""
+    return backend_classes()[config.backend](config)

@@ -63,7 +63,7 @@ def _write_skill_study(tmp_path):
         "  budget: {max_trials: 1, max_failures: 1}\n"
         "  tick_interval_sec_idle: 1\n"
         "  submission: {resources: {}}\n"
-        "  agent: {provider: codex}\n",
+        "  agent: {backend: codex}\n",
         encoding="utf-8",
     )
     (recipe_dir / "graph.yaml").write_text(

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from omegaconf import DictConfig, OmegaConf
 
-from espnet3.bin.atlas.agents.providers import PROVIDERS, create_provider
+from espnet3.bin.atlas.agents.backends import backend_classes, create_backend
 from espnet3.bin.atlas.core.models import AgentRequest, AgentResponse
 from espnet3.bin.atlas.resources import load_agent_defaults, load_prompt
 
@@ -20,11 +20,11 @@ from espnet3.bin.atlas.resources import load_agent_defaults, load_prompt
 def build_agent_config(config) -> DictConfig:
     """Merge ``atlas.agent`` settings over the packaged defaults and validate them."""
     merged = OmegaConf.merge(load_agent_defaults(), config or {})
-    provider = str(merged.provider or "").lower()
-    if provider not in PROVIDERS:
-        names = ", ".join(repr(name) for name in PROVIDERS)
-        raise ValueError(f"atlas.agent.provider must be one of {names}")
-    merged.provider = provider
+    backend = str(merged.backend or "").lower()
+    if backend not in backend_classes():
+        names = ", ".join(repr(name) for name in backend_classes())
+        raise ValueError(f"atlas.agent.backend must be one of {names}")
+    merged.backend = backend
     return merged
 
 
@@ -51,7 +51,7 @@ class CliAgent:
     def __init__(self, config, recipe_dir: Path) -> None:
         """Configure the agent CLI wrapper."""
         self.config = build_agent_config(config)
-        self.provider = create_provider(self.config)
+        self.backend = create_backend(self.config)
         self.env = {str(key): str(value) for key, value in self.config.env.items()}
         self.recipe_dir = Path(recipe_dir).resolve()
         self.cwd = Path(self.config.cwd or self.recipe_dir).resolve()
@@ -96,7 +96,7 @@ class CliAgent:
                 artifacts=artifacts,
             )
 
-        invocation = self.provider.build_command(
+        invocation = self.backend.build_command(
             request,
             prompt,
             cwd=self.cwd,
@@ -105,7 +105,7 @@ class CliAgent:
         )
         command = invocation.argv
         has_input = invocation.stdin is not None
-        env = {**os.environ, **self.provider.build_env(self.recipe_dir), **self.env}
+        env = {**os.environ, **self.backend.build_env(self.recipe_dir), **self.env}
         # Run the CLI in its own session so a timeout kills the whole process
         # group rather than leaving tool processes writing to the trial workspace.
         use_process_group = hasattr(os, "killpg") and hasattr(os, "getpgid")
@@ -146,8 +146,8 @@ class CliAgent:
         write("agent_stdout.log", stdout)
         write("agent_stderr.log", stderr)
         write("agent_events.jsonl", stdout)
-        self.provider.record_usage(artifact_dir, request, command, stdout)
-        parsed = self.provider.parse(stdout, Path(artifacts["output"]))
+        self.backend.record_usage(artifact_dir, request, command, stdout)
+        parsed = self.backend.parse(stdout, Path(artifacts["output"]))
         content, thread_id = parsed.content, parsed.thread_id
         write("agent_output.txt", content)
         if popen.returncode != 0:

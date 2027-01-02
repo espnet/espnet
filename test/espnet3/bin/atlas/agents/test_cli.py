@@ -48,7 +48,7 @@ def _fake_claude(tmp_path, reply):
 
 def _claude_agent(tmp_path, executable):
     return CliAgent(
-        {"provider": "claude", "claude": {"executable": str(executable)}},
+        {"backend": "claude", "claude": {"executable": str(executable)}},
         recipe_dir=tmp_path,
     )
 
@@ -73,7 +73,7 @@ def test_timeout_kills_the_whole_process_group_not_just_the_cli(tmp_path):
     )
     agent = CliAgent(
         {
-            "provider": "claude",
+            "backend": "claude",
             "claude": {"executable": str(script)},
             "timeout_sec": 0.5,
         },
@@ -128,10 +128,10 @@ def test_validate_output_accepts_conforming_replies_and_has_no_combinators():
         CliAgent._validate_output(wrong_key, schema)
 
 
-def test_build_agent_config_fills_defaults_and_keeps_provider_options():
+def test_build_agent_config_fills_defaults_and_keeps_backend_options():
     codex = build_agent_config(
         {
-            "provider": "codex",
+            "backend": "codex",
             "codex": {
                 "model": "shogun-worker",
                 "config": {"model_provider": "vllm", "web_search": "live"},
@@ -140,7 +140,7 @@ def test_build_agent_config_fills_defaults_and_keeps_provider_options():
             "env": {"OPENAI_API_KEY": "local-key"},
         }
     )
-    assert codex.provider == "codex"
+    assert codex.backend == "codex"
     assert codex.codex.model == "shogun-worker"
     assert codex.codex.sandbox == "workspace-write"
     assert codex.codex.config["model_provider"] == "vllm"
@@ -151,7 +151,7 @@ def test_build_agent_config_fills_defaults_and_keeps_provider_options():
     claude = build_agent_config(
         OmegaConf.create(
             {
-                "provider": "Claude",
+                "backend": "Claude",
                 "claude": {
                     "model": "sonnet",
                     "allowed_tools": ["Read", "Bash"],
@@ -160,19 +160,19 @@ def test_build_agent_config_fills_defaults_and_keeps_provider_options():
             }
         )
     )
-    assert claude.provider == "claude" and claude.claude.model == "sonnet"
+    assert claude.backend == "claude" and claude.claude.model == "sonnet"
     assert claude.claude.allowed_tools == ["Read", "Bash"]
     assert claude.claude.max_turns == 5
 
 
-@pytest.mark.parametrize("provider", ["", "openai", "vibe"])
-def test_build_agent_config_rejects_unsupported_providers(provider):
-    with pytest.raises(ValueError, match="provider must be one of 'codex', 'claude'"):
-        build_agent_config({"provider": provider})
+@pytest.mark.parametrize("backend", ["", "openai", "vibe"])
+def test_build_agent_config_rejects_unsupported_backends(backend):
+    with pytest.raises(ValueError, match="backend must be one of 'codex', 'claude'"):
+        build_agent_config({"backend": backend})
 
 
 def test_render_prompt_lists_files_and_leaves_the_schema_to_the_cli():
-    """The providers enforce the schema natively, so the prompt only names files."""
+    """The backends enforce the schema natively, so the prompt only names files."""
     request = _request(
         output_schema={"type": "object"}, context_files={"program": "/s/program.md"}
     )

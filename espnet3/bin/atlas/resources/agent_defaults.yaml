@@ -1,6 +1,6 @@
-# Defaults for `atlas.agent` (the coding-agent CLI). `provider` has no default:
+# Defaults for `atlas.agent` (the coding-agent CLI). `backend` has no default:
 # it must be set to "codex" or "claude" in the study config.
-provider: ""
+backend: ""
 cwd: null            # working directory; null means the recipe directory
 env: {}              # extra environment variables for the agent process
 timeout_sec: null    # null means no timeout

@@ -1,4 +1,4 @@
-"""Tests for the Codex and Claude CLI providers."""
+"""Tests for the Codex and Claude CLI backends."""
 
 from __future__ import annotations
 
@@ -9,25 +9,25 @@ from pathlib import Path
 
 import pytest
 
-from espnet3.bin.atlas.agents.cli import build_agent_config
-from espnet3.bin.atlas.agents.providers import create_provider
-from espnet3.bin.atlas.agents.providers.claude import _extract_content
-from espnet3.bin.atlas.agents.providers.codex import (
+from espnet3.bin.atlas.agents.backends import create_backend
+from espnet3.bin.atlas.agents.backends.claude import _extract_content
+from espnet3.bin.atlas.agents.backends.codex import (
     _collect_usage_objects,
     _copy_private_file,
     _format_toml_value,
 )
+from espnet3.bin.atlas.agents.cli import build_agent_config
 from espnet3.bin.atlas.core.models import AgentRequest
 from espnet3.bin.atlas.resources import load_schema
 
 
-def _provider(name, **options):
-    return create_provider(build_agent_config({"provider": name, name: options}))
+def _backend(name, **options):
+    return create_backend(build_agent_config({"backend": name, name: options}))
 
 
-def _build(provider, request):
-    """Build the provider's command with fixed paths."""
-    return provider.build_command(
+def _build(backend, request):
+    """Build the backend's command with fixed paths."""
+    return backend.build_command(
         request,
         "prompt",
         cwd=Path("/work"),
@@ -50,7 +50,7 @@ def _after(argv, option):
 
 def test_codex_build_command_fresh_run_with_all_options():
     """Pass sandbox, model, overrides, extra args and schema to codex exec."""
-    provider = _provider(
+    backend = _backend(
         "codex",
         model="gpt-x",
         config={"model_reasoning_effort": "high", "flag": True, "retries": [1, 2]},
@@ -58,7 +58,7 @@ def test_codex_build_command_fresh_run_with_all_options():
     )
     request = AgentRequest(task="t", output_schema=load_schema("early_stop"))
 
-    invocation = _build(provider, request)
+    invocation = _build(backend, request)
 
     argv = invocation.argv
     assert invocation.stdin == "prompt"
@@ -70,7 +70,7 @@ def test_codex_build_command_fresh_run_with_all_options():
     assert "retries=[1, 2]" in argv and "--extra" in argv
     assert _after(argv, "--output-schema") == "/schema.json"
     assert argv[-3:] == ["--output-last-message", "/out.txt", "-"]
-    assert "--output-schema" not in _build(provider, AgentRequest(task="t")).argv
+    assert "--output-schema" not in _build(backend, AgentRequest(task="t")).argv
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ def test_codex_build_command_sandbox_variants(sandbox, expected, absent):
         if sandbox
         else AgentRequest(task="t")
     )
-    argv = _build(_provider("codex", sandbox=sandbox), resume).argv
+    argv = _build(_backend("codex", sandbox=sandbox), resume).argv
     if sandbox:
         assert argv[:4] == ["codex", "exec", "resume", "th1"]
         assert expected in argv
@@ -146,7 +146,7 @@ def test_build_env_creates_private_cache_home_and_copies_credentials(
     recipe = tmp_path / "recipe"
     recipe.mkdir()
 
-    env = _provider("codex").build_env(recipe)
+    env = _backend("codex").build_env(recipe)
 
     codex_home = Path(env["CODEX_HOME"])
     assert codex_home.is_relative_to(cache_home / "espnet-atlas" / "codex")
@@ -156,7 +156,7 @@ def test_build_env_creates_private_cache_home_and_copies_credentials(
     assert auth_file.read_text() == "secret"
     assert stat.S_IMODE(auth_file.stat().st_mode) == 0o600
     (user_home / "auth.json").write_text("new")
-    _provider("codex").build_env(recipe)
+    _backend("codex").build_env(recipe)
     assert auth_file.read_text() == "secret"
 
 
@@ -168,12 +168,12 @@ def test_private_copy_failed_source_leaves_no_destination(tmp_path):
 
 
 def test_codex_parse_prefers_the_message_file_then_the_last_agent_message(tmp_path):
-    provider = _provider("codex")
+    backend = _backend("codex")
     output = tmp_path / "out.txt"
-    assert provider.parse("not json\n", output) == provider.parse("", output)
+    assert backend.parse("not json\n", output) == backend.parse("", output)
     assert (
-        provider.parse("", output).content,
-        provider.parse("", output).thread_id,
+        backend.parse("", output).content,
+        backend.parse("", output).thread_id,
     ) == (
         "",
         None,
@@ -182,22 +182,22 @@ def test_codex_parse_prefers_the_message_file_then_the_last_agent_message(tmp_pa
         {"type": "thread.started", "thread_id": "th1"},
         {"type": "item.completed", "item": {"type": "agent_message", "text": " hi "}},
     )
-    parsed = provider.parse(stdout, output)
+    parsed = backend.parse(stdout, output)
     assert (parsed.content, parsed.thread_id) == ("hi", "th1")
     output.write_text("from file\n")
-    assert provider.parse(stdout, output).content == "from file"
+    assert backend.parse(stdout, output).content == "from file"
 
 
 def test_codex_record_usage_appends_history_with_or_without_usage(tmp_path):
-    provider = _provider("codex")
+    backend = _backend("codex")
     request = AgentRequest(task="t")
 
-    provider.record_usage(tmp_path, request, ["codex"], "")
+    backend.record_usage(tmp_path, request, ["codex"], "")
     summary = json.loads((tmp_path / "agent_usage.json").read_text())
     assert summary["last_usage"] == {} and summary["event_count"] == 0
 
     events = _lines({"type": "turn.completed", "usage": {"input_tokens": 3}})
-    provider.record_usage(tmp_path, request, ["codex", "exec"], events)
+    backend.record_usage(tmp_path, request, ["codex", "exec"], events)
     summary = json.loads((tmp_path / "agent_usage.json").read_text())
     assert summary["last_usage"] == {"input_tokens": 3}
     history = (tmp_path / "agent_usage_history.jsonl").read_text().splitlines()
@@ -208,7 +208,7 @@ def test_codex_record_usage_appends_history_with_or_without_usage(tmp_path):
 
 
 def test_claude_build_command_defaults():
-    invocation = _build(_provider("claude"), AgentRequest(task="t"))
+    invocation = _build(_backend("claude"), AgentRequest(task="t"))
     assert invocation.stdin == "prompt"
     assert invocation.argv == [
         "claude",
@@ -223,7 +223,7 @@ def test_claude_build_command_defaults():
 
 def test_claude_build_command_with_all_options():
     """Add model, effort, turns, tool lists, args, schema and resume."""
-    provider = _provider(
+    backend = _backend(
         "claude",
         model="m",
         effort="high",
@@ -235,7 +235,7 @@ def test_claude_build_command_with_all_options():
     schema = load_schema("early_stop")
     request = AgentRequest(task="t", output_schema=schema, resume_thread_id="sess")
 
-    argv = _build(provider, request).argv
+    argv = _build(backend, request).argv
 
     assert _after(argv, "--model") == "m" and _after(argv, "--effort") == "high"
     assert _after(argv, "--max-turns") == "5"
@@ -246,12 +246,12 @@ def test_claude_build_command_with_all_options():
     assert json.loads(_after(argv, "--json-schema")) == schema
     assert _after(argv, "--resume") == "sess"
     assert "--tools" not in argv
-    assert "--json-schema" not in _build(provider, AgentRequest(task="t")).argv
+    assert "--json-schema" not in _build(backend, AgentRequest(task="t")).argv
 
 
 def test_claude_build_command_respond_only_disables_tools_and_mcp():
     request = AgentRequest(task="t", allowed_actions=["respond_only"])
-    argv = _build(_provider("claude"), request).argv
+    argv = _build(_backend("claude"), request).argv
     assert _after(argv, "--tools") == ""
     assert "--strict-mcp-config" in argv
     assert _after(argv, "--mcp-config") == '{"mcpServers":{}}'
@@ -278,8 +278,8 @@ def test_extract_content_serializes_structured_output_and_falls_back():
 
 
 def test_claude_parse_reads_the_result_event_session_and_native_output(tmp_path):
-    provider = _provider("claude")
-    parsed = provider.parse(
+    backend = _backend("claude")
+    parsed = backend.parse(
         _lines(
             {"type": "system", "session_id": "s1"},
             {"type": "result", "is_error": False, "result": '{"a": 1}'},
@@ -287,7 +287,7 @@ def test_claude_parse_reads_the_result_event_session_and_native_output(tmp_path)
         tmp_path / "out.txt",
     )
     assert (parsed.content, parsed.thread_id, parsed.error) == ('{"a": 1}', "s1", None)
-    native = provider.parse(
+    native = backend.parse(
         _lines({"type": "result", "structured_output": {"x": 1}, "result": "prose"}),
         tmp_path / "out.txt",
     )
@@ -305,5 +305,5 @@ def test_claude_parse_reads_the_result_event_session_and_native_output(tmp_path)
     ],
 )
 def test_claude_parse_reports_a_failed_stream(tmp_path, events, message):
-    parsed = _provider("claude").parse(_lines(*events), tmp_path / "o")
+    parsed = _backend("claude").parse(_lines(*events), tmp_path / "o")
     assert message in parsed.error
