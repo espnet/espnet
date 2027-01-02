@@ -12,11 +12,11 @@ To run a recipe inside a docker container, execute `run.sh` located inside the `
 It downloads the requested image, builds a container from it, and runs the recipe's own `run.sh` with the GPU, the recipe, and the outside directories given by the following options:
 ```sh
 $ cd docker
-$ ./run.sh --docker-gpu 0 --is-egs2 --docker-egs chime4/asr1 --docker-folders /export/corpora4/CHiME4/CHiME3 --ngpu 1
+$ ./run.sh --docker-gpu 0 --docker-egs chime4/asr1 --docker-folders /export/corpora4/CHiME4/CHiME3 --ngpu 1
 ```
-The recipes are in `egs2`, so `--is-egs2` is always needed.
+`--docker-egs` is a recipe in `egs2`. `run.sh` does not support the ESPnet3 recipes in `egs3`.
 
-The options for docker itself have the prefix `--docker` (e.g., `--docker-gpu`, `--docker-egs`, `--docker-folders`) or `--is` (e.g., `--is-egs2`, `--is-root`). They come first; everything after them is passed to the recipe.
+The options for docker itself have the prefix `--docker` (e.g., `--docker-gpu`, `--docker-egs`, `--docker-folders`) or `--is` (e.g., `--is-root`, `--is-local`). They come first; everything after them is passed to the recipe.
 All docker containers are executed using the same user as your login account. If you want to run the docker in root access, add the flag `--is-root` to command line. In addition, you can pass any environment variable using `--docker-env` (e.g., `--docker-env "foo=path"`)
 
 ### Using GPU-based containers
@@ -26,21 +26,21 @@ All docker containers are executed using the same user as your login account. If
 You can run any bash script of the recipe using `--docker-cmd`:
 ```sh
 $ cd docker
-$ ./run.sh --docker-gpu 0 --is-egs2 --docker-egs chime4/asr1 --docker-cmd foo.sh --arg_1 <arg_1> --arg_2 <arg_2>
+$ ./run.sh --docker-gpu 0 --docker-egs chime4/asr1 --docker-cmd foo.sh --arg_1 <arg_1> --arg_2 <arg_2>
 ```
 The arguments for the desired script should follow the docker arguments. `run.sh` is the default script to be executed.
 
 Multiple GPUs should be specified with the following options:
 ```sh
 $ cd docker
-$ ./run.sh --docker-gpu 0,1,2 --is-egs2 --docker-egs chime6/asr1 --docker-folders /export/corpora/CHiME6 --ngpu 3
+$ ./run.sh --docker-gpu 0,1,2 --docker-egs chime6/asr1 --docker-folders /export/corpora/CHiME6 --ngpu 3
 ```
 Note that all experimental files and results are created under the normal recipe directories (`egs2/<recipe>/`).
 
 Multiple folders and environment variables should be specified with commas and without spaces:
 ```sh
 $ cd docker
-$ ./run.sh --docker-gpu 0 --is-egs2 --docker-egs chime4/asr1 --docker-folders /export/corpus/CHiME4,/export/corpus/LDC/LDC93S6B,/export/corpus/LDC/LDC94S13B --docker-env "foo=path,bar=path" --ngpu 1
+$ ./run.sh --docker-gpu 0 --docker-egs chime4/asr1 --docker-folders /export/corpus/CHiME4,/export/corpus/LDC/LDC93S6B,/export/corpus/LDC/LDC94S13B --docker-env "foo=path,bar=path" --ngpu 1
 ```
 Each folder is mounted at the same path inside the container.
 
@@ -51,7 +51,7 @@ Remember that for some recipes, you first need to download the corpus before run
 You can train a model in CPU using the following command:
 ```sh
 $ cd docker
-$ ./run.sh --docker-gpu -1 --is-egs2 --docker-egs an4/asr1 --ngpu 0
+$ ./run.sh --docker-gpu -1 --docker-egs an4/asr1 --ngpu 0
 ```
 
 The script will build a docker if you are using a `user` different from `root` user. To use containers with `root` access
@@ -82,7 +82,7 @@ $ ./build.sh --build-ver cpu fully_local
 
 The images are named `espnet/espnet:cpu-latest-local` and `espnet/espnet:gpu-latest-local`. Add the flag `--is-local` to start them with `run.sh`, e.g., for the GPU image:
 ```sh
-$ ./run.sh --is-local --docker-gpu 0 --is-egs2 --docker-egs an4/asr1 --ngpu 1
+$ ./run.sh --is-local --docker-gpu 0 --docker-egs an4/asr1 --ngpu 1
 ```
 
 

@@ -10,7 +10,7 @@ docker_cmd=
 
 is_root=false
 is_local=false
-is_egs2=false
+is_egs2=true  # The only choice now; --is-egs2 is still accepted for old commands
 is_extras=false
 
 while test $# -gt 0
@@ -62,7 +62,7 @@ do
 done
 
 if [ -z "${docker_egs}" ]; then
-    echo "Select an example to work with from the egs folder by setting --docker-egs."
+    echo "Select an example to work with from the egs2 folder by setting --docker-egs."
     exit 1
 fi
 
@@ -142,18 +142,12 @@ fi
 
 cd ..
 
-vols="-v ${PWD}/egs:/espnet/egs
+vols="-v ${PWD}/egs2:/espnet/egs2
       -v ${PWD}/espnet:/espnet/espnet
+      -v ${PWD}/espnet2:/espnet/espnet2
       -v ${PWD}/test:/espnet/test
-      -v ${PWD}/utils:/espnet/utils"
-
-in_egs=egs
-if [ ${is_egs2} = true ]; then
-    vols="${vols}   -v ${PWD}/egs2:/espnet/egs2
-                    -v ${PWD}/espnet2:/espnet/espnet2
-                    -v /dev/shm:/dev/shm"
-    in_egs=egs2
-fi
+      -v ${PWD}/utils:/espnet/utils
+      -v /dev/shm:/dev/shm"
 
 if [ ! -z "${docker_folders}" ]; then
     docker_folders=$(echo ${docker_folders} | tr "," "\n")
@@ -163,7 +157,7 @@ if [ ! -z "${docker_folders}" ]; then
     done
 fi
 
-cmd1="cd /espnet/${in_egs}/${docker_egs}"
+cmd1="cd /espnet/egs2/${docker_egs}"
 if [ ! -z "${docker_cmd}" ]; then
     cmd2="./${docker_cmd} $@"
 else
@@ -172,7 +166,7 @@ fi
 
 if [ ${is_root} = true ]; then
     # Required to access to the folder once the training if finished in root access
-    cmd2="${cmd2}; chmod -R 777 /espnet/${in_egs}/${docker_egs}"
+    cmd2="${cmd2}; chmod -R 777 /espnet/egs2/${docker_egs}"
 fi
 
 cmd="${cmd1}; ${cmd2}"

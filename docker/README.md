@@ -98,7 +98,7 @@ Built on the prebuilt bases in [`prebuilt/`](prebuilt). `run.sh` wraps
 `docker run` for recipes:
 
 ```sh
-./run.sh --docker-gpu 0 --is-egs2 --docker-egs an4/asr1 --docker-cmd run.sh
+./run.sh --docker-gpu 0 --docker-egs an4/asr1 --docker-cmd run.sh
 ```
 
 ### Tags
