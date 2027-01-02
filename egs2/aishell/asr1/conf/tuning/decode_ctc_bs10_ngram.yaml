@@ -1,0 +1,4 @@
+lm_weight: 0.0
+ctc_weight: 1.0
+beam_size: 10
+ngram_weight: 1.2

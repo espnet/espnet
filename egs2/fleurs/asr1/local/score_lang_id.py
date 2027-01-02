@@ -36,7 +36,7 @@ def scoring(exp_folder, decode_folder, out):
         output_file = open(
             f"{exp_decode_folder}/{folder}/lang_id_refs.tsv", "w", encoding="utf-8"
         )
-        output_file.write(f"utt_id\tref_lid\thyp_lid\n")
+        output_file.write("utt_id\tref_lid\thyp_lid\n")
 
         try:
             decode_file = codecs.open(decode_file_name, "r", encoding="utf-8")
@@ -50,14 +50,14 @@ def scoring(exp_folder, decode_folder, out):
         correct = 0
 
         while True:
-            hyp = decode_file.readline()
-            if not hyp:
+            line = decode_file.readline()
+            if not line:
                 break
 
-            hyp = hyp.strip().split()
+            hyp = line.split()
 
             utt_id = hyp[0]
-            hyp_lid = hyp[1]
+            hyp_lid = hyp[1] if len(hyp) > 1 else ""
 
             # splice out the lang id label from the utt id
             # fleurs utt id shape: {id}-{dir}-{lang_id}-audio-{split}-{audio_id}

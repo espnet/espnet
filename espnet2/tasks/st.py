@@ -8,7 +8,7 @@ from typeguard import typechecked
 
 from espnet2.asr.ctc import CTC
 from espnet2.asr.decoder.abs_decoder import AbsDecoder
-from espnet2.asr.decoder.hugging_face_transformers_decoder import (  # noqa: H301
+from espnet2.asr.decoder.hugging_face_transformers_decoder import (
     HuggingFaceTransformersDecoder,
 )
 from espnet2.asr.decoder.rnn_decoder import RNNDecoder
@@ -431,43 +431,7 @@ class STTask(AbsTask):
             default=None,
             help="Scale the maximum amplitude to the given value.",
         )
-        group.add_argument(
-            "--rir_scp",
-            type=str_or_none,
-            default=None,
-            help="The file path of rir scp file.",
-        )
-        group.add_argument(
-            "--rir_apply_prob",
-            type=float,
-            default=1.0,
-            help="THe probability for applying RIR convolution.",
-        )
-        group.add_argument(
-            "--noise_scp",
-            type=str_or_none,
-            default=None,
-            help="The file path of noise scp file.",
-        )
-        group.add_argument(
-            "--noise_apply_prob",
-            type=float,
-            default=1.0,
-            help="The probability applying Noise adding.",
-        )
-        group.add_argument(
-            "--noise_db_range",
-            type=str,
-            default="13_15",
-            help="The range of noise decibel level.",
-        )
-        group.add_argument(
-            "--short_noise_thres",
-            type=float,
-            default=0.5,
-            help="If len(noise) / len(speech) is smaller than this threshold during "
-            "dynamic mixing, a warning will be displayed.",
-        )
+        cls.add_augmentation_arguments(parser)
         group.add_argument(
             "--ctc_sample_rate",
             type=float,
@@ -739,6 +703,12 @@ class STTask(AbsTask):
         else:
             extra_mt_encoder = None
 
+        # --ctc_sample_rate is a task option, and model_conf has its own
+        # ctc_sample_rate. A nonzero task option takes priority.
+        model_conf = dict(args.model_conf)
+        if getattr(args, "ctc_sample_rate", 0.0) > 0:
+            model_conf["ctc_sample_rate"] = args.ctc_sample_rate
+
         model = ESPnetSTModel(
             vocab_size=vocab_size,
             src_vocab_size=src_vocab_size,
@@ -759,7 +729,7 @@ class STTask(AbsTask):
             extra_mt_encoder=extra_mt_encoder,
             token_list=token_list,
             src_token_list=src_token_list,
-            **args.model_conf,
+            **model_conf,
         )
 
         # FIXME(kamo): Should be done in model?

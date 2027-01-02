@@ -283,13 +283,11 @@ dataloader:
 
 ### Sharding keys
 
-The TEMPLATE also shows `total_shards` and `dist_world_size` under
-`dataloader.train` / `dataloader.valid`. These are not read from the dataloader
-config — `DataLoaderBuilder._maybe_shard_dataset()` reads `total_shards` /
-`dist_world_size` as attributes of the underlying dataset object instead. Set
-them on the dataset (e.g. via `data_src_args`) as described in
-[Dataset Sharding](../guides/scaling/dataset-sharding.html); leave the
-dataloader-level copies at `1` for a single-shard, non-distributed setup.
+`total_shards` and `dist_world_size` are not `dataloader.train` /
+`dataloader.valid` keys. `DataLoaderBuilder._maybe_shard_dataset()` reads them
+as attributes of the underlying dataset object, so set them on the dataset
+(e.g. via `data_src_args`) as described in
+[Dataset Sharding](../guides/scaling/dataset-sharding.html).
 
 ## `optimizer` / `scheduler`
 
@@ -464,12 +462,11 @@ fit:
 | `seed`                 | Optional random seed for `collect_stats`/`train` |
 | `best_model_criterion` | Criteria used to compare model performance |
 
-`init` is forwarded to ESPnet's `initialize()` helper (e.g. `xavier_uniform`) by
-`ESPnet3LightningTrainer`, which only receives `training_config.trainer` as its
-config object. As shipped, `init` is written at the top level (a sibling of
-`trainer:`), so it is currently **not** applied — verify against
-[`trainer.py`](https://github.com/espnet/espnet/blob/master/espnet3/components/trainers/trainer.py)
-before relying on it for reproducing a specific initialization.
+`init` is passed to ESPnet's `initialize()` helper (e.g. `xavier_uniform`)
+after the model is built. It can be written at the top level, as in ESPnet2
+configs, or as `trainer.init`; it is never forwarded to `lightning.Trainer`.
+Setting both to different non-null values raises an error. Leave it empty
+(`null`) to keep each module's default initialization.
 
 ### Example
 ```yaml

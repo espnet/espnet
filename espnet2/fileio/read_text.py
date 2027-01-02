@@ -109,11 +109,13 @@ def load_num_sequence_text(
         >>> d = load_num_sequence_text('text')
         >>> np.testing.assert_array_equal(d["key1"], np.array([1, 2, 3]))
     """
+    # text_* values are separated by any whitespace (tabs, repeated spaces),
+    # like the "key value" split in read_2columns_text
     if loader_type == "text_int":
-        delimiter = " "
+        delimiter = None
         dtype = int
     elif loader_type == "text_float":
-        delimiter = " "
+        delimiter = None
         dtype = float
     elif loader_type == "csv_int":
         delimiter = ","
@@ -135,8 +137,9 @@ def load_num_sequence_text(
     retval = {}
     for k, v in d.items():
         try:
-            retval[k] = [dtype(i) for i in v.split(delimiter)]
-        except TypeError:
+            # "or [v]" keeps a key without values an error, as with csv_*
+            retval[k] = [dtype(i) for i in v.split(delimiter) or [v]]
+        except (TypeError, ValueError):
             logging.error(f'Error happened with path="{path}", id="{k}", value="{v}"')
             raise
     return retval
@@ -201,10 +204,10 @@ class RandomTextReader(collections.abc.Mapping):
     ):
         super().__init__()
 
-        text, text_scp = text_and_scp.split("-")
+        text, text_scp = self._split_text_and_scp(text_and_scp)
 
-        text_f = Path(text).open("r+b")
-        scp_f = Path(text_scp).open("r+b")
+        text_f = text.open("r+b")
+        scp_f = text_scp.open("r+b")
 
         self.text_mm = mmap(text_f.fileno(), 0)
         self.scp_mm = mmap(scp_f.fileno(), 0)
@@ -221,6 +224,21 @@ class RandomTextReader(collections.abc.Mapping):
         assert num_text_bites % self.stride == 0
         num_lines = num_text_bites // self.stride
         self.num_lines = num_lines
+
+    @staticmethod
+    def _split_text_and_scp(text_and_scp: str) -> Tuple[Path, Path]:
+        """Split "text-scp" at the hyphen that leaves two existing files.
+
+        Either path may contain hyphens itself, e.g. dump/train-clean-100/text.
+        """
+        parts = text_and_scp.split("-")
+        for i in range(1, len(parts)):
+            text, text_scp = Path("-".join(parts[:i])), Path("-".join(parts[i:]))
+            if text.is_file() and text_scp.is_file():
+                return text, text_scp
+        raise FileNotFoundError(
+            f"Expected '<text>-<scp>' with two existing files, but got {text_and_scp}"
+        )
 
     def __getitem__(self, key):
         # choose random line from scp

@@ -12,7 +12,10 @@ from espnet2.asr.frontend.abs_frontend import AbsFrontend
 from espnet2.asr.frontend.s3prl import S3prlFrontend
 from espnet2.asr.specaug.abs_specaug import AbsSpecAug
 from espnet2.layers.abs_normalize import AbsNormalize
-from espnet2.lid.conditioned_layer import Lang2VecConditionedLayer
+from espnet2.lid.conditioned_layer import (
+    Lang2VecConditionedLayer,
+    use_conditioned_hidden_states,
+)
 from espnet2.spk.loss.abs_loss import AbsLoss
 from espnet2.spk.pooling.abs_pooling import AbsPooling
 from espnet2.spk.projector.abs_projector import AbsProjector
@@ -180,6 +183,7 @@ class ESPnetLIDModel(AbsESPnetModel):
             self.frontend.wrap_upstream_layer(
                 f"upstream.model.encoder.layers.{index}", wrapper
             )
+        upstream.register_forward_hook(use_conditioned_hidden_states)
 
     @property
     def conditioned_layers(self):
@@ -230,10 +234,13 @@ class ESPnetLIDModel(AbsESPnetModel):
         feats, feat_lengths, intermediate_lang2vec_preds = self.extract_feats(
             speech, speech_lengths, return_intermediate=True
         )
-        frame_level_feats = self.encode_frame(feats)
+        if feat_lengths is None:
+            frame_level_feats, frame_lengths = self.encode_frame(feats), None
+        else:
+            frame_level_feats, frame_lengths = self.encode_frame(feats, feat_lengths)
 
         # 2. aggregation into utterance-level
-        utt_level_feat = self.pooling(frame_level_feats, feat_lengths=feat_lengths)
+        utt_level_feat = self.pooling(frame_level_feats, feat_lengths=frame_lengths)
 
         # 3. (optionally) go through further projection(s)
         lang_embd = self.project_lang_embd(utt_level_feat)
@@ -326,6 +333,7 @@ class ESPnetLIDModel(AbsESPnetModel):
         finally:
             for layer in self.conditioned_layers:
                 layer.intermediate_out = None
+                layer.conditioned_out = None
 
         # 2. apply augmentations
         if self.specaug is not None and self.training:
@@ -339,10 +347,16 @@ class ESPnetLIDModel(AbsESPnetModel):
             return feats, feat_lengths, intermediate_lang2vec_preds
         return feats, feat_lengths
 
-    def encode_frame(self, feats: torch.Tensor) -> torch.Tensor:
-        frame_level_feats = self.encoder(feats)
+    def encode_frame(
+        self, feats: torch.Tensor, feat_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        """Encode features into frame-level features and their valid lengths.
 
-        return frame_level_feats
+        See :meth:`espnet2.spk.espnet_model.ESPnetSpeakerModel.encode_frame`.
+        """
+        if feat_lengths is None:
+            return self.encoder(feats)
+        return self.encoder(feats, feat_lengths)
 
     def project_lang_embd(self, utt_level_feat: torch.Tensor) -> torch.Tensor:
         if self.projector is not None:

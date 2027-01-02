@@ -327,7 +327,7 @@ def get_mvdr_vector_with_rtf(
         eps (float):
     Returns:
         beamform_vector (torch.complex64/ComplexTensor): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if diagonal_loading:
         psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
 
@@ -447,7 +447,7 @@ def get_sdw_mwf_vector(
         eps (float):
     Returns:
         beamform_vector (torch.complex64/ComplexTensor): (..., F, C)
-    """  # noqa: H405, D205, D400, E501
+    """  # noqa: D205, D400, E501
     if approx_low_rank_psd_speech:
         if diagonal_loading:
             psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
@@ -523,7 +523,7 @@ def get_rank1_mwf_vector(
         eps (float):
     Returns:
         beamform_vector (torch.complex64/ComplexTensor): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if approx_low_rank_psd_speech:
         if diagonal_loading:
             psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
@@ -571,7 +571,7 @@ def get_rtf_matrix(
 ):
     """Calculate the RTF matrix with each column the relative transfer function
     of the corresponding source.
-    """  # noqa: H405
+    """  # noqa: D205
     assert isinstance(psd_speeches, list) and isinstance(psd_noises, list)
     rtf_mat = cat(
         [
@@ -618,7 +618,7 @@ def get_lcmv_vector_with_rtf(
         eps (float):
     Returns:
         beamform_vector (torch.complex64/ComplexTensor): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if diagonal_loading:
         psd_n = tik_reg(psd_n, reg=diag_eps, eps=eps)
 
@@ -657,7 +657,7 @@ def generalized_eigenvalue_decomposition(a: torch.Tensor, b: torch.Tensor, eps=1
     Returns:
         e_val: generalized eigenvalues (ascending order)
         e_vec: generalized eigenvectors
-    """  # noqa: H405, E501
+    """  # noqa: D205, E501
     try:
         cholesky = torch.linalg.cholesky(b)
     except RuntimeError:
@@ -683,14 +683,14 @@ def gev_phase_correction(vector):
     Returns:
         w: Phase corrected beamforming vectors
     """
-    B, F, C = vector.shape
-    correction = torch.empty_like(vector.real)
-    for f in range(F):
-        correction[:, f, :] = torch.exp(
-            (vector[:, f, :] * vector[:, f - 1, :].conj())
-            .sum(dim=-1, keepdim=True)
-            .angle()
-        )
+    # Phase difference between each frequency bin and the previous one
+    phase_diff = (
+        (vector[..., 1:, :] * vector[..., :-1, :].conj())
+        .sum(dim=-1, keepdim=True)
+        .angle()
+    )
+    # The previous bin is itself rotated, so its correction has to be added
+    correction = torch.nn.functional.pad(phase_diff.cumsum(dim=-2), (0, 0, 1, 0))
     if isinstance(vector, ComplexTensor):
         correction = ComplexTensor(torch.cos(correction), -torch.sin(correction))
     else:
@@ -750,7 +750,7 @@ def get_gev_vector(
         eps (float):
     Returns:
         beamform_vector (torch.complex64/ComplexTensor): (..., F, C)
-    """  # noqa: H405, D205, D400
+    """  # noqa: D205, D400
     if diagonal_loading:
         psd_noise = tik_reg(psd_noise, reg=diag_eps, eps=eps)
 
@@ -788,11 +788,13 @@ def get_gev_vector(
                     / FC.trace(psd_noise[..., f, :, :])
                     * C
                 )
+        # The phase of each eigenvector is arbitrary. The power method starts from
+        # the reference channel instead, so its phases need no correction.
+        e_vec = gev_phase_correction(e_vec)
     else:
         raise ValueError("Unknown mode: %s" % mode)
 
     beamforming_vector = e_vec / complex_norm(e_vec, dim=-1, keepdim=True)
-    beamforming_vector = gev_phase_correction(beamforming_vector)
     return beamforming_vector
 
 
@@ -893,7 +895,7 @@ def get_covariances(
     Returns:
         Correlation matrix: (B, F, (btaps+1) * C, (btaps+1) * C)
         Correlation vector: (B, F, btaps + 1, C, C)
-    """  # noqa: H405, D205, D400, D401
+    """  # noqa: D205, D400, D401
     assert inverse_power.dim() == 3, inverse_power.dim()
     assert inverse_power.size(0) == Y.size(0), (inverse_power.size(0), Y.size(0))
 

@@ -10,6 +10,7 @@ from espnet2.asr.decoder.abs_decoder import AbsDecoder
 from espnet2.asr.decoder.linear_decoder import LinearDecoder
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
 from espnet2.asr.frontend.abs_frontend import AbsFrontend
+from espnet2.asr.pit_att_loss import check_pit_att_options, pit_att_loss
 from espnet2.asr.postencoder.abs_postencoder import AbsPostEncoder
 from espnet2.asr.preencoder.abs_preencoder import AbsPreEncoder
 from espnet2.asr.specaug.abs_specaug import AbsSpecAug
@@ -66,11 +67,16 @@ class ESPnetASRModel(AbsESPnetModel):
         autocast_frontend: bool = False,
         extract_feats_in_collect_stats: bool = True,
         lang_token_id: int = -1,
+        max_pit_tokens: Optional[int] = None,
     ):
         assert 0.0 <= ctc_weight <= 1.0, ctc_weight
         assert 0.0 <= interctc_weight < 1.0, interctc_weight
+        if max_pit_tokens is not None:
+            check_pit_att_options(ctc_weight, joint_network, decoder, lang_token_id)
 
         super().__init__()
+        # If set, _calc_att_loss uses pit_att_loss (min over target token orders)
+        self.max_pit_tokens = max_pit_tokens
         # NOTE (Shih-Lun): else case is for OpenAI Whisper ASR model,
         #                  which doesn't use <blank> token
         if sym_blank in token_list:
@@ -558,6 +564,11 @@ class ESPnetASRModel(AbsESPnetModel):
         ys_pad: torch.Tensor,
         ys_pad_lens: torch.Tensor,
     ):
+        if getattr(self, "max_pit_tokens", None) is not None:
+            return pit_att_loss(
+                self, encoder_out, encoder_out_lens, ys_pad, ys_pad_lens
+            )
+
         if hasattr(self, "lang_token_id") and self.lang_token_id is not None:
             ys_pad = torch.cat(
                 [
@@ -607,7 +618,9 @@ class ESPnetASRModel(AbsESPnetModel):
         cer_ctc = None
         if not self.training and self.error_calculator is not None:
             ys_hat = self.ctc.argmax(encoder_out).data
-            cer_ctc = self.error_calculator(ys_hat.cpu(), ys_pad.cpu(), is_ctc=True)
+            cer_ctc = self.error_calculator(
+                ys_hat.cpu(), ys_pad.cpu(), is_ctc=True, ys_hat_lens=encoder_out_lens
+            )
         return loss_ctc, cer_ctc
 
     def _calc_transducer_loss(
@@ -653,7 +666,7 @@ class ESPnetASRModel(AbsESPnetModel):
         cer_transducer, wer_transducer = None, None
         if not self.training and self.error_calculator_trans is not None:
             cer_transducer, wer_transducer = self.error_calculator_trans(
-                encoder_out, target
+                encoder_out, target, encoder_out_lens
             )
 
         return loss_transducer, cer_transducer, wer_transducer

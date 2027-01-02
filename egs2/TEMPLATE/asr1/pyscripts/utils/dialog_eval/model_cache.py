@@ -5,10 +5,6 @@ scores a single utterance, so the models are reconstructed on every call. The
 arguments passed to each ``*_setup`` are compile-time constants, so the results
 can be built once and reused, which is what this module does.
 
-Two helpers, :mod:`ASR_WER` and :mod:`TTS_intelligibility`, additionally request
-the *same* three ASR systems. Routing both through here means one set is built
-rather than one set each.
-
 The ``versa`` import stays inside the cached functions so that the existing
 error message is still raised at the point of use when versa is missing, rather
 than at import time.

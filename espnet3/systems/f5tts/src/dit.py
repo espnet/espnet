@@ -28,12 +28,15 @@ nw - raw wave length
 d - dimension
 """
 
-# Ported verbatim from SWivid/F5-TTS ``src/f5_tts/model/backbones/dit.py``.
+# Ported from SWivid/F5-TTS ``src/f5_tts/model/backbones/dit.py``, verbatim
+# except for one change: ``TextEmbedding.forward`` passes the valid-position
+# mask to the ConvNeXt text blocks and zeroes the padded tail after each
+# block, so a padded batch embeds every sample as it would on its own.
 # That project is MIT-licensed and the notice above is its own.
 #
-# Kept close to upstream, so flake8 is not enforced on this file
+# Kept close to upstream, so ruff is not enforced on this file
 # (einops-style shape annotations trip F722/F821).
-# flake8: noqa
+# ruff: noqa
 
 from __future__ import annotations
 
@@ -175,16 +178,22 @@ class TextEmbedding(nn.Module):
                 )
             text = text + freqs
 
-            # convnextv2 blocks
+            # convnextv2 blocks; keep each sample's tail beyond its seq_len at
+            # zero so a padded batch matches running every sample on its own
+            # (the depthwise conv and GRN both see the whole padded sequence).
             if self.mask_padding:
                 text = text.masked_fill(
                     text_mask.unsqueeze(-1).expand(-1, -1, text.size(-1)), 0.0
                 )
                 for block in self.text_blocks:
-                    text = block(text)
+                    text = block(text, mask=valid_pos_mask)
                     text = text.masked_fill(
                         text_mask.unsqueeze(-1).expand(-1, -1, text.size(-1)), 0.0
                     )
+            elif valid_pos_mask is not None:
+                for block in self.text_blocks:
+                    text = block(text, mask=valid_pos_mask)
+                    text = text.masked_fill(~valid_pos_mask.unsqueeze(-1), 0.0)
             else:
                 text = self.text_blocks(text)
 

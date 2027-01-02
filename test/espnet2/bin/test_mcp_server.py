@@ -1,5 +1,9 @@
 import asyncio
 import importlib
+import io
+import re
+import urllib.error
+import urllib.request
 import warnings
 from types import SimpleNamespace
 
@@ -36,6 +40,7 @@ def test_tools_are_listed_with_their_docs():
         "align",
         "synthesize",
         "enhance",
+        "detect",
         "describe",
         "render",
     }
@@ -48,6 +53,35 @@ def test_tools_are_listed_with_their_docs():
     assert tools["align"].input_schema["required"] == ["audio_path", "utterances"]
     assert tools["synthesize"].input_schema["required"] == ["text", "output_path"]
     assert "ISO 639-3" in tools["transcribe"].description
+
+
+def test_instructions_name_every_tool_and_what_it_needs():
+    instructions = mcp_server.build_server().instructions
+    # every "name: what it does" entry, once, so that a tool added to TOOLS
+    # without a line here is caught, and a line for a tool that is gone
+    labels = re.findall(r"(?:^|\. )([a-z]+): ", instructions)
+    assert sorted(labels) == sorted(tool.__name__ for tool in mcp_server.TOOLS)
+    assert (
+        "describe and render need a running Bagpiper server "
+        "(ESPNET_MCP_BAGPIPER_URL)." in instructions
+    )
+    assert (
+        "synthesize, enhance and render can replace a file already at "
+        "output_path." in instructions
+    )
+
+
+def test_only_describe_is_read_only():
+    tools = {t.name: t for t in asyncio.run(mcp_server.build_server().list_tools())}
+    for name, tool in tools.items():
+        assert tool.annotations is not None, name
+        # the others may download a checkpoint or update the model cache
+        assert tool.annotations.read_only_hint is (name == "describe"), name
+        # left to the MCP default, which counts them as destructive
+        assert tool.annotations.destructive_hint is None, name
+    for name in ("synthesize", "enhance", "render"):
+        description = " ".join(tools[name].description.split())
+        assert "a file already there is replaced" in description, name
 
 
 class FakeASR:
@@ -282,6 +316,100 @@ def test_enhance_resamples_and_writes(monkeypatch, wav, tmp_path):
     assert fs == 16000 and len(data) == 16000
 
 
+@pytest.mark.parametrize(
+    "tool, loader, arguments",
+    [
+        ("transcribe", "_asr", {}),
+        ("translate", "_asr", {"to": "deu"}),
+        ("phonemize", "_pr", {}),
+        ("enhance", "_enh", {"output_path": "out.wav"}),
+        ("detect", "_vad", {}),
+    ],
+)
+@pytest.mark.parametrize(
+    "name, message",
+    [
+        ("missing.wav", "No such audio file"),
+        ("text.wav", "Cannot read .*text.wav"),
+        ("headerless.raw", "Cannot read .*headerless.raw"),
+    ],
+)
+def test_a_recording_is_checked_before_the_model_loads(
+    monkeypatch, tmp_path, tool, loader, arguments, name, message
+):
+    """The first load is a download, which a wrong path should not start."""
+
+    def load(*args):
+        raise AssertionError("the model must not be loaded")
+
+    monkeypatch.setattr(mcp_server, loader, load)
+    (tmp_path / "text.wav").write_text("not audio")
+    (tmp_path / "headerless.raw").write_bytes(bytes(400))
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                tool, {"audio_path": str(tmp_path / name), **arguments}
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "name, message",
+    [("text.wav", "text.wav"), ("headerless.raw", "samplerate")],
+)
+def test_align_reports_a_file_it_cannot_read(monkeypatch, tmp_path, name, message):
+    class Aligner:
+        def __call__(self, speech, utterances):
+            soundfile.read(speech)
+
+    monkeypatch.setattr(mcp_server, "_aligner", Aligner)
+    path = tmp_path / name
+    path.write_bytes(b"not audio")
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                "align", {"audio_path": str(path), "utterances": ["one"]}
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "tool, loader, arguments",
+    [
+        ("transcribe", "_asr", {}),
+        ("translate", "_asr", {"to": "deu"}),
+        ("phonemize", "_pr", {}),
+    ],
+)
+def test_speech_to_text_reports_damaged_samples(
+    monkeypatch, tmp_path, tool, loader, arguments
+):
+    """The header passes the check, so the error comes from decoding."""
+
+    class Model:
+        def no_language(self):
+            return "<nolang>"
+
+        def decode_long(self, speech, **kwargs):
+            soundfile.read(speech)
+
+    monkeypatch.setattr(mcp_server, loader, Model)
+    path = tmp_path / "damaged.flac"
+    soundfile.write(path, np.sin(np.arange(32000) * 0.05) * 0.1, 16000)
+    data = path.read_bytes()
+    path.write_bytes(data[:200] + bytes(len(data) - 200))
+    soundfile.info(str(path))
+
+    with pytest.raises(ToolError, match="Cannot read .*damaged.flac"):
+        asyncio.run(
+            mcp_server.build_server().call_tool(
+                tool, {"audio_path": str(path), **arguments}
+            )
+        )
+
+
 def test_speech_to_text_loader_builds_the_native_backend(monkeypatch):
     import sys
     import types
@@ -398,3 +526,91 @@ def test_a_server_that_is_not_running_is_reported_as_such(monkeypatch):
 
     assert "docker run" in str(raised.value) or "README" in str(raised.value)
     mcp_server._bagpiper.cache_clear()
+
+
+@pytest.mark.parametrize("tool", ["describe", "render"])
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (lambda: urllib.error.URLError("refused"), "no Bagpiper server at"),
+        (
+            lambda: urllib.error.HTTPError(
+                "http://x/v1", 400, "Bad Request", None, io.BytesIO(b"audio too long")
+            ),
+            "HTTP 400: audio too long",
+        ),
+        (lambda: TimeoutError("timed out"), "timed out"),
+    ],
+    ids=["not running", "http error", "timeout"],
+)
+def test_bagpiper_errors_reach_the_agent(
+    monkeypatch, wav, tmp_path, tool, error, message
+):
+    """mcp hides the text of any exception that is not a ToolError."""
+
+    def fail(request, timeout=None):
+        raise error()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    out = tmp_path / "out.wav"
+    arguments = {
+        "describe": {"audio_path": str(wav)},
+        "render": {"scene": "A bell rings.", "output_path": str(out)},
+    }[tool]
+
+    with pytest.raises(ToolError, match=message):
+        asyncio.run(mcp_server.build_server().call_tool(tool, arguments))
+    assert not out.exists()
+
+
+class FakeVAD:
+    """A VoiceActivityDetector stand-in: 10 ms frames, speech in the middle."""
+
+    fs = 16000
+    frame_shift = 0.01
+    offline_look_ahead = 6
+    threshold, median = 0.5, 1
+
+    def __init__(self):
+        self.look_aheads = []
+
+    def probabilities(self, speech, fs, look_ahead=0):
+        self.look_aheads.append(look_ahead)
+        return np.array([0.1, 0.6, 0.9, 0.2, 0.7, 0.1])
+
+
+def test_detect_lists_the_segments(monkeypatch, wav):
+    vad = FakeVAD()
+    modes = []
+    monkeypatch.setattr(mcp_server, "_vad", lambda mode: modes.append(mode) or vad)
+    server = mcp_server.build_server()
+
+    assert call(server, "detect", audio_path=str(wav)) == ("0.01\t0.03\n0.04\t0.05")
+    # a median of 3 fills the one-frame gap and drops the lone frame after it
+    assert call(server, "detect", audio_path=str(wav), median=3) == ("0.01\t0.04")
+    # a call's rule does not carry over to the next call
+    assert call(server, "detect", audio_path=str(wav)) == ("0.01\t0.03\n0.04\t0.05")
+    assert call(server, "detect", audio_path=str(wav), threshold=0.8) == ("0.02\t0.03")
+    call(server, "detect", audio_path=str(wav), mode="online")
+    assert vad.look_aheads == [6, 6, 6, 6, 0]
+    # each mode loads its own model
+    assert modes == ["offline"] * 4 + ["online"]
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        ({"mode": "fast"}, "offline"),
+        ({"median": 2}, "odd"),
+    ],
+)
+def test_detect_refuses_what_it_cannot_do(monkeypatch, wav, arguments, message):
+    monkeypatch.setattr(mcp_server, "_vad", lambda mode: FakeVAD())
+    with pytest.raises(ToolError, match=message):
+        mcp_server.detect(str(wav), **arguments)
+
+
+def test_detect_refuses_a_missing_file(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_vad", lambda mode: FakeVAD())
+    with pytest.raises(ToolError, match="No such audio file"):
+        mcp_server.detect("/no/such.wav")

@@ -19,7 +19,7 @@
             ]"
             @click="selectFile(file.id)"
           >
-            <span class="ficon" aria-hidden="true"><HopeIcon :icon="file.icon" /></span>
+            <span class="ficon" aria-hidden="true"><VPIcon :icon="file.icon" /></span>
             <span class="fname">{{ file.name }}</span>
             <span class="fbadge">{{ file.badge }}</span>
           </div>
@@ -48,7 +48,7 @@
           ]"
           @click="selectStage(stage.id)"
         >
-          <span class="sicon" aria-hidden="true"><HopeIcon :icon="stage.icon" /></span>
+          <span class="sicon" aria-hidden="true"><VPIcon :icon="stage.icon" /></span>
           <span class="sname">{{ stage.label }}</span>
           <span v-if="stage.optional" class="opt-label">optional</span>
         </div>
@@ -69,7 +69,6 @@
 
 <script setup>
 import { ref } from 'vue'
-import HopeIcon from "vuepress-theme-hope/components/HopeIcon.js"
 
 const DEFAULT_DETAIL = 'Click a file or stage to see what it connects to.'
 

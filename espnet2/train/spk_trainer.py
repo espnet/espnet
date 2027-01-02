@@ -1,5 +1,5 @@
-"""
-Trainer module for speaker recognition.
+"""Trainer module for speaker recognition.
+
 In speaker recognition (embedding extractor training/inference),
 calculating validation loss in closed set is not informative since
 generalization in unseen utterances from known speakers are good in most cases.
@@ -12,7 +12,6 @@ from typing import Dict, Iterable
 import numpy as np
 import torch
 import torch.nn.functional as F
-import torch.optim
 from typeguard import typechecked
 
 from espnet2.torch_utils.device_funcs import to_device

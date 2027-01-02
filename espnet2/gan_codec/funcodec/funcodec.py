@@ -3,6 +3,7 @@
 
 """FunCodec Modules."""
 
+import copy
 import functools
 import math
 import random
@@ -163,6 +164,8 @@ class FunCodec(AbsGANCodec):
         Args:
              TODO(jiatong)
         """
+        generator_params = copy.deepcopy(generator_params)
+        mel_loss_params = copy.deepcopy(mel_loss_params)
         super().__init__()
 
         # define modules
@@ -482,6 +485,13 @@ class FunCodec(AbsGANCodec):
 
         """
         return self.generator.decode(x)
+
+    def reconstruct(self, x: torch.Tensor, **kwargs) -> torch.Tensor:
+        """Report that reconstruction-only inference requires input scale support."""
+        raise NotImplementedError(
+            "FunCodec does not support reconstruct_only. Use the standard "
+            "encode/decode inference path."
+        )
 
 
 class FunCodecGenerator(nn.Module):

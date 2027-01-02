@@ -186,6 +186,32 @@ def make_jets_loss_args(**kwargs):
     return defaults
 
 
+def test_jets_loads_utmos_without_hub_validation(monkeypatch):
+    calls = []
+
+    def fake_load(*args, **kwargs):
+        calls.append((args, kwargs))
+        return torch.nn.Identity()
+
+    monkeypatch.setattr(torch.hub, "load", fake_load)
+
+    JETS(
+        idim=10,
+        odim=5,
+        **make_jets_generator_args(),
+        **make_jets_discriminator_args(),
+        **make_jets_loss_args(),
+        plot_pred_mos=True,
+    )
+
+    assert calls == [
+        (
+            ("tarepan/SpeechMOS:v1.2.0", "utmos22_strong"),
+            {"trust_repo": True, "skip_validation": True},
+        )
+    ]
+
+
 # NOTE(kan-bayashi): first forward requires jit compile
 #   so a little bit more time is needed to run. Therefore,
 #   here we extend execution timeout from 2 sec to 8 sec.

@@ -5,18 +5,25 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
+import torch
 from huggingface_hub.errors import HfHubHTTPError
 from omegaconf import OmegaConf
 
+from espnet2.layers.global_mvn import GlobalMVN
+from espnet3.publication.inference_model import InferenceModel
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.utils import publication_utils as publish
 from espnet3.utils.publication_utils import (
     _build_results_table,
+    _infer_creator,
     _infer_recipe_name,
     _render_readme,
-    _resolve_results,
+    _resolve_result_paths,
+    _rewrite_paths_for_bundle,
 )
+from espnet3.utils.task_utils import get_espnet_model, save_espnet_config
 
 
 def _make_system(
@@ -45,71 +52,50 @@ def _make_system(
 
 
 # ---------------------------------------------------------------------------
-# _resolve_results
+# _resolve_result_paths
 # ---------------------------------------------------------------------------
 
 
-def test_resolve_results_returns_none_when_all_configs_none():
-    assert _resolve_results(None, None, None) is None
+def test_resolve_result_paths_does_not_guess(tmp_path):
+    (tmp_path / "metrics.json").write_text("{}", encoding="utf-8")
+    publication = OmegaConf.create({"inference_dir": str(tmp_path)})
+
+    assert _resolve_result_paths(None) == []
+    assert _resolve_result_paths(publication) == []
 
 
-def test_resolve_results_finds_metrics_in_publication_config(tmp_path):
+def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path):
+    first = tmp_path / "infer_a" / "wer"
+    second = tmp_path / "infer_b" / "wer"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    (first / "metrics.json").write_text("{}", encoding="utf-8")
+    (second / "metrics.json").write_text("{}", encoding="utf-8")
+    publication = OmegaConf.create(
+        {"pack_model": {"results": [str(first), str(second)]}}
+    )
+
+    assert _resolve_result_paths(publication) == [
+        first / "metrics.json",
+        second / "metrics.json",
+    ]
+
+
+def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
     metrics_path = tmp_path / "metrics.json"
     metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+    publication = OmegaConf.create({"pack_model": {"results": []}})
 
-    result = _resolve_results(cfg, None, None)
-
-    assert result == metrics_path
+    assert _resolve_result_paths(publication) == []
 
 
-def test_resolve_results_finds_metrics_in_metrics_config(tmp_path):
-    metrics_path = tmp_path / "metrics.json"
-    metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
+def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):
+    publication = OmegaConf.create(
+        {"pack_model": {"results": [str(tmp_path / "missing")]}}
+    )
 
-    result = _resolve_results(None, cfg, None)
-
-    assert result == metrics_path
-
-
-def test_resolve_results_finds_metrics_in_inference_config(tmp_path):
-    metrics_path = tmp_path / "metrics.json"
-    metrics_path.write_text("{}", encoding="utf-8")
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
-
-    result = _resolve_results(None, None, cfg)
-
-    assert result == metrics_path
-
-
-def test_resolve_results_returns_none_when_inference_dir_has_no_metrics(tmp_path):
-    cfg = OmegaConf.create({"inference_dir": str(tmp_path)})
-
-    assert _resolve_results(cfg, None, None) is None
-
-
-def test_resolve_results_returns_none_when_no_inference_dir():
-    cfg = OmegaConf.create({"other_key": "value"})
-
-    assert _resolve_results(cfg, None, None) is None
-
-
-def test_resolve_results_prioritises_publication_over_metrics(tmp_path):
-    pub_dir = tmp_path / "pub"
-    met_dir = tmp_path / "met"
-    pub_dir.mkdir()
-    met_dir.mkdir()
-    pub_metrics = pub_dir / "metrics.json"
-    met_metrics = met_dir / "metrics.json"
-    pub_metrics.write_text("{}", encoding="utf-8")
-    met_metrics.write_text("{}", encoding="utf-8")
-    pub_cfg = OmegaConf.create({"inference_dir": str(pub_dir)})
-    met_cfg = OmegaConf.create({"inference_dir": str(met_dir)})
-
-    result = _resolve_results(pub_cfg, met_cfg, None)
-
-    assert result == pub_metrics
+    with pytest.raises(RuntimeError, match="do not exist"):
+        _resolve_result_paths(publication)
 
 
 # ---------------------------------------------------------------------------
@@ -510,6 +496,7 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
             "pack_model": {
                 "out_dir": str(out_dir),
                 "exclude": ["inference"],
+                "results": [str(inference_dir)],
                 "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
                 "readme_context": {
                     "task": "asr",
@@ -536,7 +523,112 @@ def test_pack_model_excludes_inference_dir_and_copies_metrics_json(tmp_path):
     assert "| dataset | WER |" in readme
     assert "| test | 5.0 |" in readme
     assert "Metrics were not bundled." not in readme
-    assert "to build its backend" in readme
+    assert 'InferenceModel.from_pretrained("espnet/test-repo")' in readme
+    assert 'result = model({"speech": "speech.wav"})' in readme
+
+
+def test_pack_model_validates_results_before_overwriting_existing_bundle(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+    out_dir = tmp_path / "model_pack"
+    out_dir.mkdir()
+    sentinel = out_dir / "keep.txt"
+    sentinel.write_text("existing bundle\n", encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(out_dir),
+                "allow_overwrite": True,
+                "results": [str(exp_dir / "missing_metrics")],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    with pytest.raises(RuntimeError, match="do not exist"):
+        publish.pack_model(
+            training_config=system.training_config,
+            publication_config=system.publication_config,
+        )
+
+    assert sentinel.read_text(encoding="utf-8") == "existing bundle\n"
+
+
+def test_pack_model_excludes_publication_metadata_under_exp_dir(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    meta_dir = exp_dir / ".publication" / "pub_a"
+    meta_dir.mkdir(parents=True)
+    (meta_dir / "pack_model.yaml").write_text("private: metadata\n", encoding="utf-8")
+    (exp_dir / "model.ckpt").write_text("model\n", encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "meta_dir": str(meta_dir),
+                "out_dir": str(tmp_path / "model_pack"),
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (result / "exp" / "model.ckpt").is_file()
+    assert not (result / "exp" / ".publication").exists()
+
+
+def test_pack_model_keeps_primary_and_additional_selected_results(tmp_path):
+    recipe_dir = tmp_path
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir()
+
+    first = exp_dir / "infer_a" / "wer"
+    second = exp_dir / "infer_b" / "wer"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    first_payload = {"WER": {"test": {"WER": 1.0}}}
+    second_payload = {"WER": {"test": {"WER": 2.0}}}
+    (first / "metrics.json").write_text(json.dumps(first_payload), encoding="utf-8")
+    (second / "metrics.json").write_text(json.dumps(second_payload), encoding="utf-8")
+
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(tmp_path / "model_pack"),
+                "results": [str(first), str(second)],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir,
+        recipe_dir=recipe_dir,
+        publication_config=publication_config,
+    )
+
+    result = publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert json.loads((result / "metrics.json").read_text(encoding="utf-8")) == (
+        first_payload
+    )
+    additional = result / "results" / "01_wer" / "metrics.json"
+    assert json.loads(additional.read_text(encoding="utf-8")) == second_payload
 
 
 def test_pack_model_excludes_recursive_log_and_tensorboard_patterns(tmp_path):
@@ -657,7 +749,8 @@ def test_pack_model_writes_readme_with_full_context(tmp_path):
     assert "language: en" in readme
     assert "license: apache-2.0" in readme
     assert "My model." in readme
-    assert "to build its backend" in readme
+    assert 'InferenceModel.from_pretrained("<your-hf-repo>")' in readme
+    assert 'result = model({"speech": "speech.wav"})' in readme
 
 
 def test_pack_model_drops_readme_lines_for_missing_context(
@@ -686,7 +779,8 @@ def test_pack_model_drops_readme_lines_for_missing_context(
         "get_git_metadata",
         lambda cwd=None: {"short_commit": "abc123", "worktree": "dirty"},
     )
-    monkeypatch.setenv("USER", "tester")
+    # the card credits a git author name, not the local account name
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "tester")
 
     publish.pack_model(
         training_config=system.training_config,
@@ -701,7 +795,7 @@ def test_pack_model_drops_readme_lines_for_missing_context(
     assert "language:" not in readme
     assert "license:" not in readme
     assert "Metrics were not bundled." in readme
-    assert "Run the `measure` stage before `pack_model`" in readme
+    assert "Select a completed metrics leaf in `pack_model.results`" in readme
     assert "README will not include a rendered results table" in caplog.text
 
 
@@ -831,6 +925,117 @@ def test_pack_model_includes_extra_data_dir(tmp_path):
     out_dir = system.pack_model()
 
     assert (out_dir / "data" / "bpe_30" / "tokens.txt").exists()
+
+
+def _pack_asr_model_with_stats(recipe_dir, model_config, pack_config, monkeypatch):
+    """Pack an untrained ASR model of a recipe that has feature statistics."""
+    training_config = OmegaConf.create(
+        {
+            "exp_dir": str(recipe_dir / "exp" / "run"),
+            "recipe_dir": str(recipe_dir),
+            "task": "espnet3.systems.esp2_asr.task.ASRTask",
+            "model": {
+                "token_list": ["<blank>", "<unk>", "a", "<sos/eos>"],
+                "token_type": "char",
+                "frontend_conf": {"n_fft": 64, "hop_length": 32, "n_mels": 8},
+                "specaug": None,
+                "encoder": "rnn",
+                "encoder_conf": {
+                    "num_layers": 1,
+                    "hidden_size": 4,
+                    "output_size": 4,
+                },
+                "decoder": "rnn",
+                "decoder_conf": {"hidden_size": 4},
+                **model_config,
+            },
+        }
+    )
+    exp_dir = recipe_dir / "exp" / "run"
+    exp_dir.mkdir(parents=True)
+    stats_dir = recipe_dir / "exp" / "stats" / "train"
+    stats_dir.mkdir(parents=True)
+    np.savez(
+        stats_dir / "feats_stats.npz",
+        count=np.array(2),
+        sum=np.arange(8.0),
+        sum_square=np.full(8, 50.0),
+    )
+    # run.py works in the recipe directory, where relative paths resolve.
+    monkeypatch.chdir(recipe_dir)
+    task = training_config.task
+    save_espnet_config(task, training_config, str(exp_dir))
+    model = get_espnet_model(task, training_config.model)
+    torch.save(model.state_dict(), exp_dir / "model.pth")
+    return publish.pack_model(
+        training_config=training_config,
+        publication_config=OmegaConf.create({"pack_model": pack_config}),
+        inference_config=OmegaConf.create(
+            {
+                "recipe_dir": str(recipe_dir),
+                "model": {
+                    "_target_": "espnet2.bin.asr_inference.Speech2Text",
+                    "asr_train_config": str(exp_dir / "config.yaml"),
+                    "asr_model_file": str(exp_dir / "model.pth"),
+                    "beam_size": 1,
+                    "maxlenratio": -2,
+                },
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "stats_file",
+    ["./exp/stats/train/feats_stats.npz", "exp/stats/train/feats_stats.npz"],
+)
+@pytest.mark.parametrize("include", [[], ["exp/stats/train/feats_stats.npz"]])
+def test_pack_model_bundles_global_mvn_stats(
+    stats_file, include, tmp_path, monkeypatch
+):
+    """The bundle loads after the recipe directory is gone."""
+    recipe_dir = tmp_path / "recipe"
+    out_dir = _pack_asr_model_with_stats(
+        recipe_dir,
+        {"normalize": "global_mvn", "normalize_conf": {"stats_file": stats_file}},
+        {"out_dir": str(tmp_path / "pack"), "include": include},
+        monkeypatch,
+    )
+    monkeypatch.chdir(tmp_path)
+    recipe_dir.rename(tmp_path / "moved")
+
+    model = InferenceModel.from_packed(out_dir, device="cpu")
+
+    normalize = model.model.asr_model.normalize
+    assert isinstance(normalize, GlobalMVN)
+    np.testing.assert_allclose(normalize.mean.numpy(), np.arange(8.0) / 2)
+    model(np.random.default_rng(0).normal(size=1600).astype(np.float32))
+
+
+@pytest.mark.parametrize(
+    "model_config",
+    [
+        {"normalize": "utterance_mvn", "normalize_conf": {}},
+        {"normalize": None},
+        # A leftover stats_file is not read without global_mvn.
+        {
+            "normalize": None,
+            "normalize_conf": {"stats_file": "exp/stats/train/feats_stats.npz"},
+        },
+    ],
+)
+def test_pack_model_leaves_out_stats_the_model_does_not_read(
+    model_config, tmp_path, monkeypatch
+):
+    out_dir = _pack_asr_model_with_stats(
+        tmp_path / "recipe",
+        model_config,
+        {"out_dir": str(tmp_path / "pack")},
+        monkeypatch,
+    )
+
+    assert not (out_dir / "exp" / "stats").exists()
+    InferenceModel.from_packed(out_dir, device="cpu")
 
 
 def test_pack_model_expands_globbed_include_paths(tmp_path):
@@ -1058,6 +1263,51 @@ def test_pack_model_readme_recipe_line_uses_renamed_path(tmp_path, monkeypatch):
     readme = (out_dir / "README.md").read_text(encoding="utf-8")
     assert "- Recipe: `egs3/mini_an4/esp2_asr`" in readme
     assert "egs3/mini_an4/asr" not in readme
+
+
+@pytest.mark.parametrize(
+    "extra_config",
+    [
+        {},
+        {"output_fn": "src.output.format_output"},
+        {"contract": {"imports": ["src.kinds"]}},
+        {"model": {"_target_": "builtins.dict"}},
+        {"provider": "src.provider.CustomProvider"},
+    ],
+)
+def test_pack_model_readme_never_sets_trust_user_code(tmp_path, extra_config):
+    """The example leaves trust_user_code at its default False.
+
+    Trusting a bundle's publisher is the reader's decision; a bundle that
+    needs it is refused by InferenceModel with an error that says so.
+    """
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    (recipe_dir / "src").mkdir()
+    (recipe_dir / "src" / "__init__.py").write_text("")
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(tmp_path / "pack"),
+                "include": [str(recipe_dir / "src")],
+                "readme": "egs3/TEMPLATE/esp2_asr/src/hf_model_readme.md",
+                "readme_context": {"hf_repo": "example/model"},
+            }
+        }
+    )
+    training_config = OmegaConf.create(
+        {"recipe_dir": str(recipe_dir), "exp_dir": str(exp_dir)}
+    )
+    inference_config = OmegaConf.create({"recipe_dir": str(recipe_dir), **extra_config})
+    out_dir = publish.pack_model(
+        training_config=training_config,
+        publication_config=publication_config,
+        inference_config=inference_config,
+    )
+    readme = (out_dir / "README.md").read_text(encoding="utf-8")
+    assert 'InferenceModel.from_pretrained("example/model")' in readme
+    assert "trust_user_code" not in readme
 
 
 # ---------------------------------------------------------------------------
@@ -1441,3 +1691,164 @@ def test_meta_records_a_system_only_when_the_task_path_names_one():
     for task in ("espnet2.tasks.asr.ASRTask", "", None):
         assert _system_for_meta(OmegaConf.create({"task": task})) is None
     assert _system_for_meta(OmegaConf.create({})) is None
+
+
+# ---------------------------------------------------------------------------
+# what a published bundle is allowed to carry
+# ---------------------------------------------------------------------------
+
+
+def _scalars(node, where=""):
+    """Yield every scalar in a loaded config, with where it sits.
+
+    A line-wise check would miss a list entry, whose line holds no `key:` at
+    all, so the assertion has to walk the parsed structure.
+    """
+    if isinstance(node, dict):
+        for key, child in node.items():
+            yield from _scalars(child, f"{where}.{key}" if where else str(key))
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            yield from _scalars(child, f"{where}[{index}]")
+    elif node is not None:
+        yield where, node
+
+
+def test_rewrite_keeps_a_path_copied_into_the_bundle(tmp_path):
+    """The existing rewrite still wins: a copied source becomes relative."""
+    src = tmp_path / "recipe" / "src"
+    src.mkdir(parents=True)
+    out_dir = tmp_path / "model_pack"
+    dst = out_dir / "src"
+
+    rewritten = _rewrite_paths_for_bundle(
+        {"include": [str(src / "tokenizer.py")]},
+        recipe_root=tmp_path / "recipe",
+        copied_sources={src: dst},
+        out_dir=out_dir,
+    )
+
+    assert rewritten == {"include": ["${recipe_dir}/src/tokenizer.py"]}
+
+
+def test_rewrite_leaves_a_relative_path_alone(tmp_path):
+    """A relative path is already portable, so it is not touched."""
+    rewritten = _rewrite_paths_for_bundle(
+        {"data_dir": "./data"},
+        recipe_root=tmp_path,
+        copied_sources={},
+        out_dir=tmp_path / "model_pack",
+    )
+
+    assert rewritten == {"data_dir": "./data"}
+
+
+def test_readme_template_is_copied_into_the_bundle(tmp_path, monkeypatch):
+    """`pack_model.readme` must resolve inside the bundle, not in a checkout.
+
+    `${config_path:...}` resolves the template to its place in the packer's
+    checkout. Copying it in lets the ordinary rewrite turn the setting into a
+    `${recipe_dir}/...` reference, so a published bundle carries no path of
+    the machine that packed it.
+    """
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    template = tmp_path / "checkout" / "hf_model_readme.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("# ${system}\n", encoding="utf-8")
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {"pack_model": {"out_dir": str(out_dir), "readme": str(template)}}
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+    monkeypatch.chdir(tmp_path)
+
+    publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    assert (out_dir / template.name).is_file()
+    # unresolved, because `recipe_dir` is "." in a packed config and reading
+    # the value through OmegaConf would substitute it
+    packed = OmegaConf.to_container(
+        OmegaConf.load(out_dir / "conf" / "publication.yaml"), resolve=False
+    )
+    assert packed["pack_model"]["readme"] == "${recipe_dir}/" + template.name
+    assert packed["pack_model"]["out_dir"] == "${recipe_dir}"
+    assert (out_dir / "README.md").is_file()
+
+
+def test_packed_config_carries_no_absolute_path(tmp_path, monkeypatch):
+    """End to end: nothing in `conf/` names the machine that packed it."""
+    recipe_dir = tmp_path / "recipe"
+    exp_dir = recipe_dir / "exp"
+    exp_dir.mkdir(parents=True)
+    (exp_dir / "dummy.txt").write_text("hello", encoding="utf-8")
+    extra = recipe_dir / "src"
+    extra.mkdir()
+    (extra / "tokenizer.py").write_text("# hook", encoding="utf-8")
+    template = tmp_path / "checkout" / "hf_model_readme.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("# ${system}\n", encoding="utf-8")
+    out_dir = tmp_path / "model_pack"
+    publication_config = OmegaConf.create(
+        {
+            "pack_model": {
+                "out_dir": str(out_dir),
+                # absolute, as `${config_path:...}` resolves it in a real run
+                "readme": str(template),
+                # a nested list, so the walk below has one to descend into
+                "include": [str(extra)],
+            }
+        }
+    )
+    system = _make_system(
+        exp_dir=exp_dir, recipe_dir=recipe_dir, publication_config=publication_config
+    )
+    monkeypatch.chdir(tmp_path)
+
+    publish.pack_model(
+        training_config=system.training_config,
+        publication_config=system.publication_config,
+    )
+
+    for config in sorted((out_dir / "conf").glob("*.yaml")):
+        loaded = OmegaConf.to_container(OmegaConf.load(config), resolve=False)
+        for where, value in _scalars(loaded):
+            assert not str(value).startswith("/"), f"{config.name}: {where} = {value}"
+
+
+def test_creator_prefers_the_configured_name(monkeypatch):
+    """An explicit name wins over the environment."""
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "from env")
+    assert _infer_creator(OmegaConf.create({"creator": "A. Researcher"})) == (
+        "A. Researcher"
+    )
+
+
+def test_creator_falls_back_to_the_git_author_name(monkeypatch):
+    """A git author name is already published with every commit."""
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "A. Researcher")
+    assert _infer_creator(OmegaConf.create({})) == "A. Researcher"
+
+
+def test_creator_falls_back_to_the_repository_user_name(monkeypatch):
+    """The usual case: `user.name` is set in git config, not in the env.
+
+    `GIT_AUTHOR_NAME` is normally set only while git runs a hook, so a card
+    packed by hand would otherwise credit nobody.
+    """
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+    assert _infer_creator(OmegaConf.create({}), "A. Researcher") == "A. Researcher"
+
+
+def test_creator_does_not_fall_back_to_the_account_name(monkeypatch):
+    """A local account name is not something its owner chose to publish."""
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+    monkeypatch.setenv("USER", "jdoe")
+    monkeypatch.setenv("USERNAME", "jdoe")
+    assert _infer_creator(OmegaConf.create({}), None) == ""

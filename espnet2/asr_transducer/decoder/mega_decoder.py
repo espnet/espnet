@@ -28,7 +28,7 @@ class MEGADecoder(AbsDecoder):
         qk_size: Shared query and key size for attention module.
         v_size: Value size for attention module.
         num_heads: Number of EMA heads.
-        rel_pos_bias: Type of relative position bias in attention module.
+        rel_pos_bias_type: Type of relative position bias in attention module.
         max_positions: Maximum number of position for RelativePositionBias.
         truncation_length: Maximum length for truncation in EMA module.
         normalization_type: Normalization layer type.
@@ -334,7 +334,7 @@ class MEGADecoder(AbsDecoder):
         """
         max_len = max([(state.size(0)) for state in state_list])
 
-        new_state = torch.zeros((len(state_list), max_len, dim))
+        new_state = state_list[0].new_zeros((len(state_list), max_len, dim))
 
         for idx, state in enumerate(state_list):
             new_state[idx, -state.size(0) :, :] = state

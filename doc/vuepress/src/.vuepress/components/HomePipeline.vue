@@ -90,13 +90,13 @@ const steps = [
         yaml: yaml([
           'dataset:',
           '  train:',
-          '    data_src: librispeech/asr',
-          '    data_src_args:',
-          '      split: train-clean-100',
+          '    - data_src: librispeech/asr',
+          '      data_src_args:',
+          '        split: train_clean_100',
           '  valid:',
-          '    data_src: librispeech/asr',
-          '    data_src_args:',
-          '      split: dev-clean',
+          '    - data_src: librispeech/asr',
+          '      data_src_args:',
+          '        split: dev_clean',
         ]),
       },
       {
@@ -104,13 +104,11 @@ const steps = [
         yaml: yaml([
           'dataset:',
           '  train:',
-          '    data_src: src.dataset.MyDataset',
-          '    data_src_args:',
-          '      split: train',
+          '    - data_src_args:',
+          '        split: train',
           '  valid:',
-          '    data_src: src.dataset.MyDataset',
-          '    data_src_args:',
-          '      split: valid',
+          '    - data_src_args:',
+          '        split: valid',
         ]),
       },
     ],
@@ -129,10 +127,7 @@ const steps = [
       {
         label: 'model',
         yaml: yaml([
-          'model:',
-          '  _target_: espnet3.systems.asr.task.ASRTask',
-          '  token_type: bpe',
-          '  ctc_weight: 0.3',
+          'task: espnet2.tasks.asr.ASRTask',
         ]),
       },
       {
@@ -261,7 +256,7 @@ const steps = [
         label: 'upload-model',
         yaml: yaml([
           'upload_model:',
-          '  repo_id: espnet/my_asr',
+          '  hf_repo: espnet/my_asr',
         ]),
       },
     ],

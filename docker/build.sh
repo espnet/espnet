@@ -1,331 +1,150 @@
 #!/usr/bin/env bash
-
+# Build, test and push the development images.
 # 2019, Nelson Yalta
 # 2019, Ludwig Kürzinger, Technische Universität München
+set -euo pipefail
 
-log() {
-    local fname=${BASH_SOURCE[1]##*/}
-    echo -e "$(date '+%Y-%m-%dT%H:%M:%S') (${fname}:${BASH_LINENO[0]}:${FUNCNAME[1]}) $*"
-}
-
-SCRIPTPATH="$( cd "$(dirname "$0")" ; pwd -P )"
-
-# Default values
 ubuntu_ver=24.04
-cuda_ver=12.6
+cuda_ver=12.6  # The version that prebuilt/gpu.dockerfile installs
 build_ver=cpu
-build_cores=24
 th_ver=2.11.0
 
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [options] <mode>
 
-cmd_usage() {
-    PROGRAM=$(basename "$0")
-    cat >&2 <<-_EOF
-    DESCRIPTION
-        A script for automatic builds of docker images for ESPnet and
-        pushing them to Dockerhub.
-        Also able to build containers based on local build configuration.
+Modes
+  build            build the base images and cpu-latest and gpu-latest from
+                   the master branch on GitHub; images that exist are kept
+  test             run the mini_an4 recipes of egs2 and egs3 on CPU and GPU
+  push             push the images to Docker Hub
+  build_and_push   build, test and push
+  local            build <cpu|gpu>-latest-local from the last commit of this
+                   checkout, on the base image of Docker Hub
+  fully_local      like local, but also build the base image
 
-    USAGE
-        ${PROGRAM} <args> <mode>
-        ${PROGRAM} build_and_push
-        ${PROGRAM} --build-ver [cpu|gpu] local
-
-            mode      Select script functionality
-            args      Set up building features
-
-        Modes
-            build           build docker containers
-            test            test docker containers
-            push            push to docker hub
-            build_and_push  automated build, test and push
-            local           build a docker container from the local ESPnet repository
-                            using the base image from Docker Hub (espnet/espnet:runtime)
-                            optional: cpu or CUDA version (default: cpu)
-            fully_local     like local, but also builds the base image
-
-        Arguments
-            build-ver       cpu/gpu (default: ${build_ver})
-            ubuntu-ver      any ubuntu version available at docker hub (e.g. 18.04/20.04/...)
-                            (default: ${ubuntu_ver})
-            cuda-ver        any cuda version available at nvidia (e.g. 9.0/9.1/...)
-                            (default: ${cuda_ver})
-            build-cores     cores employed for building the container (default: ${build_cores})
-            th-ver          Pytorch version for fully local build (default: ${th_ver})
-
-    CAVEATS
-        For local builds, the image pulled from Docker Hub is based on Ubuntu 16,
-        whereas a fully_local build uses the distribution specified in
-        prebuilt/runtime/Dockerfile (currently set to Ubuntu 18.04).
-
-	_EOF
-    exit 1
+Options
+  --build-ver      cpu or gpu, for local and fully_local (default: ${build_ver})
+  --ubuntu-ver     Ubuntu version, for fully_local (default: ${ubuntu_ver})
+  --th-ver         PyTorch version (default: ${th_ver})
+EOF
 }
 
-
-build(){
-    log "Build Latest docker containers"
-    # build runtime and gpu based containers
-    this_tag=espnet/espnet:runtime-latest
-    docker_image=$( docker images -q  ${this_tag} )
-    if ! [[ -n ${docker_image} ]]; then
-        log "Now building Runtime container"
-        docker build --build-arg DOCKER_VER=${docker_ver} \
-                    --build-arg FROM_TAG=${default_ubuntu_ver} \
-                    --build-arg NUM_BUILD_CORES=${build_cores} \
-                    -f prebuilt/runtime.dockerfile -t ${this_tag} . | tee -a build_runtime.log > /dev/null
-
-        docker_image=$( docker images -q ${this_tag} )
-        [ -z "${docker_image}" ] && exit 1
-    fi
-
-    this_tag=espnet/espnet:cuda-latest
-    docker_image=$( docker images -q  ${this_tag} )
-    if ! [[ -n ${docker_image} ]]; then
-        log "Now building CUDA container"
-        docker build --build-arg FROM_TAG=runtime-latest \
-                    -f prebuilt/gpu.dockerfile -t ${this_tag} . | tee -a build_cuda.log > /dev/null
-        docker_image=$( docker images -q ${this_tag} )
-        [ -z "${docker_image}" ] && exit 1
-    fi
-
-    # build cpu based
-    docker_image=$( docker images -q espnet/espnet:cpu-latest )
-    this_tag=espnet/espnet:cpu-latest
-    docker_image=$( docker images -q  ${this_tag} )
-    if ! [[ -n ${docker_image} ]]; then
-        log "Now building cpu-latest with ubuntu:${default_ubuntu_ver}"
-        docker build \
-            --build-arg FROM_TAG=runtime-latest \
-            -f prebuilt/devel.dockerfile \
-            --target devel \
-            -t ${this_tag} . | tee -a build_cpu.log > /dev/null
-
-        docker_image=$( docker images -q ${this_tag} )
-        [ -z "${docker_image}" ] && exit 1
-    fi
-
-    # build gpu based
-    build_args="--build-arg FROM_TAG=cuda-latest
-                --build-arg CUDA_VER=${default_cuda_ver}"
-    this_tag=espnet/espnet:gpu-latest
-    docker_image=$( docker images -q ${this_tag}  )
-    if ! [[ -n ${docker_image} ]]; then
-        log "Now building gpu-latest with ubuntu:${default_ubuntu_ver} and cuda:${default_cuda_ver}"
-        docker build ${build_args} -f prebuilt/devel.dockerfile \
-                            --target devel \
-                            -t ${this_tag}  . | tee -a build_gpu.log > /dev/null
-        docker_image=$( docker images -q ${this_tag} )
-        [ -z "${docker_image}" ] && exit 1
-    fi
+log() {
+    echo "$(date '+%Y-%m-%dT%H:%M:%S') $*"
 }
 
+# build_image <tag> <dockerfile> [docker build options]
+build_image() {
+    local tag=$1 dockerfile=$2
+    shift 2
+    log "Building espnet/espnet:${tag}"
+    docker build "$@" -f "prebuilt/${dockerfile}" -t "espnet/espnet:${tag}" .
+}
 
-build_local(){
-    log "Building docker container: base image, and image for ${build_ver}"
-    sleep 1
-
-    # prepare espnet-repo, assuming that this script is in folder espnet/docker
-    cd ${SCRIPTPATH}/..
-    ESPNET_ARCHIVE="./espnet-local.tar"
-    log "Reconstructing the local repository from the last commit"
-    git archive -o docker/${ESPNET_ARCHIVE} HEAD  || exit 1
-    cd ${SCRIPTPATH}
-    test -r ${ESPNET_ARCHIVE} || exit 1;
-    sleep 1
-    runtime_tag="runtime-latest"
-
-    if [ "${build_base_image}" = true ]; then
-        log "building ESPnet base image with ubuntu:${ubuntu_ver}"
-        docker build --build-arg DOCKER_VER=${docker_ver} \
-                    --build-arg FROM_TAG=${ubuntu_ver} \
-                    --build-arg NUM_BUILD_CORES=${build_cores} \
-                    -f prebuilt/runtime.dockerfile -t espnet/espnet:runtime-local . || exit 1
-        sleep 1
-        runtime_tag="runtime-local"
-    fi
-
-    if [[ ${build_ver} == "cpu" ]]; then
-        log "building ESPnet CPU Image with ubuntu:${ubuntu_ver}"
-        docker build \
-            --build-arg FROM_TAG=${runtime_tag}  \
-            --build-arg FROM_STAGE=builder_local  \
-            --build-arg ESPNET_ARCHIVE=${ESPNET_ARCHIVE} \
-            -f prebuilt/devel.dockerfile -t espnet/espnet:cpu-local --target devel . || exit 1
-    elif [[ ${build_ver} == "gpu" ]]; then
-        log "building ESPnet GPU Image with ubuntu:${ubuntu_ver} and cuda:${cuda_ver}"
-        if [ "${cuda_ver}" != "${default_cuda_ver}" ]; then
-            # TODO(nelson): Check for other versions
-            log "WARNING: Currently, the only supported CUDA version is ${default_cuda_ver}"
-            exit 1;
-        fi
-
-        if [ "${build_base_image}" = true ] ; then
-            docker build -f prebuilt/gpu.dockerfile -t espnet/espnet:cuda-local . || exit 1
-            cuda_tag="cuda-local"
-        else
-            cuda_tag="cuda-latest"
-            if ! [[ -n $( docker images -q espnet/espnet:${cuda_tag})  ]]; then
-                docker pull espnet/espnet:${cuda_tag}
-            fi
-        fi
-
-        docker build \
-            --build-arg FROM_TAG=${cuda_tag} \
-            --build-arg FROM_STAGE=builder_local \
-            --build-arg CUDA_VER=${cuda_ver} \
-            --build-arg ESPNET_ARCHIVE=${ESPNET_ARCHIVE} \
-            -f prebuilt/devel.dockerfile \
-            -t espnet/espnet:gpu-${cuda_ver}-local \
-            --target devel . || exit 1
+# build_missing <the arguments of build_image>
+build_missing() {
+    if docker image inspect "espnet/espnet:$1" > /dev/null 2>&1; then
+        log "espnet/espnet:$1 exists"
     else
-        log "ERROR: Parameter invalid: " ${cuda_ver}
-    fi
-
-    log "cleanup."
-    test -r ${ESPNET_ARCHIVE} && rm ${ESPNET_ARCHIVE}
-}
-
-run_recipe1(){
-    ./run.sh --docker-egs mini_an4/asr1 \
-                        --docker-cmd run.sh \
-                        --docker-gpu ${1} \
-                        --verbose 1 \
-                        --backend ${2} \
-                        --ngpu ${3} \
-                        --stage ${4} \
-                        --tag train_nodev_${2}_${5} | tee -a ${PWD}/testing_${5}_${2}.log > /dev/null
-}
-
-run_recipe2(){
-   ./run.sh --docker-egs mini_an4/asr1  \
-                    --docker-cmd run.sh \
-                    --docker-gpu ${1} \
-                    --docker-env "NLTK_DATA=/espnet/egs2/mini_an4/asr1/nltk_data,HOME=/espnet/egs2/mini_an4/asr1" \
-                    --is-egs2 \
-                    --ngpu ${2} \
-                    --stage ${3} \
-                    --asr-tag train_nodev_${4} \
-                    --lm-tag train_nodev_${4}  | tee -a ${PWD}/testing2_pytorch_${4}.log > /dev/null
-}
-
-testing(){
-    log "Testing docker containers"
-    # Test Docker Containers with cpu setup
-    run_stage=-1
-    for backend in chainer pytorch; do
-        if [ -f ../egs/mini_an4/asr1/dump/train_nodev/deltafalse/data.json ]; then
-            run_stage=3
-        fi
-        if [ ! -f .test_cpu_${backend}.done ]; then
-            run_recipe1 -1 ${backend} 0 ${run_stage} "cpu"
-            touch .test_cpu_${backend}.done
-        fi
-    done
-
-    for backend in chainer pytorch; do
-        if [ -f ../egs/mini_an4/asr1/dump/train_nodev/deltafalse/data.json ]; then
-            run_stage=3
-        fi
-        if [ ! -f .test_gpu_${backend}.done ]; then
-            run_recipe1 0 ${backend} 1 ${run_stage} "gpu"
-            touch .test_gpu_${backend}.done
-        fi
-    done
-
-    log "ESPnet egs Done. Press <enter> to continue with ESPnet2 egs"
-    read enter
-    # Test for espnet2
-    run_stage=-1
-    #
-    if [ ! -f .test2_cpu_${backend}.done ]; then
-        run_recipe2 -1 0 ${run_stage} "cpu"
-        touch .test2_cpu_${backend}.done
-    fi
-    run_stage=6
-    if [ ! -f .test2_gpu_${backend}.done ]; then
-        run_recipe2 0 1 ${run_stage} "gpu"
-        touch .test2_gpu_${backend}.done
+        build_image "$@"
     fi
 }
 
+build() {
+    build_missing runtime-latest runtime.dockerfile --build-arg FROM_TAG="${ubuntu_ver}"
+    build_missing cuda-latest gpu.dockerfile --build-arg FROM_TAG=runtime-latest
+    build_missing cpu-latest devel.dockerfile --target devel \
+        --build-arg FROM_TAG=runtime-latest --build-arg TH_VERSION="${th_ver}"
+    build_missing gpu-latest devel.dockerfile --target devel \
+        --build-arg FROM_TAG=cuda-latest --build-arg TH_VERSION="${th_ver}" \
+        --build-arg CUDA_VER="${cuda_ver}"
+}
 
-push(){
-    for tag in runtime-latest cuda-latest cpu-latest gpu-latest;do
-        log "docker push espnet/espnet:${tag}"
-        ( docker push espnet/espnet:${tag} )|| exit 1
+# build_local <suffix of the base image: latest or local>
+build_local() {
+    local base=$1 from_tag=runtime-$1
+    local args=(--target devel --build-arg FROM_STAGE=builder_local
+                --build-arg TH_VERSION="${th_ver}")
+
+    if [ "${base}" = local ]; then
+        build_image runtime-local runtime.dockerfile --build-arg FROM_TAG="${ubuntu_ver}"
+    fi
+    if [ "${build_ver}" = gpu ]; then
+        if [ "${base}" = local ]; then
+            build_image cuda-local gpu.dockerfile --build-arg FROM_TAG=runtime-local
+        fi
+        from_tag=cuda-${base}
+        args+=(--build-arg CUDA_VER="${cuda_ver}")
+    fi
+
+    trap 'rm -f espnet-local.tar' EXIT
+    git -C .. archive -o docker/espnet-local.tar HEAD
+    build_image "${build_ver}-latest-local" devel.dockerfile \
+        --build-arg FROM_TAG="${from_tag}" "${args[@]}"
+}
+
+run_tests() {
+    local gpu training_config
+    for gpu in -1 0; do
+        log "Testing mini_an4 of egs2 with --docker-gpu ${gpu}"
+        ./run.sh --docker-gpu "${gpu}" --docker-egs mini_an4/asr1 \
+            --ngpu $((gpu + 1)) --asr_tag "docker_gpu${gpu}" --lm_tag "docker_gpu${gpu}"
+
+        # The experiment directory has the name of the training config
+        training_config=training_asr_transformer
+        if [ "${gpu}" = 0 ]; then
+            training_config=training_asr_streaming
+        fi
+        log "Testing mini_an4 of egs3 with --docker-gpu ${gpu}"
+        ./run.sh --docker-gpu "${gpu}" --is-egs3 --docker-egs mini_an4/esp2_asr \
+            --docker-extras asr \
+            --stages create_dataset train_tokenizer collect_stats train infer measure \
+            --training_config "conf/${training_config}.yaml" \
+            --inference_config conf/inference.yaml \
+            --metrics_config conf/metrics.yaml
     done
 }
 
-## Parameter initialization:
-while test $# -gt 0
-do
+push() {
+    local tag
+    for tag in runtime-latest cuda-latest cpu-latest gpu-latest; do
+        log "Pushing espnet/espnet:${tag}"
+        docker push "espnet/espnet:${tag}"
+    done
+}
+
+while [ $# -gt 0 ]; do
     case "$1" in
-        -h) cmd_usage
-            exit 0;;
-        --help) cmd_usage
-            exit 0;;
-        --*) ext=${1#--}
-            ext=${ext//-/_}
-            frombreak=true
-            for i in _ {a..z} {A..Z}; do
-                for var in `eval echo "\\${!${i}@}"`; do
-                    if [ "$var" == "$ext" ]; then
-                        eval ${ext}=$2
-                        frombreak=false
-                        shift
-                        break 2
-                    fi
-                done
-            done
-            if ${frombreak} ; then
-                echo "bad option $1"
-                exit 1
-            fi
-            ;;
-        *) break
-            ;;
+        -h|--help) usage; exit 0 ;;
+        --build-ver|--ubuntu-ver|--th-ver)
+            [ $# -ge 2 ] || { echo "$1 needs a value." >&2; exit 1; }
+            name=${1#--}
+            printf -v "${name//-/_}" '%s' "$2"
+            shift 2 ;;
+        --*) echo "bad option $1" >&2; exit 1 ;;
+        *) break ;;
     esac
-    shift
 done
 
-
-mode=$1
-default_ubuntu_ver=24.04
-default_cuda_ver=12.6
-
-check=true
-[ "${default_ubuntu_ver}" != "${ubuntu_ver}" ] || [ "${default_cuda_ver}" != "${cuda_ver}" ] && check=false
-
-if [ ${check} = false ] && [ "${mode}" != "fully_local" ]; then
-    log "Error: Use of custom versions of Ubuntu (!=${default_ubuntu_ver}) and CUDA (!=${default_cuda_ver})
-        is only available for <mode> == fully_local.
-        Exiting... "
-    exit 0;
+if [ "${build_ver}" != cpu ] && [ "${build_ver}" != gpu ]; then
+    echo "--build-ver must be cpu or gpu, not ${build_ver}." >&2
+    exit 1
+fi
+mode=${1:-}
+if [ "${ubuntu_ver}" != 24.04 ] && [ "${mode}" != fully_local ]; then
+    echo "--ubuntu-ver is only for fully_local." >&2
+    exit 1
 fi
 
-docker_ver=$(docker version -f '{{.Server.Version}}')
-log "Using Docker Ver.${docker_ver}"
-
-## Application menu
-if   [[ "${mode}" == "build" ]]; then
-    build
-elif [[ "${mode}" == "local" ]]; then
-    build_base_image=false
-    build_local
-elif [[ "${mode}" == "fully_local" ]]; then
-    build_base_image=true
-    build_local
-elif [[ "${mode}" == "push" ]]; then
-    push
-elif [[ "${mode}" == "test" ]]; then
-    testing
-elif [[ "${mode}" == "build_and_push" ]]; then
-    build
-    testing
-    push
-else
-    cmd_usage
-fi
-
+cd "$(dirname "$0")"
+case "${mode}" in
+    build) build ;;
+    test) run_tests ;;
+    push) push ;;
+    build_and_push) build; run_tests; push ;;
+    local) build_local latest ;;
+    fully_local) build_local local ;;
+    *) usage >&2; exit 1 ;;
+esac
 log "$(basename "$0") done."

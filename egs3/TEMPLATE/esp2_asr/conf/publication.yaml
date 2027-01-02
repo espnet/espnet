@@ -7,26 +7,15 @@
 #
 # Assumptions:
 # - Running `infer` and `measure` before `pack_model` is recommended.
-# - `measure` writes `metrics.json` under `${inference_dir}`.
-# - If `${inference_dir}` contains that `metrics.json`, `pack_model` bundles it
-#   and uses it when rendering the README.
+# - `measure` writes `metrics.json` under its `${metrics_dir}` child node.
+# - Evaluation results are never chosen implicitly. Put exactly the metrics
+#   leaves you want to report in `pack_model.results`.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# Common case:
-# - pass both `--training_config` and `--publication_config`
-# - `launch()` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `pack_model` also receives `inference_config` and `metrics_config` when
-#   they were provided to `launch()`
-#
-# Override `inference_dir` only when publication should read results from a
-# different inference output directory.
-exp_tag: ${self_name:}
-exp_dir: exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 
 ##########################################################
 #                   PACK MODEL SETTING                   #
@@ -50,12 +39,18 @@ data_dir: ${recipe_dir}/data
 #
 #   5. `meta.yaml` is written at the bundle root.
 #
-# `inference_dir` inside this block is used only to find the `metrics.json`
-# written by the `measure` stage for the bundled README and result summary.
+# Evaluation results are selected explicitly with `pack_model.results`.
+# The first selected metrics leaf is the primary README/leaderboard result.
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # User-selected publication results. Entries are metrics run directories or
+  # metrics.json files. [] means publish no evaluation result. The first
+  # selected entry becomes bundle-root metrics.json; additional entries go
+  # under results/.
+  results: []
   # Always include static model summary metrics in the README.
   # Set this true to also include `repr(model)`.
   include_model_detail: false

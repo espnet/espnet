@@ -27,7 +27,6 @@ from typing import (
 import lightning as L
 import torch
 import torch.nn as nn
-import torch.utils._device
 import yaml
 from lightning.fabric.loggers import CSVLogger, TensorBoardLogger
 from lightning.fabric.strategies import FSDPStrategy
@@ -63,7 +62,7 @@ def find_resume_path(
     if resume is True and resume_path is None:
         raise FileNotFoundError(
             "You passed `--resume=True`, but no checkpont file was "
-            "found in `--out_dir={out_dir}`."
+            f"found in `--out_dir={out_dir}`."
         )
     return resume_path
 
@@ -176,7 +175,7 @@ class SavingProxyForStorage:
         )
 
     def __reduce_ex__(self, protocol_version):
-        assert False, "this should be handled with out of band"
+        raise AssertionError("this should be handled with out of band")
 
 
 class SavingProxyForTensor:

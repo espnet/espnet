@@ -107,4 +107,4 @@ footer: Apache License 2.0, Copyright © 2024-present ESPnet community
   issn      = {2958-1796},
 }
 ```
-To cite individual modules, models, or recipes, please refer to [Additional Citations](./espnet3/citations.md).
+To cite individual modules, models, or recipes, please refer to [Additional Citations](./citations.md).
