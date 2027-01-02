@@ -3,7 +3,6 @@ from typing import List, Optional
 import torch
 from typeguard import typechecked
 
-from espnet2.asr.frontend.s3prl import S3prlFrontend
 from espnet2.layers.create_adapter_utils import (
     check_target_module_exists,
     get_submodules,
@@ -13,6 +12,8 @@ from espnet2.layers.houlsby_adapter_layer import (
     Houlsby_Adapter,
     HoulsbyTransformerSentenceEncoderLayer,
 )
+from espnet2.layers.lora import LINEAR_BACKENDS, LoRALayer
+from espnet2.layers.lora import Embedding as LoraEmbedding
 
 try:
     from transformers.models.wav2vec2.modeling_wav2vec2 import (
@@ -30,13 +31,6 @@ try:
     is_s3prl_available = True
 except ImportError:
     is_s3prl_available = False
-
-try:
-    import loralib as lora
-
-    is_lora_available = True
-except ImportError:
-    is_lora_available = False
 
 
 @typechecked
@@ -56,6 +50,11 @@ def create_houlsby_adapter(
             "Error: S3PRL is not properly installed."
             "Please install S3PRL: cd ${MAIN_ROOT}/tools && make s3prl.done"
         )
+    # Deferred import: ESPnet's S3prlFrontend pulls in a heavy dependency tree
+    # that breaks `create_lora_adapter` if it fails to import. Only the
+    # Houlsby path needs it.
+    from espnet2.asr.frontend.s3prl import S3prlFrontend
+
     assert hasattr(model, "frontend") and isinstance(
         model.frontend, S3prlFrontend
     ), "Only support S3PRL frontend now !!"
@@ -90,33 +89,27 @@ def create_lora_adapter(
     dropout_rate: float = 0.0,
     target_modules: List[str] = ["query"],
     bias_type: Optional[str] = "none",
+    adapter_type: str = "lora",
+    **kwargs,
 ):
-    """Create LoRA adapter for the base model.
+    """Replace the target modules by LoRA layers, or by a related PEFT method.
 
-    See: https://arxiv.org/pdf/2106.09685.pdf
+    The pretrained weights of the replaced modules are frozen. ``freeze_param``
+    of the task selects the other parameters to train, e.g. the biases.
 
     Args:
-        model (torch.nn.Module): Base model to be adapted.
-        rank (int): Rank of LoRA matrices. Defaults to 8.
-        alpha (int): Constant number for LoRA scaling. Defaults to 8.
-        dropout_rate (float): Dropout probability for LoRA layers. Defaults to 0.0.
-        target_modules (List[str]): List of module(s) to apply LoRA adaptation.
-            e.g. ["query", "key", "value"] for all layers,
-            while ["encoder.encoders.blocks.0.attn.key"] for a specific layer.
-        bias_type (str): Bias training type for LoRA adaptaion, can be
-            one of ["none", "all", "lora_only"].
-            "none" means not training any bias vectors;
-            "all" means training all bias vectors, include LayerNorm biases;
-            "lora_only" means only training bias vectors in LoRA adapted modules.
-
-
+        model: Base model. It is changed in place.
+        rank: Rank of the LoRA matrices.
+        alpha: The LoRA update is multiplied by ``alpha / rank``.
+        dropout_rate: Dropout before the LoRA matrices.
+        target_modules: Suffixes of the names of the modules to adapt, e.g.
+            ``["linear_q"]`` or ``["encoder.encoders.0.attn.linear_q"]``.
+        bias_type: Not used. Kept for existing configurations.
+        adapter_type: ``"lora"``, ``"dora"``, ``"pissa"``, ``"svft"`` or
+            ``"ssvd"``. ``torch.nn.Embedding`` supports only ``"lora"``.
+        **kwargs: Options of the method, e.g. ``rotation_ratio`` for ``"ssvd"``
+            or ``off_diag`` for ``"svft"``.
     """
-
-    if not is_lora_available:
-        raise ImportError(
-            "Requiring loralib. Install loralib following: "
-            "https://github.com/microsoft/LoRA"
-        )
 
     is_traget_module_exists = False
     key_list = [key for key, _ in model.named_modules()]
@@ -125,29 +118,24 @@ def create_lora_adapter(
         if not check_target_module_exists(key, target_modules):
             continue
 
-        # TODO(gituser) is this a good way to check the target module?
-        # check_target_module_exists needs only one of the target modules
-        # to be in the key, but what if one key exists and another doesn't?
-        # Should this case raise an error?
         is_traget_module_exists = True
 
         parent_module, target_name, target_module = get_submodules(model, key)
-        if not isinstance(target_module, lora.LoRALayer):
-            new_module = create_new_lora_module(
-                target_module, rank, alpha, dropout_rate
-            )
-            replace_module(parent_module, target_name, target_module, new_module)
-        else:
+        if isinstance(target_module, LoRALayer):
             continue
+        new_module = create_new_lora_module(
+            target_module, rank, alpha, dropout_rate, adapter_type, **kwargs
+        )
+        replace_module(parent_module, target_name, target_module, new_module)
 
     if not is_traget_module_exists:
         raise ValueError(
             f"Target modules {target_modules} not found in the base model."
         )
 
-    # Set the model (originally in train mode) to eval mode
+    # Set the model (originally in train mode) to eval mode.
     # This step can avoid merging LoRA weights again
-    # when loading pre-trained checkpoints
+    # when loading pre-trained checkpoints.
     model.eval()
 
 
@@ -222,32 +210,46 @@ def create_new_houlsby_module(target_module: torch.nn.Module, bottleneck: int):
 
 @typechecked
 def create_new_lora_module(
-    target_module: torch.nn.Module, rank: int, alpha: int, dropout_rate: float
+    target_module: torch.nn.Module,
+    rank: int,
+    alpha: int,
+    dropout_rate: float,
+    adapter_type: str = "lora",
+    **kwargs,
 ):
-    """Create a new lora module for the given target module."""
-    bias = hasattr(target_module, "bias") and target_module.bias is not None
+    """Create the adapted module for the given target module."""
+    if adapter_type not in LINEAR_BACKENDS:
+        raise ValueError(
+            f"Unsupported adapter_type '{adapter_type}'. "
+            f"Available types: {sorted(LINEAR_BACKENDS)}."
+        )
 
     if isinstance(target_module, torch.nn.Embedding):
-        new_module = lora.Embedding(
+        if adapter_type != "lora":
+            raise ValueError(
+                f"adapter_type '{adapter_type}' does not support torch.nn.Embedding. "
+                f"Remove the embedding from target_modules."
+            )
+        return LoraEmbedding(
             target_module.num_embeddings,
             target_module.embedding_dim,
             r=rank,
             lora_alpha=alpha,
+            padding_idx=target_module.padding_idx,
         )
-    elif isinstance(target_module, torch.nn.Linear):
-        new_module = lora.Linear(
+
+    if isinstance(target_module, torch.nn.Linear):
+        return LINEAR_BACKENDS[adapter_type](
             target_module.in_features,
             target_module.out_features,
-            bias=bias,
+            bias=target_module.bias is not None,
             r=rank,
             lora_alpha=alpha,
             lora_dropout=dropout_rate,
-        )
-    else:
-        raise ValueError(
-            f"Target module {target_module} is not supported. "
-            f"Currently, only `torch.nn.Embedding`, `torch.nn.Conv2d` "
-            f"`torch.nn.Linear` and are supported."
+            **kwargs,
         )
 
-    return new_module
+    raise ValueError(
+        f"Target module {target_module} is not supported. "
+        f"Currently, only `torch.nn.Embedding` and `torch.nn.Linear` are supported."
+    )

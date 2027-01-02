@@ -22,6 +22,7 @@ except ImportError:
 from typeguard import typechecked
 
 from espnet2.iterators.abs_iter_factory import AbsIterFactory
+from espnet2.layers.lora import LoRALayer, lora_state_dict
 from espnet2.main_funcs.average_nbest_models import average_nbest_models
 from espnet2.main_funcs.calculate_all_attentions import calculate_all_attentions
 from espnet2.schedulers.abs_scheduler import (
@@ -55,14 +56,43 @@ except ImportError:
     fairscale = None
 
 try:
-    import loralib as lora
-except Exception:
-    lora = None
-
-try:
     import s3prl
 except Exception:
     s3prl = None
+
+
+def check_adapter_options(
+    model: torch.nn.Module,
+    adapter: Optional[str],
+    use_adapter: bool,
+    save_strategy: str,
+) -> None:
+    """Check the adapter options before training.
+
+    Raises if S3PRL, which ``houlsby`` requires, is not installed. Warns if
+    ``adapter_only`` leaves parameters that are being trained out of the
+    checkpoint.
+    """
+    if not use_adapter:
+        return
+    if adapter == "houlsby" and s3prl is None:
+        print("Error: S3PRL is not properly installed.")
+        print("Please install S3PRL: cd ${MAIN_ROOT}/tools && make s3prl.done")
+        raise RuntimeError("Requiring S3PRL. ")
+    if adapter == "lora" and save_strategy == "adapter_only":
+        adapter_names = lora_state_dict(model)
+        unsaved = [
+            name
+            for name, param in model.named_parameters()
+            if param.requires_grad and name not in adapter_names
+        ]
+        if unsaved:
+            logging.warning(
+                f"save_strategy 'adapter_only' does not save {len(unsaved)} "
+                f"trainable parameter(s) outside the adapters (first 10: "
+                f"{unsaved[:10]}). Freeze them with freeze_param, or use "
+                f"save_strategy 'required_grad_only' to save them."
+            )
 
 
 @dataclasses.dataclass
@@ -210,13 +240,7 @@ class Trainer:
         adapter = getattr(trainer_options, "adapter", None)
         use_adapter = getattr(trainer_options, "use_adapter", False)
         save_strategy = getattr(trainer_options, "save_strategy", "all")
-        if use_adapter:
-            if adapter == "lora" and lora is None:
-                raise RuntimeError("Requiring loralib. Do 'pip install loralib'")
-            elif adapter == "houlsby" and s3prl is None:
-                print("Error: S3PRL is not properly installed.")
-                print("Please install S3PRL: cd ${MAIN_ROOT}/tools && make s3prl.done")
-                raise RuntimeError("Requiring S3PRL. ")
+        check_adapter_options(model, adapter, use_adapter, save_strategy)
 
         if trainer_options.resume and (output_dir / "checkpoint.pth").exists():
             cls.resume(
@@ -229,6 +253,12 @@ class Trainer:
                 ngpu=trainer_options.ngpu,
                 strict=not use_adapter,
             )
+
+        # Before DistributedDataParallel copies the state of rank 0 to all ranks:
+        # the signs of an SVD may differ between the ranks.
+        for module in model.modules():
+            if isinstance(module, LoRALayer):
+                module.init_adapter()
 
         start_epoch = reporter.get_epoch() + 1
         if start_epoch == trainer_options.max_epoch + 1:
@@ -405,7 +435,7 @@ class Trainer:
                         model_state_dict = model_state_dict
                     elif save_strategy == "adapter_only":
                         if adapter == "lora":
-                            model_state_dict = lora.lora_state_dict(model)
+                            model_state_dict = lora_state_dict(model)
                         elif adapter == "houlsby":
                             model_state_dict = {
                                 k: v

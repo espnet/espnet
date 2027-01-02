@@ -40,7 +40,7 @@ ${CXX:-g++} -v
         warp-transducer.done versa.done nkf.done moses.done \
         pyopenjtalk.done py3mmseg.done transformers.done \
         phonemizer.done fairseq.done k2.done longformer.done \
-        parallel-wavegan.done muskits.done lora.done sph2pipe \
+        parallel-wavegan.done muskits.done sph2pipe \
         torcheval.done whisper.done s3prl.done
     rm -rf kaldi
 )

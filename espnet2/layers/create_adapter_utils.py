@@ -16,8 +16,11 @@ def replace_module(
     device = old_module.weight.device
     setattr(parent_module, child_name, new_module)
 
-    # copy weight and bias from the target module
-    new_module.weight = old_module.weight
+    # The new module merges the adapter into its weight. It gets a frozen copy, so
+    # another module that shares the old weight does not change.
+    new_module.weight = torch.nn.Parameter(
+        old_module.weight.detach().clone(), requires_grad=False
+    )
     if hasattr(old_module, "bias") and old_module.bias is not None:
         new_module.bias = old_module.bias
 

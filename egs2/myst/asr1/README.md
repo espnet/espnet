@@ -18,6 +18,8 @@ $ tree -L 2 /path/to/myst
 ```
 
 
+For fine-tuning of OWSM on MyST, see [../s2t1](../s2t1).
+
 # RESULTS
 
 ## exp/asr_asr_train_asr_wavlm_transformer_raw_en_bpe5000_sp_bs16000000
