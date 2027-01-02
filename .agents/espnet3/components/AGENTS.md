@@ -53,7 +53,7 @@ keep their names and input aliases aligned with metrics configs and inference
 outputs. Prefer established external implementations for correctness-critical
 metrics when available; otherwise follow the existing ESPnet implementation
 and tests. For audio metrics that VERSA provides (SI-SNR/SDR, PESQ, STOI,
-pseudo-MOS), configure the shared `espnet3.components.metrics.versa.VersaMetric`
+pseudo-MOS), configure the shared `espnet3.components.metrics.versa.Versa`
 in the recipe's `metrics.yaml` instead of adding a System-specific metric.
 
 Inherit from `BaseMetric`. Implement `update()` to accumulate a batch and
@@ -71,7 +71,7 @@ utterance IDs, read them from the original SCP files with
 input alias.
 
 Override `__call__()` only if scoring itself needs the output directory.
-For example, `VersaMetric` sets the directory before `compute()` launches
+For example, `Versa` sets the directory before `compute()` launches
 the external scorer, which writes its results there. Explain the reason
 for the override in the subclass docstring.
 

@@ -36,6 +36,7 @@ dataset:
 
 # In-domain noise pool for DNF / MixIT from VAD labels or an energy VAD.
 harvest_noise:
+  log_dir: ${exp_dir}/harvest_noise
   manifest: ${data_dir}/manifest/train.jsonl
   vad: energy   # or the path of a .rttm / Kaldi segments file
   out: ${data_dir}/manifest/noise_train.jsonl

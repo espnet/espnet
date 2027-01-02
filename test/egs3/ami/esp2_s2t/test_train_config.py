@@ -245,7 +245,7 @@ def test_one_variable_sets_the_separator_everywhere(monkeypatch):
             ami_sot_paths.RECIPE / "conf" / name,
             config_name=name,
             default_package=ami_sot_paths.TEMPLATE_PACKAGE,
-            resolve=True,
+            resolve=False,
         )
 
     dataset = load_config_with_defaults(

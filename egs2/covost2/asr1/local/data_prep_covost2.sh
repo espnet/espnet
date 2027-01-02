@@ -71,7 +71,7 @@ for set in train dev test; do
         cp ${dst}/${lang}.norm ${dst}/${lang}.norm.tc
 
         # remove punctuation
-        remove_punctuation.pl < ${dst}/${lang}.norm.lc > ${dst}/${lang}.norm.lc.rm
+        ../../../utils/remove_punctuation.pl < ${dst}/${lang}.norm.lc > ${dst}/${lang}.norm.lc.rm
 
         for case in lc.rm lc tc; do
             # tokenization
@@ -81,9 +81,9 @@ for set in train dev test; do
         done
 
         # save original and cleaned punctuation
-        lowercase.perl < ${dst}/${lang}.org | text2token.py -s 0 -n 1 | tr " " "\n" \
+        lowercase.perl < ${dst}/${lang}.org | ../../../utils/text2token.py -s 0 -n 1 | tr " " "\n" \
             | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > ${dst}/punctuation.${lang}
-        lowercase.perl < ${dst}/${lang}.norm.tc | text2token.py -s 0 -n 1 | tr " " "\n" \
+        lowercase.perl < ${dst}/${lang}.norm.tc | ../../../utils/text2token.py -s 0 -n 1 | tr " " "\n" \
             | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > ${dst}/punctuation.clean.${lang}
     done
 
@@ -91,7 +91,7 @@ for set in train dev test; do
     comm -12 <(sort ${dst}/reclist.${src_lang}) <(sort ${dst}/reclist.${tgt_lang}) > ${dst}/reclist
 
     # Copy stuff intoc its final locations [this has been moved from the format_data script]
-    reduce_data_dir.sh ${dst} ${dst}/reclist data/${set}.${src_lang}-${tgt_lang}
+    ../../../utils/reduce_data_dir.sh ${dst} ${dst}/reclist data/${set}.${src_lang}-${tgt_lang}
     for case in lc.rm lc tc; do
         cp ${dst}/text.${case}.${src_lang} data/${set}.${src_lang}-${tgt_lang}
         cp ${dst}/text.${case}.${tgt_lang} data/${set}.${src_lang}-${tgt_lang}

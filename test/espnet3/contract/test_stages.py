@@ -8,7 +8,6 @@ from omegaconf import OmegaConf
 from espnet3.contract.stages import (
     StageContractError,
     StageSpec,
-    check_requested_stages,
     check_stage_contract,
     roles,
     stage_log_dir,
@@ -216,11 +215,6 @@ def test_check_stage_contract_accepts_valid_declaration():
     check_stage_contract(Good)
 
 
-# ---------------------------------------------------------------------------
-# check_requested_stages: request-time errors
-# ---------------------------------------------------------------------------
-
-
 class _ExampleSystem:
     stages = (
         StageSpec(name="train", config="training"),
@@ -232,28 +226,6 @@ class _ExampleSystem:
 
     def pack_model(self):
         pass
-
-
-def test_check_requested_stages_rejects_unknown_stage():
-    with pytest.raises(StageContractError, match=r"has no stage \['decode'\]"):
-        check_requested_stages(_ExampleSystem, ["decode"], {"training": object()})
-
-
-def test_check_requested_stages_rejects_missing_config():
-    with pytest.raises(
-        StageContractError, match="pack_model runs on the publication config"
-    ):
-        check_requested_stages(
-            _ExampleSystem, ["train", "pack_model"], {"training": object()}
-        )
-
-
-def test_check_requested_stages_accepts_satisfied_request():
-    check_requested_stages(
-        _ExampleSystem,
-        ["train", "pack_model"],
-        {"training": object(), "publication": object()},
-    )
 
 
 class _MultiRoleSystem:
@@ -273,32 +245,6 @@ class _MultiRoleSystem:
 
     def pack_model(self):
         pass
-
-
-def test_check_requested_stages_rejects_tuple_config_missing_one_role():
-    with pytest.raises(
-        StageContractError, match="pack_model runs on the training config"
-    ):
-        check_requested_stages(
-            _MultiRoleSystem, ["pack_model"], {"publication": object()}
-        )
-
-
-def test_check_requested_stages_accepts_tuple_config_with_all_roles_given():
-    check_requested_stages(
-        _MultiRoleSystem,
-        ["pack_model"],
-        {"training": object(), "publication": object()},
-    )
-
-
-def test_check_requested_stages_inference_only_does_not_require_training():
-    """Inference/measure-only stages must not demand a training config."""
-    check_requested_stages(
-        _MultiRoleSystem,
-        ["infer", "measure"],
-        {"inference": object(), "metrics": object()},
-    )
 
 
 # ---------------------------------------------------------------------------

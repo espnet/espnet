@@ -1,9 +1,11 @@
 """Unit tests for `espnet3.systems.speechlm.src.trainer.titan_trainer_pp`."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import torch
+
+from test.speechlm_trainer_cases import STEP_INTERVALS
 
 pytest.importorskip("torchtitan.distributed.parallel_dims")
 
@@ -81,9 +83,9 @@ def test_broadcast_stats_across_pp():
     assert result["loss"] == pytest.approx(1.5)
     assert result["my_custom"] == pytest.approx(7.0)
     assert result["z_loss"] == pytest.approx(0.0)
-    for call in mock_bcast.call_args_list:
-        assert call.kwargs["group_src"] == 3
-        assert call.kwargs["group"] == "mock_pg"
+    for broadcast in mock_bcast.call_args_list:
+        assert broadcast.kwargs["group_src"] == 3
+        assert broadcast.kwargs["group"] == "mock_pg"
 
 
 def test_load_checkpoint_initializes_pp_topology_and_validates_resume_path(tmp_path):
@@ -117,9 +119,10 @@ def test_pp_process_group_handles_fsdp_and_hsdp():
     assert trainer._pp_process_group() == "flattened_dp_group"
 
 
-def test_pp_train_uses_microbatch_offset_and_skips_dp_reduce_when_dp_pg_none():
-    """Verify resumed PP step offsets iterator by global_step * n_microbatches."""
-
+@pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
+def test_pp_run_counts_microbatches_without_dp_reduce(
+    start, max_step, intervals, checkpoints
+):
     class _FakeStage(torch.nn.Module):
         def __init__(self):
             super().__init__()
@@ -132,9 +135,11 @@ def test_pp_train_uses_microbatch_offset_and_skips_dp_reduce_when_dp_pg_none():
     trainer = TitanPPTrainer.__new__(TitanPPTrainer)
     trainer.model = torch.nn.ModuleList([_FakeStage()])
     trainer.count_normalized_keys = {"loss"}
-    trainer.gradient_accumulation_steps = 4
-    trainer.save_interval = 1
-    trainer.global_step = 3
+    microbatches = 4
+    trainer.gradient_accumulation_steps = microbatches
+    trainer.save_interval = 2
+    trainer.global_step = start
+    trainer.max_step = max_step
     trainer.device = torch.device("cpu")
     trainer.dtype = torch.float32
     trainer.dp_pg = None
@@ -154,7 +159,9 @@ def test_pp_train_uses_microbatch_offset_and_skips_dp_reduce_when_dp_pg_none():
 
     batch = {"loss_masks": torch.ones(1, 2, 1)}
     trainer.train_data_factory = MagicMock()
-    trainer.train_data_factory.build_iter.return_value = [batch] * 4
+    trainer.train_data_factory.build_iter.side_effect = (
+        lambda global_step, length: [batch] * length
+    )
 
     with (
         patch("torch.distributed.all_reduce") as mock_reduce,
@@ -164,11 +171,34 @@ def test_pp_train_uses_microbatch_offset_and_skips_dp_reduce_when_dp_pg_none():
         ),
         patch.object(trainer, "_broadcast_stats_across_pp", return_value={"loss": 1.0}),
         patch("wandb.log"),
+        patch.object(trainer, "_save_checkpoint") as save,
     ):
-        trainer.train()
-        mock_reduce.assert_not_called()
+        trainer.run()
 
-    trainer.train_data_factory.build_iter.assert_called_once_with(
-        global_step=12, length=4
-    )
-    assert trainer.global_step == 4
+    mock_reduce.assert_not_called()
+    assert trainer.train_data_factory.build_iter.call_args_list == [
+        call(global_step=offset * microbatches, length=length * microbatches)
+        for offset, length in intervals
+    ]
+    assert trainer.pp_schedule.step.call_count == max_step - start
+    assert trainer.optimizer.step.call_count == max_step - start
+    assert trainer.global_step == max_step
+    assert save.call_args_list == [call(step) for step in checkpoints]
+
+
+def test_pp_train_at_max_step_requests_no_batches():
+    trainer = TitanPPTrainer.__new__(TitanPPTrainer)
+    trainer.model = MagicMock()
+    trainer.train_data_factory = MagicMock()
+    trainer.pp_schedule = MagicMock()
+    trainer.gradient_accumulation_steps = 4
+    trainer.save_interval = 2
+    trainer.global_step = 5
+    trainer.max_step = 5
+
+    trainer.train()
+
+    trainer.train_data_factory.build_iter.assert_not_called()
+    trainer.model.train.assert_not_called()
+    trainer.pp_schedule.step.assert_not_called()
+    assert trainer.global_step == 5

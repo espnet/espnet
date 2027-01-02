@@ -10,6 +10,14 @@ n_proc=8
 data_dir_prefix= # root dir to save datasets.
 
 trg_dir=data
+archives_dir= # Directory with vox1/vox1_{dev,test}_wav.zip and vox2/vox2_dev_aac_part*.
+              # If set, the archives are packed into Omni-IO without extracting them
+              # (stage 5) instead of stages 1-4. Then run spk.sh with --skip_stages 2
+              # --feats_type raw_copy --audio_format omniio.
+musan_dir=    # Extracted MUSAN, used with archives_dir.
+rirs_zip=     # rirs_noises.zip, used with archives_dir.
+nj=32         # The number of packing jobs, used with archives_dir.
+expect=       # Expected train_utts,test_utts,train_spks if not the full VoxCeleb1+2.
 
 . utils/parse_options.sh
 . db.sh
@@ -22,6 +30,35 @@ log() {
 }
 
 
+
+if [ -n "${archives_dir}" ]; then
+    if [ -z "${musan_dir}" ] || [ -z "${rirs_zip}" ]; then
+        log "Error: --archives_dir also needs --musan_dir and --rirs_zip"
+        exit 2
+    fi
+    log "Stage 5: Pack the archives in ${archives_dir}"
+    mkdir -p downloads "${trg_dir}"
+    if [ ! -f downloads/veri_test2.txt ]; then
+        wget -P downloads https://www.robots.ox.ac.uk/~vgg/data/voxceleb/meta/veri_test2.txt
+    fi
+    # Use small and medium rooms, leaving out largerooms, as in stage 3.
+    unzip -q -n "${rirs_zip}" 'RIRS_NOISES/simulated_rirs/mediumroom/*' \
+        'RIRS_NOISES/simulated_rirs/smallroom/*' -d downloads
+    find "${PWD}/downloads/RIRS_NOISES" -iname "*.wav" | sort > "${trg_dir}/rirs.scp"
+    for x in music noise speech; do
+        find "${musan_dir}/${x}" -iname "*.wav" | sort > "${trg_dir}/musan_${x}.scp"
+    done
+
+    # shellcheck disable=SC2154
+    ${train_cmd} --num_threads "${n_proc}" JOB=1:"${nj}" "${trg_dir}/omniio/logs/pack.JOB.log" \
+        python3 local/pack_archives.py shard --src "${archives_dir}" \
+            --out "${PWD}/${trg_dir}/omniio" --shards "${nj}" --index JOB --workers "${n_proc}"
+    # shellcheck disable=SC2086
+    python3 local/pack_archives.py merge --out "${trg_dir}/omniio" --shards "${nj}" \
+        --data "${trg_dir}" --trials downloads/veri_test2.txt ${expect:+--expect ${expect//,/ }}
+    log "Successfully finished. [elapsed=${SECONDS}s]"
+    exit 0
+fi
 
 if [ -z ${data_dir_prefix} ]; then
     log "Root dir for dataset not defined, setting to ${MAIN_ROOT}/egs2/voxceleb"

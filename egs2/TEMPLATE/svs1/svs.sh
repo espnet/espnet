@@ -1122,6 +1122,7 @@ for more supported metrics."
                 if ${gpu_inference}; then
                     _cmd="${cuda_cmd}"
                     _ngpu=1
+                    _opts+=" --use_gpu"
                 else
                     _cmd="${decode_cmd}"
                     _ngpu=0
@@ -1133,9 +1134,9 @@ for more supported metrics."
                         --score_config ${_score_config} \
                         --gt ${_gt_wavscp} \
                         --text ${_data}/text \
-                        --use_gpu ${gpu_inference} \
                         --output_file ${_eval_dir}/result.JOB.txt \
                         --io soundfile \
+                        --strict \
                         ${_opts} 2>&1;
 
                 python pyscripts/utils/aggregate_eval.py \

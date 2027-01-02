@@ -39,17 +39,19 @@ class ErrorCalculator(object):
         else:
             self.idx_space = None
 
-    def __call__(self, ys_hat, ys_pad, is_ctc=False):
+    def __call__(self, ys_hat, ys_pad, is_ctc=False, ys_hat_lens=None):
         """Calculate corpus-level BLEU score.
 
         :param torch.Tensor ys_hat: prediction (batch, seqlen)
         :param torch.Tensor ys_pad: reference (batch, seqlen)
+        :param bool is_ctc: calculate BLEU score for CTC
+        :param torch.Tensor ys_hat_lens: prediction lengths for CTC (batch,)
         :return: corpus-level BLEU score in a mini-batch
         :rtype float
         """
         bleu = None
         if is_ctc:
-            return self.calculate_bleu_ctc(ys_hat, ys_pad)
+            return self.calculate_bleu_ctc(ys_hat, ys_pad, ys_hat_lens)
         elif not self.report_bleu:
             return bleu
 
@@ -83,16 +85,19 @@ class ErrorCalculator(object):
         bleu = nltk.bleu_score.corpus_bleu([[ref] for ref in seqs_true], seqs_hat)
         return bleu * 100
 
-    def calculate_bleu_ctc(self, ys_hat, ys_pad):
+    def calculate_bleu_ctc(self, ys_hat, ys_pad, ys_hat_lens=None):
         """Calculate sentence-level BLEU score for CTC.
 
         :param torch.Tensor ys_hat: prediction (batch, seqlen)
         :param torch.Tensor ys_pad: reference (batch, seqlen)
+        :param torch.Tensor ys_hat_lens: prediction lengths (batch,)
         :return: corpus-level BLEU score
         :rtype float
         """
         seqs_hat, seqs_true = [], []
         for i, y in enumerate(ys_hat):
+            if ys_hat_lens is not None:
+                y = y[: ys_hat_lens[i]]
             y_hat = [x[0] for x in groupby(y)]
             y_true = ys_pad[i]
             seq_hat, seq_true = [], []

@@ -14,7 +14,7 @@ one published model on one file, and the vLLM image serves SpeechLM models.
 | :---- | :---- | :---- |
 | `espnet/espnet:inference-cpu-latest` | Trying a published model - ASR, translation, TTS, enhancement - with nothing installed. | `docker run --rm -v "$PWD:/data" -v "$HOME/.cache/huggingface:/cache/huggingface" espnet/espnet:inference-cpu-latest asr /data/audio.wav` |
 | `espnet/espnet:inference-gpu-latest` | The same, on a GPU: the CUDA 12.6 build of torch, for the 1B models where the CPU is the wait. | `docker run --rm --gpus all -v "$PWD:/data" -v "$HOME/.cache/huggingface:/cache/huggingface" espnet/espnet:inference-gpu-latest asr /data/audio.wav --device cuda` |
-| `espnet/espnet:cpu-latest`, `espnet/espnet:gpu-latest` | Development: running and writing `egs2` recipes, training, the Kaldi-style tooling. The whole toolkit. | `docker run --rm -it -v "$PWD:/work" espnet/espnet:cpu-latest bash` |
+| `espnet/espnet:cpu-latest`, `espnet/espnet:gpu-latest` | Development: running and writing `egs2` and `egs3` recipes, training, the Kaldi-style tooling. The whole toolkit. | `docker run --rm -it -v "$PWD:/work" espnet/espnet:cpu-latest bash` |
 | `espnet/vllm:latest` | Serving a SpeechLM checkpoint behind an OpenAI-compatible API, on GPU. Built from the [ESPnet vLLM fork](https://github.com/espnet/vllm). | [Serving guide](https://github.com/espnet/espnet/pull/6695) (conversion, then `docker run --gpus all ... espnet/vllm:latest`) |
 
 The `espnet/espnet:*` tags are built weekly from this directory by
@@ -89,7 +89,7 @@ environment.
 To build it locally, or to build one for a release other than the current one:
 
 ```sh
-docker build -f inference.dockerfile --build-arg ESPNET_VERSION=202612.post1 -t espnet-inference .
+docker build -f inference.dockerfile --build-arg ESPNET_VERSION=202612.post2 -t espnet-inference .
 ```
 
 ### Development images
@@ -98,8 +98,11 @@ Built on the prebuilt bases in [`prebuilt/`](prebuilt). `run.sh` wraps
 `docker run` for recipes:
 
 ```sh
-./run.sh --docker-gpu 0 --docker-egs an4/asr1 --docker-cmd run.sh
+./run.sh --docker-gpu 0 --docker-egs an4/asr1
+./run.sh --docker-gpu 0 --is-egs3 --docker-egs mini_an4/esp2_asr --docker-extras asr --stages create_dataset
 ```
+
+See `./run.sh --help` and [the documentation](https://espnet.github.io/espnet/docker.html).
 
 ### Tags
 
@@ -108,9 +111,9 @@ Built on the prebuilt bases in [`prebuilt/`](prebuilt). `run.sh` wraps
 - GPU: Image to execute examples with GPU support.
 - Inference: `pip install espnet` and nothing else, to run published models.
 
-### Ubuntu 22.04
+### Ubuntu 24.04
 
 Python 3.12, Pytorch 2.11.0, No warp-ctc:
 
-- [`cuda12.6` (*docker/prebuilt/gpu.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/gpu.dockerfile)
-- [`cpu-u24` (*docker/prebuilt/devel.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile/Dockerfile)
+- [`cuda-latest`, CUDA 12.6 (*docker/prebuilt/gpu.dockerfile*)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/gpu.dockerfile)
+- [`cpu-latest` and `gpu-latest` (*docker/prebuilt/devel.dockerfile*)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile)
