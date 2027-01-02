@@ -21,8 +21,10 @@ from espnet3.publication.leaderboard import (
     ModelUnavailable,
     SubtaskMap,
     Table,
+    apply_request_status,
     fit_row,
     process_requests,
+    rename_columns,
     train_files,
 )
 
@@ -81,6 +83,12 @@ class FakeStore:
     def write_table(self, config, table, message):
         self.writes.append(config)
         self.tables[config] = copy.deepcopy(table)
+
+    def update_table(self, config, update, message):
+        new = update(self.read_table(config))
+        if new is not None:
+            self.write_table(config, new, message)
+        return new is not None
 
 
 class FakeHub:
@@ -213,10 +221,6 @@ def test_new_commit_replaces_the_row():
         (ModelFiles("b" * 40, {"system": "esp2_spk"}, None), "no metrics.json"),
         (ModelFiles("b" * 40, {"system": "esp2_spk"}, ""), "empty"),
         (ModelFiles("b" * 40, {"system": None}, rawnet3().metrics_text), "no system"),
-        (
-            ModelFiles("b" * 40, {"system": "esp2_asr"}, rawnet3().metrics_text),
-            "not assigned to a leaderboard task",
-        ),
     ],
 )
 def test_unlistable_model_is_marked_for_review(files, reason):
@@ -237,6 +241,38 @@ def test_unlistable_model_is_marked_for_review(files, reason):
     store.writes.clear()
     run(store, FakeHub({"someone/model": files}))
     assert store.writes == []  # not rejected again at the same commit
+
+
+@pytest.mark.parametrize(
+    "incomplete",
+    [
+        SubtaskMap({}, []),
+        SubtaskMap({"esp2_asr": "asr"}, SUBTASKS.subtasks),
+        SubtaskMap({"esp2_spk": "spk"}, []),
+    ],
+)
+def test_request_survives_an_incomplete_map(incomplete):
+    store = make_store(request(RAWNET3))
+    hub = FakeHub({RAWNET3: rawnet3()})
+    report = process_requests(
+        "a/b", subtask_map=incomplete, store=store, fetch=hub, now=NOW
+    )
+    assert len(report.unrouted) == 1 and report.changes == []
+    assert store.writes == []
+    assert store.tables["request_db"].rows == [request(RAWNET3)]
+
+    run(store, hub)  # the map is fixed; the model's commit is the same
+
+    assert [r["model_id"] for r in store.tables["vox1_o_db"].rows] == [RAWNET3]
+    assert store.tables["request_db"].rows[0]["valid_repo"]
+
+
+def test_request_survives_a_table_without_its_columns(capsys):
+    store = make_store(request(RAWNET3))
+    store.tables["vox1_o_db"] = Table([], {"model_id": "string", "wer": "double"})
+    report = run(store, FakeHub({RAWNET3: rawnet3()}), dry_run=True)
+    assert "none of the columns" in report.unrouted[0]
+    assert "request left open" in capsys.readouterr().out
 
 
 def test_missing_repository_is_rejected_once():
@@ -346,6 +382,63 @@ def test_request_added_during_the_run_is_kept():
     assert rows[0]["reviewed"] and rows[1] == request("someone/new")
 
 
+class ConcurrentHub:
+    """A dataset where a submission lands just before our first commits."""
+
+    def __init__(self, monkeypatch, submissions):
+        import huggingface_hub
+
+        self.pa = pytest.importorskip("pyarrow")
+        self.pq = pytest.importorskip("pyarrow.parquet")
+        schema = {"string": self.pa.string(), "bool": self.pa.bool_()}
+        self.schema = self.pa.schema([(k, schema[t]) for k, t in REQUEST_TYPES.items()])
+        self.rows, self.revision = [request(RAWNET3)], 0
+        self.submissions = submissions
+        monkeypatch.setattr(HubStore, "_read_shards", lambda store, config: self.read())
+        monkeypatch.setattr(huggingface_hub.HfApi, "create_commit", self.commit)
+
+    def read(self):
+        table = self.pa.Table.from_pylist(self.rows, schema=self.schema)
+        return str(self.revision), {"request_db/train-0.parquet": table}
+
+    def commit(self, repo_id, operations, parent_commit, **kwargs):
+        from huggingface_hub.errors import HfHubHTTPError
+
+        if self.submissions:
+            self.submissions -= 1
+            self.revision += 1
+            self.rows.append(request(f"someone/new{self.revision}"))
+        if parent_commit != str(self.revision):
+            response = SimpleNamespace(status_code=412, headers={}, request=None)
+            raise HfHubHTTPError("precondition failed", response=response)
+        (op,) = operations
+        new = self.pq.read_table(self.pa.BufferReader(op.path_or_fileobj))
+        assert new.schema == self.schema
+        self.rows, self.revision = new.to_pylist(), self.revision + 1
+
+
+def review_rawnet3(table):
+    return apply_request_status(table, {RAWNET3: {"reviewed": True}})
+
+
+def test_submission_during_the_write_is_kept(monkeypatch):
+    hub = ConcurrentHub(monkeypatch, submissions=2)
+    assert HubStore("a/b").update_table("request_db", review_rawnet3, "review")
+    assert hub.rows == [
+        request(RAWNET3, reviewed=True),
+        request("someone/new1"),
+        request("someone/new2"),
+    ]
+    assert not HubStore("a/b").update_table("request_db", review_rawnet3, "review")
+
+
+def test_write_gives_up_when_the_dataset_never_settles(monkeypatch):
+    hub = ConcurrentHub(monkeypatch, submissions=100)
+    with pytest.raises(LeaderboardError, match="run the job again"):
+        HubStore("a/b").update_table("request_db", review_rawnet3, "review")
+    assert not any(r["reviewed"] for r in hub.rows)
+
+
 # --------------------------------------------------------------------------- #
 # Fitting a row to a table, and the command
 # --------------------------------------------------------------------------- #
@@ -398,6 +491,34 @@ def test_subtask_map_refuses_a_task_no_system_belongs_to(tmp_path):
     )
     with pytest.raises(ValueError, match="no system is assigned"):
         load_subtask_map(path)
+
+
+ENTRY = "  - {task: spk, test_set: %s, subtask_id: %s, columns: {%s}}\n"
+
+
+@pytest.mark.parametrize(
+    "subtasks, reason",
+    [
+        (ENTRY % ("vox1_o", "a", "") + ENTRY % ("vox1_o", "b", ""), "listed twice"),
+        (
+            ENTRY % ("vox1_o", "a", "'vox1_o:EER': eer")
+            + ENTRY % ("vox1_e", "a", "'vox1_e:EER': eer"),
+            "renames both",
+        ),
+        ("  []\n", "at least one"),
+    ],
+)
+def test_subtask_map_refuses_ambiguous_or_empty_maps(tmp_path, subtasks, reason):
+    with pytest.raises(ValueError, match=reason):
+        load_subtask_map(write_map(tmp_path, subtasks))
+
+
+def test_rename_never_overwrites_a_score():
+    m = SubtaskMap(
+        SUBTASKS.tasks, [dict(SUBTASKS.subtasks[0], columns={"vox1_o:EER": "url"})]
+    )
+    with pytest.raises(LeaderboardError, match="two values for column 'url'"):
+        rename_columns({"url": "u", "vox1_o:EER": 0.7}, "vox1_o", m)
 
 
 def test_two_systems_of_one_task_share_its_table():
@@ -688,6 +809,23 @@ def test_rawnet3_goes_in_at_its_rank_with_the_table_columns():
     }
     assert "rank 7 of 10" in report.changes[0]
     assert "the table has no system column" in report.changes[0]
+
+
+def test_ranks_are_those_of_the_final_table(capsys):
+    """Each model is added above the one before it."""
+    store = make_prod_store(*(request(f"someone/m{i}") for i in range(3)))
+    text = '{"x.EER": {"vox1_o": {"EER": %s}}}'
+    hub = FakeHub(
+        {
+            f"someone/m{i}": rawnet3(sha=str(i) * 40, text=text % eer)
+            for i, eer in enumerate([0.3, 0.2, 0.1])
+        }
+    )
+    report = run_prod(store, hub)
+    ranks = [line.split("; rank ")[1] for line in report.changes if "; rank " in line]
+    assert ranks == ["3 of 12", "2 of 12", "1 of 12"]
+    rows = store.tables["voxceleb_spk1_db"].rows
+    assert [r["eer"] for r in rows[:4]] == [0.1, 0.2, 0.3, 0.394]
 
 
 def test_hand_reviewed_requests_are_not_touched_or_fetched():

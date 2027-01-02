@@ -53,6 +53,14 @@ class LeaderboardError(ValueError):
     """A model cannot be listed; the message says why, for its request."""
 
 
+class RoutingError(LeaderboardError):
+    """The subtask map or a subtask table has no place for a model's scores.
+
+    The model itself is fine: its request stays unreviewed, and a later run
+    lists it once the map or the table covers it.
+    """
+
+
 class DatasetAccessError(PermissionError):
     """The configured credentials cannot access a leaderboard dataset table."""
 
@@ -300,8 +308,10 @@ class SubtaskMap:
 
         Raises:
             ValueError: The layout is wrong, an entry lacks a key, its
-                ``columns`` is not a mapping, or a subtask's task has no
-                system assigned to it.
+                ``columns`` is not a mapping, a subtask's task has no
+                system assigned to it, there is no task or no subtask, a
+                test set of a task is listed twice, or a subtask renames two
+                scores to one column.
         """
         if not isinstance(data, Mapping):
             raise ValueError("a subtask map is a mapping with tasks and subtasks")
@@ -311,7 +321,11 @@ class SubtaskMap:
             raise ValueError("tasks of a subtask map must map a system to a task")
         if not isinstance(entries, list):
             raise ValueError("subtasks of a subtask map must be a list")
+        if not tasks or not entries:
+            raise ValueError("a subtask map needs at least one task and one subtask")
         subtasks = []
+        seen = set()
+        renamed: Dict[Tuple[str, str], str] = {}
         for e in entries:
             if not isinstance(e, Mapping):
                 raise ValueError(f"subtask map entry {e!r} is not a mapping")
@@ -325,6 +339,20 @@ class SubtaskMap:
                     f"subtask {e['subtask_id']} is in task {e['task']!r}, "
                     "which no system is assigned to"
                 )
+            key = (str(e["task"]), str(e["test_set"]))
+            if key in seen:
+                raise ValueError(
+                    f"test set {key[1]!r} of task {key[0]!r} is listed twice in "
+                    "the subtask map"
+                )
+            seen.add(key)
+            for score, column in (e.get("columns") or {}).items():
+                target = (str(e["subtask_id"]), str(column))
+                if renamed.setdefault(target, str(score)) != str(score):
+                    raise ValueError(
+                        f"subtask {target[0]} renames both {renamed[target]!r} and "
+                        f"{str(score)!r} to {target[1]!r}"
+                    )
             subtasks.append(
                 {
                     **{k: str(e[k]) for k in ("task", "test_set", "subtask_id")},
@@ -352,8 +380,9 @@ def find_subtasks(
         ``{subtask_id: [test set, ...]}``.
 
     Raises:
-        LeaderboardError: ``system`` is empty or assigned to no task, or no
-            test set has a subtask in its task.
+        LeaderboardError: ``system`` is empty.
+        RoutingError: ``system`` is assigned to no task, or no test set has a
+            subtask in its task.
 
     Examples:
         >>> m = SubtaskMap({"esp2_spk": "spk"}, [{"task": "spk",
@@ -368,9 +397,7 @@ def find_subtasks(
         )
     task = subtask_map.tasks.get(system)
     if task is None:
-        raise LeaderboardError(
-            f"system {system!r} is not assigned to a leaderboard task"
-        )
+        raise RoutingError(f"system {system!r} is not assigned to a leaderboard task")
     lookup = {
         e["test_set"]: e["subtask_id"]
         for e in subtask_map.subtasks
@@ -383,7 +410,7 @@ def find_subtasks(
         if subtask_id is not None:
             found.setdefault(subtask_id, []).append(test_set)
     if not found:
-        raise LeaderboardError(
+        raise RoutingError(
             f"no leaderboard subtask of task {task!r} for test sets {test_sets}"
         )
     return found
@@ -436,11 +463,14 @@ class JobReport:
     Attributes:
         changes: One line per planned change.
         errors: One line per model left for the next run.
+        unrouted: One line per model the subtask map or a subtask table does
+            not cover yet; its requests are left as they are.
         written: Configs written to the dataset (empty in a dry run).
     """
 
     changes: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
+    unrouted: List[str] = field(default_factory=list)
     written: List[str] = field(default_factory=list)
 
 
@@ -484,6 +514,9 @@ def rename_columns(
     Returns:
         The row with its columns renamed.
 
+    Raises:
+        RoutingError: A renamed score would overwrite another column.
+
     Examples:
         >>> m = SubtaskMap({"esp2_spk": "spk"}, [{"task": "spk",
         ...     "test_set": "vox1_o", "subtask_id": "voxceleb_spk1",
@@ -496,7 +529,15 @@ def rename_columns(
     for e in subtask_map.subtasks:
         if e["subtask_id"] == subtask_id:
             names.update(e.get("columns") or {})
-    return {names.get(k, k): v for k, v in row.items()}
+    renamed: Dict[str, Any] = {}
+    for k, v in row.items():
+        column = names.get(k, k)
+        if column in renamed:
+            raise RoutingError(
+                f"the subtask map gives {subtask_id} two values for column {column!r}"
+            )
+        renamed[column] = v
+    return renamed
 
 
 def parse_sort_metric(metrics: Optional[Iterable[str]]) -> Optional[Tuple[str, bool]]:
@@ -564,7 +605,7 @@ def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[
         The fitted row and the names of the scores left out.
 
     Raises:
-        LeaderboardError: The row has none of the table's score columns.
+        RoutingError: The row has none of the table's score columns.
 
     Examples:
         >>> table = Table([], {"model_id": "string", "params": "string",
@@ -576,7 +617,7 @@ def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[
     """
     scores = [c for c in row if c not in _ROW_FIELDS]
     if not any(c in table.types for c in scores):
-        raise LeaderboardError(
+        raise RoutingError(
             f"the subtask table has none of the columns {scores}; its score "
             f"columns are {[c for c in table.types if c not in _ROW_FIELDS]}"
         )
@@ -629,10 +670,12 @@ def plan_updates(
     that can be listed gets its row replaced or added in every subtask its
     test sets map to, and its requests are marked ``valid_repo=True``,
     ``need_review=False``. A model that cannot be listed (no repository, no
-    usable ``metrics.json``, no subtask) has its requests marked
+    usable ``metrics.json``, no system) has its requests marked
     ``valid_repo=False``, ``need_review=True``; its rows already in a table
-    are kept. Any other failure (network, a missing subtask table) leaves
-    the model's requests as they are, to be retried by the next run.
+    are kept. A model the subtask map or a subtask table does not cover keeps
+    its requests as they are, so it is listed once they do. Any other failure
+    (network, a missing subtask table) leaves the model's requests as they are, to
+    be retried by the next run.
     A request marked reviewed without a ``commit_version`` was reviewed by
     hand and is left alone.
 
@@ -643,7 +686,7 @@ def plan_updates(
         load_table: Returns the :class:`Table` of a dataset config.
         subtask_map: See :func:`find_subtasks`.
         now: Review time, written to ``date_review``.
-        report: Receives one line per change and per error.
+        report: Receives one line per change, unrouted model and error.
         model_ids: Process only these models; ``None`` processes all.
         rankings: ``{config: (column, descending)}``; a changed table is
             sorted by its column, as the Space ranks rows by their order.
@@ -657,6 +700,7 @@ def plan_updates(
     tables: Dict[str, Table] = {}
     changed: Dict[str, Table] = {}
     status: Dict[str, Dict[str, Any]] = {}
+    ranked: List[Tuple[int, str, str]] = []  # (line in report.changes, config, model)
 
     by_model: Dict[str, List[Mapping[str, Any]]] = {}
     for r in requests.rows:
@@ -707,6 +751,9 @@ def plan_updates(
             fitted = {c: fit_row(r, tables[c]) for c, r in new_rows.items()}
         except DatasetAccessError:
             raise
+        except RoutingError as e:
+            report.unrouted.append(f"{at}: {e}")
+            continue
         except LeaderboardError as e:
             _mark(status, model_id, files.sha, now, ok=False)
             report.changes.append(f"{at}: reject: {e}")
@@ -724,17 +771,13 @@ def plan_updates(
             ]:
                 verb = "keep"
             else:
-                new = kept + [row]
-                if config in rankings:
-                    new = sort_rows(new, *rankings[config])
-                changed[config] = Table(new, table.types)
+                changed[config] = Table(kept + [row], table.types)
             scores = ", ".join(
                 f"{k}={v}" for k, v in row.items() if k not in _ROW_FIELDS
             )
             line = f"{at}: {verb} row in {config} ({scores})"
-            if verb != "keep" and config in rankings:
-                rank = [r.get("model_id") for r in changed[config].rows]
-                line += f", rank {rank.index(model_id) + 1} of {len(rank)}"
+            if config in rankings:
+                ranked.append((len(report.changes), config, model_id))
             if left_out:
                 line += f"; no column for {left_out}"
             if "system" not in tables[config].types:
@@ -742,6 +785,14 @@ def plan_updates(
             report.changes.append(line)
         _mark(status, model_id, files.sha, now, ok=True)
         report.changes.append(f"{at}: mark request reviewed")
+
+    for config, table in changed.items():
+        if config in rankings:
+            table.rows = sort_rows(table.rows, *rankings[config])
+    # A later model can move an earlier one, so ranks come from the final tables.
+    for index, config, model_id in ranked:
+        rank = [r.get("model_id") for r in (changed.get(config) or tables[config]).rows]
+        report.changes[index] += f"; rank {rank.index(model_id) + 1} of {len(rank)}"
     return changed, status
 
 
@@ -914,7 +965,6 @@ class HubStore:
         import pyarrow as pa
         import pyarrow.parquet as pq
         from huggingface_hub import CommitOperationAdd
-        from huggingface_hub.errors import HfHubHTTPError
 
         revision, shards = self._read_shards(config)
         operations = []
@@ -941,24 +991,90 @@ class HubStore:
             buffer = io.BytesIO()
             pq.write_table(updated, buffer)
             operations.append(CommitOperationAdd(path, buffer.getvalue()))
-        if operations:
-            with self._dataset_access("write", config):
-                try:
-                    self._api.create_commit(
-                        self.repo_id,
-                        operations=operations,
-                        commit_message=f"leaderboard: fill parameters in {config}",
-                        repo_type="dataset",
-                        parent_commit=revision,
-                    )
-                except HfHubHTTPError as e:
-                    if e.response is None or e.response.status_code != 412:
-                        raise
-                    raise LeaderboardError(
-                        f"dataset {self.repo_id!r} changed while updating {config!r}; "
-                        "rerun backfill-params"
-                    ) from e
+        if operations and not self._commit_shards(
+            config,
+            revision,
+            operations,
+            f"leaderboard: fill parameters in {config}",
+        ):
+            raise LeaderboardError(
+                f"dataset {self.repo_id!r} changed while updating {config!r}; "
+                "rerun backfill-params"
+            )
         return bool(operations)
+
+    def _commit_shards(self, config, revision, operations, message) -> bool:
+        """Commit on top of ``revision``; ``False`` if the dataset has moved on."""
+        from huggingface_hub.errors import HfHubHTTPError
+
+        with self._dataset_access("write", config):
+            try:
+                self._api.create_commit(
+                    self.repo_id,
+                    operations=operations,
+                    commit_message=message,
+                    repo_type="dataset",
+                    parent_commit=revision,
+                )
+            except HfHubHTTPError as e:
+                if e.response is None or e.response.status_code != 412:
+                    raise
+                return False
+        return True
+
+    def update_table(
+        self,
+        config: str,
+        update: Callable[[Table], Optional[Table]],
+        message: str,
+        attempts: int = 5,
+    ) -> bool:
+        """Edit rows of ``config`` without losing another writer's changes.
+
+        The commit is accepted only on the revision the rows were read at.
+        When the dataset changed in between, the rows are read again and
+        ``update`` is applied to them. ``update`` must keep the number of
+        rows, because the dataset card records it.
+
+        Args:
+            config: Config name.
+            update: Returns the new :class:`Table` of the one it is given, or
+                ``None`` to leave it as it is. Called once per parquet file.
+            message: Commit message.
+            attempts: How often to try before giving up.
+
+        Returns:
+            Whether anything was written.
+
+        Raises:
+            LeaderboardError: The dataset changed during every attempt.
+        """
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from huggingface_hub import CommitOperationAdd
+
+        for _ in range(attempts):
+            revision, shards = self._read_shards(config)
+            operations = []
+            for path, shard in shards.items():
+                types = {f.name: str(f.type) for f in shard.schema}
+                new = update(Table(shard.to_pylist(), types))
+                if new is None:
+                    continue
+                buffer = io.BytesIO()
+                pq.write_table(
+                    pa.Table.from_pylist(new.rows, schema=shard.schema), buffer
+                )
+                operations.append(CommitOperationAdd(path, buffer.getvalue()))
+            if not operations:
+                return False
+            if self._commit_shards(config, revision, operations, message):
+                return True
+            logger.info("%s changed while updating %s; retrying", self.repo_id, config)
+        raise LeaderboardError(
+            f"dataset {self.repo_id!r} changed during all {attempts} attempts to "
+            f"update {config!r}; run the job again"
+        )
 
     def write_table(self, config: str, table: Table, message: str) -> None:
         """Replace the rows of ``config`` with ``table.rows``.
@@ -1145,9 +1261,9 @@ def process_requests(
 
     Subtask tables are written before ``request_db``, so a run interrupted
     between the two leaves requests unreviewed and the next run redoes them
-    (a row is replaced, never duplicated). ``request_db`` is read again just
-    before it is written, so requests the Space added in the meantime are
-    kept.
+    (a row is replaced, never duplicated). ``request_db`` is written only on
+    the revision it was read at, and read again otherwise, so requests the
+    Space adds in the meantime are kept.
 
     Args:
         dataset_repo: The leaderboard dataset repository.
@@ -1157,8 +1273,8 @@ def process_requests(
         subtask_map: The :class:`SubtaskMap`; ``None`` lists nothing.
         model_ids: Process only the requests of these models; ``None``
             processes every request.
-        store: Object with ``read_table`` and ``write_table`` (default
-            :class:`HubStore`); for tests.
+        store: Object with ``read_table``, ``write_table`` and
+            ``update_table`` (default :class:`HubStore`); for tests.
         fetch: Model fetcher (default :class:`HubModelFetcher`); for tests.
         now: Review time; defaults to the current UTC time.
 
@@ -1203,6 +1319,8 @@ def process_requests(
     if dry_run:
         for line in report.changes or ["nothing to do"]:
             print(f"[dry run] {line}")
+        for line in report.unrouted:
+            print(f"[dry run] not routed, request left open: {line}")
         for line in report.errors:
             print(f"[dry run] error, left for the next run: {line}")
         return report
@@ -1211,12 +1329,16 @@ def process_requests(
         store.write_table(config, table, f"leaderboard job: update {config}")
         report.written.append(config)
     if status:
-        fresh = apply_request_status(store.read_table("request_db"), status)
-        if fresh is not None:
-            store.write_table("request_db", fresh, "leaderboard job: review requests")
+        if store.update_table(
+            "request_db",
+            lambda table: apply_request_status(table, status),
+            "leaderboard job: review requests",
+        ):
             report.written.append("request_db")
     for line in report.changes:
         logger.info(line)
+    for line in report.unrouted:
+        logger.warning("not routed, request left open: %s", line)
     for line in report.errors:
         logger.warning("left for the next run: %s", line)
     return report

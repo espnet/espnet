@@ -15,9 +15,10 @@
 #
 # `subtasks` names, within a task, the subtask a test set in the model's
 # metrics.json belongs to. A model is listed in the table
-# `<subtask_id>_db`, which must already exist; a model whose system has no
-# task, or none of whose test sets has a subtask, is not listed and its
-# request is marked for review.
+# `<subtask_id>_db`, which must already exist. A model whose system has no
+# task, or none of whose test sets has a subtask, is not listed; its request
+# stays open and is picked up once this file covers it. A test set may be
+# listed once per task.
 #
 # `columns` renames the row's `<test set>:<metric>` columns to the ones the
 # table uses, for tables made before ESPnet3 (`voxceleb_spk1_db` has `eer`
