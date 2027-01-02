@@ -65,6 +65,7 @@ class MiniAn4SluDataset(BaseDataset):
         recipe_dir: str | Path | None = None,
         with_references: bool = False,
     ) -> None:
+        """Read the manifest of ``split``."""
         self.split = str(split)
         self.with_references = bool(with_references)
         if self.split not in _SPLIT_MANIFEST_PATHS:
@@ -84,9 +85,11 @@ class MiniAn4SluDataset(BaseDataset):
         ]
 
     def __len__(self) -> int:
+        """Return the number of utterances in the split."""
         return len(self._rows)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the sample at ``idx``."""
         _utt_id, wav_path, intent, transcript = self._rows[int(idx)]
         array, _rate = sf.read(wav_path)
         sample = {

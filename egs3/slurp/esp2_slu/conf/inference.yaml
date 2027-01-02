@@ -6,9 +6,9 @@
 #       --training_config conf/tuning/training_conformer.yaml \
 #       --inference_config conf/inference.yaml
 #
-# `exp_tag`, `exp_dir` and `inference_dir` are omitted on purpose: `run.py`
-# copies the first two from the training config, and the output directory
-# defaults to `${exp_dir}/inference`, after this file's own name.
+# `exp_dir` and `inference_dir` are omitted on purpose: `exp_dir` is inherited
+# from the training run, and the output directory defaults to
+# `${exp_dir}/inference`, after this file's own name.
 #
 # Only values that differ from `egs3/TEMPLATE/esp2_slu/conf/inference.yaml` appear
 # here.

@@ -105,6 +105,7 @@ class SlurpDataset(BaseDataset):
         transcript_source: str | Path | None = None,
         with_references: bool = False,
     ) -> None:
+        """Read the manifest of ``split``."""
         self.split = str(split)
         if self.split not in _KNOWN_SPLITS:
             known = ", ".join(sorted(_KNOWN_SPLITS))
@@ -128,9 +129,11 @@ class SlurpDataset(BaseDataset):
         )
 
     def __len__(self) -> int:
+        """Return the number of utterances in the split."""
         return len(self._rows)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the sample at ``idx``."""
         row = self._rows[int(idx)]
         array, _sampling_rate = sf.read(row["wav_path"])
         sample = {

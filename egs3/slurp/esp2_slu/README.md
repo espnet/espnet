@@ -129,7 +129,7 @@ python run.py --stages infer measure \
     --metrics_config conf/metrics.yaml
 ```
 
-`measure` writes `metrics.json` next to the inference output, plus
+`measure` writes `metrics.json` in `metrics/` under the inference output, plus
 `intent_errors` (the misclassified utterances) and `wer_alignment` per test set.
 
 Decoding is beam-search bound rather than GPU bound -- about 8.6 s per

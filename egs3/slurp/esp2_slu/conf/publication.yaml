@@ -9,6 +9,10 @@
 # Only the extra artifacts this recipe needs are listed; everything else comes
 # from `egs3/TEMPLATE/esp2_slu/conf/publication.yaml`.
 pack_model:
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
+  results:
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/inference}/metrics}
   include:
     # The packed model imports the recipe tokenizer hooks and dataset module.
     - ${recipe_dir}/src
