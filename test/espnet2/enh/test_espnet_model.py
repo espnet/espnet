@@ -21,6 +21,7 @@ from espnet2.enh.loss.wrappers.pit_solver import PITSolver
 from espnet2.enh.separator.conformer_separator import ConformerSeparator
 from espnet2.enh.separator.dc_crn_separator import DC_CRNSeparator
 from espnet2.enh.separator.dccrn_separator import DCCRNSeparator
+from espnet2.enh.separator.dpcl_e2e_separator import DPCLE2ESeparator
 from espnet2.enh.separator.dpcl_separator import DPCLSeparator
 from espnet2.enh.separator.dprnn_separator import DPRNNSeparator
 from espnet2.enh.separator.dptnet_separator import DPTNetSeparator
@@ -411,6 +412,34 @@ def test_dpcl(training, loss_type):
     torch.testing.assert_close(loss[0], criterion(spectra, embedding).mean())
     loss.backward()
     assert enh_model.separator.linear.weight.grad.abs().sum() > 0
+
+
+@pytest.mark.parametrize("training", [True, False])
+def test_dpcl_e2e_uniform_masks_in_stats(training):
+    separator = DPCLE2ESeparator(input_dim=17, layer=1, unit=8, nonlinear="relu")
+    # Reproduce a dead first stage while the second stage can still learn.
+    with torch.no_grad():
+        separator.linear.weight.zero_()
+        separator.linear.bias.fill_(-1)
+    model = ESPnetEnhancementModel(
+        encoder=stft_encoder,
+        separator=separator,
+        decoder=stft_decoder,
+        mask_module=None,
+        loss_wrappers=[PITSolver(criterion=FrequencyDomainMSE())],
+    ).train(training)
+    a, b = torch.randn(2, 300), torch.randn(2, 300)
+    loss, stats, _ = model(
+        speech_mix=a + b,
+        speech_mix_lengths=torch.tensor([300, 200]),
+        speech_ref1=a,
+        speech_ref2=b,
+    )
+    assert stats["dpcl_mask_deviation"].item() == 0
+    assert not stats["dpcl_mask_deviation"].requires_grad
+    if training:
+        loss.backward()
+        assert separator.enh_linear.weight.grad.abs().sum() > 0
 
 
 def test_dpcl_with_spectrum_loss():

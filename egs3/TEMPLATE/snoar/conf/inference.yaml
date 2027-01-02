@@ -2,9 +2,6 @@
 #           SNOAR SYSTEM: INFERENCE DEFAULTS             #
 ##########################################################
 recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
 inference_dir: ${exp_dir}/${self_name:}
 fs: 16000
 
@@ -23,7 +20,7 @@ parallel:
 # The directory written by the `export` stage of the training config.
 model:
   _target_: espnet3.systems.snoar.inference.SNOAREnhancer
-  model_dir: ${exp_dir}/export
+  model_dir: ${oc.select:export.out_dir,${exp_dir}/export}
   device: cpu
   chunk_seconds: 20.0
   fs: ${fs}

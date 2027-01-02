@@ -8,9 +8,8 @@
 #       --demo_config conf/demo.yaml
 #
 # Shared default merged under every F5-TTS recipe's demo config. Pass
-# `--training_config` too: `run.py` copies its `exp_tag` here, which
-# `model.dir_or_tag` and `upload_demo.hf_repo` are built from. `pack_model`
-# must already have written the bundle `model.dir_or_tag` points at.
+# `--training_config` too: the demo inherits `exp_dir` for the model bundle
+# and `exp_tag` for `upload_demo.hf_repo`. Run `pack_model` before `pack_demo`.
 
 recipe_dir: .
 
@@ -26,7 +25,7 @@ recipe_dir: .
 # backend, which rebuilds the model from configs in the bundle, so it loads
 # only with `trust_user_code` (see espnet3.utils.untrusted_targets).
 model:
-  dir_or_tag: exp/${exp_tag}/model_pack
+  dir_or_tag: ${exp_dir}/model_pack
   trust_user_code: true
 
 # The input and output widgets are built from the packed inference config's
