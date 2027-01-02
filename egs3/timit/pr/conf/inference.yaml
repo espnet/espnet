@@ -1,6 +1,6 @@
-# Scores a pretrained model, so `exp_tag` is set here rather than inherited
-# from a training config.
-exp_tag: phoneticxeus
+# Scores a pretrained model, so `exp_dir` is set here rather than inherited
+# from a training run.
+exp_dir: ${recipe_dir}/exp/phoneticxeus
 data_dir: ${oc.env:TIMIT_OUTPUT,${recipe_dir}/data}
 
 dataset:

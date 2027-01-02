@@ -47,5 +47,5 @@ class PRSystem(BaseSystem):
     stages: ClassVar[tuple[StageSpec, ...]] = (
         StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
     )

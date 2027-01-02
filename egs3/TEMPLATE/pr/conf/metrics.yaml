@@ -7,12 +7,9 @@
 # Scores the `<test_name>/*.scp` files `infer` wrote. Test sets are discovered
 # from `${inference_dir}` unless `dataset.test` names them.
 
-recipe_dir: .
-# `run.py` copies `exp_tag`/`exp_dir` from the training config and
-# `inference_dir` from the inference config. Standalone `measure` needs
-# `exp_tag` set here instead.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
 
 # Both metrics normalize and re-segment each transcript with panphon, so a
 # reference written as space-separated phones and a hypothesis written as one

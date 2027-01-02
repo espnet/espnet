@@ -56,9 +56,9 @@ def test_pr_system_resolves_stage_log_dirs(tmp_path):
             {"exp_tag": "pretrained", "inference_dir": str(inference_dir)}
         ),
         metrics_config=OmegaConf.create(
-            {"exp_tag": "pretrained", "inference_dir": str(inference_dir)}
+            {"metrics_dir": str(inference_dir / "metrics")}
         ),
     )
 
     assert stage_log_dir(system, "infer") == inference_dir
-    assert stage_log_dir(system, "measure") == inference_dir
+    assert stage_log_dir(system, "measure") == inference_dir / "metrics"
