@@ -1,0 +1,28 @@
+##########################################################
+#                   INFERENCE SETTING                    #
+##########################################################
+#   python run.py --stages infer measure \
+#       --training_config conf/training_pruned_rnnt.yaml \
+#       --inference_config conf/inference.yaml
+omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
+
+dataset:
+  test:
+    - name: dev
+      data_src_args:
+        split: dev
+        dump_root: ${omniio_dump_root}
+    - name: test
+      data_src_args:
+        split: test
+        dump_root: ${omniio_dump_root}
+
+model:
+  # Average of the 10 best checkpoints, as in ESPnet2's AISHELL recipe.
+  model_file: ${exp_dir}/valid.loss.ave_10best.pth
+  token_type: char
+  search:
+    _target_: espnet3.systems.transducer.src.search.label_looping.LabelLoopingSearch
+    window: 4
+
+batch_size: 16

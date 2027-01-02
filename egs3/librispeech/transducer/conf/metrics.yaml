@@ -1,0 +1,35 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Common usage:
+#   python run.py --stages measure \
+#       --training_config conf/training_asr_transformer.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Notes:
+# - Metrics checks all directories under `${inference_dir}`.
+# - Each discovered directory is treated as one evaluation target.
+#
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+# The scores go to `${inference_dir}/<name of this file>`. Select the inference
+# run with `--inference_config` or `--inference-dir`.
+
+##########################################################
+#                    METRIC DEFINITION                   #
+##########################################################
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_asr.metrics.wer.WER
+      clean_types:
+    inputs:
+      ref: dataset:text  # the test set's transcript
+      hyp: text          # the model's output
+
+  - metric:
+      _target_: espnet3.systems.esp2_asr.metrics.cer.CER
+      clean_types:
+    inputs:
+      ref: dataset:text
+      hyp: text

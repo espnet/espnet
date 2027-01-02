@@ -44,6 +44,11 @@ OPTIONAL_IMPORTS = {
     # In no extra.
     "espnet2.speechlm.trainer.deepspeed_trainer": {"deepspeed"},
     "espnet3.systems.speechlm.src.trainer.deepspeed_trainer": {"deepspeed"},
+    # Comes with the CUDA builds of torch; the CPU builds do not have it.
+    "espnet3.systems.transducer.src.kernels.lattice": {"triton"},
+    "espnet3.systems.transducer.src.kernels.logits": {"triton"},
+    "espnet3.systems.transducer.src.kernels.simple": {"triton"},
+    "espnet3.systems.transducer.src.kernels.tdt": {"triton"},
     # The [test] extra only: legacy HDF5 readers and writers.
     "espnet2.legacy.transform.cmvn": {"h5py"},
     "espnet2.legacy.transform.perturb": {"h5py"},
