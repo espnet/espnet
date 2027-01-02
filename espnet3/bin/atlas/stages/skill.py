@@ -11,7 +11,7 @@ from espnet3.bin.atlas.core.utils import to_plain_data, write_text_atomically
 from espnet3.bin.atlas.stages.base import BaseStage
 
 #: Trial fields a skill reply may set through ``trial_update_keys``.
-_UPDATABLE_TRIAL_FIELDS = {f.name for f in fields(Trial)} - {
+_UPDATABLE_TRIAL_FIELDS = {field.name for field in fields(Trial)} - {
     "trial_id",
     "study_id",
     "created_at",

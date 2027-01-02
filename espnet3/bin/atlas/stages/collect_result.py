@@ -54,9 +54,9 @@ def _mean_of(value, json_key, sub_key) -> float:
     if not isinstance(value, dict):
         raise AtlasError(f"aggregate:mean requires a dict value at key '{json_key}'")
     values = [
-        float(v[sub_key])
-        for v in value.values()
-        if isinstance(v, dict) and sub_key in v
+        float(entry[sub_key])
+        for entry in value.values()
+        if isinstance(entry, dict) and sub_key in entry
     ]
     if not values:
         raise AtlasError(f"No '{sub_key}' sub-values found under '{json_key}'")
@@ -109,19 +109,20 @@ class CollectResultStage(BaseStage):
         """Extract the trial's configured metrics and primary score, and store them."""
         trial = context.current_trial
         assert trial is not None
-        metric_cfg = context.config.atlas.metric
+        metric_config = context.config.atlas.metric
+        score_name = str(metric_config.name)
         try:
-            metrics = _extract_metrics(context.get_trial_dir(), metric_cfg.extraction)
-            score = _resolve_primary_score(metrics, str(metric_cfg.name))
+            metrics = _extract_metrics(
+                context.get_trial_dir(), metric_config.extraction
+            )
+            score = _resolve_primary_score(metrics, score_name)
         except Exception as exc:  # noqa: BLE001
             trial.status = "failed"
             context.state.update_trial(trial)
             return StageResult(status="failure", message=str(exc))
-        trial.metrics, trial.score, trial.score_name = (
-            metrics,
-            score,
-            str(metric_cfg.name),
-        )
+        trial.metrics = metrics
+        trial.score = score
+        trial.score_name = score_name
         if trial.status not in {"accepted", "rejected"}:
             trial.status = "completed"
         context.state.update_trial(trial)
