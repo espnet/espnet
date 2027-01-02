@@ -1,7 +1,10 @@
 """The ASR runner formats native Speech2Text hypotheses for the contract."""
 
+import numpy as np
 import pytest
 
+# Imported here so that its slow first import does not count as test time.
+import espnet2.bin.asr_inference  # noqa: F401
 from espnet3.systems.esp2_asr.inference import ASRInferenceRunner
 
 
@@ -150,3 +153,102 @@ def test_asr_runner_preserves_all_channels_for_native_backend():
     assert seen[0].shape == (160, 2)
     np.testing.assert_array_equal(seen[0], source.T)
     assert result["text"] == "ok"
+
+
+def test_short_batch_retries_in_order_and_preserves_other_errors():
+    from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import (
+        TooShortUttError,
+    )
+
+    calls = []
+
+    def model(speech):
+        calls.append(speech)
+        if isinstance(speech, list) or speech == "short":
+            raise TooShortUttError("too short", 1, 7)
+        if speech == "bad":
+            raise ValueError("bad input")
+        return [(speech, [], [], None)]
+
+    dataset = [{"speech": s} for s in ["first", "short", "last", "bad"]]
+    assert ASRInferenceRunner.forward(
+        [0, 1, 2], dataset=dataset, model=model, input_key="speech"
+    ) == [{"text": "first"}, {"text": " "}, {"text": "last"}]
+    assert calls == [["first", "short", "last"], "first", "short", "last"]
+    model.nbest = 2
+    fallback = ASRInferenceRunner.call_model(
+        model, {"speech": "short"}, {}, batched=False, utt_ids=["short"]
+    )
+    assert len(fallback) == 2
+    assert all(hyp[0] == " " and len(hyp) == 4 for hyp in fallback)
+    with pytest.raises(ValueError, match="bad input"):
+        ASRInferenceRunner.forward(3, dataset=dataset, model=model, input_key="speech")
+
+
+@pytest.mark.parametrize("with_contract", [False, True])
+def test_short_utterance_warning_names_the_utterance(caplog, with_contract):
+    from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import (
+        TooShortUttError,
+    )
+
+    def model(speech):
+        raise TooShortUttError("has 3 frames", 3, 7)
+
+    contract = {
+        "inputs": {"speech": {"kind": "audio", "sample_rate": 16000}},
+        "outputs": {"text": {"kind": "text"}},
+    }
+    speech = (16000, np.zeros(400, dtype=np.float32))
+    with caplog.at_level("WARNING"):
+        ASRInferenceRunner.forward(
+            0,
+            dataset=[{"speech": speech, "utt_id": "spk1-utt7"}],
+            model=model,
+            input_key="speech",
+            inference_contract=contract if with_contract else None,
+        )
+    assert "Utterance spk1-utt7 has 3 frames" in caplog.text
+
+
+def test_short_utterance_with_the_standalone_transducer(tmp_path):
+    """Its encoder raises a TooShortUttError class of its own."""
+    from espnet2.bin.asr_transducer_inference import Speech2Text
+    from espnet2.tasks.asr_transducer import ASRTransducerTask
+
+    tokens = tmp_path / "tokens.txt"
+    tokens.write_text("\n".join(["<blank>", "a", "b", "<unk>", "<sos/eos>"]) + "\n")
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "encoder_conf:\n"
+        "  main_conf: {}\n"
+        "  input_conf: {}\n"
+        "  body_conf:\n"
+        "  - {block_type: conformer, hidden_size: 4, linear_size: 4,\n"
+        "     conv_mod_kernel_size: 3, heads: 2}\n"
+    )
+    ASRTransducerTask.main(
+        cmd=[
+            "--config",
+            str(config),
+            "--dry_run",
+            "true",
+            "--output_dir",
+            str(tmp_path / "exp"),
+            "--token_list",
+            str(tokens),
+            "--token_type",
+            "char",
+        ]
+    )
+    model = Speech2Text(
+        asr_train_config=str(tmp_path / "exp" / "config.yaml"),
+        beam_size=1,
+        return_decoded_hyp=True,
+    )
+    result = ASRInferenceRunner.forward(
+        0,
+        dataset=[{"speech": np.zeros(400, dtype=np.float32)}],
+        model=model,
+        input_key="speech",
+    )
+    assert result == {"text": " "}

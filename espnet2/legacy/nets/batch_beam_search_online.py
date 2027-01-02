@@ -194,27 +194,8 @@ class BatchBeamSearchOnline(BatchBeamSearch):
                 )
             )
 
-            if self.running_hyps is None:  # init hyps
-                init_scores = {}
-                init_states = {}
-                if "ctc" in self.scorers.keys():
-                    self.scorers["ctc"].batch_init_state(h)
-                    init_scores["ctc"] = torch.tensor([0.0])
-                    init_states["ctc"] = [None]
-                if "length_bonus" in self.scorers.keys():
-                    init_scores["length_bonus"] = torch.tensor([0.0])
-                    init_states["length_bonus"] = [None]
-                if "decoder" in self.scorers.keys():
-                    init_scores["decoder"] = torch.tensor([0.0])
-                    init_states["decoder"] = [None]
-                self.running_hyps = BatchHypothesis(
-                    score=torch.tensor([0.0]),
-                    scores=init_scores,
-                    states=init_states,
-                    length=torch.tensor([2]),
-                    yseq=torch.tensor([self.hyp_primer], device=x.device),
-                    hs=[],
-                )
+            if self.running_hyps is None:
+                self.running_hyps = self.init_hyp(h)
                 self.prev_incremental = self.running_hyps
 
             if self.time_sync:
@@ -223,7 +204,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
                 )
             else:
                 ret = self.process_one_block(
-                    h, block_is_final, maxlen - self.process_idx, minlen, maxlenratio
+                    h, block_is_final, maxlen, minlen, maxlenratio
                 )
             logging.debug("Finished processing chunk: %d", self.processed_block)
             self.processed_block += 1
@@ -392,7 +373,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         local_ended_hyps = []
         # The search at position maxlen - 1 ends every hypothesis, so leave it to
         # the final block: a later block needs running hypotheses to continue from.
-        if self.block_size > 0 and not is_final:
+        if not is_final:
             end_idx = maxlen - 1
         else:
             end_idx = maxlen
@@ -512,6 +493,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         logging.info(f"total log probability: {best.score:.2f}")
         logging.info(f"normalized log probability: {best.score / n_generated:.2f}")
         logging.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
+        self._log_unk_rate(best)
         if self.token_list is not None:
             logging.info(
                 "best hypo: "

@@ -619,6 +619,8 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 "2. At least one criterion must always be computed in the training mode"
                 " regardless of is_noise_loss=True or is_dereverb_loss=True"
             )
+        if "dpcl_mask_deviation" in others:
+            stats["dpcl_mask_deviation"] = others["dpcl_mask_deviation"]
         stats["loss"] = loss.detach()
 
         # force_gatherable: to-device and to-tensor if scalar for DataParallel

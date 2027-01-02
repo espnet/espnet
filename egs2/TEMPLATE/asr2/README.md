@@ -100,7 +100,7 @@ See also:
 
 ### 11. N-gram LM training
 
-N-gram-based LM model training stage.
+N-gram-based LM model training stage. The text is split into the same tokens as the target text of the ASR model (e.g. BPE), because the n-gram model scores these tokens in decoding.
 
 
 ### 12. ASR statistics collection

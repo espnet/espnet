@@ -1,6 +1,4 @@
-ARG FROM_TAG=gpu-latest
-ARG NUM_BUILD_CORES=8
-ARG DOCKER_VER
+ARG FROM_TAG=runtime-latest
 FROM espnet/espnet:${FROM_TAG} AS cuda_builder
 LABEL maintainer="Nelson Yalta <nyalta21@gmail.com>"
 

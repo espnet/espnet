@@ -382,8 +382,20 @@ class InferenceRunner(BaseRunner):
             values = [sample[key] for sample in samples]
             inputs_dict[key] = values if batched else values[0]
         inputs_dict = cls.prepare_model_inputs(inputs_dict)
+        idx_key = kwargs.get("idx_key", "utt_id")
+        sources = samples if contract is None else [original[i] for i in indices]
+        utt_ids = [
+            str(source.get(idx_key, i)) if isinstance(source, Mapping) else str(i)
+            for i, source in zip(indices, sources)
+        ]
         try:
-            result = model(**inputs_dict, **dict(model_kwargs))
+            result = cls.call_model(
+                model,
+                inputs_dict,
+                dict(model_kwargs),
+                batched=batched,
+                utt_ids=utt_ids,
+            )
         except Exception as exc:  # noqa: BLE001
             if not batched or not _is_out_of_memory_error(exc):
                 raise
@@ -404,9 +416,35 @@ class InferenceRunner(BaseRunner):
         result = cls.format_output(result, batched=batched)
         if contract is not None:
             result = validate_inference_outputs(
-                result, idx, contract, model, original, kwargs.get("idx_key", "utt_id")
+                result, idx, contract, model, original, idx_key
             )
         return result
+
+    @staticmethod
+    def call_model(model, inputs, model_kwargs, *, batched, utt_ids):
+        """Call the configured model with prepared inputs.
+
+        Args:
+            model: The backend to call.
+            inputs: The backend's keyword arguments (a list per key for a batch).
+            model_kwargs: Extra keyword arguments for the backend.
+            batched: Whether the call is a batch.
+            utt_ids: One utterance ID per item, for log messages.
+
+        Returns:
+            The raw model result, before ``output_fn`` and ``format_output``.
+
+        Examples:
+            >>> InferenceRunner.call_model(
+            ...     lambda text: text.upper(),
+            ...     {"text": "hi"},
+            ...     {},
+            ...     batched=False,
+            ...     utt_ids=["utt1"],
+            ... )
+            'HI'
+        """
+        return model(**inputs, **model_kwargs)
 
     @staticmethod
     def prepare_model_inputs(inputs):
