@@ -65,6 +65,35 @@ def test_dora_uses_one_dropout_mask():
     torch.testing.assert_close(y, expected)
 
 
+def test_dora_computes_the_eval_weight_once_and_again_after_a_change(monkeypatch):
+    layer, _ = _trained(DoraLinear, r=2)
+    calls = []
+    delta = layer.delta
+    monkeypatch.setattr(layer, "delta", lambda: calls.append(1) or delta())
+    x = torch.randn(3, 6)
+
+    def check():
+        """Compare eval mode with train mode, which keeps nothing."""
+        y = layer.eval()(x)
+        calls.clear()
+        layer(x)
+        assert not calls
+        torch.testing.assert_close(y, layer.train()(x))
+
+    check()
+    with torch.no_grad():  # an update of the optimizer
+        layer.lora_B.add_(1.0)
+        layer.lora_m.mul_(2.0)
+    check()
+
+    layer.eval()(x)
+    other, _ = _trained(DoraLinear, r=2)
+    layer.load_state_dict(other.state_dict())
+    torch.testing.assert_close(layer(x), other(x))
+    layer.double()
+    torch.testing.assert_close(layer(x.double()), other.double()(x.double()))
+
+
 def test_pissa():
     layer, weight = _trained(PiSSALinear, r=2, lora_alpha=6)
     u, s, v = torch.linalg.svd(weight, full_matrices=False)

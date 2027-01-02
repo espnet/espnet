@@ -200,7 +200,8 @@ class DoraLinear(Linear):
 
     The weight is ``m * V / ||V||`` with a trained magnitude ``m`` for each row
     and ``V = weight + BA``. The norm is detached from the gradient, as in the
-    paper. The weight is never merged, because ``||V||`` is lost after merging.
+    paper. ``weight`` is never merged, because ``||V||`` is lost after merging.
+    Eval mode computes the adapted weight once and keeps it next to ``weight``.
     """
 
     init_flag = "m_initialized"
@@ -209,12 +210,33 @@ class DoraLinear(Linear):
     def __init__(self, in_features: int, out_features: int, *args, **kwargs):
         super().__init__(in_features, out_features, *args, **kwargs)
         self.lora_m = nn.Parameter(self.weight.new_zeros(out_features, 1))
+        self._eval_weight = None
 
     def _init_from_weight(self):
         self.lora_m.copy_(torch.linalg.norm(self.weight, dim=1, keepdim=True))
 
+    def train(self, mode: bool = True):
+        self._eval_weight = None
+        return super().train(mode)
+
+    @torch.no_grad()
+    def _get_eval_weight(self) -> torch.Tensor:
+        cached = self._eval_weight
+        # ``to()`` moves or converts ``weight`` but not the kept one.
+        if (
+            cached is None
+            or cached.device != self.weight.device
+            or cached.dtype != self.weight.dtype
+        ):
+            v = self.weight + self.delta()
+            norm = torch.linalg.norm(v, dim=1, keepdim=True)
+            self._eval_weight = self.lora_m / norm * v
+        return self._eval_weight
+
     def forward(self, x: torch.Tensor):
         self.init_adapter()
+        if not self.training:
+            return F.linear(x, self._get_eval_weight(), self.bias)
         norm = torch.linalg.norm(self.weight + self.delta(), dim=1).detach()
         scale = self.lora_m.view(-1) / norm
         result = F.linear(x, self.weight, self.bias)
