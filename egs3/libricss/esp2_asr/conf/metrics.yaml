@@ -21,8 +21,6 @@
 #   start  segment start time in seconds, for chronological ordering
 #          (dataset column)
 
-data_dir: ${recipe_dir}/data
-
 metrics:
   - metric:
       _target_: egs3.libricss.esp2_asr.src.metrics.sawer.SAWER

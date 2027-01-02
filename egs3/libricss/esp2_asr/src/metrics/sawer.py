@@ -1,4 +1,4 @@
-"""Speaker-attributed WER (SA-WER) for the LibriCSS diarized flow.
+r"""Speaker-attributed WER (SA-WER) for the LibriCSS diarized flow.
 
 Port of the CHiME-6 track 2 style scoring in egs/libri_css/asr1
 (local/multispeaker_score.sh, local/get_perspeaker_output.py,
@@ -7,7 +7,7 @@ local/best_wer_matching.py, local/score_reco_diarized.sh):
 - Hypotheses (ASR output over diarized segments) are grouped per
   (recording, speaker), sorted by segment start time and concatenated;
   utterances with an empty hypothesis are dropped first (egs1's
-  ``grep -vP '^\\S+ $'``).
+  ``grep -vP '^\S+ $'``).
 - References (oracle transcripts grouped per oracle speaker) come from
   ``data_dir/<test_name>/oracle/{segments,utt2spk,text}`` (egs1 used the
   ``text.bak``/``utt2spk.bak`` backups in the diarized data dir).

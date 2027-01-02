@@ -58,7 +58,7 @@ class LibriCSSSystem(ASRSystem):
         StageSpec(name="segment", config="training", log_dir="exp_dir"),
         StageSpec(name="diarize", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
     )
 
     def segment(self, *args, **kwargs):

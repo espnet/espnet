@@ -129,7 +129,7 @@ class LibriCSSDataset(BaseDataset):
         return self._frames_cache[wav]
 
     def __len__(self) -> int:
-        """Number of segments in this split."""
+        """Return the number of segments in this split."""
         return len(self.items)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:

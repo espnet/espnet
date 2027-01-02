@@ -102,10 +102,11 @@ with per-recording speaker matching details in
 
 ### Oracle-segment flow (per-condition WER)
 
-Corpus-provided segments and transcripts; skips `diarize`:
+Corpus-provided segments and transcripts; skips `diarize`. Both flows share
+`data/`, so add `create_dataset` only if you have not run the flow above:
 
 ```bash
-python run.py --stages create_dataset segment infer measure \
+python run.py --stages segment infer measure \
     --eval_config conf/eval_oracle.yaml \
     --inference_config conf/inference_oracle.yaml \
     --metrics_config conf/metrics_oracle.yaml
@@ -186,9 +187,9 @@ different LM; for the diarized flow, a different speaker-embedding extractor
 and a stricter `pad_missing_speakers` default). Both metrics rise steadily
 with the overlap ratio — oracle eval WER goes from ~6.9 on the
 non-overlapping conditions to 39.03 on `OV40`; SA-WER eval from ~15.0 to
-43.17. Scores land in `exp/eval/inference/metrics.json` (`SA_WER` overall,
+43.17. Scores land in `exp/eval/inference/metrics/metrics.json` (`SA_WER` overall,
 `SA_WER_<condition>` per overlap condition, e.g. `SA_WER_OV40`) and
-`exp/eval_oracle/inference_oracle/metrics.json` (`WER`,
+`exp/eval_oracle/inference_oracle/metrics_oracle/metrics.json` (`WER`,
 `WER_<condition>`), with per-recording details
 in `exp/eval/inference/<split>/sawer_details.json` (diarized) and
 `exp/eval_oracle/inference_oracle/<split>/condition_wer_details.json`

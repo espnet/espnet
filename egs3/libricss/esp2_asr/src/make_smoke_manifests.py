@@ -23,6 +23,7 @@ from pathlib import Path
 
 
 def main() -> None:
+    """Write a manifest with a few short segments per recording."""
     mode, src, dst = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     n_recos, n_per_reco = int(sys.argv[4]), int(sys.argv[5])
     lo, hi = float(sys.argv[6]), float(sys.argv[7])
