@@ -112,6 +112,10 @@ class DPCLE2ESeparator(AbsSeparator):
                 ...
                 'mask_spkn': torch.Tensor(Batch, Frames, Freq),
             ]
+            ``dpcl_mask_deviation`` is the mean absolute distance of the
+            first-stage assignments from uniform, averaged per utterance
+            over valid bins and outputs (including noise). Zero means
+            every bin was assigned equally to every output.
         """
 
         # if complex spectrum,
@@ -189,6 +193,14 @@ class DPCLE2ESeparator(AbsSeparator):
         )
         if self.predict_noise:
             others["noise1"] = input * mask_noise
+
+        # The enhancement BLSTM can learn even if the first stage collapses.
+        # Track its assignments separately without retaining the training graph.
+        assignments = gamma.detach().view(B, T, F, self.num_outputs)
+        deviation = (assignments - 1.0 / self.num_outputs).abs().mean(dim=(2, 3))
+        lengths = ilens.to(deviation.device)
+        valid = torch.arange(T, device=deviation.device) < lengths[:, None]
+        others["dpcl_mask_deviation"] = ((deviation * valid).sum(1) / lengths).mean()
 
         return enh_masked, ilens, others
 
