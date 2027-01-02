@@ -1,7 +1,6 @@
 recipe_dir: .
-exp_tag: null
 model:
-  dir_or_tag: exp/${exp_tag}/model_pack
+  dir_or_tag: ${exp_dir}/model_pack
   trust_user_code: false
   call_args: {}
 ui:

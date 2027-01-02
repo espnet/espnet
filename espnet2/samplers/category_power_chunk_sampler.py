@@ -1,6 +1,8 @@
 """Mini-batches of chunks drawn per epoch with power-law category weights."""
 
+import math
 from collections import defaultdict
+from fractions import Fraction
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -15,6 +17,62 @@ from espnet2.samplers.category_power_sampler import (
 Chunk = Tuple[str, int, int]
 
 
+def capped_counts(
+    weights: Sequence[float],
+    sizes: Sequence[int],
+    total: int,
+    max_repeat: Optional[float],
+) -> np.ndarray:
+    """Allocate a total by weights without exceeding repetition caps.
+
+    Args:
+        weights: Share of each category, summing to 1 (e.g.
+            ``category_power_weights``).
+        sizes: Number of chunks in each category.
+        total: Total number of chunks to allocate.
+        max_repeat: The factor in the floor(max_repeat * size) cap on each
+            category's count, or None.
+
+    Returns:
+        Integer category counts that sum to total.
+
+    Raises:
+        ValueError: If max_repeat is less than 1, NaN or infinite.
+    """
+    weights = np.asarray(weights, dtype=float)
+    sizes = np.asarray(sizes, dtype=int)
+    if max_repeat is None:
+        return largest_remainder_counts(total * weights, total)
+    if not (math.isfinite(max_repeat) and max_repeat >= 1):
+        raise ValueError(f"max_repeat must be a finite number >= 1: {max_repeat}")
+
+    # The value as written (e.g. 1.14), so that 1.14 * 50 gives 57, not 56.
+    rho = Fraction(repr(float(max_repeat)))
+    caps = np.array([min(total, math.floor(rho * size)) for size in sizes])
+    uncapped = largest_remainder_counts(total * weights, total)
+    if np.all(uncapped <= caps):
+        return uncapped
+
+    counts = np.zeros(len(weights), dtype=int)
+    remaining = np.ones(len(weights), dtype=bool)
+    remaining_total = total
+    while remaining.any():
+        indices = np.flatnonzero(remaining)
+        shares = remaining_total * weights[indices] / weights[indices].sum()
+        over_cap = shares >= caps[indices]
+        if not over_cap.any():
+            counts[indices] = largest_remainder_counts(shares, remaining_total)
+            break
+        fixed = indices[over_cap]
+        counts[fixed] = caps[fixed]
+        remaining[fixed] = False
+        remaining_total -= int(caps[fixed].sum())
+
+    assert counts.sum() == total
+    assert np.all(counts <= caps)
+    return counts
+
+
 class CategoryPowerChunkSampler(AbsSampler):
     r"""Draws the chunks of each epoch so that categories are balanced.
 
@@ -26,6 +84,11 @@ class CategoryPowerChunkSampler(AbsSampler):
     is smaller), of which category :math:`c` gets
 
     .. math:: m_c \approx T \frac{n_c^\beta}{\sum_{c'} n_{c'}^\beta}.
+
+    With ``max_repeat`` :math:`\rho`, :math:`m_c` is at most
+    :math:`\lfloor\rho n_c\rfloor`; quota above a cap is redistributed over
+    the other categories by their power-law weights. With fractional
+    :math:`\rho`, some chunks may be drawn :math:`\lceil\rho\rceil` times.
 
     :math:`n_c` is the number of chunks of category :math:`c`, not its
     duration as in CategoryPowerSampler (bins). The two differ by the part of
@@ -65,6 +128,10 @@ class CategoryPowerChunkSampler(AbsSampler):
         utt2category: Category of each sequence id.
         batch_size: Chunks per mini-batch.
         upsampling_factor: beta, in [0, 1].
+        max_repeat: The value :math:`\rho` in the cap
+            :math:`\lfloor\rho n_c\rfloor` on a category's draws per epoch.
+            Must be at least 1. With a fractional value, some chunks may be
+            drawn :math:`\lceil\rho\rceil` times. None applies no cap.
         num_batches: Draw only num_batches * batch_size chunks per epoch (when
             fewer than N), with the same shares, so that category_counts()
             holds for the mini-batches that are used.
@@ -86,6 +153,8 @@ class CategoryPowerChunkSampler(AbsSampler):
         seed: int = 0,
         rank: int = 0,
         world_size: int = 1,
+        *,
+        max_repeat: Optional[float] = None,
     ):
         if not 0.0 <= upsampling_factor <= 1.0:
             raise ValueError(
@@ -107,8 +176,11 @@ class CategoryPowerChunkSampler(AbsSampler):
         total = len(chunks)
         if num_batches is not None:
             total = min(total, num_batches * batch_size)
-        counts = largest_remainder_counts(
-            total * category_power_weights(sizes, upsampling_factor), total
+        counts = capped_counts(
+            category_power_weights(sizes, upsampling_factor),
+            sizes,
+            total,
+            max_repeat,
         )
         self.num_drawn = {i: int(n) for i, n in enumerate(counts)}
         self.batch_size = batch_size

@@ -59,7 +59,7 @@ def test_packed_demo_and_recipe_wavs(tmp_path, monkeypatch):
         pack / "meta.yaml",
     )
     monkeypatch.chdir(tmp_path)  # Outside the recipe tree.
-    model = InferenceModel.from_packed(pack)
+    model = InferenceModel.from_packed(pack, trust_user_code=True)
     np.testing.assert_allclose(model(samples[0])["inf"].array, wave / 2)
     session = DemoSession(
         tmp_path,

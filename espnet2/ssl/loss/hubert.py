@@ -111,7 +111,7 @@ class HuBERTLoss(AbsSSLLoss):
             correct_m, count_m = self._compute_correct(x_m, y_m)
             correct_u, count_u = self._compute_correct(x_u, y_u)
             stats[f"hubert_acc_m_{layer}"] = 0 if count_m == 0 else correct_m / count_m
-            stats[f"hubert_acc_u_{layer}"] = 0 if count_u == 0 else correct_m / count_m
+            stats[f"hubert_acc_u_{layer}"] = 0 if count_u == 0 else correct_u / count_u
 
         return total_loss, stats
 

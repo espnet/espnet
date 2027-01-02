@@ -1,6 +1,5 @@
 """Resolve all TSE role defaults and validate inference/scoring bindings."""
 
-import logging
 from importlib import import_module
 from pathlib import Path
 
@@ -8,11 +7,9 @@ import pytest
 from omegaconf import OmegaConf
 
 from espnet3.contract.inference import load_inference_contract
+from espnet3.systems.esp2_tse.system import ESP2TSESystem
 from espnet3.utils.config_utils import load_and_merge_config
-from espnet3.utils.run_utils import (
-    apply_training_experiment_context,
-    resolve_loaded_configs,
-)
+from espnet3.utils.stage_configs import resolve_stage_configs
 
 ROOT = Path(__file__).resolve().parents[4]
 RECIPE = ROOT / "egs3/librimix/esp2_tse"
@@ -29,11 +26,15 @@ def test_all_role_defaults_and_targets(monkeypatch):
         )
         for role in ("training", "inference", "metrics", "publication", "demo")
     }
-    apply_training_experiment_context(
-        log=logging.getLogger(__name__),
-        **{f"{k}_config": v for k, v in configs.items()},
-    )
-    resolve_loaded_configs(*configs.values())
+    stages = {
+        "training": "train",
+        "inference": "infer",
+        "metrics": "measure",
+        "publication": "pack_model",
+        "demo": "pack_demo",
+    }
+    resolved, _, _ = resolve_stage_configs(ESP2TSESystem, stages.values(), configs, {})
+    configs = {role: resolved[stage] for role, stage in stages.items()}
     for cfg in configs.values():
         OmegaConf.to_container(cfg, resolve=True)
 

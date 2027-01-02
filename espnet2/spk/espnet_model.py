@@ -1,6 +1,7 @@
 # Copyright 2023 Jee-weon Jung
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
+from contextlib import nullcontext
 from typing import Dict, Optional, Tuple, Union
 
 import torch
@@ -101,12 +102,22 @@ class ESPnetSpeakerModel(AbsESPnetModel):
 
         # 1. extract low-level feats (e.g., mel-spectrogram or MFCC)
         # Will do nothing for raw waveform-based models (e.g., RawNets)
-        feats, feat_lengths = self.extract_feats(speech, speech_lengths)
+        # Keep the filterbank and normalization in full precision during
+        # embedding extraction. The log-mel floor (1e-10) is zero in float16.
+        with (
+            torch.autocast(speech.device.type, enabled=False)
+            if extract_embd
+            else nullcontext()
+        ):
+            feats, feat_lengths = self.extract_feats(speech, speech_lengths)
 
-        frame_level_feats = self.encode_frame(feats)
+        if feat_lengths is None:
+            frame_level_feats, frame_lengths = self.encode_frame(feats), None
+        else:
+            frame_level_feats, frame_lengths = self.encode_frame(feats, feat_lengths)
 
         # 2. aggregation into utterance-level
-        utt_level_feat = self.pooling(frame_level_feats, feat_lengths=feat_lengths)
+        utt_level_feat = self.pooling(frame_level_feats, feat_lengths=frame_lengths)
 
         # 3. (optionally) go through further projection(s)
         spk_embd = self.project_spk_embd(utt_level_feat)
@@ -153,10 +164,23 @@ class ESPnetSpeakerModel(AbsESPnetModel):
 
         return feats, feat_lengths
 
-    def encode_frame(self, feats: torch.Tensor) -> torch.Tensor:
-        frame_level_feats = self.encoder(feats)
+    def encode_frame(
+        self, feats: torch.Tensor, feat_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        """Encode features into frame-level speaker features.
 
-        return frame_level_feats
+        Args:
+            feats: (Batch, Length, Dim) features.
+            feat_lengths: (Batch,) optional valid lengths of ``feats``.
+
+        Returns:
+            Frame-level features (Batch, Dim', Length'). With ``feat_lengths``,
+            also their valid lengths (Batch,). The encoder may subsample time,
+            so pooling has to use these lengths, not ``feat_lengths``.
+        """
+        if feat_lengths is None:
+            return self.encoder(feats)
+        return self.encoder(feats, feat_lengths)
 
     def aggregate(self, frame_level_feats: torch.Tensor) -> torch.Tensor:
         utt_level_feat = self.aggregator(frame_level_feats)

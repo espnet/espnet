@@ -21,6 +21,8 @@ rules rather than duplicating them here. For implementation work in `espnet3/`,
 and the linked package-specific guidance; this file covers review guidance only.
 
 - Check correctness, backward compatibility, recipe conventions, and tests.
+- For ESPnet3 recipe data tests, apply the
+  [recipe test guidance](.agents/egs3/AGENTS.md#dataset-and-builder-tests).
 - Distinguish ESPnet2 rules from ESPnet3 rules and respect their documented scope.
 - Verify documentation against the implementation and configuration it describes.
 - Report concrete, actionable findings with file and line references. Explain the

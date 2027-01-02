@@ -53,7 +53,7 @@ class TSEAudioLoadTransform:
                     split: 2mix_16k_max_train_mix-clean
                     ignore_key_prefix: ["text_spk", "utt_id", "num_spk"]
                   transform:
-                    _target_: espnet3.systems.esp2_tse.src.transforms.TSEAudioLoadTransform  # noqa: E501
+                    _target_: espnet3.systems.esp2_tse.src.transforms.TSEAudioLoadTransform
                     load_enrollment_as_audio: true
 
         Called directly::
@@ -70,7 +70,7 @@ class TSEAudioLoadTransform:
             'ndarray'
             >>> sample["enroll_ref1"]  # placeholder left for TSEPreprocessor
             '*1272-128104-0000 1272'
-    """
+    """  # noqa: E501
 
     def __init__(
         self,

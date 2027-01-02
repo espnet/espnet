@@ -1,9 +1,9 @@
 # Checked single-target inference. Override the sample rate for other models.
+# recipe_dir/data_dir are available even for pretrained/zero-shot standalone
+# inference. exp_dir is inherited from a selected training node, or must be
+# supplied explicitly by the standalone recipe/CLI.
 recipe_dir: .
-data_dir: ${recipe_dir}/data
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
+inference_dir: ${exp_dir}/${self_name:}
 dataset:
   _target_: espnet3.components.data.data_organizer.DataOrganizer
   _recursive_: false

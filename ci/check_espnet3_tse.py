@@ -26,7 +26,7 @@ def main():
     mixture, rate = sf.read(sample["speech_mix"], dtype="float32")
     enrollment, _ = sf.read(sample["enroll_ref1"], dtype="float32")
     expected = native(mixture, fs=rate, enroll_ref1=enrollment)[0]
-    packed = InferenceModel.from_packed(exp / "model_pack")
+    packed = InferenceModel.from_packed(exp / "model_pack", trust_user_code=True)
     result = packed({"speech_mix": (rate, mixture), "enroll_ref1": (rate, enrollment)})
     assert result["inf"].rate == rate
     np.testing.assert_allclose(result["inf"].array, expected, atol=1e-6)
@@ -43,7 +43,7 @@ def main():
     waveform, file_rate = sf.read(artifact)
     assert uid == sample["utt_id"] and file_rate == rate
     np.testing.assert_allclose(waveform, expected, atol=1e-4)
-    assert (exp / "inference/metrics.json").is_file()
+    assert (exp / "inference/metrics/metrics.json").is_file()
 
 
 if __name__ == "__main__":

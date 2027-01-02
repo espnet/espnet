@@ -12,7 +12,6 @@ import numpy as np
 import torch
 from omegaconf import ListConfig
 
-from espnet2.torch_utils.device_funcs import is_out_of_memory_error
 from espnet3.contract.inference import (
     prepare_inference_inputs,
     resolve_inference_contract,
@@ -23,6 +22,20 @@ from espnet3.parallel.base_runner import BaseRunner, concatenate_shard_files
 from espnet3.parallel.env_provider import EnvironmentProvider
 from espnet3.utils.scp_utils import check_utt_id
 from espnet3.utils.writer_utils import write_artifact
+
+
+def _is_out_of_memory_error(exc: BaseException) -> bool:
+    """Return whether an exception or its cause reports accelerator OOM."""
+    oom_cls = getattr(torch, "OutOfMemoryError", torch.cuda.OutOfMemoryError)
+    seen = 0
+    while exc is not None and seen < 8:
+        if isinstance(exc, oom_cls):
+            return True
+        if isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower():
+            return True
+        exc = exc.__cause__
+        seen += 1
+    return False
 
 
 def _normalize_key_list(keys) -> List[str]:
@@ -369,10 +382,22 @@ class InferenceRunner(BaseRunner):
             values = [sample[key] for sample in samples]
             inputs_dict[key] = values if batched else values[0]
         inputs_dict = cls.prepare_model_inputs(inputs_dict)
+        idx_key = kwargs.get("idx_key", "utt_id")
+        sources = samples if contract is None else [original[i] for i in indices]
+        utt_ids = [
+            str(source.get(idx_key, i)) if isinstance(source, Mapping) else str(i)
+            for i, source in zip(indices, sources)
+        ]
         try:
-            result = model(**inputs_dict, **dict(model_kwargs))
+            result = cls.call_model(
+                model,
+                inputs_dict,
+                dict(model_kwargs),
+                batched=batched,
+                utt_ids=utt_ids,
+            )
         except Exception as exc:  # noqa: BLE001
-            if not batched or not is_out_of_memory_error(exc):
+            if not batched or not _is_out_of_memory_error(exc):
                 raise
             raise RuntimeError(
                 f"Batched inference ran out of memory on {len(indices)} "
@@ -391,9 +416,35 @@ class InferenceRunner(BaseRunner):
         result = cls.format_output(result, batched=batched)
         if contract is not None:
             result = validate_inference_outputs(
-                result, idx, contract, model, original, kwargs.get("idx_key", "utt_id")
+                result, idx, contract, model, original, idx_key
             )
         return result
+
+    @staticmethod
+    def call_model(model, inputs, model_kwargs, *, batched, utt_ids):
+        """Call the configured model with prepared inputs.
+
+        Args:
+            model: The backend to call.
+            inputs: The backend's keyword arguments (a list per key for a batch).
+            model_kwargs: Extra keyword arguments for the backend.
+            batched: Whether the call is a batch.
+            utt_ids: One utterance ID per item, for log messages.
+
+        Returns:
+            The raw model result, before ``output_fn`` and ``format_output``.
+
+        Examples:
+            >>> InferenceRunner.call_model(
+            ...     lambda text: text.upper(),
+            ...     {"text": "hi"},
+            ...     {},
+            ...     batched=False,
+            ...     utt_ids=["utt1"],
+            ... )
+            'HI'
+        """
+        return model(**inputs, **model_kwargs)
 
     @staticmethod
     def prepare_model_inputs(inputs):

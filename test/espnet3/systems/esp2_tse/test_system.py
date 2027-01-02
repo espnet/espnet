@@ -2,9 +2,10 @@
 
 import pytest
 
-from espnet3.contract.stages import StageContractError, stage_names
+from espnet3.contract.stages import stage_names
 from espnet3.systems.esp2_tse.system import ESP2TSESystem
 from espnet3.systems.launch import build_parser, default_conf_package, launch
+from espnet3.utils.run_utils import ConfigError
 
 
 def test_system_defaults_and_stages():
@@ -26,5 +27,5 @@ def test_system_defaults_and_stages():
 
 
 def test_launcher_requires_stage_config():
-    with pytest.raises(StageContractError, match="training"):
+    with pytest.raises(ConfigError, match="training_config"):
         launch(ESP2TSESystem, argv=["--stages", "train"])

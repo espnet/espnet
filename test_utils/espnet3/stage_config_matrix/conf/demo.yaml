@@ -1,0 +1,8 @@
+recipe_dir: __ROOT__
+exp_dir: __ROOT__/exp/train_a
+model:
+  dir_or_tag: ${exp_dir}/model_pack_a
+pack:
+  out_dir: __ROOT__/demo_a
+upload_demo:
+  hf_repo: example/demo

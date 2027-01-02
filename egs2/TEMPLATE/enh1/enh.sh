@@ -36,6 +36,7 @@ nj=32                   # The number of parallel jobs.
 dumpdir=dump            # Directory to dump features.
 inference_nj=32         # The number of parallel jobs in inference.
 gpu_inference=false     # Whether to perform gpu inference.
+gpu_scoring=false       # Whether to use gpu for scoring. Only DNSMOS in scoring_opts can use it.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands
 split_by_length=true    # Split collect-stats and inference jobs by total utt2num_samples, not line count.
@@ -129,6 +130,7 @@ Options:
     --nj                 # The number of parallel jobs (default="${nj}").
     --inference_nj       # The number of parallel jobs in inference (default="${inference_nj}").
     --gpu_inference      # Whether to use gpu for inference (default="${gpu_inference}").
+    --gpu_scoring        # Whether to use gpu for scoring; only DNSMOS in scoring_opts can use it (default="${gpu_scoring}").
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
@@ -829,7 +831,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_enh_model_file}" "${enh_exp}"
-    ln -sf "${_enh_train_config}" "${enh_exp}"
+    ln -sf "${_enh_train_config}" "${enh_exp}/config.yaml"
     inference_model=$(basename "${_enh_model_file}")
 fi
 
@@ -943,9 +945,8 @@ if ! "${skip_eval}"; then
 
     if [ ${stage} -le 8 ] && [ ${stop_stage} -ge 8 ]; then
         log "Stage 8: Scoring"
-        _cmd=${decode_cmd}
 
-        if ${gpu_inference}; then
+        if ${gpu_scoring}; then
             _cmd=${cuda_cmd}
             _ngpu=1
         else
@@ -1030,12 +1031,24 @@ if ! "${skip_eval}"; then
 
 
                 for protocol in ${scoring_protocol}; do
-                    # shellcheck disable=SC2046
-                    paste $(for j in $(seq ${ref_num}); do echo "${_dir}"/"${protocol}"_spk"${j}" ; done)  |
-                    awk 'BEGIN{sum=0}
-                        {n=0;score=0;for (i=2; i<=NF; i+=2){n+=1;score+=$i}; sum+=score/n}
-                        END{printf ("%.2f\n",sum/NR)}' > "${_dir}/result_${protocol,,}.txt"
+                    # Mean over the speakers of an utterance, then over the utterances.
+                    # An utterance has no line for a missing speaker. The SIR of an utterance
+                    # with one reference is infinite and is left out.
+                    for j in $(seq "${ref_num}"); do
+                        cat "${_dir}/${protocol}_spk${j}"
+                    done |
+                    awk '$2!="inf" {n[$1]+=1; score[$1]+=$2}
+                        END{for (utt in n) {num+=1; sum+=score[utt]/n[utt]}; printf ("%.2f\n",num?sum/num:0)}' \
+                        > "${_dir}/result_${protocol,,}.txt"
                 done
+                if "${flexible_numspk}"; then
+                    for name in num_missing_spk num_extra_spk; do
+                        for i in $(seq "${_nj}"); do
+                            cat "${_logdir}/output.${i}/${name}"
+                        done | LC_ALL=C sort -k1 > "${_dir}/${name}"
+                        awk '{sum+=$2} END{print sum+0}' "${_dir}/${name}" > "${_dir}/result_${name}.txt"
+                    done
+                fi
             done
 
             ./scripts/utils/show_enh_score.sh "${_dir}/../.." > "${_dir}/../../RESULTS.md"

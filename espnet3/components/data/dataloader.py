@@ -622,9 +622,15 @@ class DataLoaderBuilder:
             )
             _LOGGED_DISTRIBUTED_BATCHES.add(log_key)
 
+        # Pass dataset and batches at call time: given to `instantiate`, the
+        # batch list (millions of keys) is first converted to OmegaConf nodes,
+        # which are then discarded as cyclic garbage every epoch. `_args_=[]`
+        # drops configured positional arguments, which the runtime dataset
+        # replaces (as `instantiate(factory_config, dataset, ...)` did).
+        # `_convert_="all"` gives the factory built-in lists and dicts.
         iter_factory = instantiate(
-            factory_config, dataset, batches=batches, _convert_="all"
-        )
+            factory_config, _args_=[], _partial_=True, _convert_="all"
+        )(dataset, batches=batches)
         # espnet2 iter factories count epochs from 1 (their RNGs seed with
         # epoch - 1), while self.epoch is Lightning's 0-based current_epoch;
         # _maybe_shard_dataset keeps the 0-based convention.

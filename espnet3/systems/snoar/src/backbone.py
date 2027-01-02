@@ -13,7 +13,7 @@ from __future__ import annotations
 import copy
 import logging
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Optional
 
 import torch
@@ -227,12 +227,12 @@ def resolve_model_dir(source: str) -> str:
         files = list_repo_files(source)
     except Exception:  # not a reachable HF repo: leave it to espnet_model_zoo
         return source
+    # Hub file names and download patterns use forward slashes on every OS.
     dirs = sorted(
         {
-            str(Path(f).parent)
-            for f in files
-            if Path(f).name == "snoar.yaml"
-            and str(Path(f).parent / MODEL_NAME) in files
+            str(path.parent)
+            for path in map(PurePosixPath, files)
+            if path.name == "snoar.yaml" and str(path.parent / MODEL_NAME) in files
         }
     )
     if not dirs:

@@ -149,11 +149,8 @@ class TurnDetector(AbsVAD):
         returned once the last of its hangover_frames silent frames, the
         (hangover_frames - 1)-th after it, has its decision.
 
-        Not included: compute time, and the audio a frame VAD's stream
-        resampler holds back when the input is not at the rate the VAD runs
-        at. frontia-vad runs at 16 kHz and WebRTC at 8/16/32/48 kHz; for other
-        input soxr holds back, measured with 20 ms to 0.5 s chunks, about
-        20-35 ms at 48 kHz and up to about 115 ms at 8 kHz.
+        Once input arrives, the frame window includes any look-ahead needed
+        to resample that input. Compute time is additional.
         """
         return (
             self.algorithmic_delay_s

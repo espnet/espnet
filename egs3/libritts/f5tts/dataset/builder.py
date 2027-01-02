@@ -14,11 +14,10 @@ import urllib.error
 from importlib import resources
 from pathlib import Path
 
+from egs3.libritts.f5tts.dataset.librispeech_pc import build_manifest
 from espnet3.components.data.dataset_builder import DatasetBuilder
 from espnet3.utils.config_utils import load_config_with_defaults
 from espnet3.utils.download_utils import download_url, extract_targz
-
-from .librispeech_pc import build_manifest
 
 logger = logging.getLogger(__name__)
 
