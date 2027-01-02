@@ -393,6 +393,30 @@ def test_iter_long_yields_each_utterance_as_it_is_decoded(s2t_long_form_config_f
     ]
 
 
+@pytest.mark.parametrize("threshold, num_windows", [(0.2, 3), (0.5, 3), (0.6, 2)])
+def test_decode_long_skips_a_short_last_chunk(
+    s2t_long_form_config_file, threshold, num_windows, caplog
+):
+    """The last 0.5 s of a 2.5 s recording are skipped only below the threshold.
+
+    A warning names the threshold when they are decoded.
+    """
+    speech2text = Speech2Text(s2t_train_config=s2t_long_form_config_file, beam_size=1)
+    ids = speech2text.converter.token2id
+    tokens = [ids["<eng>"], ids["<asr>"], ids["<0.00>"], ids["a"], ids["<1.00>"]]
+    speech2text.__call__ = lambda **kw: [("a", ["a"], list(tokens), "a", None)]
+    with caplog.at_level("WARNING"):
+        utterances = speech2text.decode_long(
+            np.zeros(5000),
+            lang_sym="<eng>",
+            task_sym="<asr>",
+            skip_last_chunk_threshold=threshold,
+        )
+    assert utterances == [(float(i), i + 1.0, "a") for i in range(num_windows)]
+    warned = "The last chunk is only 0.50s long" in caplog.text
+    assert warned == (num_windows == 3)
+
+
 def test_iter_long_always_moves_on(s2t_long_form_config_file, caplog):
     """A window whose cut-off utterance starts at its own start is not re-read for ever.
 
@@ -1014,9 +1038,11 @@ def test_inference_long_utterance_leaves_the_short_results_unchanged(
             f.write(f"{key} {tmp_path / f'{key}.wav'}\n")
 
     long_inputs = []
+    thresholds = []
 
     def mock_decode_long(self, speech, **kwargs):
         long_inputs.append(speech)
+        thresholds.append(kwargs["skip_last_chunk_threshold"])
         return [(0.0, 5.0, "long output text")]
 
     monkeypatch.setattr(Speech2Text, "decode_long", mock_decode_long)
@@ -1044,6 +1070,8 @@ def test_inference_long_utterance_leaves_the_short_results_unchanged(
             "0.0",
             "--maxlenratio",
             "-8",
+            "--skip_last_chunk_threshold",
+            "1.0",
         ]
     )
     kwargs = vars(args)
@@ -1051,6 +1079,7 @@ def test_inference_long_utterance_leaves_the_short_results_unchanged(
     inference(**kwargs)
 
     assert len(long_inputs) == 1
+    assert thresholds == [1.0]
     np.testing.assert_array_equal(
         long_inputs[0].reshape(-1).numpy(), speeches["utt2_long"]
     )

@@ -1401,7 +1401,8 @@ class Speech2Text:
                 `end_time_threshold` defaults to one second before the end of
                 the model's own window, which is where it was hardcoded as
                 OWSM's `<29.00>` until a 20 s model asked for a token that
-                does not exist in its vocabulary.
+                does not exist in its vocabulary. A last chunk shorter than
+                `skip_last_chunk_threshold` seconds is not decoded.
 
         """
         return list(
@@ -1615,6 +1616,12 @@ class Speech2Text:
                 )
                 offset += segment_len
                 continue
+            if offset > 0 and len(segment) / fs < 1.0:
+                logging.warning(
+                    f"The last chunk is only {len(segment) / fs:.2f}s long. Some "
+                    "models repeat words on such a chunk. If that happens, skip "
+                    "it with a larger skip_last_chunk_threshold, e.g. 1.0"
+                )
 
             # segment will be padded in __call__
             result = self.__call__(
@@ -1801,6 +1808,7 @@ def inference(
     threshold_probability: float,
     max_seq_len: int,
     max_mask_parallel: int,
+    skip_last_chunk_threshold: float = 0.2,
 ):
     if word_lm_train_config is not None:
         raise NotImplementedError("Word LM is not implemented")
@@ -1917,6 +1925,7 @@ def inference(
                     batch["speech"][b, : lengths[b]],
                     lang_sym=lang_sym,
                     task_sym=task_sym,
+                    skip_last_chunk_threshold=skip_last_chunk_threshold,
                 )
                 text = join_segment_texts([t for _, _, t in segs])
                 hyp = Hypothesis(score=0.0, scores={}, states={}, yseq=[])
@@ -2173,6 +2182,13 @@ def get_parser():
         type=str2bool,
         default=False,
         help="If true, best hypothesis is selected by length-normalized scores",
+    )
+    group.add_argument(
+        "--skip_last_chunk_threshold",
+        type=float,
+        default=0.2,
+        help="For audio longer than the window of an encoder-decoder model: "
+        "do not decode the last chunk if it is shorter than this many seconds",
     )
 
     group = parser.add_argument_group("Text converter related")
