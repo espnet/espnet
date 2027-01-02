@@ -1,3 +1,4 @@
+import copy
 import functools
 import math
 import random
@@ -142,6 +143,8 @@ class HiFiCodec(AbsGANCodec):
         balance_ema_decay: float = 0.99,
     ):
         """Intialize HiFiCodec model."""
+        generator_params = copy.deepcopy(generator_params)
+        mel_loss_params = copy.deepcopy(mel_loss_params)
         super().__init__()
 
         # define modules

@@ -42,6 +42,7 @@ gpu_inference=false   # Whether to perform gpu decoding.
 dumpdir=dump          # Directory to dump features.
 expdir=exp            # Directory to save experiments.
 python=python3        # Specify python to execute espnet commands.
+split_by_length=true  # Split collect-stats jobs by total utt2num_samples, not line count.
 fold_length=120000    # fold_length for speech data during enhancement training.
 
 # Data preparation related
@@ -52,7 +53,7 @@ speed_perturb_factors="0.9 1.0 1.1" # perturbation factors, e.g. "0.9 1.0 1.1" (
 
 # Feature extraction related
 feats_type=raw      # Feature type (raw, raw_copy, fbank_pitch, or extracted).
-audio_format=wav    # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw).
+audio_format=wav    # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw).
 multi_columns_input_wav_scp=false  # Enable multi columns mode for input wav.scp for format_wav_scp.py
 multi_columns_output_wav_scp=false # Enable multi columns mode for output wav.scp for format_wav_scp.py
 fs=16k               # Sampling rate.
@@ -84,6 +85,7 @@ lang=multilingual # The language type of corpus.
 
 # Upload model related
 hf_repo=
+hf_license=
 
 help_message=$(cat <<EOF
 Usage: $0 --train-set "<train_set_name>" --valid-set "<valid_set_name>" --test_sets "<test_set_names>"
@@ -107,6 +109,7 @@ Options:
     dumpdir=dump          # Directory to dump features.
     expdir=exp            # Directory to save experiments.
     python=python3        # Specify python to execute espnet commands.
+    split_by_length=true  # Split collect-stats jobs by total utt2num_samples, not line count.
     fold_length=80000     # fold_length for speech data during enhancement training
 
     # Speed perturbation related
@@ -114,7 +117,7 @@ Options:
 
     # Feature extraction related
     feats_type=raw       # Feature type (raw, raw_copy, fbank_pitch, or extracted).
-    audio_format=wav    # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw).
+    audio_format=wav    # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw).
     multi_columns_input_wav_scp=false  # Enable multi columns mode for input wav.scp for format_wav_scp.py
     multi_columns_output_wav_scp=false # Enable multi columns mode for output wav.scp for format_wav_scp.py
     fs=16k               # Sampling rate.
@@ -145,6 +148,7 @@ Options:
 
     # Upload model related
     hf_repo=          # The huggingface repository directory
+    hf_license=       # Hugging Face license identifier for the model card
 
 EOF
 )
@@ -210,14 +214,14 @@ fi
 
 # Determine which stages to skip
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 "
+    skip_stages+=" 1 2 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="9 "
+    skip_stages+=" 9 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="10 "
+    skip_stages+=" 10 "
 fi
 
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
@@ -367,6 +371,15 @@ if [ ${stage} -le 3 ] && [ ${stop_stage} -ge 3 ]; then
     fi
 fi
 
+if [[ "${audio_format}" == *ark* ]]; then
+    _type=kaldi_ark
+elif [[ "${audio_format}" == omniio ]]; then
+    _type=omniio
+else
+    # sound supports "wav", "flac", etc.
+    _type=sound
+fi
+
 if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
     echo "Stage 4: Collect stats"
     _spk_train_dir="${data_feats}/${train_set}"
@@ -376,13 +389,6 @@ if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
         # To generate the config file: e.g.
         #   % python3 -m espnet2.bin.spk_train --print_config --optim adam
         _opts+="--config ${spk_config} "
-    fi
-
-    if [[ "${audio_format}" == *ark* ]]; then
-        _type=kaldi_ark
-    else
-        # sound supports "wav", "flac", etc.
-        _type=sound
     fi
 
     # 1. Split key file
@@ -396,14 +402,16 @@ if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ]; then
     for n in $(seq "${_nj}"); do
         split_scps+=" ${_logdir}/train.${n}.scp"
     done
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     key_file="${_spk_valid_dir}/trial.scp"
     split_scps=""
     for n in $(seq "${_nj}"); do
         split_scps+=" ${_logdir}/valid.${n}.scp"
     done
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     # 2. Generate run.sh
     log "Generate '${spk_stats_dir}/run.sh'. You can resume the process from stage 3 using this script"
@@ -470,11 +478,11 @@ if [ ${stage} -le 5 ] && [ ${stop_stage} -ge 5 ]; then
             ${pretrained_model:+--init_param $pretrained_model} \
             --ignore_init_mismatch ${ignore_init_mismatch} \
             --output_dir ${spk_exp} \
-            --train_data_path_and_name_and_type ${_spk_train_dir}/wav.scp,speech,sound \
+            --train_data_path_and_name_and_type ${_spk_train_dir}/wav.scp,speech,${_type} \
             --train_data_path_and_name_and_type ${_spk_train_dir}/utt2spk,spk_labels,text \
             --train_shape_file ${spk_stats_dir}/train/speech_shape \
-            --valid_data_path_and_name_and_type ${_spk_valid_dir}/trial.scp,speech,sound \
-            --valid_data_path_and_name_and_type ${_spk_valid_dir}/trial2.scp,speech2,sound \
+            --valid_data_path_and_name_and_type ${_spk_valid_dir}/trial.scp,speech,${_type} \
+            --valid_data_path_and_name_and_type ${_spk_valid_dir}/trial2.scp,speech2,${_type} \
             --valid_data_path_and_name_and_type ${_spk_valid_dir}/trial_label,spk_labels,text \
             --spk2utt ${_spk_train_dir}/spk2utt \
             --spk_num $(wc -l ${_spk_train_dir}/spk2utt | cut -f1 -d" ") \
@@ -508,8 +516,8 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
         ${python} -m espnet2.bin.spk_embed_extract \
             --use_preprocessor true \
             --output_dir ${infer_exp} \
-            --data_path_and_name_and_type ${_inference_dir}/trial.scp,speech,sound \
-            --data_path_and_name_and_type ${_inference_dir}/trial2.scp,speech2,sound \
+            --data_path_and_name_and_type ${_inference_dir}/trial.scp,speech,${_type} \
+            --data_path_and_name_and_type ${_inference_dir}/trial2.scp,speech2,${_type} \
             --data_path_and_name_and_type ${_inference_dir}/trial_label,spk_labels,text \
             --shape_file ${spk_stats_dir}/valid/speech_shape \
             --fold_length ${fold_length} \
@@ -536,8 +544,8 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
             ${python} -m espnet2.bin.spk_embed_extract \
                 --use_preprocessor true \
                 --output_dir ${infer_exp} \
-                --data_path_and_name_and_type ${cohort_dir}/cohort.scp,speech,sound \
-                --data_path_and_name_and_type ${cohort_dir}/cohort2.scp,speech2,sound \
+                --data_path_and_name_and_type ${cohort_dir}/cohort.scp,speech,${_type} \
+                --data_path_and_name_and_type ${cohort_dir}/cohort2.scp,speech2,${_type} \
                 --data_path_and_name_and_type ${cohort_dir}/cohort_label,spk_labels,text \
                 --shape_file ${cohort_dir}/cohort_speech_shape \
                 --fold_length ${fold_length} \
@@ -566,8 +574,8 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ]; then
             ${python} -m espnet2.bin.spk_embed_extract \
                 --use_preprocessor true \
                 --output_dir ${infer_exp}/qmf \
-                --data_path_and_name_and_type ${cohort_dir}/qmf_train.scp,speech,sound \
-                --data_path_and_name_and_type ${cohort_dir}/qmf_train2.scp,speech2,sound \
+                --data_path_and_name_and_type ${cohort_dir}/qmf_train.scp,speech,${_type} \
+                --data_path_and_name_and_type ${cohort_dir}/qmf_train2.scp,speech2,${_type} \
                 --data_path_and_name_and_type ${cohort_dir}/qmf_train_label,spk_labels,text \
                 --shape_file ${cohort_dir}/qmf_train_speech_shape \
                 --fold_length ${fold_length} \
@@ -666,6 +674,9 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
     log "Stage 10: Upload model to HuggingFace: ${hf_repo}"
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
 
     if [ ! -f "${packed_model}" ]; then

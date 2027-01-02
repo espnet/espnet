@@ -36,7 +36,7 @@ def into_orig_type(x, orig_type):
     if orig_type is torch.Tensor:
         return x[0]
     else:
-        assert False
+        raise AssertionError
 
 
 class ConcatAdaptLayer(nn.Module):

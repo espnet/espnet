@@ -1,0 +1,75 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure \
+#       --training_config conf/training.yaml \
+#       --inference_config conf/inference.yaml \
+#       --metrics_config conf/metrics.yaml
+#
+# Assumptions:
+# - `infer` has already written `<test_name>/enhanced.scp` (plus matching wavs).
+# - The clean reference is the test set's `speech_ref1` column; `measure`
+#   writes it once as `<test_name>/dataset/speech_ref1.scp` plus wavs.
+# - If `dataset.test` is omitted, test sets are discovered from
+#   `${inference_dir}` subdirectories.
+# - Scores are computed with VERSA (https://github.com/wavlab-speech/versa),
+#   which must be installed in the evaluation environment
+#   (`./installers/install_versa.sh` from `tools/`). STOI needs v1.2.0 or later.
+#
+# Common speech enhancement metrics:
+# - si_snr: SI-SNR in dB (VERSA's `signal_metric`; it also writes sdr, sar,
+#   ci_sdr to `scoring/versa_eval/avg_result.json`)
+# - pesq: wide-band PESQ at 16 kHz
+# - stoi: STOI
+#
+# WARNING: VERSA's `signal_metric` calls `calculate_si_snr` without exposing
+# `zero_mean` (not a `score_config` option at any VERSA version to date,
+# including v1.2.0; see `versa/sequence_metrics/signal_metric.py`,
+# which hardcodes the call and literally has `# TODO(jiatong): pass zero_mean
+# ... to the function`). `espnet2.enh.loss.criterions.time_domain.SISNRLoss`
+# (what esp2_enh's bespoke SISNR metric used before this system switched to
+# Versa) always used `zero_mean=True`. The two are NOT the same number:
+# on a deliberately mean-shifted 1 s waveform pair, VERSA's default gave
+# 6.0938 dB against 19.9890 dB with `zero_mean=True` forced. Do not compare an
+# `si_snr` value from this metric against a pre-Versa esp2_enh number,
+# or against any other recipe's SI-SNR that assumes zero-mean inputs, without
+# accounting for this. Standardizing every System on the one shared Versa
+# implementation is intentional (see `.agents/espnet3/components/AGENTS.md`);
+# this gap is tracked upstream in VERSA, not papered over locally.
+
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
+
+# How a dataset column is written before scoring, in the form of
+# inference.yaml's `output_artifacts`.
+dataset_artifacts:
+  speech_ref1:
+    type: wav
+    sample_rate: 16000
+
+##########################################################
+#                    METRIC DEFINITION                   #
+##########################################################
+# VERSA reads `wav` (the enhanced speech) and `ref` (the clean speech).
+metrics:
+  - metric:
+      _target_: espnet3.components.metrics.versa.Versa
+      score_config:
+        - name: signal_metric
+        - name: pesq
+        - name: stoi
+      outputs:
+        - si_snr
+        - pesq
+        - stoi
+      wav_key: wav
+      ref_key: ref
+      use_gpu: false
+    inputs:
+      wav: enhanced
+      ref: dataset:speech_ref1

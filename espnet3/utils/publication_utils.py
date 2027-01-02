@@ -159,6 +159,8 @@ def _rewrite_paths_for_bundle(
     path already copied into the bundle with a ``${recipe_dir}/...`` reference,
     so the packed config works portably without absolute paths.
 
+    Every path a bundle names is copied into it, the bundle root included, so
+    a rewritten config holds no path from the machine that packed it.
     """
     if isinstance(value, (DictConfig, ListConfig)):
         value = OmegaConf.to_container(value, resolve=False)
@@ -216,27 +218,42 @@ def _write_bundle_config(
     dest.write_text(OmegaConf.to_yaml(cfg), encoding="utf-8")
 
 
-def _resolve_results(
-    publication_config: DictConfig | None,
-    metrics_config: DictConfig | None,
-    inference_config: DictConfig | None,
-) -> Path | None:
-    """Return metrics.json under inference_dir.
+def _result_file(value) -> Path:
+    """Normalize a selected metrics directory or metrics.json path."""
+    path = Path(value)
+    return path if path.name == "metrics.json" else path / "metrics.json"
 
-    Called by ``pack_model`` to locate evaluation results before writing the
-    README. Checks ``inference_dir / "metrics.json"`` on each provided config
-    in priority order (publication → metrics → inference) and returns the
-    first existing file.
+
+def _resolve_result_paths(
+    publication_config: DictConfig | None,
+) -> list[Path]:
+    """Return user-selected result files, primary first.
+
+    Publication never guesses which evaluation result is the one to report.
+    The user selects zero or more metrics leaves with pack_model.results.
+    Each entry is either a metrics run directory or a metrics.json path;
+    the first entry is the primary README/leaderboard result.
 
     """
-    for cfg in (publication_config, metrics_config, inference_config):
-        inference_dir = getattr(cfg, "inference_dir", None) if cfg else None
-        if not inference_dir:
-            continue
-        metrics_path = Path(inference_dir) / "metrics.json"
-        if metrics_path.exists():
-            return metrics_path
-    return None
+    pack_cfg = (
+        getattr(publication_config, "pack_model", None)
+        if publication_config is not None
+        else None
+    )
+    if pack_cfg is None:
+        return []
+
+    selected = pack_cfg.get("results")
+    if not selected:
+        return []
+
+    paths = [_result_file(value) for value in selected]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        raise RuntimeError(
+            "Selected publication result(s) do not exist: " + ", ".join(missing)
+        )
+    return paths
 
 
 def _build_results_table(results_path: Path | None) -> str:
@@ -331,14 +348,38 @@ def _infer_recipe_name(recipe_root: Path) -> str:
         return recipe_root.as_posix()
 
 
-def _infer_creator() -> str:
-    """Return a best-effort creator name for README metadata."""
-    return (
-        os.environ.get("GIT_AUTHOR_NAME")
-        or os.environ.get("USER")
-        or os.environ.get("USERNAME")
-        or ""
-    )
+def _infer_creator(
+    publication_config: DictConfig | None = None,
+    git_author: str | None = None,
+) -> str:
+    """Return the creator name for the model card, or an empty string.
+
+    ``publication_config.creator`` wins, then ``GIT_AUTHOR_NAME``, then the
+    repository's configured ``user.name``. There is no fall back to ``USER``:
+    a model card is published, and a local account name is not something its
+    owner chose to publish, whereas a git identity is already attached to
+    every commit they push.
+
+    An empty result drops the card's ``Creator`` line, since
+    :func:`_render_readme` drops a line whose placeholder is empty.
+
+    Args:
+        publication_config: The publication config, for an explicit
+            ``creator``.
+        git_author: ``user.name`` for the recipe's repository, as
+            ``get_git_metadata`` reports it.
+
+    Returns:
+        The name to credit, or ``""`` when none was given.
+
+    Examples:
+        >>> _infer_creator(OmegaConf.create({"creator": "A. Researcher"}))
+        'A. Researcher'
+    """
+    configured = getattr(publication_config, "creator", None)
+    if configured:
+        return str(configured)
+    return os.environ.get("GIT_AUTHOR_NAME") or git_author or ""
 
 
 def _describe_pack_strategy(pack_cfg: DictConfig) -> str:
@@ -416,8 +457,8 @@ def _build_results_note(results_path: Path | None, results_section: str) -> str:
     if results_path is None:
         return (
             "## Results\n\n"
-            "Metrics were not bundled. Run the `measure` stage before "
-            "`pack_model` to include evaluation results.\n"
+            "Metrics were not bundled. Select a completed metrics leaf in "
+            "`pack_model.results` to include evaluation results.\n"
         )
     return (
         "## Results\n\n"
@@ -455,7 +496,7 @@ def _build_readme_context(
 
     return {
         "corpus": recipe_root.parent.name,
-        "creator": _infer_creator(),
+        "creator": _infer_creator(publication_config, git_meta.get("author")),
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "description": (
             f"Packed model bundle generated from `{_infer_recipe_name(recipe_root)}`."
@@ -491,6 +532,8 @@ def _render_readme(template: str, context: dict[str, str]) -> str:
 
     """
     safe = {k: "" if v is None else str(v) for k, v in context.items()}
+    safe.setdefault("usage_repo", safe.get("hf_repo") or "<your-hf-repo>")
+    safe.setdefault("usage_model_args", json.dumps(safe["usage_repo"]))
     pattern = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
     lines = []
     for line in template.splitlines():
@@ -527,6 +570,16 @@ def _write_meta(
     (out_dir / "meta.yaml").write_text(OmegaConf.to_yaml(meta), encoding="utf-8")
 
 
+def _get_normalize_stats_file(
+    training_config: DictConfig, recipe_root: Path
+) -> Path | None:
+    """Return the statistics file that ``global_mvn`` reads to build the model."""
+    if OmegaConf.select(training_config, "model.normalize") != "global_mvn":
+        return None
+    stats_file = OmegaConf.select(training_config, "model.normalize_conf.stats_file")
+    return recipe_root / stats_file if stats_file else None
+
+
 def pack_model(
     training_config: DictConfig,
     publication_config: DictConfig,
@@ -534,6 +587,9 @@ def pack_model(
     metrics_config: DictConfig | None = None,
 ) -> Path:
     """Pack model artifacts for publishing.
+
+    With ``model.normalize: global_mvn``, the bundle also gets
+    ``model.normalize_conf.stats_file``, which is read when the model is built.
 
     Args:
         training_config: Training configuration with ``recipe_dir`` and
@@ -560,6 +616,10 @@ def pack_model(
         exp_dir = recipe_root / exp_dir
     exp_dir = exp_dir.resolve()
 
+    # Validate selected metrics before touching an existing bundle. A missing
+    # leaf must not destroy a previously completed pack when overwrite is set.
+    result_paths = _resolve_result_paths(publication_config)
+
     # Create (or recreate) the output directory
     out_dir = Path(getattr(pack_cfg, "out_dir", exp_dir / "model_pack"))
     if not out_dir.is_absolute():
@@ -574,12 +634,31 @@ def pack_model(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
-    copied_sources: dict[Path, Path] = {}
+    # The bundle root is `${recipe_dir}` in a packed config, and it is
+    # registered first because the default out_dir sits under exp_dir: a value
+    # inside the bundle must match here rather than through the copy of
+    # exp_dir.
+    copied_sources: dict[Path, Path] = {out_dir: out_dir}
     files: dict[str, str] = {}
     yaml_files: dict[str, str] = {}
 
-    # Build the ignore filter from config excludes
+    # Build the ignore filter from config excludes. Publication metadata is
+    # control/provenance state, not a model artifact, so never copy its root
+    # back into a bundle when meta_dir lives under exp_dir.
     excludes = [out_dir.name, "__pycache__"]
+    meta_dir_value = getattr(pack_cfg, "meta_dir", None)
+    if meta_dir_value:
+        meta_dir = Path(meta_dir_value)
+        if not meta_dir.is_absolute():
+            meta_dir = recipe_root / meta_dir
+        try:
+            meta_relative = meta_dir.resolve().relative_to(exp_dir)
+        except ValueError:
+            pass
+        else:
+            if meta_relative.parts:
+                excludes.append(meta_relative.parts[0])
+
     exclude_cfg = getattr(pack_cfg, "exclude", None)
     if exclude_cfg:
         excludes += (
@@ -587,8 +666,19 @@ def pack_model(
             if isinstance(exclude_cfg, (list, tuple, ListConfig))
             else [str(exclude_cfg)]
         )
-    # Copy exp_dir and any extra include paths into the bundle.
+    # Copy exp_dir, the README template and any extra include paths into the
+    # bundle. The template is copied like an include so that the packed
+    # config's `pack_model.readme` resolves inside the bundle: it lives in the
+    # packer's checkout, and a published bundle should carry no path of theirs.
     raw_pack_paths: list[str] = [str(exp_dir)]
+    readme_template_path = getattr(pack_cfg, "readme", None)
+    template_path = (
+        _resolve_readme_template_path(readme_template_path)
+        if readme_template_path
+        else None
+    )
+    if template_path is not None:
+        raw_pack_paths.append(str(template_path))
     include_cfg = getattr(pack_cfg, "include", None)
     if include_cfg:
         raw_pack_paths += (
@@ -596,6 +686,9 @@ def pack_model(
             if isinstance(include_cfg, (list, tuple, ListConfig))
             else [Path(include_cfg)]
         )
+    stats_file = _get_normalize_stats_file(training_config, recipe_root)
+    if stats_file is not None:
+        raw_pack_paths.append(str(stats_file))
     pack_paths = _expand_pack_paths([str(path) for path in raw_pack_paths], recipe_root)
 
     for path in pack_paths:
@@ -605,13 +698,17 @@ def pack_model(
         try:
             dest = out_dir / path.absolute().relative_to(recipe_root)
         except ValueError:
-            logger.warning(
-                "Include path is outside recipe root and will be placed at the "
-                "bundle root as '%s', losing its original directory structure. "
-                "Consider using a symlink under the recipe directory instead: %s",
-                path.name,
-                path,
-            )
+            # The README template lives in the checkout by design, so it is
+            # placed at the bundle root without complaint.
+            if template_path is None or path != template_path:
+                logger.warning(
+                    "Include path is outside recipe root and will be placed at "
+                    "the bundle root as '%s', losing its original directory "
+                    "structure. Consider using a symlink under the recipe "
+                    "directory instead: %s",
+                    path.name,
+                    path,
+                )
             dest = out_dir / path.name
         ignore = _build_pack_ignore(path, excludes) if path.is_dir() else None
         _copy_path(src=path, dst=dest, ignore=ignore)
@@ -646,17 +743,31 @@ def pack_model(
         _write_bundle_config(config, dest, recipe_root, copied_sources, out_dir)
         yaml_files[meta_key] = dest.relative_to(out_dir).as_posix()
 
-    # Copy metrics.json if found under inference_dir
-    results_path = _resolve_results(
-        publication_config, metrics_config, inference_config
-    )
-    if results_path and results_path.exists():
-        shutil.copy2(results_path, out_dir / results_path.name)
+    # Publication is a selection over metrics leaves, not another linear child.
+    # Keep the primary result at the bundle root for leaderboard compatibility;
+    # retain any additional selected results under results/.
+    results_path = result_paths[0] if result_paths else None
+    if results_path is not None:
+        primary_dest = out_dir / "metrics.json"
+        shutil.copy2(results_path, primary_dest)
+        files["metrics"] = primary_dest.relative_to(out_dir).as_posix()
 
-    # Render and write README.md from template if configured
-    readme_template_path = getattr(pack_cfg, "readme", None)
-    if readme_template_path:
-        template_path = _resolve_readme_template_path(readme_template_path)
+        used_names = set()
+        for index, extra in enumerate(result_paths[1:], start=1):
+            base = re.sub(r"[^A-Za-z0-9_.-]+", "_", extra.parent.name) or "metrics"
+            label = base
+            suffix = 2
+            while label in used_names:
+                label = f"{base}_{suffix}"
+                suffix += 1
+            used_names.add(label)
+            dest = out_dir / "results" / f"{index:02d}_{label}" / "metrics.json"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(extra, dest)
+            files[f"metrics_{index}"] = dest.relative_to(out_dir).as_posix()
+
+    # Render and write README.md from the template copied in above
+    if template_path is not None:
         context = _build_readme_context(
             training_config=training_config,
             publication_config=publication_config,
@@ -667,7 +778,7 @@ def pack_model(
         if not context.get("results_section"):
             logger.warning(
                 "README will not include a rendered results table. "
-                "Run the measure stage before pack_model to bundle metrics.json."
+                "Select a completed metrics leaf in pack_model.results."
             )
         readme_text = _render_readme(template_path.read_text(encoding="utf-8"), context)
         (out_dir / "README.md").write_text(readme_text, encoding="utf-8")
@@ -692,7 +803,7 @@ def upload_model(system) -> None:
         RuntimeError: If required config values are missing or upload fails.
 
     Examples:
-        >>> upload_model(system)
+        >>> upload_model(system)  # doctest: +SKIP
     """
     publication_cfg = system.publication_config
     upload_cfg = publication_cfg.upload_model

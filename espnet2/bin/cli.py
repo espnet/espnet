@@ -8,6 +8,8 @@
     espnet translate audio.wav --to eng
     espnet synthesize "Hello from ESPnet" -o hello.wav
     espnet enhance noisy.wav -o clean.wav
+    espnet detect meeting.wav
+    espnet detect --live
     espnet describe recording.wav
     espnet render "A bell rings twice in an empty stairwell." -o bell.wav
     espnet describe recording.wav --brief | espnet render - -o again.wav
@@ -45,6 +47,7 @@ from typing import List, Optional
 
 # stdlib-only at import time, so the constant costs nothing here
 from espnet2.bin.speechlm_inference import UNDERSTAND_PROMPT
+from espnet2.diar.vad_models import VAD_MODELS, VAD_RULES
 from espnet2.utils.pretrained import ModelTagError, build_pretrained
 
 # One flagship per task, so that `espnet transcribe x.wav` works with no
@@ -61,6 +64,10 @@ DEFAULT_MODELS = {
     "translate": "espnet/owsm_ctc_v4_1B",
     "synthesize": "espnet/kan-bayashi_ljspeech_vits",
     "enhance": "espnet/Wangyou_Zhang_universal_train_enh_uses_refch0_2mem_raw",
+    # the offline VAD model; --online, --stream and --live load the online
+    # one, --online-model. Both come from espnet2.diar.vad_models, and either
+    # takes a packed .zip from stage 8.
+    "detect": VAD_MODELS["offline"],
     # Bagpiper, which answers about audio and renders it. The general SFT
     # checkpoint does both directions; --model espnet/bagpiper-tts-sft is the
     # speech-focused one. Either is an 8B model: --server is the other way.
@@ -271,8 +278,13 @@ def _transcribe_as_it_arrives(args) -> int:
     # before the microphone opens: a code the model does not have would
     # otherwise end the session on its first window
     lang_sym = _language(s2t, args)
+    sample_rate = getattr(s2t, "sample_rate", None) or live.SAMPLE_RATE
     try:
-        source = live.from_microphone() if args.live else live.from_file(args.audio)
+        source = (
+            live.from_microphone(sample_rate=sample_rate)
+            if args.live
+            else live.from_file(args.audio, sample_rate=sample_rate)
+        )
 
         def decode(chunk):
             # best_path, not the object itself: a window has to be decoded
@@ -283,7 +295,7 @@ def _transcribe_as_it_arrives(args) -> int:
             results = s2t.best_path(chunk, lang_sym=lang_sym, task_sym="<asr>")
             return results[0][3] if results else ""
 
-        return live.transcribe(decode, source)
+        return live.transcribe(decode, source, sample_rate=sample_rate)
     except live.LiveError as e:
         raise CLIError(str(e)) from e
 
@@ -427,6 +439,144 @@ def cmd_enhance(args) -> int:
         for i, wave in enumerate(waves, start=1):
             speaker = output.with_name(f"{output.stem}.spk{i}{output.suffix}")
             _write_audio(str(speaker), wave[0], rate)
+    return 0
+
+
+def _load_vad(args, mode: str):
+    """The VAD of a mode: --model offline, --online-model online.
+
+    The threshold and the median filter are the mode's tuned rule unless
+    --threshold or --median names its own.
+    """
+    from espnet2.bin.diar_inference import (
+        VAD_MODELS,
+        VAD_RULES,
+        DiarizeSpeech,
+        VoiceActivityDetector,
+    )
+
+    threshold, median = VAD_RULES[mode]
+    threshold = threshold if args.threshold is None else args.threshold
+    median = median if args.median is None else args.median
+    if median < 1 or median % 2 == 0:
+        raise CLIError(f"--median must be a positive odd number, not {median}")
+    tag = (
+        (args.online_model or VAD_MODELS["online"]) if mode == "online" else args.model
+    )
+    diarize = build_pretrained(
+        DiarizeSpeech,
+        tag,
+        args.device,
+        "`espnet detect`",
+        "Pass --model (offline) or --online-model with a one-speaker "
+        "diarization (VAD) model.",
+        num_spk=1,
+    )
+    return VoiceActivityDetector(diarize, threshold=threshold, median=median)
+
+
+def cmd_detect(args) -> int:
+    if args.live or args.stream:
+        return _detect_as_it_arrives(args)
+    if not args.audio:
+        raise CLIError("give one or more audio files, or --live to record")
+    for path in args.audio:
+        _require_file(path)
+    if args.batch_size < 1:
+        raise CLIError(f"--batch-size must be positive, not {args.batch_size}")
+
+    from espnet2.bin.diar_inference import format_segments
+
+    offline = not args.online
+    vad = _load_vad(args, "offline" if offline else "online")
+    try:
+        results = vad.detect_files(
+            args.audio, offline=offline, batch_size=args.batch_size
+        )
+    except (OSError, RuntimeError) as e:
+        raise CLIError(str(e)) from e
+    if len(args.audio) == 1:
+        text = format_segments(results[0])
+        if text:
+            print(text)
+        return 0
+    # one line a segment, the file first, so that `grep` and `cut` take it apart
+    for path, segments in zip(args.audio, results):
+        for seg in segments:
+            print(f"{path}\t{seg.start:.2f}\t{seg.end:.2f}")
+    return 0
+
+
+def _detect_as_it_arrives(args) -> int:
+    """`--live` from the microphone, `--stream` from a file: online detection.
+
+    Each block runs the model on the frames it completes, with no look-ahead,
+    and a segment is printed once it has ended: once the frames after its
+    end are past the median filter's reach. Between blocks keep only the
+    filter context and the start time of any open segment.
+    """
+    if args.live and args.audio:
+        raise CLIError("--live records from the microphone; do not also name a file")
+    if args.stream and len(args.audio) != 1:
+        raise CLIError("--stream reads one audio file; --live reads the microphone")
+    if args.stream:
+        _require_file(args.audio[0])
+
+    import numpy as np
+
+    from espnet2.bin import live
+    from espnet2.bin.diar_inference import frame_decisions
+
+    vad = _load_vad(args, "online")
+    stream = vad.stream(keep_probabilities=False)
+    half = vad.median // 2
+    retained = (0, np.zeros(0, dtype=np.float32))
+    next_frame = 0
+    speech_start = None
+
+    def show(first, last):
+        shift = vad.frame_shift
+        print(f"{first * shift:.2f}\t{last * shift:.2f}", flush=True)
+
+    def process(probs, *, final=False):
+        nonlocal retained, next_frame, speech_start
+        offset, window = retained
+        window = np.concatenate([window, probs])
+        # Keep the absolute offset with the window so Ctrl-C can resume
+        # partway through this block without replaying decided frames.
+        retained = (offset, window)
+        # Skip the left context already decided. Wait for right context
+        # unless the recording has ended, when the filter zero-pads it.
+        first = next_frame - offset
+        stop = len(window) if final else len(window) - half
+        if stop <= first:
+            return
+        active = frame_decisions(window, vad.threshold, vad.median)
+        for flag in active[first:stop]:
+            if flag and speech_start is None:
+                speech_start = next_frame
+            elif not flag and speech_start is not None:
+                show(speech_start, next_frame)
+                speech_start = None
+            next_frame += 1
+        drop = max(0, stop - half)
+        retained = (offset + drop, window[drop:].copy())
+
+    try:
+        source = (
+            live.from_microphone(sample_rate=vad.fs)
+            if args.live
+            else live.from_file(args.audio[0], sample_rate=vad.fs)
+        )
+        for block in source:
+            process(stream.accept(block, vad.fs))
+    except live.LiveError as e:
+        raise CLIError(str(e)) from e
+    except KeyboardInterrupt:  # pragma: no cover - interactive
+        pass
+    process(stream.finish(), final=True)
+    if speech_start is not None:
+        show(speech_start, next_frame)
     return 0
 
 
@@ -593,7 +743,14 @@ def build_parser() -> argparse.ArgumentParser:
         # share one parser, so the old name keeps working exactly, and the
         # help listing says "transcribe (asr)" - which is where someone
         # looking for the name they remember will look.
-        p = sub.add_parser(name, aliases=[was] if was else [], help=help_text)
+        # description is what `espnet <name> --help` and the generated docs
+        # print; argparse does not copy it from help.
+        p = sub.add_parser(
+            name,
+            aliases=[was] if was else [],
+            help=help_text,
+            description=help_text,
+        )
         p.add_argument(
             "--model",
             default=DEFAULT_MODELS.get(name),
@@ -680,6 +837,60 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("audio", help="audio file, any format soundfile reads")
     p.add_argument("-o", "--output", default="enhanced.wav", help="output wav")
 
+    p = add("detect", "find where speech is in audio files", cmd_detect)
+    p.add_argument(
+        "audio",
+        nargs="*",
+        help="audio files, any format soundfile reads; several are run in "
+        "batches and printed as <file> <start> <end>",
+    )
+    p.add_argument(
+        "--online",
+        action="store_true",
+        help="detect with the online model, which reads no future audio, as "
+        "the live stream does (default: the offline model)",
+    )
+    p.add_argument(
+        "--online-model",
+        default=None,
+        help="tag or packed .zip of the online model, for --online, --stream "
+        f"and --live (default: {VAD_MODELS['online']})",
+    )
+    p.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="speech probability above which a frame is speech (default: the "
+        "model's, tuned on AMI MH dev)",
+    )
+    p.add_argument(
+        "--median",
+        type=int,
+        default=None,
+        help="centred median filter over this many frames, odd; 1 for none "
+        f"(default: {VAD_RULES['offline'][1]} offline, "
+        f"{VAD_RULES['online'][1]} online). A median of M frames delays every "
+        "decision by (M - 1) / 2 frames of 8 ms, 96 ms at 25, so a default "
+        "above 1 makes --online, --stream and --live detection not strictly "
+        "causal; --median 1 makes it so",
+    )
+    p.add_argument(
+        "--batch-size",
+        type=int,
+        default=8,
+        help="recordings run through the model at once (default: 8)",
+    )
+    p.add_argument(
+        "--stream",
+        action="store_true",
+        help="read one file block by block and print each segment as it ends",
+    )
+    p.add_argument(
+        "--live",
+        action="store_true",
+        help="detect speech from the microphone until Ctrl-C (needs sounddevice)",
+    )
+
     p = add("describe", "say what is in an audio file", cmd_describe)
     p.add_argument("audio", help="audio file, any format soundfile reads")
     p.add_argument(
@@ -720,9 +931,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="also publish a temporary public gradio.live link",
     )
 
-    sub.add_parser(
-        "models", help="show the default model of each command"
-    ).set_defaults(func=cmd_models)
+    models_help = "show the default model of each command"
+    sub.add_parser("models", help=models_help, description=models_help).set_defaults(
+        func=cmd_models
+    )
     return parser
 
 

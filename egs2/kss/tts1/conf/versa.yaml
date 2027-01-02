@@ -1,0 +1,26 @@
+# WER/CER with Whisper, which detects the language (Korean) by itself.
+# The spacing of Korean text varies, so CER is more reliable than WER.
+- name: whisper_wer
+  model_tag: large-v3
+  beam_size: 5
+  text_cleaner: whisper_basic
+
+# The generated speech has its own durations, so align it to the reference with DTW.
+- name: mcd_f0
+  f0min: 40
+  f0max: 800
+  mcep_shift: 5
+  mcep_fftl: 1024
+  mcep_dim: 39
+  mcep_alpha: 0.466
+  seq_mismatch_tolerance: 0.1
+  power_threshold: -20
+  dtw: true
+
+# MOS prediction. UTMOS was not trained on Korean, so use it only to compare
+# systems on the same sentences.
+- name: pseudo_mos
+  predictor_types: ["utmos"]
+  predictor_args:
+    utmos:
+      fs: 16000

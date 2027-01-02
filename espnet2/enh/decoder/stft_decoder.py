@@ -170,7 +170,7 @@ class STFTDecoder(AbsDecoder):
             ilens: [B]
         Returns:
             merge_audio: [B, T]
-        """  # noqa: H405
+        """  # noqa: D205
 
         frame_size = self.win_length
         hop_size = self.hop_length

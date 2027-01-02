@@ -41,6 +41,7 @@ gpu_inference=false     # Whether to perform gpu decoding.
 dumpdir=dump            # Directory to dump features.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands.
+split_by_length=true    # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 use_lightning=false     # Whether to use pytorch lightning trainer for training.
 
 # Data preparation related
@@ -53,7 +54,7 @@ speed_perturb_factors=  # perturbation factors, e.g. "0.9 1.0 1.1" (separated by
 
 # Feature extraction related
 feats_type=raw       # Feature type (raw, raw_copy, fbank_pitch, or extracted).
-audio_format=flac    # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw).
+audio_format=flac    # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw).
 multi_columns_input_wav_scp=false  # Enable multi columns mode for input wav.scp for format_wav_scp.py
 multi_columns_output_wav_scp=false # Enable multi columns mode for output wav.scp for format_wav_scp.py
 fs=16k               # Sampling rate.
@@ -116,6 +117,7 @@ sot_asr=false   # Whether to use Serialized Output Training (SOT)
 
 # Upload model related
 hf_repo=
+hf_license=
 
 # Decoding related
 use_k2=false      # Whether to use k2 based decoder
@@ -178,6 +180,8 @@ Options:
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --eval_valid_set     # Run decoding for the validation set (default="${eval_valid_set}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
@@ -187,6 +191,7 @@ Options:
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
+    --split_by_length    # Split collect-stats and inference jobs by total utt2num_samples, not line count (default="${split_by_length}").
     --use_lightning      # Whether to use pytorch lightning trainer for training (default="${use_lightning}").
 
     # Data preparation related
@@ -197,7 +202,7 @@ Options:
 
     # Feature extraction related
     --feats_type       # Feature type (raw, raw_copy, fbank_pitch or extracted, default="${feats_type}").
-    --audio_format     # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw or raw_copy, default="${audio_format}").
+    --audio_format     # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw or raw_copy, default="${audio_format}").
     --fs               # Sampling rate (default="${fs}").
     --min_wav_duration # Minimum duration in second (default="${min_wav_duration}").
     --max_wav_duration # Maximum duration in second (default="${max_wav_duration}").
@@ -512,7 +517,10 @@ if [ -z "${lm_exp}" ]; then
     lm_exp="${expdir}/lm_${lm_tag}"
 fi
 if [ -z "${ngram_exp}" ]; then
-    ngram_exp="${expdir}/ngram"
+    ngram_exp="${expdir}/ngram_${token_type}"
+    if [ "${token_type}" = bpe ]; then
+        ngram_exp+="${nbpe}"
+    fi
 fi
 
 
@@ -542,25 +550,25 @@ if [ -z "${inference_tag}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 "
+    skip_stages+=" 1 2 3 4 5 "
 fi
 if "${skip_train}"; then
-    skip_stages+="2 4 5 6 7 8 9 10 11 "
+    skip_stages+=" 2 4 5 6 7 8 9 10 11 "
 elif ! "${use_lm}"; then
-    skip_stages+="6 7 8 "
+    skip_stages+=" 6 7 8 "
 fi
 if ! "${use_ngram}"; then
-    skip_stages+="9 "
+    skip_stages+=" 9 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="12 13 "
+    skip_stages+=" 12 13 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="14 "
+    skip_stages+=" 14 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="15 "
+    skip_stages+=" 15 "
 fi
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
 log "Skipped stages: ${skip_stages}"
@@ -1180,7 +1188,21 @@ fi
 if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ] && ! [[ " ${skip_stages} " =~ [[:space:]]9[[:space:]] ]]; then
     log "Stage 9: Ngram Training: train_set=${data_feats}/lm_train.txt"
     mkdir -p ${ngram_exp}
-    cut -f 2- -d " " ${data_feats}/lm_train.txt | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
+    # The n-gram model scores the tokens of the ASR model, so it is trained on them
+    _opts=
+    if ${sot_asr} && [ "${token_type}" = char ]; then
+        _opts+="--add_nonsplit_symbol <sc>:2 "
+    fi
+    ${python} -m espnet2.bin.tokenize_text \
+        --token_type "${token_type}" \
+        --bpemodel "${bpemodel}" \
+        --non_linguistic_symbols "${nlsyms_txt}" \
+        --cleaner "${cleaner}" \
+        --g2p "${g2p}" \
+        --field 2- \
+        --input "${data_feats}/lm_train.txt" --output - \
+        ${_opts} \
+        | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
     build_binary -s ${ngram_exp}/${ngram_num}gram.arpa ${ngram_exp}/${ngram_num}gram.bin
 fi
 
@@ -1203,6 +1225,8 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
         _scp=wav.scp
         if [[ "${_audio_format}" == *ark* ]]; then
             _type=kaldi_ark
+        elif [[ "${_audio_format}" == omniio ]]; then
+            _type=omniio
         else
             # "sound" supports "wav", "flac", etc.
             _type=sound
@@ -1228,7 +1252,8 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
         split_scps+=" ${_logdir}/train.${n}.scp"
     done
     # shellcheck disable=SC2086
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     key_file="${_asr_valid_dir}/${_scp}"
     split_scps=""
@@ -1236,7 +1261,8 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
         split_scps+=" ${_logdir}/valid.${n}.scp"
     done
     # shellcheck disable=SC2086
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     # 2. Generate run.sh
     log "Generate '${asr_stats_dir}/run.sh'. You can resume the process from stage 10 using this script"
@@ -1323,6 +1349,8 @@ if [ ${stage} -le 11 ] && [ ${stop_stage} -ge 11 ] && ! [[ " ${skip_stages} " =~
         # "sound" supports "wav", "flac", etc.
         if [[ "${_audio_format}" == *ark* ]]; then
             _type=kaldi_ark
+        elif [[ "${_audio_format}" == omniio ]]; then
+            _type=omniio
         elif [[ "${_audio_format}" == *multi* ]]; then
             _type=multi_columns_sound
         else
@@ -1491,7 +1519,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_asr_model_file}" "${asr_exp}"
-    ln -sf "${_asr_train_config}" "${asr_exp}"
+    ln -sf "${_asr_train_config}" "${asr_exp}/config.yaml"
     inference_asr_model=$(basename "${_asr_model_file}")
 
     if [ "$(<${asr_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1502,7 +1530,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 
@@ -1574,8 +1602,10 @@ if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ] && ! [[ " ${skip_stages} " =~
         _audio_format="$(cat ${_data}/audio_format 2>/dev/null || echo ${audio_format})"
         if [ "${_feats_type}" = raw ]; then
             _scp=wav.scp
-            if [[ "${audio_format}" == *ark* ]]; then
+            if [[ "${_audio_format}" == *ark* ]]; then
                 _type=kaldi_ark
+            elif [[ "${_audio_format}" == omniio ]]; then
+                _type=omniio
             elif [[ "${_audio_format}" == *multi* ]]; then
                 _type=multi_columns_sound
             else
@@ -1600,7 +1630,8 @@ if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ] && ! [[ " ${skip_stages} " =~
             split_scps+=" ${_logdir}/keys.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         # 2. Submit decoding jobs
         log "Decoding started... log: '${_logdir}/asr_inference.*.log'"
@@ -1789,6 +1820,9 @@ fi
 if [ ${stage} -le 15 ] && [ ${stop_stage} -ge 15 ] && ! [[ " ${skip_stages} " =~ [[:space:]]15[[:space:]] ]]; then
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
     log "Stage 15: Upload model to HuggingFace: ${hf_repo}"
 

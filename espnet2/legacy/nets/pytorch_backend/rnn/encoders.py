@@ -88,7 +88,9 @@ class RNNP(torch.nn.Module):
             projected = projection_layer(ys_pad.contiguous().view(-1, ys_pad.size(2)))
             xs_pad = projected.view(ys_pad.size(0), ys_pad.size(1), -1)
             if layer < self.elayers - 1:
-                xs_pad = torch.tanh(F.dropout(xs_pad, p=self.dropout))
+                xs_pad = torch.tanh(
+                    F.dropout(xs_pad, p=self.dropout, training=self.training)
+                )
 
         return xs_pad, ilens, elayer_states  # x: utt list of frame x dim
 
@@ -259,7 +261,7 @@ class Encoder(torch.nn.Module):
     ):
         """Initialize Encoder."""
         super(Encoder, self).__init__()
-        typ = etype.lstrip("vgg").rstrip("p")
+        typ = etype.removeprefix("vgg").removesuffix("p")
         if typ not in ["lstm", "gru", "blstm", "bgru"]:
             logging.error("Error: need to specify an appropriate encoder architecture")
 

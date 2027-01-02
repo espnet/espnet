@@ -77,7 +77,7 @@ ${_cmd} --gpu "${ngpu}" JOB=1:"${nj}" "${output}"/simuleval.JOB.log \
         --token_delay $token_delay \
         --target-type $target_type
 
-${python} pyscripts/utils/merge_simuleval_logs.py --src $output/ --nj $nj --dst $output/instances.log
+${python} pyscripts/utils/merge_simuleval_logs.py --src $output/ --nj $nj --dst $output/instances.log || exit 1
 
 simuleval --score-only \
     --output $output \

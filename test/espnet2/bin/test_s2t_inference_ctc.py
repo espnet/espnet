@@ -20,6 +20,21 @@ def test_get_parser():
     assert isinstance(get_parser(), ArgumentParser)
 
 
+@pytest.mark.parametrize("value, expected", [("false", False), ("true", True)])
+def test_get_parser_bool_flag(value, expected):
+    args = get_parser().parse_args(
+        [
+            "--output_dir",
+            "out",
+            "--data_path_and_name_and_type",
+            "dummy,speech,sound",
+            "--generate_interctc_outputs",
+            value,
+        ]
+    )
+    assert args.generate_interctc_outputs is expected
+
+
 def test_main():
     with pytest.raises(SystemExit):
         main()
@@ -184,6 +199,40 @@ def test_the_base_class_batch_decodes_a_ctc_only_checkpoint(s2t_config_file):
     assert len(batched) == 3
     for results in batched:
         assert len(results) == 1 and isinstance(results[0][4], Hypothesis)
+
+
+@pytest.mark.execution_timeout(10)
+def test_batch_decode_a_config_that_leaves_fs_at_its_default(tmp_path, token_list):
+    # the OWSM-CTC configs set speech_length but not fs, so the preprocessor
+    # trained with its default and the config has no fs to read
+    S2TTask.main(
+        cmd=[
+            "--dry_run",
+            "true",
+            "--output_dir",
+            str(tmp_path / "s2t"),
+            "--token_list",
+            str(token_list),
+            "--token_type",
+            "char",
+            "--promptencoder_conf",
+            "output_size=4",
+            "--preprocessor_conf",
+            "speech_length=1",
+            "--frontend_conf",
+            "fs=16k",
+            "--frontend_conf",
+            "hop_length=160",
+        ]
+    )
+    speech2text = Speech2TextBase(
+        s2t_train_config=tmp_path / "s2t" / "config.yaml", beam_size=1
+    )
+    assert speech2text.preprocessor_conf["fs"] == 16000
+    assert speech2text.preprocessor_conf["speech_length"] == 1
+
+    batched = speech2text.batch_decode(torch.randn(2, 8000))
+    assert len(batched) == 2
 
 
 @pytest.mark.execution_timeout(30)

@@ -254,7 +254,41 @@
 |decode_asr_ctc_asr_model_valid.cer_ctc.ave/dev|14326|205341|94.7|5.2|0.1|0.1|5.4|40.9|
 |decode_asr_ctc_asr_model_valid.cer_ctc.ave/test|7176|104765|94.2|5.7|0.1|0.1|6.0|43.0|
 
+## With 3-gram LM, beam size 10, ngram_weight 1.2
+- date: `Sat Jan  2 06:38:27 AM JST 2027`
+- python version: `3.12.8 | Intel Corporation | (main, Mar 31 2025, 23:28:18) [GCC 14.2.0]`
+- pytorch version: `pytorch 2.13.0+cu129`
+- Git hash: `7691b98d8f0f0a491792372d0f332076638807ee` (https://github.com/espnet/espnet/pull/7266), with the change of https://github.com/espnet/espnet/pull/7259 to the n-gram scorer
+  - Commit date: `Sat Dec 26 19:39:44 2026 +0900`
 
+- Inference config: [conf/tuning/decode_ctc_bs10_ngram.yaml](conf/tuning/decode_ctc_bs10_ngram.yaml)
+- Same ASR model as above. The weight was chosen on dev.
+- The character 3-gram is trained by stage 9 on the transcripts of the training set (120,098 lines).
+
+|n-gram|dev|test|
+|---|---|---|
+|none|5.4|6.0|
+|3-gram on words, before the fix (weight 0.3)|5.4|5.9|
+|3-gram on characters (weight 1.2)|5.0|5.4|
+
+CER (%)
+
+```bash
+# Train the 3-gram
+./run.sh --stage 9 --stop_stage 9 --use_ngram true
+# Decode and score
+./run.sh --stage 12 --stop_stage 13 --use_ngram true \
+    --asr_config conf/tuning/train_asr_ctc_e_branchformer_e12.yaml \
+    --inference_config conf/tuning/decode_ctc_bs10_ngram.yaml \
+    --inference_asr_model valid.cer_ctc.ave_10best.pth
+```
+
+### CER
+
+|dataset|Snt|Wrd|Corr|Sub|Del|Ins|Err|S.Err|
+|---|---|---|---|---|---|---|---|---|
+|decode_ctc_bs10_ngram_ngram_ngram_char_3gram_asr_model_valid.cer_ctc.ave/dev|14326|205341|95.1|4.8|0.1|0.1|5.0|37.4|
+|decode_ctc_bs10_ngram_ngram_ngram_char_3gram_asr_model_valid.cer_ctc.ave/test|7176|104765|94.7|5.2|0.2|0.1|5.4|38.5|
 
 # Conformer: CTC
 

@@ -1,7 +1,6 @@
 import argparse
 import glob
 import os
-import random
 import sys
 
 import numpy as np
@@ -41,6 +40,7 @@ def main(args):
     n_trials = len(d_src2spk) * 20
     batch_size = 100
 
+    spk_keys = list(d_spk2utt.keys())
     random_spks = np.random.choice(spk_keys, size=n_trials)
     class_indices = np.random.randint(0, 2, size=n_trials)
 
@@ -56,9 +56,6 @@ def main(args):
                 used_trials.add(trial)
                 unique_trials.append(trial)
         return unique_trials
-
-    spk_keys = list(d_spk2utt.keys())
-    dev_set = set(l_dev)
 
     with open(args.out, "w") as f_out:
         for i in tqdm(range(0, n_trials, batch_size)):
@@ -81,17 +78,19 @@ def main(args):
                             [(class_idx, utt1, utt2) for utt1, utt2 in utt_pairs]
                         )
                 else:
-                    # Different-speaker pair
-                    utt_list_spk = set(d_spk2utt[spk])
-                    tmp_lines = list(dev_set - utt_list_spk)
-                    if len(tmp_lines) >= 2:
-                        utt_pairs = np.random.choice(
-                            tmp_lines,
-                            size=(min(batch_size, len(tmp_lines) // 2), 2),
-                            replace=False,
-                        )
+                    # Different-speaker pair: one utterance of spk and one of
+                    # another speaker with a known identity
+                    other_spks = [s for s in spk_keys if s != spk]
+                    if other_spks:
+                        utt_list = d_spk2utt[spk]
+                        n_pairs = min(batch_size, len(utt_list))
+                        utt1s = np.random.choice(utt_list, size=n_pairs, replace=False)
+                        spk2s = np.random.choice(other_spks, size=n_pairs)
                         batch_trials.extend(
-                            [(class_idx, utt1, utt2) for utt1, utt2 in utt_pairs]
+                            [
+                                (class_idx, utt1, np.random.choice(d_spk2utt[spk2]))
+                                for utt1, spk2 in zip(utt1s, spk2s)
+                            ]
                         )
 
             # Check uniqueness in batch
