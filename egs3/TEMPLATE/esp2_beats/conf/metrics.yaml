@@ -14,17 +14,15 @@
 # encoder loss or downstream. Iteration 0 (random projection) gives the
 # reference point for later iterations.
 #
-# `measure` writes `${inference_dir}/metrics.json`; `pack_model` renders it in
-# the model README.
+# `measure` writes `${metrics_dir}/metrics.json`; `pack_model` renders it in the
+# model README when `pack_model.results` lists it.
 
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-# `launch()` copies `exp_tag`/`exp_dir` from `--training_config` and
-# `inference_dir` (the target directory) from `--inference_config`.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
 
 # Target directories to score. When `dataset.test` is omitted, every
 # subdirectory of `${inference_dir}` is scored. Recipes usually list only the

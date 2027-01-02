@@ -75,16 +75,21 @@ class TitanPPTrainer(TitanTrainer):
 
     def train(self) -> None:
         """PP training: schedule.step() handles microbatching and backward."""
+        if self.global_step >= self.max_step:
+            return
+
         self.model.train()
         n_microbatches = self.gradient_accumulation_steps
 
+        # The iterator offset counts micro-batches, not optimizer steps.
+        num_steps = min(self.save_interval, self.max_step - self.global_step)
         iterator = self.train_data_factory.build_iter(
-            global_step=self.global_step,
-            length=self.save_interval * n_microbatches,
+            global_step=self.global_step * n_microbatches,
+            length=num_steps * n_microbatches,
         )
         data_iter = iter(iterator)
 
-        for _ in range(self.save_interval):
+        for _ in range(num_steps):
             iter_start = time.time()
             self.optimizer.zero_grad(set_to_none=True)
 

@@ -38,7 +38,9 @@ recipe_dir: .
 data_dir: ${recipe_dir}/data
 ssl_tag: ???
 exp_tag: beats_tokenizer_iter${iteration}_${ssl_tag}
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# The tokenizer has its own run directory beside the encoder's `exp_dir`.
+tokenizer_exp_dir: ${recipe_dir}/exp/beats_tokenizer_iter${iteration}_${ssl_tag}
+exp_dir: ${tokenizer_exp_dir}
 stats_dir: ${recipe_dir}/exp/stats_${ssl_tag}
 dataset_dir: ${data_dir}
 

@@ -94,6 +94,7 @@ def _tokenizer_config(tmp_path, teacher=None):
     exp_dir = tmp_path / "exp/beats_tokenizer_iter1"
     return OmegaConf.create(
         {
+            "tokenizer_exp_dir": str(exp_dir),
             "exp_dir": str(exp_dir),
             "export_path": str(exp_dir / "beats_tokenizer_iter1.pt"),
             "model": {"beats_teacher_ckpt_path": teacher},

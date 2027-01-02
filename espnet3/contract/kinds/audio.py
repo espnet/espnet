@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional, Sequence
@@ -56,7 +56,10 @@ class Audio:
     array: np.ndarray
     rate: int
 
-    def __post_init__(self) -> None:
+    # Internal operations know the channel axis even for very short chunks.
+    _channels_first: InitVar[bool] = field(default=False, kw_only=True)
+
+    def __post_init__(self, _channels_first: bool) -> None:
         """Bring the samples to float32, channels first, and check shape and rate."""
         array = np.asarray(self.array)
         if not (
@@ -81,7 +84,7 @@ class Audio:
             # axis, there being far fewer of them than samples.
             # A very short mono/stereo signal cannot reveal its axis order.
             # Prefer the internal (channels, samples) convention in that case.
-            if array.shape[0] > array.shape[1] and array.shape[0] > 2:
+            if not _channels_first and array.shape[0] > max(2, array.shape[1]):
                 array = array.T
             if array.shape[0] == 1:
                 array = array[0]  # one channel is mono
@@ -177,7 +180,8 @@ class Audio:
         import soundfile
 
         array, file_rate = soundfile.read(str(path), dtype="float32", always_2d=True)
-        audio = cls(array, file_rate)
+        # soundfile always returns (frames, channels) with always_2d=True.
+        audio = cls(array.T, file_rate, _channels_first=True)
         return audio if rate is None else audio.resample(rate)
 
     def resample(self, rate: int) -> "Audio":
@@ -203,6 +207,7 @@ class Audio:
         return Audio(
             librosa.resample(self.array, orig_sr=self.rate, target_sr=rate, axis=-1),
             rate,
+            _channels_first=True,
         )
 
     @classmethod
@@ -236,7 +241,7 @@ class Audio:
         # every channel hands out the latter - so the pieces are brought to
         # one layout before they are joined
         arrays = [p.multichannel().array for p in pieces]
-        return cls(np.concatenate(arrays, axis=-1), rates.pop())
+        return cls(np.concatenate(arrays, axis=-1), rates.pop(), _channels_first=True)
 
     @classmethod
     def coerce(cls, value: Any, rate: Optional[int]) -> "Audio":

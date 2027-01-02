@@ -1043,6 +1043,7 @@ class TokSing(AbsSVS):
         discrete_token: Optional[torch.Tensor] = None,
         use_teacher_forcing: torch.Tensor = False,
         joint_training: bool = False,
+        alpha: float = 1.0,
     ) -> Dict[str, torch.Tensor]:
         """Generate the sequence of features given the sequences of characters.
 
@@ -1062,6 +1063,7 @@ class TokSing(AbsSVS):
             sids (Optional[Tensor]): Speaker ID (1,).
             lids (Optional[Tensor]): Language ID (1,).
             discrete_token (Optional[Tensor]): Batch of discrete tokens (T_frame).
+            alpha (float): Scale of the predicted durations.
 
         Returns:
             Dict[str, Tensor]: Output dict including the following items:
@@ -1105,10 +1107,10 @@ class TokSing(AbsSVS):
         d_outs_int = torch.floor(d_outs + 0.5).to(dtype=torch.long)  # (B, T_text)
 
         # use duration model output
-        hs = self.length_regulator(hs, d_outs_int)  # (B, T_feats, adim)
+        hs = self.length_regulator(hs, d_outs_int, alpha)  # (B, T_feats, adim)
         if self.predict_pitch:
             hs_pitch_in = self.proj_pitch(midi_emb)
-            hs_pitch = self.length_regulator(hs_pitch_in, d_outs_int)
+            hs_pitch = self.length_regulator(hs_pitch_in, d_outs_int, alpha)
             # print(hs.shape, hs_pitch.shape)
             # print(torch.Tensor([hs.size(1)]).to(hs.device).to(dtype=torch.long))
             log_f0_outs, _ = self.f0_predictor(

@@ -36,7 +36,9 @@ TOKENIZER_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS + (
     "num_device",
     "num_nodes",
 )
-INFERENCE_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS
+# `infer` follows `train_tokenizer`, whose `exp_dir` is the tokenizer's, so the
+# encoder's own experiment is named explicitly.
+INFERENCE_CONTEXT_KEYS = _SHARED_CONTEXT_KEYS + ("exp_tag", "exp_dir")
 
 # Registers the `fbank` kind that `waveform_input: false` recipes declare.
 FBANK_KIND_MODULE = "espnet3.systems.esp2_beats.src.kinds"
@@ -60,10 +62,10 @@ class ESP2BeatsSystem(BaseSystem):
     | Stage             | Config roles                | What it does               |
     |---                |---                          |---                         |
     | `create_dataset`  | `training`                  | Recipe `DatasetBuilder`    |
-    | `train_tokenizer` | `train_tokenizer`,          | No-op at iteration 0;      |
-    |                   | `training`                  | otherwise trains the       |
+    | `train_tokenizer` | `train_tokenizer`           | No-op at iteration 0;      |
+    |                   |                             | otherwise trains the       |
     |                   |                             | tokenizer                  |
-    | `infer`           | `inference`, `training`     | Writes `target.scp` and    |
+    | `infer`           | `inference`                 | Writes `target.scp` and    |
     |                   |                             | `target_shape` per test set|
     | `collect_stats`   | `training`                  | Writes `feats_shape` files |
     | `train`           | `training`                  | Trains the encoder         |
@@ -125,34 +127,36 @@ class ESP2BeatsSystem(BaseSystem):
         StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
         StageSpec(
             name="train_tokenizer",
-            config=("train_tokenizer", "training"),
-            log_dir="exp_dir",
+            config="train_tokenizer",
+            log_dir="tokenizer_exp_dir",
         ),
-        StageSpec(
-            name="infer", config=("inference", "training"), log_dir="inference_dir"
-        ),
+        StageSpec(name="infer", config="inference", log_dir="inference_dir"),
         StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
         StageSpec(name="train", config="training", log_dir="exp_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
-        StageSpec(name="upload_model", config="publication"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+        StageSpec(
+            name="pack_model",
+            config=("training", "publication"),
+            log_dir="pack_model.meta_dir",
+        ),
+        StageSpec(
+            name="upload_model",
+            config="publication",
+            log_dir="pack_model.meta_dir",
+        ),
     )
 
     def __init__(
         self,
-        training_config: DictConfig | None = None,
+        *,
+        configs: Mapping[str, DictConfig | None] | None = None,
         train_tokenizer_config: DictConfig | None = None,
-        inference_config: DictConfig | None = None,
-        metrics_config: DictConfig | None = None,
-        publication_config: DictConfig | None = None,
+        **kwargs,
     ) -> None:
         """Initialize the BEATs system with the per-role configs."""
-        super().__init__(
-            training_config=training_config,
-            inference_config=inference_config,
-            metrics_config=metrics_config,
-            publication_config=publication_config,
-        )
+        super().__init__(configs=configs, **kwargs)
+        if configs is not None and configs.get("train_tokenizer") is not None:
+            train_tokenizer_config = self.stage_configs.get("train_tokenizer")
         self.train_tokenizer_config = train_tokenizer_config
 
     # ---------------------------------------------------------

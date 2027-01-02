@@ -1,6 +1,6 @@
 """Error Calculator module for Transducer."""
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import torch
 
@@ -51,12 +51,18 @@ class ErrorCalculatorTransducer(object):
         self.report_cer = report_cer
         self.report_wer = report_wer
 
-    def __call__(self, encoder_out: torch.Tensor, target: torch.Tensor):
+    def __call__(
+        self,
+        encoder_out: torch.Tensor,
+        target: torch.Tensor,
+        encoder_out_lens: Optional[torch.Tensor] = None,
+    ):
         """Calculate sentence-level WER/CER score for Transducer model.
 
         Args:
             encoder_out: Encoder output sequences. (B, T, D_enc)
             target: Target label ID sequences. (B, L)
+            encoder_out_lens: Encoder output sequences length. (B,)
 
         Returns:
             : Sentence-level CER score.
@@ -71,7 +77,10 @@ class ErrorCalculatorTransducer(object):
         encoder_out = encoder_out.to(next(self.decoder.parameters()).device)
 
         for b in range(batchsize):
-            nbest_hyps = self.beam_search(encoder_out[b])
+            enc_out = encoder_out[b]
+            if encoder_out_lens is not None:
+                enc_out = enc_out[: encoder_out_lens[b]]
+            nbest_hyps = self.beam_search(enc_out)
             batch_nbest.append(nbest_hyps)
 
         pred = [nbest_hyp[0].yseq[1:] for nbest_hyp in batch_nbest]

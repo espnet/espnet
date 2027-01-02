@@ -3,3 +3,9 @@
 ##########################################################
 # Packs the AudioSet-2M encoder of one iteration with the TEMPLATE defaults
 # (egs3/TEMPLATE/esp2_beats/conf/publication.yaml).
+
+pack_model:
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
+  results:
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/targets}/metrics}

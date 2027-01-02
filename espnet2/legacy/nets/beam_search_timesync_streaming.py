@@ -317,7 +317,8 @@ class BeamSearchTimeSyncStreaming(torch.nn.Module):
 
             ret = [
                 Hypothesis(
-                    yseq=torch.tensor(list(inc) + [self.sos]), score=scores[hyps[0]]
+                    yseq=torch.tensor(list(inc) + [self.sos]),
+                    score=float(scores[hyps[0]]),
                 )
             ]
 
@@ -326,7 +327,9 @@ class BeamSearchTimeSyncStreaming(torch.nn.Module):
             self.ctc_score_dp = ctc_score_dp
 
             ret = [
-                Hypothesis(yseq=torch.tensor(list(h) + [self.sos]), score=scores[h])
+                Hypothesis(
+                    yseq=torch.tensor(list(h) + [self.sos]), score=float(scores[h])
+                )
                 for h in hyps
             ]
 

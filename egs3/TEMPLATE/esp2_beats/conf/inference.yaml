@@ -15,8 +15,7 @@
 # - `${inference_dir}/<test_name>/target.scp`: `<idx> <id> <id> ...`
 # - `${inference_dir}/<test_name>/target_shape`: `<idx> <num_ids>`
 #
-# `launch()` copies `exp_tag`/`exp_dir`, and ESP2BeatsSystem copies the iteration
-# context below (keys marked `???`, INFERENCE_CONTEXT_KEYS in
+# ESP2BeatsSystem copies `exp_tag`/`exp_dir` and the iteration context below (keys marked `???`, INFERENCE_CONTEXT_KEYS in
 # espnet3/systems/esp2_beats/system.py) from `--training_config`, so tokenization
 # always matches the encoder that trains on its targets.
 
@@ -24,8 +23,6 @@
 #                    PATHS AND INPUTS                    #
 ##########################################################
 recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
 data_dir: ${recipe_dir}/data
 dataset_dir: ${data_dir}
 # Must equal `training_config.target_dir`.

@@ -39,6 +39,16 @@ def get_parser() -> argparse.Namespace:
     return parser
 
 
+def parse_result_line(line: str) -> dict:
+    """Parse one line of a VERSA result file."""
+    try:
+        return json.loads(line)
+    except json.JSONDecodeError:
+        # Old VERSA versions wrote Python dicts instead of JSON.
+        line = line.strip().replace("'", '"')
+        return json.loads(line.replace("inf", "Infinity").replace("nan", "0.0"))
+
+
 def aggregate_results(logdir: str, scoredir: str, nj: int) -> None:
     """Aggregate results."""
     logging.info("Aggregating results...")
@@ -46,13 +56,10 @@ def aggregate_results(logdir: str, scoredir: str, nj: int) -> None:
     for i in range(nj):
         with open("{}/result.{}.txt".format(logdir, i + 1), "r") as f:
             for line in f:
-                line = (
-                    line.strip()
-                    .replace("'", '"')
-                    .replace("inf", "Infinity")
-                    .replace("nan", "0.0")
-                )
-                score_info.append(json.loads(line))
+                info = parse_result_line(line)
+                # VERSA v1.2.0 and later record in each row which metrics finished.
+                info.pop("_versa_completion", None)
+                score_info.append(info)
     # score cer, wer
     cer_wer_score = {}
     with (

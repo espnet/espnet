@@ -91,7 +91,8 @@ def _build_annotation(segments: List[Tuple[int, float, float]]) -> "Annotation":
     annotation = Annotation()
     for index, start, end in segments:
         if end > start:
-            annotation[Segment(start, end)] = f"spk{index}"
+            # The track keeps two speakers with the same times apart.
+            annotation[Segment(start, end), index] = f"spk{index}"
     return annotation
 
 

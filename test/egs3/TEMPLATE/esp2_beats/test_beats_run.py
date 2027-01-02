@@ -7,7 +7,6 @@ import pytest
 from omegaconf import OmegaConf
 
 from espnet3.contract.stages import (
-    StageContractError,
     roles,
     stage_log_dir,
     stage_names,
@@ -19,6 +18,7 @@ from espnet3.systems.esp2_beats.system import (
 )
 from espnet3.systems.launch import build_parser, launch
 from espnet3.utils.config_utils import load_and_merge_config, load_default_config
+from espnet3.utils.run_utils import ConfigError
 from espnet3.utils.stages_utils import resolve_stages
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -103,7 +103,7 @@ def test_train_tokenizer_logs_to_its_own_exp_dir(tmp_path):
     system = ESP2BeatsSystem(
         training_config=OmegaConf.create({"exp_dir": str(tmp_path / "encoder")}),
         train_tokenizer_config=OmegaConf.create(
-            {"exp_dir": str(tmp_path / "tokenizer")}
+            {"tokenizer_exp_dir": str(tmp_path / "tokenizer")}
         ),
     )
 
@@ -247,13 +247,12 @@ def _launch(tmp_path, stages, **config_texts):
     "stages, role",
     [
         (["measure"], "metrics"),
-        (["pack_model"], "publication"),
         (["infer"], "inference"),
         (["train_tokenizer"], "train_tokenizer"),
     ],
 )
 def test_launch_requires_stage_configs(tmp_path, stages, role):
-    with pytest.raises(StageContractError, match=f"{role} config"):
+    with pytest.raises(ConfigError, match=f"{role}_config"):
         _launch(tmp_path, stages, training="iteration: 0\n")
 
 
@@ -308,7 +307,8 @@ def test_launch_resolves_template_configs_at_iteration_1(tmp_path):
     assert tokenizer.model.model_conf.waveform_input is False
     assert inference.iteration == 1
     assert inference.model.waveform_input is False
-    assert "teacher_ckpt_path" not in inference
+    # infer keeps the encoder run, not the tokenizer run that precedes it.
+    assert inference.exp_dir == system.training_config.exp_dir
 
 
 def test_launch_accepts_external_tokenizer_without_tokenizer_config(tmp_path):
@@ -337,7 +337,9 @@ def test_run_py_only_launches_as_a_script(run_py):
 
 
 def test_context_keys_for_inference_are_a_subset_of_the_tokenizer_ones():
-    assert set(INFERENCE_CONTEXT_KEYS) <= set(TOKENIZER_CONTEXT_KEYS)
+    # The tokenizer has its own run, so only infer takes the encoder's.
+    encoder_run = {"exp_tag", "exp_dir"}
+    assert set(INFERENCE_CONTEXT_KEYS) - encoder_run <= set(TOKENIZER_CONTEXT_KEYS)
 
 
 def _write(path, text):

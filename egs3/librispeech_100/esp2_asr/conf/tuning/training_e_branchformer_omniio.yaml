@@ -11,9 +11,6 @@
 #       --training_config conf/tuning/training_e_branchformer_omniio.yaml
 #   python run.py --stages train \
 #       --training_config conf/tuning/training_e_branchformer_omniio.yaml
-# Run collect_stats and train as separate commands: collect_stats removes
-# `model.normalize` from the config it was given, so a train stage in the
-# same command would train without global mean/variance normalization.
 #
 # Note:
 # This configuration inherits `num_device: 1` from the TEMPLATE config; it is
