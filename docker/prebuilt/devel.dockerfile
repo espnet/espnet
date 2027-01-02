@@ -1,4 +1,4 @@
-ARG FROM_TAG=cpu-latest
+ARG FROM_TAG=runtime-latest
 ARG FROM_STAGE=builder
 FROM espnet/espnet:${FROM_TAG} AS builder
 LABEL maintainer="Nelson Yalta <nyalta21@gmail.com>"
@@ -10,7 +10,7 @@ ARG ESPNET_LOCATION=https://github.com/espnet/espnet
 # Download ESPnet
 RUN git clone ${ESPNET_LOCATION} && \
     cd espnet && \
-    rm -rf docker egs egs2 test utils && \
+    rm -rf docker egs2 test utils && \
     rm -rf .git
 
 #### For local docker
@@ -30,7 +30,7 @@ RUN tar xf espnet-local.tar -C /espnet/
 RUN rm espnet-local.tar
 
 RUN cd espnet && \
-    rm -rf docker egs test utils
+    rm -rf docker egs2 test utils
 
 
 # For devel docker
@@ -47,17 +47,11 @@ ENV PATH=/opt/miniforge/bin:${PATH}
 # Install espnet
 WORKDIR /espnet/tools
 
-# Disable cupy test
-# Docker build does not load libcuda.so.1
-# Replace nvidia-smi for nvcc because docker does not load nvidia-smi
 RUN if [ -z "${CUDA_VER}" ]; then \
         echo "Build without CUDA" && \
-        MY_OPTS='CUPY_VERSION=""'; \
+        MY_OPTS=; \
     else \
         echo "Build with CUDA ${CUDA_VER}" && \
-        # Docker containers cannot load cuda libs during build.
-        # So, their checks on cuda packages are disabled.
-        sed -i '200s|install.py|install.py --no-cuda --no-cupy |' Makefile && \
         export CFLAGS="-I${CUDA_HOME}/include ${CFLAGS}" && \
         MY_OPTS="CUDA_VERSION=${CUDA_VER}" && \
         . ./setup_cuda_env.sh /usr/local/cuda;  \

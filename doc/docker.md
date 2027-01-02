@@ -9,19 +9,19 @@ three images, and what each is for, are listed in
 
 ### Execute in docker
 To run a recipe inside a docker container, execute `run.sh` located inside the `docker` directory.
-It downloads the requested image, builds a container from it, and runs the recipe's own `run.sh` with the GPU, the recipe, and the outside directories given by the following options:
+It downloads the requested image, adds your user to it, and runs the recipe's own `run.sh` with the GPU, the recipe, and the outside directories given by the following options:
 ```sh
 $ cd docker
 $ ./run.sh --docker-gpu 0 --docker-egs chime4/asr1 --docker-folders /export/corpora4/CHiME4/CHiME3 --ngpu 1
 ```
-`--docker-egs` is a recipe in `egs2`. `run.sh` does not support the ESPnet3 recipes in `egs3`.
+`--docker-egs` is a recipe in `egs2`. For the ESPnet3 recipes in `egs3`, see [below](#espnet3-recipes). `./run.sh --help` lists all options.
 
 The options for docker itself have the prefix `--docker` (e.g., `--docker-gpu`, `--docker-egs`, `--docker-folders`) or `--is` (e.g., `--is-root`, `--is-local`). They come first; everything after them is passed to the recipe.
 All docker containers are executed using the same user as your login account. If you want to run the docker in root access, add the flag `--is-root` to command line. In addition, you can pass any environment variable using `--docker-env` (e.g., `--docker-env "foo=path"`)
 
 ### Using GPU-based containers
 
-`--docker-gpu` takes the GPU ID, and the image is `espnet/espnet:gpu-latest` (CUDA 12.6). The CUDA version is not an option. `run.sh` needs `nvcc` on the host, and stops with an error when it is not found.
+`--docker-gpu` takes the GPU ID, and the image is `espnet/espnet:gpu-latest` (CUDA 12.6). The CUDA version is not an option. The host needs the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
 You can run any bash script of the recipe using `--docker-cmd`:
 ```sh
@@ -54,8 +54,19 @@ $ cd docker
 $ ./run.sh --docker-gpu -1 --docker-egs an4/asr1 --ngpu 0
 ```
 
-The script will build a docker if you are using a `user` different from `root` user. To use containers with `root` access
-add the flag `--is-root` to the command line.
+### ESPnet3 recipes
+
+Add `--is-egs3` to run a recipe in `egs3`. It sources the recipe's `path.sh` and runs its `run.py`, or the Python script given by `--docker-cmd`:
+```sh
+$ cd docker
+$ ./run.sh --docker-gpu 0 --is-egs3 --docker-egs mini_an4/esp2_asr --docker-extras asr \
+    --stages create_dataset train_tokenizer collect_stats train infer measure \
+    --training_config conf/training_asr_transformer.yaml \
+    --inference_config conf/inference.yaml \
+    --metrics_config conf/metrics.yaml
+```
+
+The images contain the packages for training (the `train` extra in `pyproject.toml`), but not those of each task. `--docker-extras` adds other extras, separated by commas, e.g., `--docker-extras asr,st`. ASR needs `asr` for the WER and CER of the `measure` stage. The option also works for the recipes in `egs2`.
 
 
 ### Local builds
@@ -69,7 +80,7 @@ However, in some cases, "local" builds are preferable, that are built based on t
 
 The script `build.sh` supports making local builds for this purpose. During the docker build process, the local espnet source code is imported through a git archive based on git HEAD (the previous commit), and copied over within a file.
 
-`local` starts from the base image on Docker Hub, which already contains a Kaldi installation: `espnet/espnet:runtime-latest` for the CPU and `espnet/espnet:cuda-latest` for the GPU. The options come before the mode:
+`local` starts from the base image on Docker Hub, which already contains a Kaldi installation: `espnet/espnet:runtime-latest` for the CPU and `espnet/espnet:cuda-latest` for the GPU. `./build.sh --help` lists all options, which come before the mode:
 ```sh
 $ ./build.sh --build-ver cpu local
 $ ./build.sh --build-ver gpu local
