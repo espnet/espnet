@@ -100,6 +100,11 @@ def launch(
     }
 
     logger = configure_logging()
+    # A system may copy values between its role configs before they are
+    # resolved (BaseSystem._prepare_configs).
+    prepare_configs = getattr(system_cls, "_prepare_configs", None)
+    if prepare_configs is not None:
+        prepare_configs(configs, logger)
     stage_configs, own_keys, available = resolve_stage_configs(
         system_cls,
         stages_to_run,

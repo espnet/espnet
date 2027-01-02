@@ -5,6 +5,7 @@ These directories provide defaults for recipes that use the corresponding system
 | Template | Purpose | Example recipe |
 | --- | --- | --- |
 | [esp2_asr](esp2_asr/README.md) | ESPnet2-based automatic speech recognition | [LibriSpeech 100h](../librispeech_100/esp2_asr) |
+| [esp2_beats](esp2_beats/README.md) | ESPnet2-based BEATs iterative self-supervised pre-training | [AudioSet](../audioset/esp2_beats) |
 | [esp2_cls](esp2_cls/README.md) | ESPnet2-based audio classification | [MELD](../meld/esp2_cls) |
 | [esp2_codec](esp2_codec/README.md) | ESPnet2-based neural audio codec | [LibriTTS](../libritts/esp2_codec) |
 | [esp2_enh](esp2_enh/README.md) | ESPnet2-based speech enhancement/separation | [VCTK-Noisy](../vctk_noisy/esp2_enh) |

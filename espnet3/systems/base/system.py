@@ -211,6 +211,35 @@ class BaseSystem:
                 "Put all settings in the YAML config."
             )
 
+    # ---------------------------------------------------------
+    # Launcher hook (override in subclasses if needed)
+    # ---------------------------------------------------------
+    @classmethod
+    def _prepare_configs(
+        cls, configs: Mapping[str, DictConfig | None], log: logging.Logger
+    ) -> None:
+        """Adjust the loaded role configs in place before they are resolved.
+
+        ``launch()`` calls this before it selects the stage directories and
+        resolves interpolations.
+        The default does nothing. Override it when one role's config has to
+        supply values to another role's config, so that a value set once
+        cannot drift between them.
+
+        Args:
+            configs: Config role -> its loaded, unresolved config, or ``None``
+                when ``--<role>_config`` was not given.
+            log: Logger for the changes made.
+
+        Examples:
+            >>> import logging
+            >>> from omegaconf import OmegaConf
+            >>> configs = {"training": OmegaConf.create({"exp_tag": "a"})}
+            >>> BaseSystem._prepare_configs(configs, logging.getLogger("example"))
+            >>> configs["training"].exp_tag
+            'a'
+        """
+
     @staticmethod
     def _get_required_config(config, key: str, error_message: str):
         """Return ``config[key]``, raising ``RuntimeError`` when missing.
