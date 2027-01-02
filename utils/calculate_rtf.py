@@ -65,6 +65,7 @@ def main():
 
     audio_sec = 0
     decode_sec = 0
+    latency_sec = 0
     n_utt = 0
 
     log_files = args.log_name + ".*.log"
@@ -93,19 +94,24 @@ def main():
         )
         assert len(start_times) == len(end_times), (len(start_times), len(end_times))
         audio_sec += sum(audio_durations) * args.input_shift / 1000  # [sec]
-        decode_sec += sum(
-            [
-                (end - start).total_seconds()
-                for start, end in zip(start_times, end_times)
-            ]
-        )
+        intervals = list(zip(start_times, end_times))
+        latency_sec += sum((end - start).total_seconds() for start, end in intervals)
+        # Merge overlapping intervals within this job, but leave idle gaps out.
+        merged_end = None
+        for start, end in sorted(intervals):
+            if merged_end is None or start > merged_end:
+                decode_sec += (end - start).total_seconds()
+                merged_end = end
+            elif end > merged_end:
+                decode_sec += (end - merged_end).total_seconds()
+                merged_end = end
         n_utt += len(audio_durations)
 
     print("Total audio duration: %.3f [sec]" % audio_sec)
     print("Total decoding time: %.3f [sec]" % decode_sec)
     rtf = decode_sec / audio_sec if audio_sec > 0 else 0
     print("RTF: %.3f" % rtf)
-    latency = decode_sec * 1000 / n_utt if n_utt > 0 else 0
+    latency = latency_sec * 1000 / n_utt if n_utt > 0 else 0
     print("Latency: %.3f [ms/sentence]" % latency)
 
 

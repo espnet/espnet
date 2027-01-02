@@ -383,7 +383,9 @@ To enable online decoding, the argument `--use_streaming true` should be added t
 
 ## Real-Time-Factor and Latency
 
-In order to calculate real-time-factor and (non-streaming) latency the script `utils/calculate_rtf.py` has been reworked and can now be used for both ESPnet1 and ESPnet2. The script calculates inference times based on time markers in the decoding log files and reports the average real-time-factor (RTF) and average latency over all decoded utterances. For ESPnet2, the script will automatically be run (see [Limitations](#limitations) section below) after the decoding stage has finished but can also be run as a stand-alone script:
+The script `utils/calculate_rtf.py` calculates real-time factor (RTF) and non-streaming latency from markers in decoding logs. Total decoding time is the union of the utterance intervals within each job, excluding idle gaps, summed across jobs. RTF is this total divided by the total audio duration. RTFs previously reported with `batch_size > 1` are not directly comparable, because overlapping intervals were counted once per utterance.
+
+Latency is the mean time per utterance from the `speech length` marker, just before the encoder, to the `best hypo` marker after beam search. It excludes data loading and waiting for a batch to form. In a batch, each utterance has roughly the processing time of the whole batch, since results are available when the batch finishes. For ESPnet2, the script runs automatically after decoding (see [Limitations](#limitations)) and can also be run as a stand-alone script:
 
 ### Usage
 
