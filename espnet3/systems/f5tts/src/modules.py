@@ -28,8 +28,10 @@ nw - raw wave length
 d - dimension
 """
 
-# Ported verbatim from SWivid/F5-TTS
-# ``src/f5_tts/model/modules.py``.
+# Ported from SWivid/F5-TTS ``src/f5_tts/model/modules.py``, verbatim
+# except for one change: ``ConvNeXtV2Block.forward`` takes an optional
+# ``mask`` and zeroes padded positions before the GRN, so batch padding
+# does not enter its statistics.
 # That project is MIT-licensed and the notice above is its own.
 #
 # Kept close to upstream, so ruff is not enforced on this file
@@ -323,7 +325,9 @@ class ConvNeXtV2Block(nn.Module):
         self.grn = GRN(intermediate_dim)
         self.pwconv2 = nn.Linear(intermediate_dim, dim)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, mask: Optional[torch.Tensor] = None
+    ) -> torch.Tensor:
         residual = x
         x = x.transpose(1, 2)  # b n d -> b d n
         x = self.dwconv(x)
@@ -331,6 +335,8 @@ class ConvNeXtV2Block(nn.Module):
         x = self.norm(x)
         x = self.pwconv1(x)
         x = self.act(x)
+        if mask is not None:  # keep batch padding out of the GRN statistics
+            x = x.masked_fill(~mask.unsqueeze(-1), 0.0)
         x = self.grn(x)
         x = self.pwconv2(x)
         return residual + x

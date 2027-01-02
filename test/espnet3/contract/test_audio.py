@@ -140,3 +140,54 @@ def test_silent_waveform_layouts_preserve_channels(shape):
     assert audio.array.shape == ((2, 160) if 2 in shape else (160,))
     assert audio.duration == 0.01
     assert not audio.array.any()
+
+
+@pytest.mark.parametrize(
+    "frames,channels", [(0, 1), (2, 1), (1, 2), (2, 2), (3, 6), (16, 2)]
+)
+def test_read_preserves_file_channels(tmp_path, frames, channels):
+    """File metadata disambiguates even square and very short waveforms."""
+    import soundfile as sf
+
+    samples = np.arange(frames * channels, dtype=np.int16).reshape(frames, channels)
+    path = tmp_path / "short.wav"
+    sf.write(path, samples, 16000, subtype="PCM_16")
+
+    audio = Audio.read(path)
+
+    assert audio.channels == channels
+    assert audio.duration == frames / 16000
+    expected = samples[:, 0] if channels == 1 else samples.T
+    np.testing.assert_array_equal(audio.array, expected / 32768.0)
+
+
+def test_read_rejects_nonfinite_samples(tmp_path):
+    """Known channel layout still requires finite samples."""
+    import soundfile as sf
+
+    path = tmp_path / "bad.wav"
+    sf.write(path, np.array([[0.5, np.nan]]), 16000, subtype="FLOAT")
+    with pytest.raises(ValueError, match="finite"):
+        Audio.read(path)
+
+
+def test_short_resampled_chunks_keep_their_channels():
+    """After downsampling, a chunk can have fewer frames than microphones."""
+    samples = np.arange(8 * 12, dtype=np.float32).reshape(8, 12)
+    piece = Audio(samples, 48000).resample(16000)
+    assert piece.array.shape == (8, 4)
+    for channel, source in enumerate(samples):
+        expected = Audio(source, 48000).resample(16000)
+        np.testing.assert_allclose(piece.array[channel], expected.array)
+
+
+def test_concat_short_multichannel_chunks(tmp_path):
+    """Joining two one-frame chunks must preserve the microphone order."""
+    import soundfile as sf
+
+    path = tmp_path / "frame.wav"
+    samples = np.array([[0.0, 0.25, 0.5, 0.75]], dtype=np.float32)
+    sf.write(path, samples, 16000, subtype="FLOAT")
+    piece = Audio.read(path)
+    joined = Audio.concat([piece, piece])
+    np.testing.assert_array_equal(joined.array, np.repeat(samples.T, 2, axis=1))

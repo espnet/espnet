@@ -14,6 +14,7 @@ from espnet2.enh.encoder.abs_encoder import AbsEncoder
 from espnet2.enh.loss.criterions.tf_domain import FrequencyDomainLoss
 from espnet2.enh.loss.criterions.time_domain import TimeDomainLoss
 from espnet2.enh.loss.wrappers.abs_wrapper import AbsLossWrapper
+from espnet2.enh.loss.wrappers.dpcl_solver import DPCLSolver
 from espnet2.enh.separator.abs_separator import AbsSeparator
 from espnet2.enh.separator.bsrnn_separator import BSRNNSeparator
 from espnet2.enh.separator.dan_separator import DANSeparator
@@ -464,9 +465,9 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                     )
                 signal_ref = dereverb_speech_ref
                 signal_pre = [
-                    others["dereverb{}".format(n + 1)]
-                    for n in range(self.num_noise_type)
-                    if "dereverb{}".format(n + 1) in others
+                    others["dereverb{}".format(spk + 1)]
+                    for spk in range(num_spk if num_spk else self.num_spk)
+                    if "dereverb{}".format(spk + 1) in others
                 ]
                 if len(signal_pre) == 0:
                     signal_pre = None
@@ -474,20 +475,28 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 signal_ref = speech_ref
                 signal_pre = speech_pre
 
+            has_dereverb_mask = (
+                is_dereverb_loss
+                and getattr(criterion, "compute_on_mask", False)
+                and "mask_dereverb1" in others
+            )
+            if (
+                signal_pre is None
+                and (is_noise_loss or is_dereverb_loss)
+                and not has_dereverb_mask
+            ):
+                # Skip loss computation for noise/dereverb-specific losses
+                # if no noise/dereverb signals are predicted for this batch
+                if category is not None:
+                    for idx, c in self.categories.items():
+                        stats[criterion.name + "_" + c] = torch.full_like(loss, np.nan)
+                else:
+                    stats[criterion.name] = torch.full_like(loss, np.nan)
+                continue
+
             zero_weight = loss_wrapper.weight == 0.0
             if isinstance(criterion, TimeDomainLoss):
                 if signal_pre is None:
-                    if is_noise_loss or is_dereverb_loss:
-                        # Skip loss computation for noise/dereverb-specific losses
-                        # if no noise/dereverb signals are predicted for this batch
-                        if category is not None:
-                            for idx, c in self.categories.items():
-                                stats[criterion.name + "_" + c] = torch.full_like(
-                                    loss, np.nan
-                                )
-                        else:
-                            stats[criterion.name] = torch.full_like(loss, np.nan)
-                        continue
                     raise ValueError(
                         "Predicted waveform is required for time-domain loss."
                     )
@@ -540,11 +549,22 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 else:
                     # compute on spectrum
                     tf_ref = [self.encoder(sr, speech_lengths, fs=fs)[0] for sr in sref]
+                    if spre is None and not isinstance(loss_wrapper, DPCLSolver):
+                        raise ValueError(
+                            "Predicted signals are required for the loss on the "
+                            f"spectrum: {criterion.name}"
+                        )
                     # for models like SVoice that output multiple lists of
                     # separated signals
-                    pre_is_multi_list = isinstance(spre[0], (list, tuple))
+                    pre_is_multi_list = spre is not None and isinstance(
+                        spre[0], (list, tuple)
+                    )
                     with torch.no_grad() if zero_weight else contextlib.ExitStack():
-                        if pre_is_multi_list:
+                        if spre is None:
+                            # DPCLSeparator only predicts the embeddings in the
+                            # training stage, which DPCLSolver takes from `others`
+                            tf_pre = None
+                        elif pre_is_multi_list:
                             tf_pre = [
                                 [
                                     self.encoder(sp, speech_lengths, fs=fs)[0]
@@ -563,8 +583,6 @@ class ESPnetEnhancementModel(AbsESPnetModel):
             else:
                 raise NotImplementedError("Unsupported loss type: %s" % str(criterion))
 
-            loss += l * loss_wrapper.weight
-
             # rename the loss keys with a category prefix
             if (
                 self.categories
@@ -580,10 +598,15 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                         s[criterion.name + "_" + c] = s.pop(criterion.name)
                     else:
                         s[criterion.name + "_" + c] = torch.full_like(loss, np.nan)
+                category_idx = category[0].item()
             else:
-                idx = 0
+                category_idx = 0
             stats.update(s)
-            loss *= self.category_weights[idx] if self.category_weights else 1.0
+
+            category_weight = (
+                self.category_weights[category_idx] if self.category_weights else 1.0
+            )
+            loss += l * loss_wrapper.weight * category_weight
 
             if perm is None and "perm" in o:
                 perm = o["perm"]
@@ -596,6 +619,8 @@ class ESPnetEnhancementModel(AbsESPnetModel):
                 "2. At least one criterion must always be computed in the training mode"
                 " regardless of is_noise_loss=True or is_dereverb_loss=True"
             )
+        if "dpcl_mask_deviation" in others:
+            stats["dpcl_mask_deviation"] = others["dpcl_mask_deviation"]
         stats["loss"] = loss.detach()
 
         # force_gatherable: to-device and to-tensor if scalar for DataParallel

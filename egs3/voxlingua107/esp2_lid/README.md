@@ -66,6 +66,7 @@ python -m egs3.voxlingua107.esp2_lid.src.embeddings \
   The checkpoint with the best VoxLingua107 dev accuracy is used.
 - Inference configuration: [`conf/inference.yaml`](conf/inference.yaml),
   with FP32 matmul set to `highest`.
+- Metrics config: [`conf/metrics.yaml`](conf/metrics.yaml)
 - Results: accuracy (%).
 
 | Dataset | Split | Evaluated languages | Utterances | Accuracy (%) |
@@ -80,5 +81,6 @@ Evaluation includes all utterances whose reference language is supported by
 the model; prediction candidates remain all 107 training languages.
 VoxLingua107 dev is also used for checkpoint selection.
 
-- Published model:
-  [espnet/espnet3_lid_voxlingua107_mms_ecapa](https://huggingface.co/espnet/espnet3_lid_voxlingua107_mms_ecapa)
+#### Pretrained model
+
+- [`espnet/espnet3_lid_voxlingua107_mms_ecapa`](https://huggingface.co/espnet/espnet3_lid_voxlingua107_mms_ecapa)

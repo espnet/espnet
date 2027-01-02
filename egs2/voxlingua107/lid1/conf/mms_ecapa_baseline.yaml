@@ -50,14 +50,14 @@ loss_conf:
   margin: 0.5
   scale: 30
   K: 3
-  mp: 0.06
+  mp: 0.0
   k_top: 5
 
 # Training related
 num_att_plot: 0
 num_workers: 8
 cudnn_deterministic: False
-cudnn_benchmark: True
+cudnn_benchmark: False
 
 log_interval: 100
 unused_parameters: True

@@ -636,6 +636,7 @@ class XiaoiceSing(AbsSVS):
         lids: Optional[torch.Tensor] = None,
         use_teacher_forcing: torch.Tensor = False,
         joint_training: bool = False,
+        alpha: float = 1.0,
     ) -> Dict[str, torch.Tensor]:
         """Generate the sequence of features given the sequences of characters.
 
@@ -654,7 +655,7 @@ class XiaoiceSing(AbsSVS):
             spembs (Optional[Tensor]): Speaker embedding (spk_embed_dim,).
             sids (Optional[Tensor]): Speaker ID (1,).
             lids (Optional[Tensor]): Language ID (1,).
-            alpha (float): Alpha to control the speed.
+            alpha (float): Scale of the predicted durations.
 
         Returns:
             Dict[str, Tensor]: Output dict including the following items:
@@ -703,7 +704,7 @@ class XiaoiceSing(AbsSVS):
         logging.info(f"d_outs.shape: {d_outs.shape}")
 
         # use duration model output
-        hs = self.length_regulator(hs, d_outs_int)  # (B, T_feats, adim)
+        hs = self.length_regulator(hs, d_outs_int, alpha)  # (B, T_feats, adim)
 
         # forward decoder
         h_masks = None  # self._source_mask(feats_lengths)

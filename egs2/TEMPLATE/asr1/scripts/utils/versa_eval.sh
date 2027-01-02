@@ -157,7 +157,7 @@ else
         _split_files+="${SCORE_DIR}/gt/${target_text}.${n} "
     done
     utils/split_scp.pl ${GT_TEXT} ${_split_files}
-    gt_list=("${SCORE_DIR}/gt/${target_text}."*)
+    gt_text_list=("${SCORE_DIR}/gt/${target_text}."*)
 
     if [ ${#pred_list[@]} -ne ${#gt_text_list[@]} ]; then
         echo -e "${RED}Error: In text, the number of split ground truth (${#gt_text_list[@]}) and predictions (${#pred_list[@]}) does not match.${NC}"
@@ -178,6 +178,9 @@ for ((i=0; i<${#pred_list[@]}; i++))  ; do
     if [ "${GT_TEXT}" != "None" ]; then
         opts+="--text ${gt_text_list[${i}]} "
     fi
+    if ${use_gpu}; then
+        opts+="--use_gpu "
+    fi
 
     echo -e "${BLUE}Processing chunk $((i+1))/${#pred_list[@]}: ${sub_pred_wavscp}${NC}"
 
@@ -187,7 +190,8 @@ for ((i=0; i<${#pred_list[@]}; i++))  ; do
         --pred "${sub_pred_wavscp}" \
         --output_file "${SCORE_DIR}/result/result.$job_prefix.txt" \
         --io soundfile \
-        --use_gpu ${use_gpu} ${opts} >> "$logfile" 2>&1 || {
+        --strict \
+        ${opts} >> "$logfile" 2>&1 || {
             echo "[JOB ${job_prefix}] Failed.";
             tail -n 50 "$logfile";
             exit 1;

@@ -244,6 +244,24 @@ Please follow [PEP 8](https://peps.python.org/pep-0008/) for coding style and
 [Google's convention](https://google.github.io/styleguide/pyguide.html#383-functions-and-methods)
 for docstrings.
 
+#### ESPnet3 recipe data tests
+
+- Exercise the public data path with a small fixture. For a manifest-based
+  recipe, build the manifest and read a representative sample through the
+  Dataset. For a raw-corpus reader, resolve the source and load a sample.
+  Assert meaningful outputs such as sample fields, labels, or split membership.
+- Add focused cases for recipe-specific failures and invariants that the public
+  path would miss. Test shared behavior in the shared helper's suite. In recipe
+  tests, check the recipe's inputs and how it calls the helper.
+- Keep routine CI cases offline and isolated. Use temporary directories, tiny
+  synthetic data, and explicit environment settings. Mock transfers or archive
+  extraction when testing the recipe's decisions. For archive reuse, set the
+  expected size to match a small fixture.
+- Check that assertions catch the regressions they describe. Put samples on
+  both sides of a split boundary and compare IDs from separate manifest rows.
+  Scope expected failures to the known failure and the conditions that trigger
+  it so unrelated errors still fail CI.
+
 ### 4.2 Bash scripts
 
 You can test the scripts in `utils` with [bats-core](https://github.com/bats-core/bats-core)

@@ -293,7 +293,7 @@ class CommonPreprocessor(AbsPreprocessor):
         self.audio_pad_value = audio_pad_value
 
     def _convolve_rir(self, speech, power, rirs, tgt_fs=None, single_channel=False):
-        rir_path = np.random.choice(rirs)
+        rir_path = rirs[np.random.choice(len(rirs))]
         rir = None
         if rir_path is not None:
             rir, fs = soundfile.read(rir_path, dtype=np.float64, always_2d=True)
@@ -348,7 +348,7 @@ class CommonPreprocessor(AbsPreprocessor):
         single_channel=False,
     ):
         nsamples = speech.shape[1]
-        noise_path = np.random.choice(noises)
+        noise_path = noises[np.random.choice(len(noises))]
         noise = None
         if noise_path is not None:
             noise_db = np.random.uniform(noise_db_low, noise_db_high)
@@ -1188,9 +1188,10 @@ class EnhPreprocessor(CommonPreprocessor):
                     count += 1
 
         if self.speech_volume_normalize is not None:
-            sps = speech_volume_normalize.split("_")
+            # A single value in a yaml config arrives as a number
+            sps = str(speech_volume_normalize).split("_")
             if len(sps) == 1:
-                self.volume_low, self.volume_high = float(sps[0])
+                self.volume_low = self.volume_high = float(sps[0])
             elif len(sps) == 2:
                 self.volume_low, self.volume_high = float(sps[0]), float(sps[1])
             else:
@@ -1366,7 +1367,7 @@ class EnhPreprocessor(CommonPreprocessor):
 
         if self.train:
             if self.speech_segment is not None:
-                speech_segment = self.speech_segment // self.sample_rate * fs
+                speech_segment = self.speech_segment * fs // self.sample_rate
                 start, end = self._random_crop_range(
                     data, num_spk, speech_segment, uid=uid
                 )
@@ -2170,7 +2171,7 @@ class SpkPreprocessor(CommonPreprocessor):
         return data
 
     def _convolve_rir(self, speech, rirs):
-        rir_path = np.random.choice(rirs)
+        rir_path = rirs[np.random.choice(len(rirs))]
         rir = None
         if rir_path is not None:
             rir, _ = soundfile.read(rir_path, dtype=np.float64, always_2d=True)
@@ -2190,7 +2191,7 @@ class SpkPreprocessor(CommonPreprocessor):
 
     def _load_noise(self, speech, speech_db, noises, noise_db_low, noise_db_high):
         nsamples = speech.shape[1]
-        noise_path = np.random.choice(noises)
+        noise_path = noises[np.random.choice(len(noises))]
         noise = None
         if noise_path is not None:
             noise_snr = np.random.uniform(noise_db_low, noise_db_high)
@@ -2459,7 +2460,7 @@ class LIDPreprocessor(CommonPreprocessor):
         return data
 
     def _convolve_rir(self, speech, rirs):
-        rir_path = np.random.choice(rirs)
+        rir_path = rirs[np.random.choice(len(rirs))]
         rir = None
         if rir_path is not None:
             rir, _ = soundfile.read(rir_path, dtype=np.float64, always_2d=True)
@@ -2479,7 +2480,7 @@ class LIDPreprocessor(CommonPreprocessor):
 
     def _load_noise(self, speech, speech_db, noises, noise_db_low, noise_db_high):
         nsamples = speech.shape[1]
-        noise_path = np.random.choice(noises)
+        noise_path = noises[np.random.choice(len(noises))]
         noise = None
         if noise_path is not None:
             noise_snr = np.random.uniform(noise_db_low, noise_db_high)
@@ -2578,6 +2579,78 @@ class LIDPreprocessor(CommonPreprocessor):
         data = self._speech_process(data)
 
         return data
+
+
+class LIDLabelSetPreprocessor(LIDPreprocessor):
+    """Base preprocessor for LID targets given as a set of language labels.
+
+    ``LIDPreprocessor`` maps a single language string to one integer class id.
+    This class keeps the same speech processing path but parses ``lid_labels``
+    as whitespace separated language labels (e.g. ``"eng"`` or ``"ara eng"``)
+    and lets subclasses map the class ids to a float32 target of shape
+    ``(nclasses,)`` in ``_label_set_target``. Data without ``lid_labels``
+    (inference, statistics collection) is passed through unchanged.
+    ``lang2vec_table`` is not supported, since a label set has no single
+    language vector.
+    """
+
+    def __init__(self, *args, lang2vec_table: Optional[str] = None, **kwargs):
+        """Initialize the preprocessor; see ``LIDPreprocessor`` for the args."""
+        if lang2vec_table is not None:
+            raise ValueError(f"{type(self).__name__} does not support lang2vec_table")
+        super().__init__(*args, **kwargs)
+
+    def _label_set_target(self, indices: List[int]) -> np.ndarray:
+        """Convert the class ids of one utterance to a target vector."""
+        raise NotImplementedError
+
+    def _text_process(
+        self, data: Dict[str, Union[str, np.ndarray]]
+    ) -> Dict[str, np.ndarray]:
+        """Convert the language label set of one utterance to a dense target."""
+        if "lid_labels" not in data:
+            return data
+        labels = data["lid_labels"].split()
+        if not labels:
+            raise ValueError("empty LID label set")
+        if len(set(labels)) != len(labels):
+            raise ValueError(f"duplicate LID label: {labels}")
+        unknown = [label for label in labels if label not in self.lang2label]
+        if unknown:
+            raise KeyError(f"unknown LID label: {unknown}")
+
+        indices = [self.lang2label[label] for label in labels]
+        data["lid_labels"] = self._label_set_target(indices)
+        return data
+
+
+class LIDSoftLabelPreprocessor(LIDLabelSetPreprocessor):
+    """Preprocessor for soft LID targets.
+
+    The labels are mapped to a uniform distribution over the listed
+    languages: ``"eng"`` -> 1.0 for eng and ``"ara eng"`` -> 0.5 for ara and
+    0.5 for eng.
+    """
+
+    def _label_set_target(self, indices: List[int]) -> np.ndarray:
+        """Return a uniform distribution over ``indices``."""
+        target = np.zeros(len(self.lang2label), dtype=np.float32)
+        target[indices] = 1.0 / len(indices)
+        return target
+
+
+class LIDMultiLabelPreprocessor(LIDLabelSetPreprocessor):
+    """Preprocessor for multi-hot (sigmoid/BCE) LID targets.
+
+    The labels are mapped to a multi-hot vector: ``"eng"`` gives 1.0 for
+    English, while ``"ara eng"`` gives 1.0 for both Arabic and English.
+    """
+
+    def _label_set_target(self, indices: List[int]) -> np.ndarray:
+        """Return a multi-hot vector over ``indices``."""
+        target = np.zeros(len(self.lang2label), dtype=np.float32)
+        target[indices] = 1.0
+        return target
 
 
 class S2TPreprocessor(CommonPreprocessor):
@@ -2734,8 +2807,10 @@ class S2TPreprocessor(CommonPreprocessor):
                                     text_ints > self.last_time,
                                 )
                             ]
-                            # First two tokens are <category> and <task>
-                            text_ints = np.insert(text_ints, 2, self.notime)
+                            # First two tokens are <category> and <task>.
+                            # Data without timestamps already has <notimestamps>
+                            if self.notime not in text_ints:
+                                text_ints = np.insert(text_ints, 2, self.notime)
 
                         # Shift timestamps
                         text_ints[

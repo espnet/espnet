@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -9,17 +10,20 @@ import numpy as np
 import soundfile as sf
 
 from egs3.mini_an4.esp2_asr.dataset.dataset import MiniAn4Dataset
+from egs3.mini_an4.esp2_codec.dataset.builder import _CFG, _DATASET_CFG, MiniAn4Builder
 from espnet3.contract import Field
 
 
 class MiniAn4CodecDataset(MiniAn4Dataset):
     """Mini AN4 items with the waveform under ``speech`` and no transcript.
 
-    The manifests are the ASR recipe's, built by ``MiniAn4Builder`` under this
-    recipe's directory. In ``inference`` mode each item also carries
-    ``utt_id``, which heads every inference output, and ``wav_path``, the file
-    the ``measure`` stage scores against (bound as ``dataset:wav_path`` in
-    the template ``metrics.yaml``).
+    The manifests are this recipe's own, built by this package's
+    ``MiniAn4Builder`` under this recipe's own ``data_path`` (see
+    ``_builder_cls``/``_data_path`` on the parent class) - not the ASR
+    recipe's, even though both happen to default to ``data_path: data``. In
+    ``inference`` mode each item also carries ``utt_id``, which heads every
+    inference output, and ``wav_path``, the file the ``measure`` stage scores
+    against (bound as ``dataset:wav_path`` in the template ``metrics.yaml``).
 
     Examples:
         >>> dataset = MiniAn4CodecDataset(split="train")
@@ -35,6 +39,18 @@ class MiniAn4CodecDataset(MiniAn4Dataset):
         Field("utt_id", "text", optional=True),
         Field("wav_path", "text", optional=True),
     )
+
+    @classmethod
+    def _builder_cls(cls) -> type:
+        return MiniAn4Builder
+
+    @classmethod
+    def _data_path(cls) -> str:
+        return _CFG["data_path"]
+
+    @classmethod
+    def _split_manifest_paths(cls) -> Mapping[str, str]:
+        return _DATASET_CFG["split_manifest_paths"]
 
     def __init__(
         self,

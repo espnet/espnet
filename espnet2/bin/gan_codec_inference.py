@@ -7,6 +7,7 @@ import logging
 import shutil
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
@@ -19,13 +20,20 @@ from typeguard import typechecked
 from espnet2.fileio.npy_scp import NpyScpWriter
 from espnet2.gan_codec.dac import DAC
 from espnet2.gan_codec.soundstream import SoundStream
+from espnet2.gan_codec.wavervq.wavervq_soundstream import WaveRVQSoundStream
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.tasks.gan_codec import GANCodecTask
 from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.utils import config_argparse
 from espnet2.utils.pretrained import download_pretrained
-from espnet2.utils.types import float_or_none, str2bool, str2triple_str, str_or_none
+from espnet2.utils.types import (
+    float_or_none,
+    int_or_none,
+    str2bool,
+    str2triple_str,
+    str_or_none,
+)
 
 
 class AudioCoding:
@@ -45,6 +53,7 @@ class AudioCoding:
         device: Union[str, torch.device] = "cpu",
         seed: int = 777,
         always_fix_seed: bool = False,
+        target_iter: Optional[int] = None,
     ):
         """Initialize AudioCoding module."""
 
@@ -62,12 +71,23 @@ class AudioCoding:
         self.seed = seed
         self.always_fix_seed = always_fix_seed
 
-        decode_conf = {}
-        if isinstance(self.codec, SoundStream) or isinstance(self.codec, DAC):
-            decode_conf.update(
-                target_bw=target_bandwidth,
-            )
-        self.decode_conf = decode_conf
+        self.decode_conf = {}
+        if isinstance(self.codec, (SoundStream, DAC, WaveRVQSoundStream)):
+            self.decode_conf["target_bw"] = target_bandwidth
+        self.decode_conf = self._resolve_decode_conf({"target_iter": target_iter})
+
+    def _resolve_decode_conf(
+        self, override: Optional[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        cfg = {**self.decode_conf, **(override or {})}
+        target_iter = cfg.get("target_iter")
+        if target_iter is not None and type(target_iter) is not int:
+            raise ValueError("target_iter must be an integer")
+        if isinstance(self.codec, WaveRVQSoundStream):
+            return cfg
+        if cfg.pop("target_iter", None) not in (None, 1):
+            raise ValueError("non-iterative codecs only accept target_iter=None or 1")
+        return cfg
 
     @torch.no_grad()
     @typechecked
@@ -76,6 +96,7 @@ class AudioCoding:
         audio: Union[torch.Tensor, np.ndarray, None] = None,
         decode_conf: Optional[Dict[str, Any]] = None,
         encode_only: bool = False,
+        reconstruct_only: bool = False,
     ) -> Dict[str, torch.Tensor]:
         """Run Audio Coding."""
 
@@ -84,14 +105,19 @@ class AudioCoding:
         batch = dict(audio=audio)
         batch = to_device(batch, self.device)
         # overwrite the decode configs if provided
-        cfg = self.decode_conf
-        if decode_conf is not None:
-            cfg = self.decode_conf.copy()
-            cfg.update(decode_conf)
+        cfg = self._resolve_decode_conf(decode_conf)
 
         # inference
         if self.always_fix_seed:
             set_all_random_seed(self.seed)
+
+        if reconstruct_only:
+            if len(audio.shape) == 1:
+                resyn_audio = self.model.reconstruct(**batch, **cfg).view(-1)
+            else:
+                resyn_audio = self.model.reconstruct(**batch, **cfg)
+            output_dict = dict(resyn_audio=resyn_audio)
+            return output_dict
 
         codes = self.model.encode(**batch, **cfg)
         output_dict = dict(codes=codes)
@@ -100,10 +126,14 @@ class AudioCoding:
             return output_dict
         else:
             # TODO(jiatong): to consider multichannel cases
+            if (
+                isinstance(self.codec, WaveRVQSoundStream)
+                and cfg.get("target_iter") is None
+            ):
+                cfg["target_iter"] = self.codec.generator.n_iter
+            resyn_audio = self.decode(codes, decode_conf=cfg)["resyn_audio"]
             if len(audio.shape) == 1:
-                resyn_audio = self.model.decode(codes).view(-1)
-            else:
-                resyn_audio = self.model.decode(codes)
+                resyn_audio = resyn_audio.view(-1)
             output_dict.update(resyn_audio=resyn_audio)
             return output_dict
 
@@ -112,19 +142,38 @@ class AudioCoding:
     def decode(
         self,
         codes: Union[torch.Tensor, np.ndarray, None] = None,
+        decode_conf: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, torch.Tensor]:
-        """Run Audio Coding decoding."""
+        """Decode codes using the iteration count selected during WaveRVQ encoding.
+
+        Pass the target_iter used for encoding, in the constructor or in
+        decode_conf. If it is not set, all iterations are assumed, and a warning
+        is given when the codes have fewer streams than that. Codes do not store
+        the original sample count, so the decoded waveform can retain trailing
+        frame padding.
+        """
 
         assert codes is not None, "Codes are invalid, input a valid one"
 
         batch = dict(codes=codes)
         batch = to_device(batch, self.device)
+        cfg = self._resolve_decode_conf(decode_conf)
+        kwargs = {}
+        if isinstance(self.codec, WaveRVQSoundStream):
+            kwargs["target_iter"] = cfg.get("target_iter")
+            generator = self.codec.generator
+            num_streams = generator.n_iter * generator.n_q
+            if kwargs["target_iter"] is None and len(codes) < num_streams:
+                warnings.warn(
+                    f"Codes have {len(codes)} streams, but all iterations use "
+                    f"{num_streams}. Set target_iter to the value used for encoding."
+                )
 
         # inference
         if self.always_fix_seed:
             set_all_random_seed(self.seed)
 
-        resyn_audio = self.model.decode(codes)
+        resyn_audio = self.model.decode(batch["codes"], **kwargs)
         output_dict = dict(resyn_audio=resyn_audio)
         return output_dict
 
@@ -175,6 +224,8 @@ def inference(
     encode_only: bool,
     always_fix_seed: bool,
     allow_variable_data_keys: bool,
+    target_iter: Optional[int] = None,
+    reconstruct_only: bool = False,
 ):
     """Run speech coding inference."""
     if batch_size > 1:
@@ -199,6 +250,7 @@ def inference(
         train_config=train_config,
         model_file=model_file,
         target_bandwidth=target_bandwidth,
+        target_iter=target_iter,
         dtype=dtype,
         device=device,
         seed=seed,
@@ -240,13 +292,13 @@ def inference(
             # because inference() requires 1-seq, not mini-batch.
             batch = {k: v[0] for k, v in batch.items() if not k.endswith("_lengths")}
 
-            batch.update(encode_only=encode_only)
+            batch.update(encode_only=encode_only, reconstruct_only=reconstruct_only)
 
             start_time = time.perf_counter()
             output_dict = audio_coding(**batch)
 
             key = keys[0]
-            insize = next(iter(batch.values())).size(0) + 1
+            insize = next(iter(batch.values())).size(0)
             if output_dict.get("resyn_audio") is not None:
                 wav = output_dict["resyn_audio"]
                 # Note(jiatong): Assume the wav is single channel here
@@ -256,9 +308,13 @@ def inference(
                     )
                 )
                 logging.info(f"{key} (size:{insize}->{wav.size(0)})")
+                if wav.size(0) > insize:
+                    wav = wav[:insize]
+                    logging.info(f"{key} output cropped to size:{insize}")
+
                 sf.write(
                     f"{output_dir_path}/wav/{key}.wav",
-                    output_dict["resyn_audio"].cpu().numpy(),
+                    wav.cpu().numpy(),
                     audio_coding.fs,
                     "PCM_16",
                 )
@@ -268,9 +324,13 @@ def inference(
 
     # remove files if those are not included in output dict
     if output_dict.get("codes") is None:
-        shutil.rmtree(output_dir_path / "codes")
+        codec_dir = output_dir_path / "codec"
+        if codec_dir.is_dir():
+            shutil.rmtree(codec_dir)
     if output_dict.get("resyn_audio") is None:
-        shutil.rmtree(output_dir_path / "wav")
+        wav_dir = output_dir_path / "wav"
+        if wav_dir.is_dir():
+            shutil.rmtree(wav_dir)
 
 
 def get_parser():
@@ -366,16 +426,35 @@ def get_parser():
         help="Target bandwidth for models supporting various bandwidth",
     )
     group.add_argument(
+        "--target_iter",
+        type=int_or_none,
+        default=None,
+        help=(
+            "WaveRVQ iteration count (positive integer; None uses all iterations). "
+            "Non-iterative codecs accept None or 1."
+        ),
+    )
+    group.add_argument(
         "--encode_only",
         type=str2bool,
         default=False,
-        help="Whether to only do encoding.",
+        help=(
+            "Save codec tokens without reconstructing audio. To decode WaveRVQ tokens "
+            "later, use the same target_iter. The original sample count is not saved, "
+            "so the decoded audio may retain trailing frame padding."
+        ),
     )
     group.add_argument(
         "--always_fix_seed",
         type=str2bool,
         default=False,
         help="Whether to always fix seed",
+    )
+    group.add_argument(
+        "--reconstruct_only",
+        type=str2bool,
+        default=False,
+        help="Whether to only do reconstruction.",
     )
     return parser
 

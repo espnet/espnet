@@ -13,24 +13,24 @@ Overall results
 | [conf/train_SKA_wavlm_frozen.yaml](conf/train_SKA_wavlm_frozen.yaml) | 0.564 | 0.0548 | SKA-TDNN w/ Frozen WavLM | https://huggingface.co/espnet/voxcelebs12_ska_wavlm_frozen |
 | [conf/train_SKA_wavlm_joint.yaml](conf/train_SKA_wavlm_joint.yaml) | 0.516 | 0.0429 | SKA-TDNN w/ Jointly fine-tuned WavLM | https://huggingface.co/espnet/voxcelebs12_ska_wavlm_joint |
 
-## Using the released MFA-Conformer checkpoint
+## Data preparation from the zip archives
+If you have the VoxCeleb archives, you can prepare the data without extracting them.
+This packs the audio, with its 0.9 and 1.1 speed copies, into a few large Omni-IO files
+instead of millions of small ones. It needs `ffmpeg`, `sox` and these files:
 
-For inference with [`espnet/voxcelebs12_mfaconformer_mel`](https://huggingface.co/espnet/voxcelebs12_mfaconformer_mel),
-add `use_legacy_block_inputs: true` to the existing `encoder_conf` mapping in a local copy of the checkpoint's `config.yaml`.
-Use that config with the original checkpoint and a mono 16 kHz waveform.
-
-```python
-import soundfile as sf
-
-from espnet2.bin.spk_inference import Speech2Embedding
-
-embed = Speech2Embedding(train_config="config.yaml", model_file="29epoch.pth")
-speech, _ = sf.read("speech.wav", dtype="float32")
-embedding = embed(speech)
+```
+<archives_dir>/vox1/vox1_dev_wav.zip        # the vox1_dev_wav_part* files joined with cat
+<archives_dir>/vox1/vox1_test_wav.zip
+<archives_dir>/vox2/vox2_dev_aac_part*      # as downloaded
 ```
 
-The option restores the block inputs used when the checkpoint was trained.
-By default, each block takes the output of the preceding block.
+MUSAN must be extracted; `rirs_noises.zip` is used as it is. Stage 2 is skipped because the
+packing already makes the speed copies:
+
+```
+./run.sh --skip_stages 2 --feats_type raw_copy --audio_format omniio \
+    --local_data_opts "--archives_dir <archives_dir> --musan_dir <musan> --rirs_zip <rirs_noises.zip>"
+```
 
 ## Environments - conf/train_rawnet3.yaml
 date: 2023-11-21 14:02:42.314875

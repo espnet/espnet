@@ -14,7 +14,7 @@ audio it renders. There are two ways to run it, and this module gives both
 the same three methods, so that calling code does not care which one is
 behind it::
 
-    from espnet2.bin import bagpiper
+    from espnet2.bin import speechlm_inference as bagpiper
 
     model = bagpiper.from_server()                    # the vLLM fork
     model = bagpiper.from_pretrained("espnet/bagpiper-sft")   # this package
@@ -190,7 +190,7 @@ NOT_SERVING = (
     "no Bagpiper server at {url}. It is served rather than loaded - start it "
     "with the docker run in egs2/bagpiper/speechlm1/README.md, pass the "
     "address of one that is already running, or load the checkpoint in "
-    "process with espnet2.bin.bagpiper.from_pretrained()."
+    "process with espnet2.bin.speechlm_inference.from_pretrained()."
 )
 
 #: "whatever this checkpoint was trained under", as a default argument that
@@ -502,9 +502,10 @@ class LocalBagpiper(Bagpiper):
                 an 8B model with an encoder and a codec attached does not
                 fit anywhere smaller in practice.
             dtype: Overrides the dtype the decoding config asks for.
-            train_config: The train YAML, if the directory holds more than
-                one or it lives elsewhere.
-            checkpoint: The `.pt`, likewise.
+            train_config: The train YAML, if it is not the `train.yaml` or
+                `config.yaml` of the directory.
+            checkpoint: The `.pt`, if the directory holds more than one or it
+                lives elsewhere.
             allow_base: Load the pre-trained base checkpoint even though
                 it was never fine-tuned to answer requests.
             attn_implementation: Overrides the attention backend in the
@@ -768,16 +769,18 @@ def _resolve(tag_or_dir: Union[str, Path]) -> Path:
 
 
 def _one_yaml(directory: Path) -> Path:
-    """The release's train config, which it ships exactly one of."""
-    found = sorted(
-        p for p in directory.glob("*.yaml") if not p.name.startswith("inference")
+    """Return the release's train config.
+
+    This is the `train.yaml` that training writes, or else the `config.yaml`
+    of the published releases. `espnet3/systems/speechlm/src/inference.py`
+    has the same function.
+    """
+    for name in ("train.yaml", "config.yaml"):
+        if (directory / name).is_file():
+            return directory / name
+    raise FileNotFoundError(
+        f"no train.yaml or config.yaml in {directory}; pass train_config="
     )
-    if len(found) != 1:
-        raise FileNotFoundError(
-            f"expected one train config in {directory}, found "
-            f"{[p.name for p in found]}; pass train_config="
-        )
-    return found[0]
 
 
 def _one_checkpoint(directory: Path) -> Path:
