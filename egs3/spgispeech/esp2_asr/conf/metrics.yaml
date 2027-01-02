@@ -3,7 +3,7 @@
 ##########################################################
 #   python run.py --stages measure \
 #       --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml \
-#       --inference_config conf/inference_dev4k.yaml \
+#       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml
 #
 # Select the run to score with --inference-dir or the inference config.
