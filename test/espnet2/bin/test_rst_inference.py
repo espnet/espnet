@@ -45,6 +45,48 @@ def test_restore_short_input_single_chunk(monkeypatch):
     assert len(out) == 3000
 
 
+@pytest.mark.parametrize("tail_samples", [1, 800, 1599, 1600])
+@pytest.mark.parametrize("overlap_sec", [0.0, 0.02, 0.05, 0.5])
+@pytest.mark.parametrize("full_chunks", [1, 2])
+def test_restore_preserves_tail_without_short_model_inputs(
+    monkeypatch, tail_samples, overlap_sec, full_chunks
+):
+    sizes = []
+
+    def restore_chunk(piece, *args):
+        sizes.append(len(piece))
+        assert len(piece) >= 1600
+        return np.repeat(piece, 3)
+
+    monkeypatch.setattr(rst_inference, "_restore_chunk", restore_chunk)
+    waveform = (
+        np.random.RandomState(0)
+        .randn(32000 * full_chunks + tail_samples)
+        .astype(np.float32)
+    )
+    out = rst_inference._restore(waveform, None, None, "cpu", 2.0, overlap_sec)
+
+    assert sizes
+    assert max(sizes) < 32000 + 1600
+    np.testing.assert_allclose(out, np.repeat(waveform, 3), atol=1e-5)
+
+
+def test_restore_keeps_windows_when_overlap_covers_short_tail(monkeypatch):
+    pieces = []
+
+    def restore_chunk(piece, *args):
+        pieces.append(piece.copy())
+        return np.repeat(piece, 3)
+
+    monkeypatch.setattr(rst_inference, "_restore_chunk", restore_chunk)
+    waveform = np.arange(32800, dtype=np.float32)
+    rst_inference._restore(waveform, None, None, "cpu", 2.0, 0.5)
+
+    assert len(pieces) == 2
+    np.testing.assert_array_equal(pieces[0], waveform[:32000])
+    np.testing.assert_array_equal(pieces[1], waveform[24000:])
+
+
 def test_main_writes_manifest_and_resumes(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(

@@ -13,7 +13,7 @@ from typeguard import typechecked
 
 from espnet2.asr.ctc import CTC
 from espnet2.asr.decoder.abs_decoder import AbsDecoder
-from espnet2.asr.decoder.hugging_face_transformers_decoder import (  # noqa: H301
+from espnet2.asr.decoder.hugging_face_transformers_decoder import (
     HuggingFaceTransformersDecoder,
 )
 from espnet2.asr.decoder.linear_decoder import LinearDecoder

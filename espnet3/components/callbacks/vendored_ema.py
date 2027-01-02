@@ -29,8 +29,8 @@ the EMA logic is unchanged so checkpoints written/read via
 compatible.
 """
 
-# Vendored code: flake8 docstring rules are not enforced on it.
-# flake8: noqa
+# Vendored code: ruff docstring rules are not enforced on it.
+# ruff: noqa
 
 from __future__ import annotations
 

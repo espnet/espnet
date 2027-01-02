@@ -196,8 +196,7 @@ def learn_kmeans(
             inertia,
         )
         c = km_model.predict(feat)
-        r = km_model.cluster_centers_[c]
-        feat = feat - km_model.cluster_centers_[km_model.predict(feat)]
+        feat = feat - km_model.cluster_centers_[c]
     logger.info("finished successfully")
 
 

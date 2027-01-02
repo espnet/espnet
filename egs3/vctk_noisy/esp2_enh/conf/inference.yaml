@@ -1,0 +1,45 @@
+##########################################################
+#             VCTK-NOISY INFERENCE OVERRIDES             #
+##########################################################
+# Common usage:
+#   python run.py --stages infer \
+#       --training_config conf/training_conv_tasnet.yaml \
+#       --inference_config conf/inference.yaml
+
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+# VCTK-DEMAND root. Leave empty to use $VCTK_DEMAND, the same way
+# conf/training_conv_tasnet.yaml does.
+dataset_dir:
+
+# Use the selected training run, with the Conv-TasNet run as the standalone default.
+inference_exp_dir: ${oc.select:exp_dir,${recipe_dir}/exp/training_conv_tasnet}
+inference_dir: ${inference_exp_dir}/${self_name:}
+
+##########################################################
+#                    DATASET DEFINITION                  #
+##########################################################
+# ESPnet3 loads ${recipe_dir}/dataset/__init__.py.
+# Both valid and test splits are evaluated.
+dataset:
+  test:
+    - name: valid
+      data_src_args:
+        split: valid
+        data_path: ${dataset_dir}
+        inference: true
+    - name: test
+      data_src_args:
+        split: test
+        data_path: ${dataset_dir}
+        inference: true
+
+##########################################################
+#                    MODEL AND OUTPUT                    #
+##########################################################
+model:
+  _target_: espnet3.systems.esp2_enh.src.inference.Inference
+  train_config: ${inference_exp_dir}/config.yaml
+  model_file: ${inference_exp_dir}/last.ckpt
+  normalize_output_wav: true

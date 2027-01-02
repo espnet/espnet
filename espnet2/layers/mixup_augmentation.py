@@ -14,12 +14,12 @@ class MixupAugment(torch.nn.Module):
         """Applies mixup augmentation.
 
         Args:
-            speech: (Batch, Length)
+            speech: Waveforms (B, T) or features (B, T, D)
             onehot: (Batch, n_classes)
             speech_lengths: (Batch,)
 
         Returns:
-            speech: (Batch, Length)
+            speech: Waveforms (B, T) or features (B, T, D)
             onehot: (Batch, n_classes)
             speech_lengths: (Batch,): Minimum of the two lengths mixed.
         """
@@ -37,7 +37,9 @@ class MixupAugment(torch.nn.Module):
         perm = torch.randperm(batch_size).to(speech.device)
         identity_perm = torch.arange(batch_size, device=speech.device)
         perm[~apply_augmentation] = identity_perm[~apply_augmentation]
-        speech = mix_lambda * speech + (1 - mix_lambda) * speech[perm]
+        # Use the label's weight for every frame and feature of its utterance.
+        speech_weight = mix_lambda.view(batch_size, *([1] * (speech.ndim - 1)))
+        speech = speech_weight * speech + (1 - speech_weight) * speech[perm]
         onehot = mix_lambda * onehot + (1 - mix_lambda) * onehot[perm]
         speech_lengths = torch.minimum(speech_lengths, speech_lengths[perm])
         return speech, onehot, speech_lengths

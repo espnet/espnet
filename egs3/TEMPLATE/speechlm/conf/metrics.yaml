@@ -1,0 +1,35 @@
+##########################################################
+#           SPEECHLM SYSTEM: METRIC DEFAULTS             #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure \
+#     --training_config conf/<training>.yaml \
+#     --inference_config conf/inference.yaml \
+#     --metrics_config conf/metrics.yaml
+#
+# Assumptions:
+# - `infer` has already written `<test_name>/text.scp` (and `<test_name>/audio.scp`
+#   for generation configs) under `${inference_dir}`.
+# - Each entry in `metrics:` binds metric input names to either an inference
+#   output SCP (`hyp: text`) or a test-set reference field (`ref: dataset:text`).
+
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+# The selected inference instance supplies inference_dir and the test sets.
+metrics_dir: ${inference_dir}/${self_name:}
+
+##########################################################
+#                    METRIC DEFINITION                   #
+##########################################################
+# SpeechLM covers both audio understanding and generation tasks, so no single
+# metric applies to every recipe. Override `metrics:` in your recipe config,
+# for example:
+#
+# metrics:
+#   - metric:
+#       _target_: espnet3.systems.esp2_asr.metrics.wer.WER
+#     inputs:
+#       ref: dataset:text
+#       hyp: text
+metrics: []

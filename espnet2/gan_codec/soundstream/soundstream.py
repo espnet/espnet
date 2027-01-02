@@ -3,6 +3,7 @@
 
 """SoundStream Modules."""
 
+import copy
 import functools
 import math
 import random
@@ -144,6 +145,8 @@ class SoundStream(AbsGANCodec):
         Args:
              TODO(jiatong)
         """
+        generator_params = copy.deepcopy(generator_params)
+        mel_loss_params = copy.deepcopy(mel_loss_params)
         super().__init__()
 
         # define modules

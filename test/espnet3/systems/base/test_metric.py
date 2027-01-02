@@ -236,6 +236,31 @@ def test_metric_discovers_test_sets_from_inference_dir(tmp_path):
     assert results[expected_key]["test_b"] == {"count": 1}
 
 
+def test_metric_discovery_ignores_metrics_child_directories(tmp_path):
+    inference_dir = tmp_path / "infer"
+    test_dir = inference_dir / "test-clean"
+    test_dir.mkdir(parents=True)
+    _write_scp(test_dir / "text.scp", ["utt1 hello"])
+
+    current_metrics = inference_dir / "metrics_wer"
+    current_metrics.mkdir()
+    (current_metrics / "measure.yaml").write_text("metrics: []\n", encoding="utf-8")
+
+    sibling_metrics = inference_dir / "metrics_cer"
+    sibling_metrics.mkdir()
+    (sibling_metrics / "metrics.json").write_text("{}", encoding="utf-8")
+
+    cfg = OmegaConf.create(
+        {
+            "inference_dir": str(inference_dir),
+            "metrics_dir": str(current_metrics),
+            "metrics": [{"metric": {"_target_": f"{__name__}.DummyMetric"}}],
+        }
+    )
+
+    assert _resolve_test_sets(cfg) == ["test-clean"]
+
+
 def test_resolve_test_sets_prefers_metrics_config_dataset_over_inference_dir(tmp_path):
     inference_dir = tmp_path / "infer"
     for test_name in ("from_dir_a", "from_dir_b"):
@@ -255,7 +280,9 @@ def test_resolve_test_sets_prefers_metrics_config_dataset_over_inference_dir(tmp
 def test_resolve_test_sets_ignores_hidden_directories(tmp_path):
     inference_dir = tmp_path / "infer"
     (inference_dir / ".ignored").mkdir(parents=True)
-    (inference_dir / "test_visible").mkdir(parents=True)
+    visible = inference_dir / "test_visible"
+    visible.mkdir(parents=True)
+    _write_scp(visible / "text.scp", ["utt1 hello"])
 
     cfg = OmegaConf.create(
         {

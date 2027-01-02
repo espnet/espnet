@@ -17,8 +17,27 @@ class ASRPackedContents(PackedContents):
 
 
 class STPackedContents(PackedContents):
-    files = ["st_model_file"]
-    yaml_files = ["st_train_config"]
+    # These names must be consistent with the argument of inference functions
+    files = ["st_model_file", "lm_file"]
+    yaml_files = ["st_train_config", "lm_train_config"]
+
+
+class MTPackedContents(PackedContents):
+    # These names must be consistent with the argument of inference functions
+    files = ["mt_model_file", "lm_file"]
+    yaml_files = ["mt_train_config", "lm_train_config"]
+
+
+class SLUPackedContents(PackedContents):
+    # These names must be consistent with the argument of inference functions
+    files = ["slu_model_file", "lm_file"]
+    yaml_files = ["slu_train_config", "lm_train_config"]
+
+
+class UASRPackedContents(PackedContents):
+    # These names must be consistent with the argument of inference functions
+    files = ["uasr_model_file", "lm_file"]
+    yaml_files = ["uasr_train_config", "lm_train_config"]
 
 
 class TTSPackedContents(PackedContents):
@@ -86,6 +105,11 @@ class CodecPackedContents(PackedContents):
     yaml_files = ["train_config"]
 
 
+class TokPackedContents(PackedContents):
+    files = ["model_file"]
+    yaml_files = ["train_config"]
+
+
 class AqaPackedContents(PackedContents):
     files = ["model_file"]
     yaml_files = ["train_config"]
@@ -108,6 +132,9 @@ def get_parser() -> argparse.ArgumentParser:
     for name, contents in [
         ("asr", ASRPackedContents),
         ("st", STPackedContents),
+        ("mt", MTPackedContents),
+        ("slu", SLUPackedContents),
+        ("uasr", UASRPackedContents),
         ("tts", TTSPackedContents),
         ("enh", EnhPackedContents),
         ("diar", DiarPackedContents),
@@ -119,6 +146,7 @@ def get_parser() -> argparse.ArgumentParser:
         ("spk", SpkPackedContents),
         ("lid", LIDPackedContents),
         ("codec", CodecPackedContents),
+        ("tok", TokPackedContents),
         ("cls", ClassificationPackedContents),
         ("aqa", AqaPackedContents),
     ]:

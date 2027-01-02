@@ -5,7 +5,6 @@ from typing import Optional, Tuple, Union
 import humanfriendly
 import numpy as np
 import torch
-import torch.share
 from typeguard import typechecked
 
 from espnet2.asr.frontend.abs_frontend import AbsFrontend

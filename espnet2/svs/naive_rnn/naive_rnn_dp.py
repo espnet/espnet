@@ -533,6 +533,7 @@ class NaiveRNNDP(AbsSVS):
         lids: Optional[torch.Tensor] = None,
         joint_training: bool = False,
         use_teacher_forcing: torch.Tensor = False,
+        alpha: float = 1.0,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor], torch.Tensor]:
         """Calculate forward propagation.
 
@@ -550,6 +551,7 @@ class NaiveRNNDP(AbsSVS):
             spembs (Optional[Tensor]): Batch of speaker embeddings (spk_embed_dim).
             sids (Optional[Tensor]): Batch of speaker IDs (1).
             lids (Optional[Tensor]): Batch of language IDs (1).
+            alpha (float): Scale of the predicted durations.
 
         Returns:
             Dict[str, Tensor]: Output dict including the following items:
@@ -595,7 +597,7 @@ class NaiveRNNDP(AbsSVS):
         d_outs = self.duration_predictor.inference(hs, d_masks)  # (B, T_text)
         d_outs_int = torch.floor(d_outs + 0.5).to(dtype=torch.long)  # (B, T_text)
 
-        hs = self.length_regulator(hs, d_outs_int)  # (B, T_feats, adim)
+        hs = self.length_regulator(hs, d_outs_int, alpha)  # (B, T_feats, adim)
         zs, (_, _) = self.decoder(hs)
 
         # feat_out: (B, T_feats//r, dunits * dim_direction) -> (B, T_feats//r, odim * r)

@@ -18,9 +18,13 @@ from packaging.version import parse as V
 from typeguard import typechecked
 
 from espnet2.fileio.npy_scp import NpyScpWriter
+from espnet2.gan_svs.joint import JointScore2Wav
 from espnet2.gan_svs.vits import VITS
 from espnet2.legacy.utils.cli_utils import get_commandline_args
+from espnet2.svs.discrete.toksing import TokSing
+from espnet2.svs.naive_rnn.naive_rnn_dp import NaiveRNNDP
 from espnet2.svs.singing_tacotron.singing_tacotron import singing_tacotron
+from espnet2.svs.xiaoice.XiaoiceSing import XiaoiceSing
 from espnet2.tasks.gan_svs import GANSVSTask
 from espnet2.tasks.svs import SVSTask
 from espnet2.torch_utils.device_funcs import to_device
@@ -166,6 +170,10 @@ class SingingGenerate:
         # setup decoding config
         decode_conf = {}
         decode_conf.update({"use_teacher_forcing": use_teacher_forcing})
+        if isinstance(
+            self.svs, (JointScore2Wav, NaiveRNNDP, TokSing, VITS, XiaoiceSing)
+        ):
+            decode_conf.update(alpha=speed_control_alpha)
         if isinstance(self.svs, VITS):
             decode_conf.update(
                 noise_scale=noise_scale,
@@ -429,6 +437,7 @@ def inference(
     mix_type: str = "frame",
     svs_task: Optional[str] = "svs",
     use_singomd: bool = False,
+    speed_control_alpha: float = 1.0,
 ):
     """Perform SVS model decoding."""
     if batch_size > 1:
@@ -453,6 +462,7 @@ def inference(
         train_config=train_config,
         model_file=model_file,
         use_teacher_forcing=use_teacher_forcing,
+        speed_control_alpha=speed_control_alpha,
         noise_scale=noise_scale,
         noise_scale_dur=noise_scale_dur,
         vocoder_config=vocoder_config,
@@ -583,11 +593,11 @@ def inference(
                     )
                 )
                 fig.suptitle(f"{key}")
-                axes = fig.subplots(att_w.shape[0], att_w.shape[1])
-                if len(att_w) == 1:
-                    axes = [[axes]]
-                for ax, att_w in zip(axes, att_w):
-                    for ax_, att_w_ in zip(ax, att_w):
+                # squeeze=False keeps axes 2-D (layers x heads) for any shape,
+                # including a single layer or a single head.
+                axes = fig.subplots(att_w.shape[0], att_w.shape[1], squeeze=False)
+                for ax, att_w_row in zip(axes, att_w):
+                    for ax_, att_w_ in zip(ax, att_w_row):
                         ax_.imshow(att_w_.astype(np.float32), aspect="auto")
                         ax_.set_xlabel("Input")
                         ax_.set_ylabel("Output")
@@ -738,6 +748,13 @@ def get_parser():
         help="Whether to use teacher forcing",
     )
     parser.add_argument(
+        "--speed_control_alpha",
+        type=float,
+        default=1.0,
+        help="Scale of the durations: a value larger than 1.0 makes the singing "
+        "slower. Used by naive_rnn_dp, xiaoice, toksing, vits, and joint_score2wav",
+    )
+    parser.add_argument(
         "--noise_scale",
         type=float,
         default=0.667,
@@ -785,7 +802,7 @@ def get_parser():
     group.add_argument(
         "--use_singomd",
         default=False,
-        type=bool,
+        type=str2bool,
         help="whether to use singomd",
     )
 

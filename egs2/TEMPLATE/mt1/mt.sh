@@ -99,6 +99,7 @@ tgt_lang=en                # target language abbrev. id (e.g., en)
 
 # Upload model related
 hf_repo=
+hf_license=
 
 # Decoding related
 use_k2=false      # Whether to use k2 based decoder
@@ -147,6 +148,8 @@ Options:
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
     --nj                 # The number of parallel jobs (default="${nj}").
@@ -422,7 +425,10 @@ if [ -z "${lm_exp}" ]; then
     lm_exp="${expdir}/lm_${lm_tag}"
 fi
 if [ -z "${ngram_exp}" ]; then
-    ngram_exp="${expdir}/ngram"
+    ngram_exp="${expdir}/ngram_${tgt_token_type}"
+    if [ "${tgt_token_type}" = bpe ]; then
+        ngram_exp+="${tgt_nbpe}"
+    fi
 fi
 
 
@@ -845,7 +851,16 @@ if ! "${skip_train}"; then
     if [ ${stage} -le 8 ] && [ ${stop_stage} -ge 8 ]; then
         if "${use_ngram}"; then
             log "Stage 8: Ngram Training: train_set=${data_feats}/lm_train.txt"
-            cut -f 2 -d " " ${data_feats}/lm_train.txt | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
+            # The n-gram model scores the tokens of the MT model, so it is trained on them
+            ${python} -m espnet2.bin.tokenize_text \
+                --token_type "${tgt_token_type}" \
+                --bpemodel "${tgt_bpemodel}" \
+                --non_linguistic_symbols "${nlsyms_txt}" \
+                --cleaner "${cleaner}" \
+                --g2p "${g2p}" \
+                --field 2- \
+                --input "${data_feats}/lm_train.txt" --output - \
+                | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
             build_binary -s ${ngram_exp}/${ngram_num}gram.arpa ${ngram_exp}/${ngram_num}gram.bin
         else
             log "Stage 8: Skip ngram stages: use_ngram=${use_ngram}"
@@ -1060,7 +1075,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_mt_model_file}" "${mt_exp}"
-    ln -sf "${_mt_train_config}" "${mt_exp}"
+    ln -sf "${_mt_train_config}" "${mt_exp}/config.yaml"
     inference_mt_model=$(basename "${_mt_model_file}")
 
     if [ "$(<${mt_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1071,7 +1086,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 
@@ -1288,7 +1303,7 @@ fi
 
 
 packed_model="${mt_exp}/${mt_exp##*/}_${inference_mt_model%.*}.zip"
-if ! "${skip_upload}"; then
+if ! "${skip_packing}"; then
     if [ ${stage} -le 13 ] && [ ${stop_stage} -ge 13 ]; then
         log "Stage 13: Pack model: ${packed_model}"
 
@@ -1324,6 +1339,9 @@ if ! "${skip_upload_hf}"; then
     if [ ${stage} -le 14 ] && [ ${stop_stage} -ge 14 ]; then
         [ -z "${hf_repo}" ] && \
             log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace" && \
+            exit 1
+        [ -z "${hf_license}" ] && \
+            log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
             exit 1
         log "Stage 14: Upload model to HuggingFace: ${hf_repo}"
 

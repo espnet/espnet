@@ -12,7 +12,10 @@ from typeguard import typechecked
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
 from espnet2.legacy.nets.pytorch_backend.conformer.convolution import ConvolutionModule
 from espnet2.legacy.nets.pytorch_backend.conformer.encoder_layer import EncoderLayer
-from espnet2.legacy.nets.pytorch_backend.nets_utils import get_activation
+from espnet2.legacy.nets.pytorch_backend.nets_utils import (
+    get_activation,
+    make_pad_mask,
+)
 from espnet2.legacy.nets.pytorch_backend.transformer.attention import (
     LegacyRelPositionMultiHeadedAttention,
     MultiHeadedAttention,
@@ -73,6 +76,9 @@ class MfaConformerEncoder(AbsEncoder):
         zero_triu (bool): Whether to zero the upper triangular part of attention matrix.
         cnn_module_kernel (int): Kernerl size of convolution module.
         padding_idx (int): Padding idx for input_layer=embed.
+        use_sdpa (bool): Whether to use PyTorch's scaled_dot_product_attention.
+        use_legacy_block_inputs (bool): Feed the same subsampled features to every
+            block, as expected by the released VoxCeleb MFA-Conformer checkpoint.
 
     """
 
@@ -103,9 +109,12 @@ class MfaConformerEncoder(AbsEncoder):
         layer_drop_rate: float = 0.0,
         max_pos_emb_len: int = 5000,
         padding_idx: Optional[int] = None,
+        use_sdpa: bool = False,
+        use_legacy_block_inputs: bool = False,
     ):
         super().__init__()
         self._output_size = output_size * num_blocks
+        self.use_legacy_block_inputs = use_legacy_block_inputs
 
         if rel_pos_type == "legacy":
             if pos_enc_layer_type == "rel_pos":
@@ -226,6 +235,11 @@ class MfaConformerEncoder(AbsEncoder):
                 attention_heads,
                 output_size,
                 attention_dropout_rate,
+                False,  # qk_norm
+                False,  # use_flash_attn
+                False,  # causal
+                False,  # cross_attn
+                use_sdpa,
             )
         elif selfattention_layer_type == "legacy_rel_selfattn":
             assert pos_enc_layer_type == "legacy_rel_pos"
@@ -234,6 +248,8 @@ class MfaConformerEncoder(AbsEncoder):
                 attention_heads,
                 output_size,
                 attention_dropout_rate,
+                False,  # zero_triu
+                use_sdpa,
             )
             logging.warning(
                 "Using legacy_rel_selfattn and it will be deprecated in the future."
@@ -246,6 +262,7 @@ class MfaConformerEncoder(AbsEncoder):
                 output_size,
                 attention_dropout_rate,
                 zero_triu,
+                use_sdpa,
             )
         else:
             raise ValueError("unknown encoder_attn_layer: " + selfattention_layer_type)
@@ -285,17 +302,26 @@ class MfaConformerEncoder(AbsEncoder):
     def forward(
         self,
         x: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        x_lengths: Optional[torch.Tensor] = None,
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
         """Calculate forward propagation.
 
         Args:
             x (torch.Tensor): Input tensor (#batch, L, input_size).
+            x_lengths (torch.Tensor): Optional valid lengths (#batch,).
 
         Returns:
-            torch.Tensor: Output tensor (#batch, L, output_size).
+            torch.Tensor: Output tensor (#batch, output_size, L').
+            torch.Tensor: Output lengths (#batch,), only when ``x_lengths``
+                is given.
 
         """
         masks = None
+        # only used to get the subsampled lengths; attention stays unmasked
+        length_masks = None
+        if x_lengths is not None:
+            length_masks = ~make_pad_mask(x_lengths, maxlen=x.size(1))[:, None, :]
+            length_masks = length_masks.to(x.device)
 
         if (
             isinstance(self.embed, Conv2dSubsampling)
@@ -304,19 +330,25 @@ class MfaConformerEncoder(AbsEncoder):
             or isinstance(self.embed, Conv2dSubsampling6)
             or isinstance(self.embed, Conv2dSubsampling8)
         ):
-            x, _ = self.embed(x, masks)
+            x, length_masks = self.embed(x, length_masks)
         else:
             raise NotImplementedError(
                 "Supposed to be one of the Conv subsampling layers"
             )
 
         intermediate_outs = []
-        for layer_idx, encoder_layer in enumerate(self.encoders):
-            x, _ = encoder_layer(x, masks)
-            intermediate_outs.append(x[0])
+        block_input = x
+        for encoder_layer in self.encoders:
+            x, _ = encoder_layer(block_input, masks)
+            # rel_pos layers return (x, pos_emb); abs_pos returns x alone.
+            intermediate_outs.append(x[0] if isinstance(x, tuple) else x)
+            if not self.use_legacy_block_inputs:
+                block_input = x
 
         x = torch.cat(intermediate_outs, dim=-1)
         x = self.ln(x).transpose(1, 2)  # (#batch, L, output_size)
         # to (#batch, output_size, L)
 
-        return x
+        if length_masks is None:
+            return x
+        return x, length_masks.squeeze(1).sum(dim=-1)

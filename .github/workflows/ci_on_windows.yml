@@ -6,8 +6,8 @@ on:
       - master
       - espnet3
   pull_request:
-    # ready_for_review is required: jobs are skipped on draft PRs, so the
-    # gate below must get a fresh run once the PR leaves draft.
+    # ready_for_review is required: jobs and the gate are skipped on draft
+    # PRs, so the gate below must get a fresh run once the PR leaves draft.
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - master
@@ -77,7 +77,7 @@ jobs:
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ matrix.pytorch-version }}-${{ hashFiles('**/pyproject.toml') }}-${{ hashFiles('**/Makefile') }}
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
           architecture: 'x64'
@@ -129,7 +129,10 @@ jobs:
   # Register THIS job as the required status check instead of the individual
   # matrix jobs, whose names change whenever the matrix changes.
   ci_gate_windows:
-    if: always()
+    # Skipped on a draft PR, like the jobs it gates: failing there would send
+    # a "Run failed" notification on every push while nothing was tested. A
+    # draft cannot be merged, and ready_for_review runs the gate again.
+    if: always() && github.event.pull_request.draft == false
     needs:
       - check_installable_on_windows
     runs-on: ubuntu-latest

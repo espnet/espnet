@@ -46,10 +46,11 @@ class LabelThreshold(enum.Enum):  # Thresholds to assign hard labels
     NA = 0.45
     # Interruption
     IN = 0.4
-    # Backchannel
-    BC = 0.4
+    # Backchannel and Turn Change intentionally share the tuned 0.4 threshold
+    # and are read via .value.
+    BC = 0.4  # noqa: PIE796
     # Turn Change
-    T = 0.4
+    T = 0.4  # noqa: PIE796
 
 
 class TurnLabel(enum.Enum):  # Speaker Turn Labels

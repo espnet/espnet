@@ -396,4 +396,4 @@ def get_num_nodes(prior=None, launcher: Optional[str] = None) -> Optional[int]:
         raise RuntimeError(f"launcher='{launcher}' is not supported")
     else:
         # prior is None -> NUM_NODES = 1
-        return int(os.environ.get("WORLD_SIZE", 1))
+        return int(os.environ.get("WORLD_SIZE", "1"))

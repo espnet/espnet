@@ -1,0 +1,26 @@
+# This is a debug config for CI: a tiny score-based diffusion model (SGMSE).
+# Its inference draws random noise, so enh.sh splits its inference jobs by line
+# count even with --split_by_length true.
+encoder: stft
+encoder_conf:
+    n_fft: 128
+    hop_length: 64
+decoder: stft
+decoder_conf:
+    n_fft: 128
+    hop_length: 64
+
+diffusion_model: sgmse
+diffusion_model_conf:
+    score_model: dcunet
+    score_model_conf:
+        dcunet_architecture: DCUNet-10
+    loss_type: mse
+    sde: ouve
+    sde_conf:
+        N: 2
+
+max_epoch: 1
+num_iters_per_epoch: 1
+batch_type: sorted
+batch_size: 2

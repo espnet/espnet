@@ -3,6 +3,7 @@ from typing import Callable, Collection, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
+import torch.nn as nn
 from typeguard import typechecked
 
 from espnet2.asr.encoder.abs_encoder import AbsEncoder
@@ -19,6 +20,10 @@ from espnet2.layers.abs_normalize import AbsNormalize
 from espnet2.layers.global_mvn import GlobalMVN
 from espnet2.layers.utterance_mvn import UtteranceMVN
 from espnet2.lid.espnet_model import ESPnetLIDModel
+from espnet2.lid.loss.aamsoftmax_subcenter_intertopk import (
+    ArcMarginProduct_intertopk_subcenter_multilabel,
+    ArcMarginProduct_intertopk_subcenter_softtarget,
+)
 from espnet2.spk.encoder.conformer_encoder import MfaConformerEncoder
 from espnet2.spk.encoder.ecapa_tdnn_encoder import EcapaTdnnEncoder
 from espnet2.spk.encoder.identity_encoder import IdentityEncoder
@@ -48,7 +53,9 @@ from espnet2.train.lid_trainer import LIDTrainer
 from espnet2.train.preprocessor import (
     AbsPreprocessor,
     CommonPreprocessor,
+    LIDMultiLabelPreprocessor,
     LIDPreprocessor,
+    LIDSoftLabelPreprocessor,
 )
 from espnet2.utils.types import int_or_none, str2bool, str_or_none
 
@@ -173,6 +180,8 @@ preprocessor_choices = ClassChoices(
     classes=dict(
         common=CommonPreprocessor,
         lid=LIDPreprocessor,
+        lid_multilabel=LIDMultiLabelPreprocessor,
+        lid_softlabel=LIDSoftLabelPreprocessor,
     ),
     type_check=AbsPreprocessor,
     default="lid",
@@ -183,6 +192,8 @@ loss_choices = ClassChoices(
     classes=dict(
         aamsoftmax=AAMSoftmax,
         aamsoftmax_sc_topk=ArcMarginProduct_intertopk_subcenter,
+        aamsoftmax_sc_topk_multilabel=ArcMarginProduct_intertopk_subcenter_multilabel,
+        aamsoftmax_sc_topk_softtarget=ArcMarginProduct_intertopk_subcenter_softtarget,
         softmax=Softmax,
     ),
     type_check=AbsLoss,
@@ -387,6 +398,25 @@ class LIDTask(AbsTask):
         )
         projector_output_size = projector.output_size()
 
+        condition_modules = {}
+        conditioning_layers = args.model_conf.get("lang2vec_conditioning_layers") or []
+        if conditioning_layers:
+            for name in ("encoder", "pooling", "projector"):
+                condition_modules[name + "_condition"] = nn.ModuleDict()
+            for layer in conditioning_layers:
+                size = input_size
+                for name, choices in (
+                    ("encoder", encoder_condition_choices),
+                    ("pooling", pooling_condition_choices),
+                    ("projector", projector_condition_choices),
+                ):
+                    key = name + "_condition"
+                    module = choices.get_class(getattr(args, key))(
+                        input_size=size, **getattr(args, key + "_conf")
+                    )
+                    condition_modules[key][str(layer)] = module
+                    size = module.output_size()
+
         loss_class = loss_choices.get_class(args.loss)
         loss = loss_class(
             nout=projector_output_size, nclasses=args.lang_num, **args.loss_conf
@@ -396,7 +426,6 @@ class LIDTask(AbsTask):
         if model_arg is None:
             model_arg = "espnet"
         model_class = model_choices.get_class(model_arg)
-
         model = model_class(
             frontend=frontend,
             specaug=specaug,
@@ -405,6 +434,7 @@ class LIDTask(AbsTask):
             pooling=pooling,
             projector=projector,
             loss=loss,
+            **condition_modules,
             **args.model_conf,
         )
 
