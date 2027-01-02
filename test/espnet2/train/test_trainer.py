@@ -139,3 +139,178 @@ def test_train_one_epoch_with_grad_accumulation(tmp_path):
     assert reporter.get_value("train", "loss", 1) == pytest.approx(
         sum(losses) / len(losses)
     )
+
+
+@pytest.mark.parametrize("first_batches,expected_steps", [(3, 3), (1, 2), (4, 3)])
+def test_accumulation_tail_resume(tmp_path, first_batches, expected_steps):
+    from espnet2.schedulers.abs_scheduler import AbsBatchStepScheduler
+
+    class BatchScheduler(AbsBatchStepScheduler):
+        def __init__(self):
+            self.steps = 0
+
+        def step(self, epoch=None):
+            self.steps += 1
+
+        def state_dict(self):
+            return {"steps": self.steps}
+
+        def load_state_dict(self, state):
+            self.steps = state["steps"]
+
+    class Factory(AbsIterFactory):
+        def build_iter(self, epoch, shuffle=None):
+            n = first_batches if epoch == 1 else 2
+            return [
+                ([str(i)], {"x": torch.full((1, 2), float(i + 1))}) for i in range(n)
+            ]
+
+    class CaptureTrainer(Trainer):
+        gradients = []
+
+        @classmethod
+        def train_one_epoch(cls, **kwargs):
+            result = super().train_one_epoch(**kwargs)
+            cls.gradients.append([p.grad for p in kwargs["model"].parameters()])
+            return result
+
+    def run(directory, epochs, resume):
+        torch.manual_seed(123)
+        model = ToyModel()
+        optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+        scheduler = BatchScheduler()
+        opts = _options(directory, epochs, resume, None, accum_grad=2)
+        opts.grad_clip = 1000.0
+        CaptureTrainer.gradients = []
+        CaptureTrainer.run(
+            model,
+            [optimizer],
+            [scheduler],
+            Factory(),
+            Factory(),
+            None,
+            opts,
+            DistributedOption(),
+        )
+        checkpoint = torch.load(directory / "checkpoint.pth", weights_only=False)
+        return model, scheduler, checkpoint, CaptureTrainer.gradients
+
+    continuous, resumed = tmp_path / "continuous", tmp_path / "resumed"
+    continuous.mkdir()
+    resumed.mkdir()
+    full_model, full_sched, full_state, grads = run(continuous, 2, False)
+    assert all(g is None for epoch in grads for g in epoch)
+    _, first_sched, first_state, grads = run(resumed, 1, False)
+    assert all(g is None for epoch in grads for g in epoch)
+    assert first_sched.steps == (first_batches + 1) // 2
+    model, sched, state, grads = run(resumed, 2, True)
+    assert all(g is None for epoch in grads for g in epoch)
+    for a, b in zip(full_model.parameters(), model.parameters()):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    assert sched.steps == full_sched.steps == expected_steps
+    assert all(
+        v["step"] == expected_steps for v in state["optimizers"][0]["state"].values()
+    )
+    assert first_state["schedulers"][0]["steps"] == (first_batches + 1) // 2
+    assert state["schedulers"] == full_state["schedulers"]
+    reporter = Reporter()
+    reporter.load_state_dict(state["reporter"])
+    assert reporter.stats[1]["train"]["total_count"] == first_batches
+    assert reporter.stats[2]["train"]["total_count"] == first_batches + 2
+    assert reporter.has("train", "grad_norm", 1)
+    assert reporter.has("train", "optim0_lr0", 1)
+
+
+def test_tail_step_reported_on_last_batch(tmp_path):
+    torch.manual_seed(123)
+    model = ToyModel()
+    reporter = Reporter()
+    batches = [([str(i)], {"x": torch.ones(1, 2) * (i + 1)}) for i in range(3)]
+    with reporter.observe("train", 1) as sub:
+        Trainer.train_one_epoch(
+            model,
+            batches,
+            [torch.optim.SGD(model.parameters(), lr=0.01)],
+            [None],
+            None,
+            sub,
+            None,
+            _options(tmp_path, 1, False, None, 2),
+            DistributedOption(),
+        )
+        assert sub.count == 3
+        assert len(sub.stats["grad_norm"]) == 3
+        assert torch.isfinite(torch.tensor(sub.stats["grad_norm"][-1].value))
+        assert sub.stats["optim0_lr0"][-1].value == pytest.approx(0.01)
+
+
+def test_invalid_tail_skips_update(tmp_path):
+    model = ToyModel()
+    before = copy.deepcopy(model.state_dict())
+    reporter = Reporter()
+    with reporter.observe("train", 1) as sub:
+        invalid = Trainer.train_one_epoch(
+            model,
+            [(["x"], {"x": torch.full((1, 2), float("nan"))})],
+            [torch.optim.SGD(model.parameters(), lr=0.01)],
+            [None],
+            None,
+            sub,
+            None,
+            _options(tmp_path, 1, False, None, 2),
+            DistributedOption(),
+        )
+    assert invalid
+    assert all(p.grad is None for p in model.parameters())
+    for k, value in model.state_dict().items():
+        torch.testing.assert_close(value, before[k])
+
+
+def test_short_tail_uses_accumulation_scaling(tmp_path):
+    torch.manual_seed(42)
+    model = ToyModel()
+    reference = copy.deepcopy(model)
+    batch = {"x": torch.ones(1, 2)}
+    reporter = Reporter()
+    with reporter.observe("train", 1) as sub:
+        Trainer.train_one_epoch(
+            model,
+            [(["x"], dict(batch))],
+            [torch.optim.SGD(model.parameters(), lr=0.01)],
+            [None],
+            None,
+            sub,
+            None,
+            _options(tmp_path, 1, False, None, 2),
+            DistributedOption(),
+        )
+    optimizer = torch.optim.SGD(reference.parameters(), lr=0.01)
+    (reference(**batch)["loss"] / 2).backward()
+    torch.nn.utils.clip_grad_norm_(reference.parameters(), 5.0)
+    optimizer.step()
+    for p, q in zip(model.parameters(), reference.parameters()):
+        torch.testing.assert_close(p, q)
+
+
+def test_no_forward_does_not_step_tail(tmp_path):
+    model = ToyModel()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    opts = _options(tmp_path, 1, False, None, 2)
+    opts.no_forward_run = True
+    reporter = Reporter()
+    with reporter.observe("train", 1) as sub:
+        invalid = Trainer.train_one_epoch(
+            model,
+            [(["x"], {"x": torch.ones(1, 2)})],
+            [optimizer],
+            [None],
+            None,
+            sub,
+            None,
+            opts,
+            DistributedOption(),
+        )
+        assert sub.count == 1
+    assert not invalid
+    assert not optimizer.state
+    assert all(p.grad is None for p in model.parameters())
