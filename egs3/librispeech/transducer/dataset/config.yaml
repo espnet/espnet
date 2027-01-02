@@ -1,0 +1,50 @@
+builder:
+  # Where prepare_source downloads the corpus, relative to the recipe.
+  dataset_path: download
+  # An existing LibriSpeech root (or its parent) can be given here instead.
+  source_env_var: LIBRISPEECH
+  # Each split is fetched as <download_url>/<split>.tar.gz.
+  download_url: https://www.openslr.org/resources/12
+  splits:
+    - train-clean-100
+    - train-clean-360
+    - train-other-500
+    - dev-clean
+    - dev-other
+    - test-clean
+    - test-other
+  # Corpus name shared by every modality in the omniio dump:
+  #   <dump_root>/audio/librispeech/<split>, <dump_root>/text/librispeech/<split>
+  corpus: librispeech
+  dump:
+    # Blob.append worker processes
+    num_workers: 8
+    # omniio writer options per modality. LibriSpeech is already 16-bit FLAC,
+    # so the audio is stored as-is.
+    audio:
+    text:
+      is_path: false
+      compression_level: 3
+
+dataset:
+  # One row per utterance: the audio and text blobs of `$split`, joined on the
+  # utterance ID. Paths are relative to the dump root. `length` is omniio's
+  # own sample count, the unit `batch_bins` is set in.
+  default_query: |
+    SELECT a.id,
+           a.path AS speech_path, a.start_byte AS speech_start,
+           a.end_byte - a.start_byte AS speech_size,
+           a.samples AS length,
+           t.path AS text_path, t.start_byte AS text_start,
+           t.end_byte - t.start_byte AS text_size
+    FROM read_parquet('audio/librispeech/' || $split || '/metadata.parquet') AS a
+    JOIN read_parquet('text/librispeech/' || $split || '/metadata.parquet') AS t
+      USING (id)
+    ORDER BY a.id
+
+  # Used by the tokenizer text builder: every transcript of `$split`.
+  text_query: |
+    SELECT id, path AS text_path, start_byte AS text_start,
+           end_byte - start_byte AS text_size
+    FROM read_parquet('text/librispeech/' || $split || '/metadata.parquet')
+    ORDER BY id

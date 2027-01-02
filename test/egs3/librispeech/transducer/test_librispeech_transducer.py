@@ -9,13 +9,11 @@ import soundfile
 from hydra.utils import get_class
 
 import espnet3.systems.base.system  # noqa: F401  (registers the resolvers)
-from egs3.librispeech.transducer.dataset.builder import (
-    SPLITS,
-    LibriSpeechOmniIOBuilder,
-)
+from egs3.librispeech.transducer.dataset.builder import LibriSpeechOmniIOBuilder
 from espnet3.utils.config_utils import load_and_merge_config
 
 CONF = Path(__file__).parents[4] / "egs3/librispeech/transducer/conf"
+SPLITS = LibriSpeechOmniIOBuilder.splits
 
 
 def _load(name):
@@ -94,3 +92,32 @@ def test_960h_config_reads_what_its_builder_dumps(tmp_path, monkeypatch):
         dump_root=tmp_path / "dump", query=builder.query
     )
     assert sorted(texts) == [s.upper() for s in SPLITS if s.startswith("train")]
+
+
+def test_finished_dump_needs_no_source(tmp_path, monkeypatch):
+    """With every split dumped, the raw corpus is no longer required."""
+    pytest.importorskip("omniio")
+    pytest.importorskip("duckdb")
+    monkeypatch.delenv("LIBRISPEECH", raising=False)
+    monkeypatch.delenv("OMNIIO_DUMP_ROOT", raising=False)
+    for split in SPLITS:
+        chapter = tmp_path / "LibriSpeech" / split / "1" / "2"
+        chapter.mkdir(parents=True)
+        soundfile.write(chapter / "1-2-0000.flac", np.zeros(800), 16000)
+        (chapter / "1-2.trans.txt").write_text("1-2-0000 HELLO\n")
+    builder = LibriSpeechOmniIOBuilder()
+    paths = {"recipe_dir": tmp_path / "recipe", "dump_root": tmp_path / "dump"}
+    builder.build(**paths, source_dir=tmp_path / "LibriSpeech", num_workers=0)
+    assert builder.is_source_prepared(**paths, source_dir=tmp_path / "missing")
+
+
+def test_build_without_source_fails(tmp_path, monkeypatch):
+    """Building with no corpus and no dump reports the missing source."""
+    pytest.importorskip("omniio")
+    monkeypatch.delenv("LIBRISPEECH", raising=False)
+    monkeypatch.delenv("OMNIIO_DUMP_ROOT", raising=False)
+    builder = LibriSpeechOmniIOBuilder()
+    paths = {"recipe_dir": tmp_path / "recipe", "dump_root": tmp_path / "dump"}
+    assert not builder.is_source_prepared(**paths)
+    with pytest.raises(FileNotFoundError, match="LibriSpeech source not found"):
+        builder.build(**paths, num_workers=0)

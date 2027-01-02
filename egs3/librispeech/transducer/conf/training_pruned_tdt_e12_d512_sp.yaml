@@ -82,7 +82,7 @@ tokenizer:
   model_type: bpe
   save_path: ${data_dir}/${tokenizer.model_type}_${tokenizer.vocab_size}
   text_builder:
-    func: egs3.librispeech_100.esp2_asr.dataset.omniio.tokenizer.gather_training_text
+    func: egs3.librispeech.transducer.dataset.tokenizer.gather_training_text
     dump_root: ${omniio_dump_root}
     # Every transcript of the three training splits.
     query: |
