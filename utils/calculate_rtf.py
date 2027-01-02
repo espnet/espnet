@@ -4,6 +4,20 @@
 # Copyright 2021 Kyoto University (Hirofumi Inaguma)
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
+"""Calculate real time factor (RTF) and latency from decoding logs.
+
+An utterance interval runs from the start marker of the utterance, logged just
+before the encoder, to its end marker, logged after the beam search.
+
+Total decoding time: union of the utterance intervals within each log file,
+    without idle gaps, summed over the log files.
+RTF: total decoding time / total audio duration.
+Latency: mean length of the utterance intervals. This is a non-streaming
+    latency. It excludes data loading and the time spent waiting for a batch to
+    be formed. In batched decoding, each utterance gets roughly the processing
+    time of the whole batch.
+"""
+
 import argparse
 import codecs
 import glob
@@ -13,7 +27,10 @@ from dateutil import parser
 
 
 def get_parser():
-    parser = argparse.ArgumentParser(description="calculate real time factor (RTF)")
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--log-dir",
         type=str,

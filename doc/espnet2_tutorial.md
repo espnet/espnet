@@ -396,7 +396,8 @@ usage: calculate_rtf.py [-h] [--log-dir LOG_DIR]
                         [--start-times-marker {input lengths,speech length}]
                         [--end-times-marker {prediction,best hypo}]
 
-calculate real time factor (RTF)
+Calculate real time factor (RTF) and latency from decoding logs.
+...
 
 optional arguments:
   -h, --help            show this help message and exit
