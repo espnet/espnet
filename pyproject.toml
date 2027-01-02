@@ -129,6 +129,7 @@ include = ["espnet*", "egs3*", "splet*"]
 # Paths in this table are relative to the ``egs3`` package directory.
 egs3 = ["TEMPLATE/**/*.yaml", "bagpiper/**/*.yaml"]
 # Defaults of the `espnet3 snoar` command, read with importlib.resources.
+"espnet3.bin.leaderboard" = ["*.yaml"]
 "espnet3.bin.snoar" = ["*.yaml"]
 # splet/egs/ is deliberately not shipped: it holds one example config to copy
 # out of the repository, nothing loads it through importlib.resources, and it

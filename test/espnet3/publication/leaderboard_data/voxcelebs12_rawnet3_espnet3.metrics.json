@@ -1,0 +1,12 @@
+{
+  "espnet3.systems.esp2_spk.metrics.eer.EER": {
+    "vox1_o": {
+      "EER": 0.755
+    }
+  },
+  "espnet3.systems.esp2_spk.metrics.min_dcf.MinDCF": {
+    "vox1_o": {
+      "minDCF": 0.06078
+    }
+  }
+}
