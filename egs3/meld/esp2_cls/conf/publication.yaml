@@ -15,10 +15,10 @@
 data_dir: ${oc.env:MELD_OUTPUT,./data}
 
 pack_model:
-  # Scores to publish: the run given by --inference_config and --metrics_config,
-  # or the default one.
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
   results:
-    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/inference}/metrics}
   # `epoch*.ckpt` is the ModelCheckpoint output that `AverageCheckpointsCallback`
   # reads to produce `valid.acc.ave_1best.pth`. Only the `.pth` is referenced by
   # `conf/inference.yaml`, so shipping both doubles the bundle for nothing.

@@ -46,8 +46,9 @@ in this directory; `create_dataset`, the dataset entries and the tokenizer all
 use it. A blob is finished once it holds every item and carries a
 `.dump_complete` marker, and an interrupted dump is completed on the next run.
 `create_dataset` runs once per `data_dir`. If you already ran it with a config
-that reads the LibriSpeech tree, add `--data-dir data_omniio` to every command
-that uses a `*_omniio.yaml` config.
+that reads the LibriSpeech tree, add
+`--data-dir data_omniio --stats-dir exp/stats_omniio` to every command that
+uses a `*_omniio.yaml` config, starting with `create_dataset`.
 
 Once every split is finished the raw corpus is no longer needed, so a dump made
 by another user on the same file system can be used as-is. omniio records
@@ -93,8 +94,8 @@ train on more GPUs, set `num_device` (the shard counts follow it) and divide
 
 After `create_dataset`, run the following commands from
 `egs3/librispeech_100/esp2_asr/`. `path.sh`
-activates the tools environment and puts this checkout on `PYTHONPATH`. Set
-the two config variables to the ones listed under [Results](#results) for the
+activates the tools environment and puts this checkout on `PYTHONPATH`; source
+it before `create_dataset` as well. Set the two config variables to the ones listed under [Results](#results) for the
 model you want; the defaults train the E-Branchformer.
 
 ```bash

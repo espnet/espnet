@@ -35,7 +35,7 @@ done
 ## Commands
 
 After `create_dataset`, run the following commands from `egs3/libritts/esp2_codec/`.
-`path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`.
+`path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`; source it before `create_dataset` as well.
 
 ```bash
 . ./path.sh

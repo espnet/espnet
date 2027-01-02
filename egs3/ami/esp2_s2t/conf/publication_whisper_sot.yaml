@@ -14,10 +14,10 @@ recipe_dir: .
 #                   PACK MODEL SETTING                   #
 ##########################################################
 pack_model:
-  # Scores to publish: the run given by --inference_config and --metrics_config,
-  # or the default one.
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
   results:
-    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/inference}/metrics}
   readme_context:
     # The description adds what the Usage example of the README template does
     # not say: what the input should be and what the output looks like. The
