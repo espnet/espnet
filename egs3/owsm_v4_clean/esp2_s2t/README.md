@@ -98,6 +98,9 @@ python run.py --stages infer measure --training_config $train_config \
     --inference_config conf/inference.yaml --metrics_config conf/metrics.yaml
 ```
 
+The three sizes share the data and the tokenizer, so run `create_dataset` and
+`train_tokenizer` once. Each size has its own `collect_stats` output.
+
 `train` runs `train_tokenizer` by itself when the tokenizer is missing. It
 does **not** run `collect_stats`, and the model normalises with `global_mvn`
 from `${stats_dir}/train/feats_stats.npz`, so that stage is not optional.
@@ -235,7 +238,7 @@ python run.py --stages pack_model \
 ```
 
 The bundle is written to `exp/owsm_v4_clean_<size>/model_pack_pretrained/`,
-with the results of `measure` if it has run.
+with the results of `measure`, so run `infer measure` first.
 
 ### Parallelism
 

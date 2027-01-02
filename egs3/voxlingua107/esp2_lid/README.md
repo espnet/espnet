@@ -20,13 +20,14 @@ prepared with the scripts described in [`prepare_corpora.md`](prepare_corpora.md
 
 ## Commands
 
-Run from `egs3/voxlingua107/esp2_lid` with ESPnet installed.
+After `create_dataset`, run from `egs3/voxlingua107/esp2_lid` with ESPnet
+installed.
 
 ```bash
 export VOXLINGUA107=/path/to/voxlingua107
 
-# 1) Prepare the data, collect statistics, and train
-python run.py --stages create_dataset collect_stats train \
+# 1) Collect statistics and train
+python run.py --stages collect_stats train \
     --training_config conf/training.yaml
 
 # 2) Predict languages on the development set

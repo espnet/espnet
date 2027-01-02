@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 import torch
 from omegaconf import OmegaConf
+from omegaconf.errors import OmegaConfBaseException
 
 from espnet3.contract.stages import roles
 
@@ -121,12 +122,15 @@ def log_stage_metadata(
     )
     log_env_metadata(logger)
     for role, config in role_configs.items():
-        if config is not None:
-            logger.info(
-                "%s config content:\n%s",
-                role.capitalize(),
-                OmegaConf.to_yaml(config, resolve=True),
-            )
+        if config is None:
+            continue
+        try:
+            content = OmegaConf.to_yaml(config, resolve=True)
+        except OmegaConfBaseException:
+            # The config of a stage after the requested ones is not resolved
+            # yet: its parent directory (e.g. `exp_dir`) is still unknown.
+            content = OmegaConf.to_yaml(config, resolve=False)
+        logger.info("%s config content:\n%s", role.capitalize(), content)
 
 
 def set_log_format(

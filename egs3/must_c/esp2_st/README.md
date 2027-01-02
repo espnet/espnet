@@ -152,14 +152,7 @@ checkpoints (epochs 53-74) after the full 80 epochs. Lower is better for TER.
 | tst-COMMON | 2,641 | **24.22** | 50.76 | 61.80 | 23.54 | 51.44 | 57.85 | 61.0 / 33.2 / 20.5 / 13.3 | 0.889 |
 | tst-HE | 600 | **22.85** | 49.35 | 66.16 | 21.07 | 49.80 | 62.76 | 58.8 / 31.9 / 19.8 / 12.5 | 0.876 |
 
-Reproduce with:
-
-```bash
-python run.py --stages infer measure \
-    --training_config conf/tuning/training_st_conformer.yaml \
-    --inference_config conf/inference.yaml \
-    --metrics_config conf/metrics.yaml
-```
+The `infer measure` command in [Commands](#conformer-st) reproduces these numbers.
 
 #### Pretrained model
 

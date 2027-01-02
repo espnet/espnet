@@ -154,6 +154,39 @@ def test_launch_dry_run_does_not_run_stages(stub_config_loading, tmp_path):
     assert _RecordingSystem.instances[-1].calls == []
 
 
+def test_launch_runs_stage_with_configs_of_later_stages(tmp_path):
+    """A later stage's config may refer to a directory that is not set yet."""
+
+    class _System(BaseSystem):
+        stages = (
+            StageSpec(name="train", config="training", log_dir="exp_dir"),
+            StageSpec(name="infer", config="inference", log_dir="inference_dir"),
+        )
+
+        def train(self):
+            (Path(self.training_config.exp_dir) / "trained").touch()
+
+        def infer(self):
+            pass
+
+    training = tmp_path / "training.yaml"
+    training.write_text(f"exp_dir: {tmp_path}/exp\n")
+    inference = tmp_path / "inference.yaml"
+    inference.write_text("inference_dir: ${exp_dir}/inference\n")
+    with patch(
+        "espnet3.systems.launch.load_and_merge_config",
+        lambda path, **kwargs: OmegaConf.load(path),
+    ):
+        launch(
+            _System,
+            argv=["--stages", "train"]
+            + ["--training_config", str(training)]
+            + ["--inference_config", str(inference)],
+        )
+
+    assert (tmp_path / "exp/trained").is_file()
+
+
 def test_default_conf_package_derives_egs3_template_path():
     from espnet3.systems.esp2_asr.system import ASRSystem
 

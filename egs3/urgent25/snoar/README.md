@@ -109,7 +109,9 @@ set.
 ```bash
 C=conf/training_supervised_bsrnn.yaml   # commercial-use data only: training_supervised_commercial_bsrnn.yaml
 
-# 16 kHz dev set (and, for the commercial config, the license lists)
+# 16 kHz dev set (and, for the commercial config, the license lists). This runs
+# once per output directory: to use both configs, set URGENT_OUTPUT to a new
+# directory before you switch to the other one.
 python run.py --stages create_dataset --training_config $C
 # train (100 k steps, ~7 h on one H200) and export
 python run.py --stages train export --training_config $C

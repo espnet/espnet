@@ -39,6 +39,15 @@ class StageSpec:
     snapshot_stem: str | None = field(default=None, repr=False)
 
 
+# Stages whose output directory is fixed by the nested run layout
+# (``exp_dir/inference_dir/metrics_dir``).
+_LAYOUT_LOG_DIRS = {
+    "measure": "metrics_dir",
+    "pack_model": "pack_model.meta_dir",
+    "upload_model": "pack_model.meta_dir",
+}
+
+
 def resolve_config_roles(config: str | tuple[str, ...]) -> tuple[str, ...]:
     """Normalize a :attr:`StageSpec.config` value to a tuple of roles.
 
@@ -111,7 +120,9 @@ def check_stage_contract(cls: type) -> None:
     Checked once, when ``cls`` is defined (``BaseSystem.__init_subclass__``):
     ``stages`` is a non-empty tuple of :class:`StageSpec` with distinct
     names, each naming one or more non-empty identifier ``config`` role(s)
-    and a callable method of that name on ``cls``. Every public callable
+    and a callable method of that name on ``cls``. ``measure``,
+    ``pack_model`` and ``upload_model`` may only use the ``log_dir`` of the
+    nested run layout. Every public callable
     ``cls`` defines (not starting with ``_``) must also be one of the
     declared stage names - a system has no other public surface.
 
@@ -173,6 +184,13 @@ def check_stage_contract(cls: type) -> None:
             raise StageContractError(
                 f"{cls.__qualname__} stage {spec.name!r}: log_dir must be a "
                 "str or None"
+            )
+        expected = _LAYOUT_LOG_DIRS.get(spec.name)
+        if expected is not None and spec.log_dir not in (None, expected):
+            raise StageContractError(
+                f"{cls.__qualname__} stage {spec.name!r}: log_dir must be "
+                f"{expected!r}, not {spec.log_dir!r}; see section 7 of "
+                "doc/espnet3/stages_migration.md"
             )
         if not callable(getattr(cls, spec.name, None)):
             raise StageContractError(

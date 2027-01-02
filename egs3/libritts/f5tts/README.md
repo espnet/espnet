@@ -21,15 +21,14 @@ A corpus staged any other way has no markers and would be downloaded again; crea
 
 ## Commands
 
-Run the following commands from `egs3/libritts/f5tts/`.
-`path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`.
+After `create_dataset`, run the following commands from `egs3/libritts/f5tts/`.
+`path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`; source it before `create_dataset` as well.
 
 ```bash
 . ./path.sh
 
-# 1) Download the corpora and build every manifest (run once), filter by
-#    duration, build the token list, collect feature shapes
-python run.py --stages create_dataset remove_long_short create_token_list collect_stats \
+# 1) Filter by duration, build the token list, collect feature shapes
+python run.py --stages remove_long_short create_token_list collect_stats \
     --training_config conf/training.yaml
 
 # 2) Train

@@ -3,12 +3,12 @@
 ##########################################################
 #   python run.py --stages pack_model \
 #       --training_config conf/tuning/training_asr_conformer6_n_fft512_hop_length256.yaml \
-#       --inference_config conf/inference_dev4k_ep25.yaml \
+#       --inference_config conf/inference.yaml \
 #       --metrics_config conf/metrics.yaml \
 #       --publication_config conf/publication.yaml
 #
-# --inference_config is passed so pack_model can find metrics.json under that
-# run's inference_dir and render the results table into the bundled README.
+# Run infer and measure first: pack_model renders the metrics.json listed in
+# pack_model.results into the bundled README.
 #
 # THE THREE ARTIFACTS THE PACKED CONFIG POINTS AT LIVE OUTSIDE exp_dir.
 # exp/<tag>/config.yaml uses recipe-relative paths:
@@ -30,6 +30,10 @@ recipe_dir: .
 data_dir: ${recipe_dir}/data
 
 pack_model:
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
+  results:
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/inference}/metrics}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
   include_model_detail: false

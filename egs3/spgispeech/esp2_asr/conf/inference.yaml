@@ -45,8 +45,8 @@ cache:
 # data_src_args goes straight to SPGISpeechDataset(...) -- the same four
 # arguments the training config passes, so inference reads the same HF cache.
 #
-# To decode just one of these, use conf/inference_dev4k.yaml or
-# conf/inference_val.yaml; each writes to its own inference_dir.
+# To decode just one of these, copy this file and remove the other entry from
+# dataset.test. Each config file writes to its own inference_dir.
 dataset:
   test:
     - name: dev_4k

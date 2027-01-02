@@ -15,6 +15,7 @@
 #     --publication_config conf/publication.yaml
 
 pack_model:
+  results: []  # This recipe has no scores to publish.
   exclude:
     - train_stage.yaml
     - checkpoints

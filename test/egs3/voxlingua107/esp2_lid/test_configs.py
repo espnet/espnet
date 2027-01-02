@@ -126,6 +126,7 @@ def test_voxlingua_model_pack_includes_lang2utt(tmp_path):
     )
     publication.pack_model.out_dir = str(tmp_path / "pack")
     publication.pack_model.readme = None
+    publication.pack_model.results = []  # nothing was scored in this test
 
     training = OmegaConf.create(
         {

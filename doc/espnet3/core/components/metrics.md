@@ -111,7 +111,7 @@ class MyMetric(BaseMetric):
 ```
 
 Return values must be JSON-serializable because `measure()` stores them in
-`<inference_dir>/metrics.json`.
+`<metrics_dir>/metrics.json`.
 
 For a metric that accumulates state across `update()` calls (most of them),
 register it with `self.add_state(name, default, reduce)` (`reduce="sum"`
