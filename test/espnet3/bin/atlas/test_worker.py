@@ -10,7 +10,7 @@ import pytest
 from espnet3.bin.atlas import worker
 
 
-class _Runtime:
+class FakeRuntime:
     def __init__(self, execution, status):
         self.graph = SimpleNamespace(nodes={"n": SimpleNamespace(execution=execution)})
         self.status = status
@@ -23,21 +23,6 @@ class _Runtime:
     def run_node(self, **kwargs):
         self.calls.append(("node", kwargs))
         return SimpleNamespace(status=self.status)
-
-
-def _argv(tmp_path, *extra):
-    return [
-        "worker",
-        "--study-dir",
-        str(tmp_path),
-        "--recipe-dir",
-        str(tmp_path),
-        "--node",
-        "n",
-        "--run-id",
-        "run_1",
-        *extra,
-    ]
 
 
 @pytest.mark.parametrize(
@@ -53,9 +38,15 @@ def test_main_runs_node_and_maps_status_to_exit_code(
     tmp_path, monkeypatch, execution, status, code, kind
 ):
     """Dispatch by execution mode and fail on failure/timeout results."""
-    runtime = _Runtime(execution, status)
-    monkeypatch.setattr(worker, "_load_runtime", lambda study, recipe: runtime)
-    monkeypatch.setattr(sys, "argv", _argv(tmp_path, "--trial-id", "t1"))
+    runtime = FakeRuntime(execution, status)
+
+    def load_fake_runtime(study_dir, recipe_dir):
+        return runtime
+
+    monkeypatch.setattr(worker, "_load_runtime", load_fake_runtime)
+    argv = ["worker", "--study-dir", str(tmp_path), "--recipe-dir", str(tmp_path)]
+    argv += ["--node", "n", "--run-id", "run_1", "--trial-id", "t1"]
+    monkeypatch.setattr(sys, "argv", argv)
 
     assert worker.main() == code
 

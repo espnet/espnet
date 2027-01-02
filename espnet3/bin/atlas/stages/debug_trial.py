@@ -7,6 +7,7 @@ from espnet3.bin.atlas.core.utils import read_optional
 from espnet3.bin.atlas.resources import load_prompt
 from espnet3.bin.atlas.stages.skill import SkillStage
 from espnet3.bin.atlas.stages.trial_configs import (
+    ROLES,
     apply_debug_fix,
     base_config_text,
     failed_stage,
@@ -26,46 +27,46 @@ class DebugTrialStage(SkillStage):
 
     def request_extras(self, context, trial) -> dict:
         """Point the skill at the logs and show the configs that actually ran."""
-        td = TrialDir(context.study_dir, trial.trial_id)
+        trial_dir = TrialDir(context.study_dir, trial.trial_id)
         logs = {
-            "training_log": str(td / "train.log"),
-            "evaluation_log": str(td / "eval.log"),
-            "resolved_inference_config": str(td.resolved("inference")),
+            "training_log": str(trial_dir / "train.log"),
+            "evaluation_log": str(trial_dir / "eval.log"),
+            "resolved_inference_config": str(trial_dir.resolved("inference")),
         }
         if trial.attempt_count > 0:
-            attempt = td / "attempts" / f"attempt_{trial.attempt_count:06d}"
+            attempt = trial_dir / "attempts" / f"attempt_{trial.attempt_count:06d}"
             logs["attempt_stdout"] = str(attempt / "stdout.log")
             logs["attempt_stderr"] = str(attempt / "stderr.log")
         stage = failed_stage(context, trial)
+        base_configs = {
+            f"{role}_config": base_config_text(context, role) for role in ROLES
+        }
         repo_context = load_prompt(
             "debug_repo_context",
             trial_id=trial.trial_id,
             status=trial.status,
             patch=trial.config_patch,
-            resolved_training=read_optional(td.resolved("training")) or "(missing)",
-            resolved_inference=read_optional(td.resolved("inference")) or "(missing)",
+            resolved_training=read_optional(trial_dir.resolved("training"))
+            or "(missing)",
+            resolved_inference=read_optional(trial_dir.resolved("inference"))
+            or "(missing)",
             last_attempt=f"failed command group: {stage}" if stage else "(no record)",
-            base_configs=load_prompt(
-                "debug_base_configs",
-                **{
-                    f"{role}_config": base_config_text(context, role)
-                    for role in ("training", "inference", "metrics")
-                },
-            ),
+            base_configs=load_prompt("debug_base_configs", **base_configs),
         )
         return {"repo_context": repo_context, "context_files": logs}
 
     def failed(self, context, trial, response) -> StageResult:
         """Retry unchanged while attempts remain, else reflect."""
-        retry = self._retry_available(context, trial)
+        if self._retry_available(context, trial):
+            message = "Debug agent failed; retrying the same trial without a fix."
+            next_node = "run_trial"
+        else:
+            message = "Debug agent failed and the trial attempt limit was reached."
+            next_node = "reflect"
         return StageResult(
             status="continue",
-            message=(
-                "Debug agent failed; retrying the same trial without a fix."
-                if retry
-                else "Debug agent failed and the trial attempt limit was reached."
-            ),
-            next_node="run_trial" if retry else "reflect",
+            message=message,
+            next_node=next_node,
             payload={"trial_id": trial.trial_id},
         )
 
@@ -89,32 +90,27 @@ class DebugTrialStage(SkillStage):
             trial.reflection + "\n\n" + note.read_text(encoding="utf-8")
         ).strip()
         context.state.update_trial(trial)
-        payload = {"trial_id": trial.trial_id}
-        artifacts = {"debug": str(note)}
-        if not retry or reply.get("should_retry") is False:
+
+        def result(status, message, next_node) -> StageResult:
             return StageResult(
-                status="continue",
-                message=(
-                    "Debug declined retry for unrecoverable failure."
-                    if retry
-                    else f"Debug finished; {trial.trial_id} reached its attempt limit."
-                ),
-                next_node="reflect",
-                payload=payload,
-                artifacts=artifacts,
+                status=status,
+                message=message,
+                next_node=next_node,
+                payload={"trial_id": trial.trial_id},
+                artifacts={"debug": str(note)},
             )
+
+        if not retry:
+            message = f"Debug finished; {trial.trial_id} reached its attempt limit."
+            return result("continue", message, "reflect")
+        if reply.get("should_retry") is False:
+            message = "Debug declined retry for unrecoverable failure."
+            return result("continue", message, "reflect")
         if not has_fix:
-            return StageResult(
-                status="success",
-                message="Debug found no fix; retrying the same trial unchanged.",
-                next_node="run_trial",
-                payload=payload,
-                artifacts=artifacts,
-            )
-        return StageResult(
-            status="success",
-            message=f"Debug fix applied to {trial.trial_id}; retrying as next attempt.",
-            next_node=None if fix["files_modified"] else "run_trial",
-            payload=payload,
-            artifacts=artifacts,
+            message = "Debug found no fix; retrying the same trial unchanged."
+            return result("success", message, "run_trial")
+        message = f"Debug fix applied to {trial.trial_id}; retrying as next attempt."
+        # A source edit lets the graph decide the retry route.
+        return result(
+            "success", message, None if fix["files_modified"] else "run_trial"
         )

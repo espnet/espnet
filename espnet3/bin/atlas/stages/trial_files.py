@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-import json
+import shlex
 from pathlib import Path
 
 from espnet3.bin.atlas.core.models import Trial
-from espnet3.bin.atlas.core.utils import save_yaml, write_csv
+from espnet3.bin.atlas.core.utils import save_yaml, write_csv, write_json
 
 _LEADERBOARD_COLUMNS = ("rank", "trial_id", "score", "score_name", "status", "decision")
+
+
+def _trial_score(trial: Trial) -> float:
+    """Return a trial's score as a float, for ranking."""
+    return float(trial.score)
 
 
 class TrialDir:
@@ -55,24 +60,27 @@ class TrialDir:
 
     def write_patch(self, patch: dict, role: str = "training") -> None:
         """Write the agent's patch of ``role`` (``config_patch.yaml`` for training)."""
-        name = (
-            "config_patch.yaml" if role == "training" else f"{role}_config_patch.yaml"
-        )
+        if role == "training":
+            name = "config_patch.yaml"
+        else:
+            name = f"{role}_config_patch.yaml"
         save_yaml(self.path / name, patch, resolve=False)
 
     def write_note(self, name: str, title: str, **fields) -> Path:
         """Write a Markdown note: ``# title`` followed by ``- key: value`` lines."""
-        lines = [f"# {title}", "", *(f"- {k}: {v}" for k, v in fields.items()), ""]
+        lines = [f"# {title}", ""]
+        for key, value in fields.items():
+            lines.append(f"- {key}: {value}")
+        lines.append("")
         path = self.path / name
         path.write_text("\n".join(lines), encoding="utf-8")
         return path
 
     def write_script(self, commands: list[list[str]], cwd: Path) -> Path:
         """Write ``train_eval.sh`` reproducing this attempt's commands."""
-        import shlex
-
         lines = ["#!/usr/bin/env bash", "set -eo pipefail", f"cd {cwd}"]
-        lines += [" ".join(shlex.quote(str(p)) for p in c) for c in commands]
+        for command in commands:
+            lines.append(" ".join(shlex.quote(str(part)) for part in command))
         path = self.path / "train_eval.sh"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         path.chmod(0o755)
@@ -80,31 +88,25 @@ class TrialDir:
 
     def write_json(self, name: str, data) -> Path:
         """Write ``data`` as pretty JSON into the trial directory."""
-        path = self.path / name
-        path.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        return path
+        return write_json(self.path / name, data)
 
 
 def write_leaderboard(study_dir: Path, trials: list[Trial], mode: str) -> Path:
     """Write ``leaderboard.csv`` of the scored ``trials`` ordered by ``mode``."""
-    scored = sorted(
-        (t for t in trials if t.score is not None),
-        key=lambda t: float(t.score),
-        reverse=mode == "max",
-    )
-    rows = [
-        {
-            "rank": rank,
-            "trial_id": t.trial_id,
-            "score": t.score,
-            "score_name": t.score_name,
-            "status": t.status,
-            "decision": t.decision or "",
-        }
-        for rank, t in enumerate(scored, start=1)
-    ]
+    scored = [trial for trial in trials if trial.score is not None]
+    scored.sort(key=_trial_score, reverse=mode == "max")
+    rows = []
+    for rank, trial in enumerate(scored, start=1):
+        rows.append(
+            {
+                "rank": rank,
+                "trial_id": trial.trial_id,
+                "score": trial.score,
+                "score_name": trial.score_name,
+                "status": trial.status,
+                "decision": trial.decision or "",
+            }
+        )
     path = study_dir / "leaderboard.csv"
     write_csv(path, _LEADERBOARD_COLUMNS, rows)
     return path

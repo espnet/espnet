@@ -192,8 +192,11 @@ class CliAgent:
             return
         from jsonschema import Draft202012Validator
 
+        def error_location(error) -> list:
+            return list(error.path)
+
         errors = sorted(
-            Draft202012Validator(schema).iter_errors(value), key=lambda e: list(e.path)
+            Draft202012Validator(schema).iter_errors(value), key=error_location
         )
         if errors:
             error = errors[0]

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
+import re
 import tempfile
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
@@ -20,18 +22,38 @@ def get_utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def parse_utc(text: str) -> datetime:
+    """Parse an ISO timestamp as an aware UTC datetime."""
+    value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def hours_since(text: str) -> float:
+    """Return the hours elapsed since the ISO timestamp ``text``."""
+    elapsed = datetime.now(timezone.utc) - parse_utc(text)
+    return max(0.0, elapsed.total_seconds() / 3600)
+
+
+def modified_time(path: Path) -> float:
+    """Return a file's modification time, for sorting paths by recency."""
+    return path.stat().st_mtime
+
+
 def to_plain_data(value: Any, resolve: bool = True) -> Any:
     """Recursively convert dataclasses/OmegaConf configs/paths to plain data."""
     if is_dataclass(value):
-        return {k: to_plain_data(v, resolve=resolve) for k, v in asdict(value).items()}
+        value = asdict(value)
     if isinstance(value, (DictConfig, ListConfig)):
         return OmegaConf.to_container(value, resolve=resolve)
     if isinstance(value, Path):
         return str(value)
     if isinstance(value, dict):
-        return {str(k): to_plain_data(v, resolve=resolve) for k, v in value.items()}
+        return {
+            str(key): to_plain_data(item, resolve=resolve)
+            for key, item in value.items()
+        }
     if isinstance(value, (list, tuple)):
-        return [to_plain_data(v, resolve=resolve) for v in value]
+        return [to_plain_data(item, resolve=resolve) for item in value]
     return value
 
 
@@ -39,9 +61,9 @@ def write_text_atomically(path: Path, text: str) -> None:
     r"""Write text to a file atomically via a sibling temp file and rename."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_path = tempfile.mkstemp(dir=path.parent, prefix=".tmp_")
+    descriptor, temp_path = tempfile.mkstemp(dir=path.parent, prefix=".tmp_")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(text)
         os.replace(temp_path, path)
     except Exception:
@@ -52,14 +74,22 @@ def write_text_atomically(path: Path, text: str) -> None:
         raise
 
 
+def write_json(path: Path, data: Any) -> Path:
+    """Write ``data`` as pretty JSON, creating parent directories."""
+    write_text_atomically(
+        path, json.dumps(data, ensure_ascii=False, indent=2, default=str)
+    )
+    return Path(path)
+
+
 def read_csv(path: Path) -> list[dict]:
     """Read a CSV file as dict rows; a missing file is an empty table."""
     path = Path(path)
     if not path.exists():
         return []
     csv.field_size_limit(max(csv.field_size_limit(), path.stat().st_size))
-    with path.open(newline="", encoding="utf-8", errors="replace") as f:
-        return list(csv.DictReader(f))
+    with path.open(newline="", encoding="utf-8", errors="replace") as handle:
+        return list(csv.DictReader(handle))
 
 
 def write_csv(path: Path, fieldnames, rows) -> None:
@@ -73,10 +103,8 @@ def write_csv(path: Path, fieldnames, rows) -> None:
 
 def save_yaml(path: Path, data: Any, resolve: bool = True) -> None:
     """Atomically write data to a YAML file."""
-    plain = to_plain_data(data, resolve=resolve)
-    cfg = OmegaConf.create(plain)
-    yaml_text = OmegaConf.to_yaml(cfg, resolve=resolve)
-    write_text_atomically(path, yaml_text)
+    config = OmegaConf.create(to_plain_data(data, resolve=resolve))
+    write_text_atomically(path, OmegaConf.to_yaml(config, resolve=resolve))
 
 
 def flatten_dict(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
@@ -91,11 +119,11 @@ def flatten_dict(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     return flat
 
 
-def apply_dotted_patch(cfg, patch: dict):
-    """Set each dotted key of ``patch`` on ``cfg`` in place, and return ``cfg``."""
+def apply_dotted_patch(config, patch: dict):
+    """Set each dotted key of ``patch`` on ``config`` in place, and return it."""
     for key, value in patch.items():
-        OmegaConf.update(cfg, key, value, merge=False, force_add=True)
-    return cfg
+        OmegaConf.update(config, key, value, merge=False, force_add=True)
+    return config
 
 
 def convert_pairs_to_dict(pairs: list[dict]) -> dict:
@@ -105,8 +133,6 @@ def convert_pairs_to_dict(pairs: list[dict]) -> dict:
 
 def normalize_patch_key(key: str) -> str:
     """Normalize OmegaConf bracket notation (e.g. ``a[b]``) to dotted paths."""
-    import re
-
     normalized = re.sub(r"\[\s*['\"]?([^\]'\"]+)['\"]?\s*\]", r".\1", str(key))
     return re.sub(r"\.+", ".", normalized).strip(".")
 
@@ -119,19 +145,24 @@ def split_patch_by_search_space(patch: dict, search_space) -> tuple[dict, list[s
             return search_space.get(name, []) or []
         return getattr(search_space, name, []) or []
 
-    allowed = [normalize_patch_key(p) for p in rules("allowed_keys")]
-    denied = [normalize_patch_key(p) for p in rules("denied_keys")]
+    allowed = [normalize_patch_key(pattern) for pattern in rules("allowed_keys")]
+    denied = [normalize_patch_key(pattern) for pattern in rules("denied_keys")]
     kept: dict = {}
     removed: list[str] = []
     for raw_key, value in patch.items():
         key = str(raw_key)
-        norm_key = normalize_patch_key(key)
-        if any(fnmatch(norm_key, p) or fnmatch(key, p) for p in denied) or (
-            allowed and not any(fnmatch(norm_key, p) for p in allowed)
-        ):
+        normalized_key = normalize_patch_key(key)
+        is_denied = any(
+            fnmatch(normalized_key, pattern) or fnmatch(key, pattern)
+            for pattern in denied
+        )
+        is_allowed = not allowed or any(
+            fnmatch(normalized_key, pattern) for pattern in allowed
+        )
+        if is_denied or not is_allowed:
             removed.append(key)
         else:
-            kept[norm_key] = value
+            kept[normalized_key] = value
     return kept, removed
 
 

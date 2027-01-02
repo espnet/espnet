@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -38,19 +38,19 @@ class JobRecord:
 
     job_id: str
     study_id: str
-    trial_id: str | None
-    node_run_id: str | None
-    backend: str
-    external_id: str | None
     status: str
     command_json: str
-    resources_json: str | None
-    workdir: str | None
-    stdout_path: str | None
-    stderr_path: str | None
     job_type: str
-    created_at: str
-    updated_at: str
+    backend: str = "pending"
+    trial_id: str | None = None
+    node_run_id: str | None = None
+    external_id: str | None = None
+    resources_json: str | None = None
+    workdir: str | None = None
+    stdout_path: str | None = None
+    stderr_path: str | None = None
+    created_at: str = field(default_factory=get_utc_now)
+    updated_at: str = field(default_factory=get_utc_now)
 
 
 @dataclass
@@ -66,16 +66,21 @@ class Resources:
 
     @classmethod
     def from_config(cls, config) -> "Resources":
-        """Build ``Resources`` from an OmegaConf node or mapping."""
+        """Build ``Resources`` from an OmegaConf node or mapping.
+
+        Keys other than the resource fields are kept under ``extra``.
+        """
         if config is None:
             return cls()
         if OmegaConf.is_config(config):
             values = OmegaConf.to_container(config, resolve=True)
         else:
             values = dict(config) if hasattr(config, "items") else vars(config)
-        fields = ("gpus", "cpus", "nodes", "mem", "time")
-        extra = {**(values.get("extra") or {})}
-        extra.update({k: v for k, v in values.items() if k not in (*fields, "extra")})
+        known = {"gpus", "cpus", "nodes", "mem", "time", "extra"}
+        extra = dict(values.get("extra") or {})
+        for key, value in values.items():
+            if key not in known:
+                extra[key] = value
         return cls(
             gpus=int(values.get("gpus") or 0),
             cpus=int(values.get("cpus") or 1),
@@ -86,19 +91,23 @@ class Resources:
         )
 
     def merge_with(self, override: "Resources | None") -> "Resources":
-        """Layer a node-level resource override onto this study-level default."""
-        if override is None:
-            return Resources(
-                self.gpus, self.cpus, self.nodes, self.mem, self.time, dict(self.extra)
-            )
-        return Resources(
-            gpus=override.gpus or self.gpus,
-            cpus=override.cpus if override.cpus != 1 else self.cpus,
-            nodes=override.nodes if override.nodes != 1 else self.nodes,
-            mem=override.mem or self.mem,
-            time=override.time or self.time,
-            extra={**self.extra, **override.extra},
+        """Layer a node-level override onto this study-level default.
+
+        An override field still at its default value keeps the study value.
+        """
+        merged = Resources(
+            self.gpus, self.cpus, self.nodes, self.mem, self.time, dict(self.extra)
         )
+        if override is None:
+            return merged
+        for resource_field in fields(Resources):
+            if resource_field.name == "extra":
+                continue
+            value = getattr(override, resource_field.name)
+            if value not in (resource_field.default, None, ""):
+                setattr(merged, resource_field.name, value)
+        merged.extra.update(override.extra)
+        return merged
 
 
 @dataclass

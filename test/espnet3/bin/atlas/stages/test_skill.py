@@ -4,15 +4,32 @@ from __future__ import annotations
 
 import json
 import logging
-from types import SimpleNamespace
 
 import pytest
 from omegaconf import OmegaConf
 
-from espnet3.bin.atlas.core.models import AgentResponse, StageContext, Trial
+from espnet3.bin.atlas.core.models import StageContext, Trial
 from espnet3.bin.atlas.core.state import StateStore
 from espnet3.bin.atlas.stages.skill import SkillStage, build_reply_schema
-from test.espnet3.bin.atlas._helpers import STUDY, _graph, _node, _trial, packaged_graph
+from test.espnet3.bin.atlas._helpers import (
+    STUDY,
+    FakeScheduler,
+    StaticAgent,
+    make_graph,
+    make_node,
+    make_trial,
+    packaged_graph,
+)
+
+
+class RecordingState:
+    """State double that only records trial updates."""
+
+    def __init__(self):
+        self.updates = []
+
+    def update_trial(self, trial):
+        self.updates.append(trial)
 
 
 def _stage_context(tmp_path, *, node, agent, trial=None, state=None):
@@ -27,36 +44,19 @@ def _stage_context(tmp_path, *, node, agent, trial=None, state=None):
         node_name=node.name,
         run_id="run",
         attempt_id="attempt_000000",
-        graph=_graph(node),
+        graph=make_graph(node),
         config=OmegaConf.create({"atlas": {"code_edit": {}}}),
-        state=state or SimpleNamespace(update_trial=lambda _: None),
+        state=state or RecordingState(),
         agent=agent,
         logger=logging.getLogger("test"),
-        scheduler=SimpleNamespace(should_stop=lambda: False, study_id=STUDY),
+        scheduler=FakeScheduler(),
         current_trial=trial,
     )
 
 
-def _agent(structured=None, status="success", message="boom", thread_id=None):
-    """Build an agent double returning one fixed response."""
-
-    class _Agent:
-        def run(self, request, artifact_dir=None):
-            self.request, self.artifact_dir = request, artifact_dir
-            return AgentResponse(
-                status=status,
-                message=message,
-                content="",
-                thread_id=thread_id,
-                structured=structured or {},
-            )
-
-    return _Agent()
-
-
 def test_skill_stage_writes_output_and_only_updates_allowed_trial_fields(tmp_path):
     """Persist the requested output and protect trial identity fields."""
-    node = _node(
+    node = make_node(
         "analyze",
         skill="atlas_hyperparameter_search_analyze",
         output_file="reports/{trial_id}.md",
@@ -64,8 +64,8 @@ def test_skill_stage_writes_output_and_only_updates_allowed_trial_fields(tmp_pat
         trial_update_keys=["score", "trial_id"],
     )
     trial = Trial(trial_id="trial_000001", study_id=STUDY, status="proposed")
-    updates = []
-    agent = _agent(
+    state = RecordingState()
+    agent = StaticAgent(
         {
             "status": "success",
             "message": "done",
@@ -75,13 +75,7 @@ def test_skill_stage_writes_output_and_only_updates_allowed_trial_fields(tmp_pat
         },
         thread_id="thread-1",
     )
-    context = _stage_context(
-        tmp_path,
-        node=node,
-        agent=agent,
-        trial=trial,
-        state=SimpleNamespace(update_trial=updates.append),
-    )
+    context = _stage_context(tmp_path, node=node, agent=agent, trial=trial, state=state)
 
     result = SkillStage().run(context)
 
@@ -94,64 +88,60 @@ def test_skill_stage_writes_output_and_only_updates_allowed_trial_fields(tmp_pat
         0.2,
         "thread-1",
     )
-    assert updates == [trial]
-    assert (
-        agent.artifact_dir
-        == tmp_path / "study" / "trials" / "trial_000001" / node.skill
-    )
-    assert agent.request.allowed_actions == ["read_only"]
-    assert (
-        json.loads(agent.request.context_files["current_trial"])["trial_id"]
-        == "trial_000001"
-    )
+    assert state.updates == [trial]
+    request, artifact_dir = agent.requests[0]
+    assert artifact_dir == tmp_path / "study" / "trials" / "trial_000001" / node.skill
+    assert request.allowed_actions == ["read_only"]
+    current_trial = json.loads(request.context_files["current_trial"])
+    assert current_trial["trial_id"] == "trial_000001"
 
 
 def test_skill_stage_rejects_output_path_escape_before_agent_call(tmp_path):
-    """Reject output paths escaping the study directory before execution."""
-
     class UnexpectedAgent:
         def run(self, request, artifact_dir=None):
             pytest.fail("agent must not run for an unsafe output path")
 
-    node = _node("analyze", skill="analysis", output_file="../outside.md")
-    result = SkillStage().run(
-        _stage_context(tmp_path, node=node, agent=UnexpectedAgent())
-    )
+    node = make_node("analyze", skill="analysis", output_file="../outside.md")
+    context = _stage_context(tmp_path, node=node, agent=UnexpectedAgent())
+    result = SkillStage().run(context)
     assert result.status == "failure" and "stay in study_dir" in result.message
 
 
-def test_skill_stage_writes_its_fallback_when_the_agent_fails(tmp_path):
+def test_skill_stage_fails_or_writes_its_fallback_when_the_agent_fails(tmp_path):
     """Fail the node, or write the configured fallback, after an agent failure."""
-    node = _node(
+    node = make_node(
         "analyze",
         skill="analysis",
         output_file="reports/result.md",
         output_key="report",
     )
-    failed = SkillStage().run(
-        _stage_context(tmp_path, node=node, agent=_agent(status="failure"))
-    )
+    failed_agent = StaticAgent(status="failure", message="boom")
+    failed = SkillStage().run(_stage_context(tmp_path, node=node, agent=failed_agent))
     assert (failed.status, failed.message) == ("failure", "boom")
 
     node.fallback_output = "Fallback report\n"
-    fallback = SkillStage().run(
-        _stage_context(tmp_path, node=node, agent=_agent(status="failure"))
-    )
+    fallback = SkillStage().run(_stage_context(tmp_path, node=node, agent=failed_agent))
     assert fallback.status == "terminal"
-    assert (
-        tmp_path / "study" / "reports" / "result.md"
-    ).read_text() == "Fallback report\n"
+    report = tmp_path / "study" / "reports" / "result.md"
+    assert report.read_text() == "Fallback report\n"
+
+    # The packaged research_context node leaves a knowledge pack the same way.
+    research = packaged_graph().nodes["research_context"]
+    result = SkillStage().run(
+        _stage_context(tmp_path, node=research, agent=failed_agent)
+    )
+    pack = tmp_path / "study" / "knowledge" / "knowledge_pack.md"
+    assert result.status == "terminal"
+    assert pack.read_text(encoding="utf-8").startswith("# Knowledge Pack")
 
 
 def test_reply_schema_is_closed_and_takes_its_status_from_the_node_routes():
-    node = _node(
+    node = make_node(
         "reflect",
         output_schema={"reflection": {"type": "string"}},
         on={"continue": "a", "done": "b", "failure": "a"},
     )
-
     schema = build_reply_schema(node)
-
     assert schema["additionalProperties"] is False
     assert schema["required"] == ["status", "message", "reflection"]
     assert schema["properties"]["status"]["enum"] == ["continue", "done", "failure"]
@@ -161,14 +151,16 @@ def test_reply_schema_is_closed_and_takes_its_status_from_the_node_routes():
 
 def test_skill_stage_appends_instead_of_replacing_when_asked(tmp_path):
     """Keep the existing pack and add the agent's entry after a blank line."""
-    node = _node(
+    node = make_node(
         "update_knowledge",
         skill="atlas_hyperparameter_search_update_knowledge",
         output_file="knowledge/knowledge_pack.md",
         output_key="entry",
         output_append=True,
     )
-    agent = _agent({"status": "success", "message": "", "entry": "## Trial 2\n- ok\n"})
+    agent = StaticAgent(
+        {"status": "success", "message": "", "entry": "## Trial 2\n- ok\n"}
+    )
     context = _stage_context(tmp_path, node=node, agent=agent)
     pack = tmp_path / "study" / "knowledge" / "knowledge_pack.md"
     pack.parent.mkdir(parents=True)
@@ -177,21 +169,8 @@ def test_skill_stage_appends_instead_of_replacing_when_asked(tmp_path):
     result = SkillStage().run(context)
 
     assert result.status == "success"
-    assert (
-        pack.read_text(encoding="utf-8")
-        == "# Pack\n\n## Trial 1\n- first\n\n## Trial 2\n- ok\n"
-    )
-
-
-def test_research_context_failure_still_leaves_a_knowledge_pack(tmp_path):
-    node = packaged_graph().nodes["research_context"]
-    context = _stage_context(tmp_path, node=node, agent=_agent(status="failure"))
-
-    result = SkillStage().run(context)
-
-    pack = tmp_path / "study" / "knowledge" / "knowledge_pack.md"
-    assert result.status == "terminal"
-    assert pack.read_text(encoding="utf-8").startswith("# Knowledge Pack")
+    expected = "# Pack\n\n## Trial 1\n- first\n\n## Trial 2\n- ok\n"
+    assert pack.read_text(encoding="utf-8") == expected
 
 
 def test_skill_stage_serializes_trial_with_path_fields(tmp_path):
@@ -199,26 +178,33 @@ def test_skill_stage_serializes_trial_with_path_fields(tmp_path):
     study_dir = tmp_path / "study"
     study_dir.mkdir()
     (study_dir / "program.md").write_text("goal\n", encoding="utf-8")
-    cfg_path = study_dir / "trials" / "trial_001" / "resolved_training_config.yaml"
-    cfg_path.parent.mkdir(parents=True)
-    cfg_path.write_text("lr: 0.001\n", encoding="utf-8")
-    trial = _trial(
-        "trial_001", score=0.15, status="completed", resolved_config_path=cfg_path
+    config_path = study_dir / "trials" / "trial_001" / "resolved_training_config.yaml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("lr: 0.001\n", encoding="utf-8")
+    trial = make_trial(
+        "trial_001", score=0.15, status="completed", resolved_config_path=config_path
     )
     state = StateStore(study_dir)
     state.create_or_load_study(STUDY, study_dir)
     state.create_trial(trial)
-    node = _node(
+    node = make_node(
         "reflect",
         target="espnet3.bin.atlas.stages.skill.SkillStage",
         skill="atlas_hyperparameter_search_reflect",
         output_schema={"reflection": {"type": "string"}},
     )
-    agent = _agent({"status": "continue", "message": "ok", "reflection": "ok"})
+    agent = StaticAgent({"status": "continue", "message": "ok", "reflection": "ok"})
     context = _stage_context(tmp_path, node=node, agent=agent, trial=trial, state=state)
 
     assert SkillStage().run(context).status == "continue"
-    assert json.loads(agent.request.context_files["current_trial"])[
-        "resolved_config_path"
-    ] == str(cfg_path)
-    assert agent.request.objective == "goal\n"
+    request, _ = agent.requests[0]
+    current_trial = json.loads(request.context_files["current_trial"])
+    assert current_trial["resolved_config_path"] == str(config_path)
+    assert request.objective == "goal\n"
+
+
+def test_skill_stage_requires_a_graph_skill(tmp_path):
+    node = make_node("plain")
+    context = _stage_context(tmp_path, node=node, agent=StaticAgent())
+    result = SkillStage().run(context)
+    assert result.status == "failure" and "requires a graph skill" in result.message

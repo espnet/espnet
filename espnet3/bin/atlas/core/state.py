@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, fields
 from datetime import datetime, timezone
+from operator import itemgetter
 from pathlib import Path
 from typing import Callable
 
@@ -12,7 +13,7 @@ from filelock import FileLock
 
 from espnet3.bin.atlas.core.models import JobRecord, StageResult, Study, Trial
 from espnet3.bin.atlas.core.reports import sync_trials_csv
-from espnet3.bin.atlas.core.utils import get_utc_now, read_csv, write_csv
+from espnet3.bin.atlas.core.utils import get_utc_now, parse_utc, read_csv, write_csv
 
 _KEYS = {
     "studies": "study_id",
@@ -32,6 +33,7 @@ _TRIAL_JSON_FIELDS = {
     "metrics": "metrics_json",
     "extra_stages": "extra_stages_json",
 }
+_TRIAL_FIELD_NAMES = {field.name for field in fields(Trial)}
 
 
 def check_mode(mode) -> str:
@@ -47,10 +49,33 @@ def is_better(score, other, mode: str) -> bool:
     return score < other if check_mode(mode) == "min" else score > other
 
 
-def _parse_utc(text: str) -> datetime:
-    """Parse an ISO timestamp, assuming UTC when no zone is given."""
-    value = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+def _matches(**expected) -> Callable[[dict], bool]:
+    """Return a row predicate requiring every ``column == value`` of ``expected``."""
+
+    def predicate(row: dict) -> bool:
+        return all(row.get(column) == value for column, value in expected.items())
+
+    return predicate
+
+
+def _trial_score(trial: Trial) -> float:
+    """Return a trial's score as a float, for choosing the best trial."""
+    return float(trial.score)
+
+
+def _trial_order(row: dict) -> tuple:
+    """Sort key for trial rows: creation time, then id."""
+    return row["created_at"], row["trial_id"]
+
+
+def _finish_order(row: dict) -> tuple:
+    """Sort key for node runs: finish time, then id."""
+    return row.get("finished_at") or "", row["run_id"]
+
+
+def _event_order(row: dict) -> int:
+    """Sort key for event rows: their sequence id."""
+    return int(row.get("id") or 0)
 
 
 class StateStore:
@@ -65,36 +90,42 @@ class StateStore:
     # ------------------------------------------------------------ table I/O
     def _read_unlocked(self, table: str) -> list[dict]:
         """Read and JSON-decode every row of ``table`` without locking."""
-        return [
-            {key: json.loads(value) for key, value in row.items() if value != ""}
-            for row in read_csv(self.study_dir / f"state_{table}.csv")
-        ]
+        rows = []
+        for row in read_csv(self.study_dir / f"state_{table}.csv"):
+            rows.append(
+                {key: json.loads(value) for key, value in row.items() if value != ""}
+            )
+        return rows
 
     def _write_unlocked(self, table: str, rows: list[dict]) -> None:
         """Atomically overwrite ``table`` with JSON-encoded ``rows``."""
-        write_csv(
-            self.study_dir / f"state_{table}.csv",
-            sorted({k for r in rows for k in r}),
-            [
-                {k: json.dumps(v, ensure_ascii=False) for k, v in r.items()}
-                for r in rows
-            ],
-        )
+        columns = sorted({key for row in rows for key in row})
+        encoded = [
+            {key: json.dumps(value, ensure_ascii=False) for key, value in row.items()}
+            for row in rows
+        ]
+        write_csv(self.study_dir / f"state_{table}.csv", columns, encoded)
 
-    def _rows(self, table: str, where: Callable[[dict], bool] = lambda r: True):
-        """Return the rows of ``table`` matching ``where``, under the lock."""
+    def _rows(
+        self, table: str, where: Callable[[dict], bool] | None = None
+    ) -> list[dict]:
+        """Return the rows of ``table`` matching ``where`` (all rows if ``None``)."""
         with FileLock(self.lock_path):
-            return [r for r in self._read_unlocked(table) if where(r)]
+            rows = self._read_unlocked(table)
+        if where is None:
+            return rows
+        return [row for row in rows if where(row)]
 
     def _row(self, table: str, key: str) -> dict | None:
         """Return the row of ``table`` with primary key ``key``, or ``None``."""
-        return next(iter(self._rows(table, lambda r: r[_KEYS[table]] == key)), None)
+        rows = self._rows(table, _matches(**{_KEYS[table]: key}))
+        return rows[0] if rows else None
 
     def _upsert(self, table: str, value: dict) -> None:
         """Replace (or add) the row of ``table`` sharing ``value``'s primary key."""
         key = _KEYS[table]
         with FileLock(self.lock_path):
-            rows = [r for r in self._read_unlocked(table) if r[key] != value[key]]
+            rows = [row for row in self._read_unlocked(table) if row[key] != value[key]]
             self._write_unlocked(table, [*rows, dict(value)])
 
     def _update(self, table, key, changes, only_if: Callable | None = None) -> bool:
@@ -102,10 +133,13 @@ class StateStore:
         with FileLock(self.lock_path):
             rows = self._read_unlocked(table)
             for row in rows:
-                if row[_KEYS[table]] == key and (only_if is None or only_if(row)):
-                    row.update(changes(row) if callable(changes) else changes)
-                    self._write_unlocked(table, rows)
-                    return True
+                if row[_KEYS[table]] != key:
+                    continue
+                if only_if is not None and not only_if(row):
+                    continue
+                row.update(changes(row) if callable(changes) else changes)
+                self._write_unlocked(table, rows)
+                return True
         return False
 
     # -------------------------------------------------------------- studies
@@ -127,9 +161,7 @@ class StateStore:
 
     def get_study(self, study_id: str) -> Study:
         """Return the study record; ``StopIteration`` if it does not exist."""
-        return Study(
-            **next(iter(self._rows("studies", lambda r: r["study_id"] == study_id)))
-        )
+        return Study(**next(iter(self._rows("studies", _matches(study_id=study_id)))))
 
     def _update_study(self, study_id: str, **changes) -> None:
         """Merge ``changes`` into the study row and bump ``updated_at``."""
@@ -163,11 +195,15 @@ class StateStore:
     @staticmethod
     def _row_to_trial(row: dict) -> Trial:
         """Decode a ``trials`` CSV row into a ``Trial``."""
-        values = {k: v for k, v in row.items() if k not in _TRIAL_JSON_FIELDS.values()}
+        json_columns = set(_TRIAL_JSON_FIELDS.values())
+        values = {key: value for key, value in row.items() if key not in json_columns}
         for name, column in _TRIAL_JSON_FIELDS.items():
             values[name] = json.loads(row.get(column) or "null")
-        names = {f.name for f in fields(Trial)}
-        values = {k: v for k, v in values.items() if k in names and v is not None}
+        values = {
+            key: value
+            for key, value in values.items()
+            if key in _TRIAL_FIELD_NAMES and value is not None
+        }
         if values.get("resolved_config_path"):
             values["resolved_config_path"] = Path(values["resolved_config_path"])
         return Trial(**values)
@@ -176,9 +212,8 @@ class StateStore:
     def _trial_to_row(trial: Trial) -> dict:
         """Encode a ``Trial`` as a ``trials`` CSV row."""
         row = asdict(trial)
-        row["resolved_config_path"] = (
-            str(trial.resolved_config_path) if trial.resolved_config_path else None
-        )
+        if trial.resolved_config_path:
+            row["resolved_config_path"] = str(trial.resolved_config_path)
         for name, column in _TRIAL_JSON_FIELDS.items():
             row[column] = json.dumps(row.pop(name), ensure_ascii=False)
         return row
@@ -197,29 +232,28 @@ class StateStore:
     def get_trial(self, trial_id: str) -> Trial:
         """Return one trial; ``StopIteration`` if it does not exist."""
         return self._row_to_trial(
-            next(iter(self._rows("trials", lambda r: r["trial_id"] == trial_id)))
+            next(iter(self._rows("trials", _matches(trial_id=trial_id))))
         )
 
     def list_trials(self, study_id: str, status: str | None = None) -> list[Trial]:
         """List the study's trials (optionally of one status) in creation order."""
-        rows = self._rows(
-            "trials",
-            lambda r: r["study_id"] == study_id and status in (None, r["status"]),
-        )
-        rows.sort(key=lambda r: (r["created_at"], r["trial_id"]))
-        return [self._row_to_trial(r) for r in rows]
+        expected = {"study_id": study_id}
+        if status is not None:
+            expected["status"] = status
+        rows = sorted(self._rows("trials", _matches(**expected)), key=_trial_order)
+        return [self._row_to_trial(row) for row in rows]
 
     def get_best_trial(self, study_id, metric, mode, exclude_trial_id=None):
         """Return the trial with the lowest (``min``) or highest (``max``) score."""
         pick = max if check_mode(mode) == "max" else min
         scored = [
-            t
-            for t in self.list_trials(study_id)
-            if t.score is not None
-            and t.score_name == metric
-            and t.trial_id != exclude_trial_id
+            trial
+            for trial in self.list_trials(study_id)
+            if trial.score is not None
+            and trial.score_name == metric
+            and trial.trial_id != exclude_trial_id
         ]
-        return pick(scored, key=lambda t: float(t.score)) if scored else None
+        return pick(scored, key=_trial_score) if scored else None
 
     # ------------------------------------------------------------ node runs
     def create_node_run(self, run_id, study_id, node_name, trial_id=None, attempt=0):
@@ -252,7 +286,7 @@ class StateStore:
             "node_runs",
             run_id,
             {"status": "running", "started_at": get_utc_now()},
-            only_if=lambda row: row["status"] == "pending",
+            only_if=_matches(status="pending"),
         )
 
     def begin_node_run(self, run_id: str, pid: int | None = None) -> None:
@@ -264,6 +298,10 @@ class StateStore:
     def finish_node_run(self, run_id: str, result: StageResult) -> bool:
         """Finish an open node run with ``result``; ``False`` if already finished."""
         failed = result.status in {"failure", "timeout", "retry"}
+
+        def is_open(row: dict) -> bool:
+            return row["status"] in _OPEN_RUN_STATUSES
+
         return self._update(
             "node_runs",
             run_id,
@@ -273,18 +311,13 @@ class StateStore:
                 "result_status": result.status,
                 "result_payload_json": result.to_json(),
             },
-            only_if=lambda row: row["status"] in _OPEN_RUN_STATUSES,
+            only_if=is_open,
         )
 
     def get_pending_node_runs(self, study_id: str) -> list[dict]:
         """List the study's ``pending`` node runs ordered by run id."""
-        return sorted(
-            self._rows(
-                "node_runs",
-                lambda r: r["study_id"] == study_id and r["status"] == "pending",
-            ),
-            key=lambda r: r["run_id"],
-        )
+        rows = self._rows("node_runs", _matches(study_id=study_id, status="pending"))
+        return sorted(rows, key=itemgetter("run_id"))
 
     def get_node_run(self, run_id: str) -> dict | None:
         """Return one node run row, or ``None``."""
@@ -292,30 +325,28 @@ class StateStore:
 
     def list_node_runs(self, study_id: str) -> list[dict]:
         """List all of the study's node runs ordered by run id."""
-        return sorted(
-            self._rows("node_runs", lambda r: r["study_id"] == study_id),
-            key=lambda r: r["run_id"],
-        )
+        rows = self._rows("node_runs", _matches(study_id=study_id))
+        return sorted(rows, key=itemgetter("run_id"))
 
     def last_node_result(self, study_id, node_name, trial_id) -> StageResult | None:
         """Return the latest finished result of ``node_name`` for ``trial_id``."""
         runs = [
-            r
-            for r in self.list_node_runs(study_id)
-            if r["node_name"] == node_name
-            and r["trial_id"] == trial_id
-            and r.get("result_payload_json")
+            run
+            for run in self.list_node_runs(study_id)
+            if run["node_name"] == node_name
+            and run["trial_id"] == trial_id
+            and run.get("result_payload_json")
         ]
         if not runs:
             return None
-        latest = max(runs, key=lambda r: (r.get("finished_at") or "", r["run_id"]))
+        latest = max(runs, key=_finish_order)
         return StageResult.from_json(latest["result_payload_json"])
 
     # ----------------------------------------------------------------- jobs
     @staticmethod
     def _row_to_job(row: dict) -> JobRecord:
         """Decode a ``jobs`` CSV row into a ``JobRecord``."""
-        return JobRecord(**{k: v for k, v in row.items() if k != "id"})
+        return JobRecord(**{key: value for key, value in row.items() if key != "id"})
 
     def create_job(self, job: JobRecord) -> None:
         """Persist a new job record."""
@@ -345,49 +376,59 @@ class StateStore:
 
     def list_jobs(self, study_id: str, job_type: str | None = None) -> list[JobRecord]:
         """List the study's jobs (optionally of one type) in creation order."""
-        rows = self._rows(
-            "jobs",
-            lambda r: r["study_id"] == study_id and job_type in (None, r["job_type"]),
+        expected = {"study_id": study_id}
+        if job_type is not None:
+            expected["job_type"] = job_type
+        rows = sorted(
+            self._rows("jobs", _matches(**expected)), key=itemgetter("created_at")
         )
-        rows.sort(key=lambda r: r["created_at"])
-        return [self._row_to_job(r) for r in rows]
+        return [self._row_to_job(row) for row in rows]
 
     def list_active_jobs(self, study_id: str) -> list[JobRecord]:
         """List the study's jobs that are not in a terminal status."""
-        return [j for j in self.list_jobs(study_id) if j.status in _ACTIVE_JOB_STATUSES]
+        return [
+            job
+            for job in self.list_jobs(study_id)
+            if job.status in _ACTIVE_JOB_STATUSES
+        ]
 
     def find_job_by_node_run(self, node_run_id: str) -> JobRecord | None:
         """Return the most recently created job of a node run, if any."""
-        rows = self._rows("jobs", lambda r: r.get("node_run_id") == node_run_id)
+        rows = self._rows("jobs", _matches(node_run_id=node_run_id))
         if not rows:
             return None
-        latest = max(enumerate(rows), key=lambda item: (item[1]["created_at"], item[0]))
-        return self._row_to_job(latest[1])
+
+        def creation_order(indexed_row) -> tuple:
+            index, row = indexed_row
+            return row["created_at"], index  # later insertion wins a timestamp tie
+
+        _, latest = max(enumerate(rows), key=creation_order)
+        return self._row_to_job(latest)
 
     def compute_trial_gpu_hours(self, study_id: str) -> float:
         """Sum GPU-hours of the study's trial node runs (elapsed hours x GPUs)."""
         gpus_by_run: dict[str, tuple[str, int]] = {}
-        for job in self._rows("jobs", lambda r: r.get("study_id") == study_id):
+        for job in self._rows("jobs", _matches(study_id=study_id)):
             if not job.get("node_run_id"):
                 continue
             try:
-                res = json.loads(job.get("resources_json") or "{}") or {}
+                resources = json.loads(job.get("resources_json") or "{}") or {}
             except json.JSONDecodeError:
-                res = {}
-            gpus = max(0, int(res.get("gpus") or 1)) * max(
-                1, int(res.get("nodes") or 1)
-            )
-            created, run_id = str(job.get("created_at") or ""), str(job["node_run_id"])
+                resources = {}
+            gpus = max(0, int(resources.get("gpus") or 1))
+            nodes = max(1, int(resources.get("nodes") or 1))
+            created = str(job.get("created_at") or "")
+            run_id = str(job["node_run_id"])
             if run_id not in gpus_by_run or created >= gpus_by_run[run_id][0]:
-                gpus_by_run[run_id] = (created, gpus)
+                gpus_by_run[run_id] = (created, gpus * nodes)
         now = datetime.now(timezone.utc)
         total = 0.0
-        for run in self._rows("node_runs", lambda r: r["study_id"] == study_id):
+        for run in self._rows("node_runs", _matches(study_id=study_id)):
             if run.get("trial_id") is None or not run.get("started_at"):
                 continue
-            end = _parse_utc(run["finished_at"]) if run.get("finished_at") else now
+            end = parse_utc(run["finished_at"]) if run.get("finished_at") else now
             hours = max(
-                0.0, (end - _parse_utc(run["started_at"])).total_seconds() / 3600
+                0.0, (end - parse_utc(run["started_at"])).total_seconds() / 3600
             )
             total += hours * gpus_by_run.get(str(run["run_id"]), ("", 1))[1]
         return total
@@ -395,8 +436,9 @@ class StateStore:
     # --------------------------------------------------------------- events
     def list_events(self, study_id: str) -> list[dict]:
         """List the study's events ordered by id."""
-        rows = self._rows("events", lambda r: r["study_id"] == study_id)
-        return sorted(rows, key=lambda r: int(r.get("id") or 0))
+        return sorted(
+            self._rows("events", _matches(study_id=study_id)), key=_event_order
+        )
 
     def append_event(self, study_id: str, event_type: str, payload: dict) -> None:
         """Append one timestamped event to the study's log."""

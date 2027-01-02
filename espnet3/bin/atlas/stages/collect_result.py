@@ -10,13 +10,13 @@ from typing import Any
 
 from espnet3.bin.atlas.core import AtlasError
 from espnet3.bin.atlas.core.models import StageResult
+from espnet3.bin.atlas.core.utils import to_plain_data
 from espnet3.bin.atlas.stages.base import BaseStage
 
 
 def _extract_from_json(path: Path, key: str) -> Any:
     """Look up a (possibly dotted) key in a JSON file, longest prefix first."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    current: Any = data
+    current: Any = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(current, dict) and key in current:
         return current[key]
     parts = str(key).split(".")
@@ -49,41 +49,37 @@ def _extract_from_pattern(path: Path, pattern: str) -> float:
     return float(match.group("value"))
 
 
+def _mean_of(value, json_key, sub_key) -> float:
+    """Average ``sub_key`` over the dict values under ``json_key``."""
+    if not isinstance(value, dict):
+        raise AtlasError(f"aggregate:mean requires a dict value at key '{json_key}'")
+    values = [
+        float(v[sub_key])
+        for v in value.values()
+        if isinstance(v, dict) and sub_key in v
+    ]
+    if not values:
+        raise AtlasError(f"No '{sub_key}' sub-values found under '{json_key}'")
+    return sum(values) / len(values)
+
+
 def _extract_metrics(trial_dir: Path, extraction_rules) -> dict[str, Any]:
     """Run a trial's ``metric.extraction`` rules against its output files."""
     metrics: dict[str, Any] = {}
-    for rule in extraction_rules or []:
-        rel_path = str(getattr(rule, "path", None) or rule.get("path"))
-        matches = sorted(trial_dir.glob(rel_path))
+    for rule in map(to_plain_data, extraction_rules or []):
+        matches = sorted(trial_dir.glob(str(rule.get("path"))))
         if not matches:
             continue
-        path = matches[0]
-        key = getattr(rule, "name", None) or rule.get("name")
-        json_key = getattr(rule, "key", None) or rule.get("key")
+        path, json_key = matches[0], rule.get("key")
         if json_key is not None:
             value = _extract_from_json(path, json_key)
-            aggregate = getattr(rule, "aggregate", None) or rule.get("aggregate")
-            if aggregate == "mean":
-                sub_key = getattr(rule, "sub_key", None) or rule.get("sub_key") or "WER"
-                if not isinstance(value, dict):
-                    raise AtlasError(
-                        f"aggregate:mean requires a dict value at key '{json_key}'"
-                    )
-                values = [
-                    float(item[sub_key])
-                    for item in value.values()
-                    if isinstance(item, dict) and sub_key in item
-                ]
-                if not values:
-                    raise AtlasError(
-                        f"No '{sub_key}' sub-values found under '{json_key}'"
-                    )
-                value = sum(values) / len(values)
-            metrics[key or str(json_key)] = value
-        else:
-            pattern = getattr(rule, "pattern", None) or rule.get("pattern")
-            if pattern is not None:
-                metrics[key or path.stem] = _extract_from_pattern(path, pattern)
+            if rule.get("aggregate") == "mean":
+                value = _mean_of(value, json_key, rule.get("sub_key") or "WER")
+            metrics[rule.get("name") or str(json_key)] = value
+        elif rule.get("pattern") is not None:
+            metrics[rule.get("name") or path.stem] = _extract_from_pattern(
+                path, rule["pattern"]
+            )
     return metrics
 
 
@@ -115,19 +111,17 @@ class CollectResultStage(BaseStage):
         assert trial is not None
         metric_cfg = context.config.atlas.metric
         try:
-            metrics = _extract_metrics(
-                context.get_trial_dir(),
-                metric_cfg.extraction,
-            )
+            metrics = _extract_metrics(context.get_trial_dir(), metric_cfg.extraction)
             score = _resolve_primary_score(metrics, str(metric_cfg.name))
         except Exception as exc:  # noqa: BLE001
             trial.status = "failed"
             context.state.update_trial(trial)
             return StageResult(status="failure", message=str(exc))
-
-        trial.metrics = metrics
-        trial.score = score
-        trial.score_name = str(metric_cfg.name)
+        trial.metrics, trial.score, trial.score_name = (
+            metrics,
+            score,
+            str(metric_cfg.name),
+        )
         if trial.status not in {"accepted", "rejected"}:
             trial.status = "completed"
         context.state.update_trial(trial)

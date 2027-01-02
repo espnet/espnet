@@ -27,7 +27,7 @@ _PREAMBLE = (
 )
 
 
-def _reusable(trial) -> bool:
+def _is_reusable(trial) -> bool:
     """Whether a ``proposing`` trial without a config is reused for this proposal."""
     return bool(
         trial and trial.status == "proposing" and not trial.resolved_config_path
@@ -42,7 +42,7 @@ class ProposeTrialStage(SkillStage):
         if context.scheduler.should_stop():
             return StageResult(status="no_budget", message="Budget exhausted")
         trial = context.current_trial
-        if not _reusable(trial):
+        if not _is_reusable(trial):
             trials = context.state.list_trials(context.scheduler.study_id)
             trial = Trial(
                 trial_id=f"trial_{len(trials) + 1:06d}",
@@ -60,7 +60,7 @@ class ProposeTrialStage(SkillStage):
     def request_extras(self, context, trial) -> dict:
         """Add the base configs, the checklist and the in-flight patches."""
         trials = context.state.list_trials(context.scheduler.study_id)
-        td = TrialDir(context.study_dir, trial.trial_id)
+        trial_dir = TrialDir(context.study_dir, trial.trial_id)
         extras = {
             "repo_context": _PREAMBLE
             + "\n"
@@ -68,9 +68,9 @@ class ProposeTrialStage(SkillStage):
             "inflight_patches": inflight_patches(trials, trial.trial_id),
             # The skill reads logs on demand instead of copying them into the prompt.
             "context_files": {
-                "training_log": str(td / "train.log"),
-                "evaluation_log": str(td / "eval.log"),
-                "training_metrics_csv": str(td / "training_metrics.csv"),
+                "training_log": str(trial_dir / "train.log"),
+                "evaluation_log": str(trial_dir / "eval.log"),
+                "training_metrics_csv": str(trial_dir / "training_metrics.csv"),
                 "all_trials_dir": str(context.study_dir / "trials"),
             },
         }

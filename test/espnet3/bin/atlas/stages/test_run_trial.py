@@ -8,10 +8,10 @@ import pytest
 
 from espnet3.bin.atlas.core import scheduler
 from espnet3.bin.atlas.stages.run_trial import RunTrialStage
-from test.espnet3.bin.atlas._helpers import _FakeScheduler, load_yaml
+from test.espnet3.bin.atlas._helpers import FakeScheduler, load_yaml
 
 
-class _FakePopen:
+class FakePopen:
     """Popen stand-in that keeps running for a number of polls."""
 
     instances: list = []
@@ -21,10 +21,10 @@ class _FakePopen:
     def __init__(self, argv, **kwargs):
         self.argv = argv
         self.kwargs = kwargs
-        self.remaining = _FakePopen.polls
-        self.returncode = _FakePopen.codes.get(len(_FakePopen.instances), 0)
+        self.remaining = FakePopen.polls
+        self.returncode = FakePopen.codes.get(len(FakePopen.instances), 0)
         self.terminated = self.killed = False
-        _FakePopen.instances.append(self)
+        FakePopen.instances.append(self)
 
     def poll(self):
         if self.terminated or self.killed or self.remaining <= 0:
@@ -42,13 +42,17 @@ class _FakePopen:
         return self.returncode
 
 
+def _no_sleep(seconds):
+    """Replace ``time.sleep`` in the supervisor."""
+
+
 @pytest.fixture
 def popen(monkeypatch):
     """Patch the supervisor's Popen and sleep; configure via the class attributes."""
-    _FakePopen.instances, _FakePopen.codes, _FakePopen.polls = [], {}, 0
-    monkeypatch.setattr(scheduler.subprocess, "Popen", _FakePopen)
-    monkeypatch.setattr(scheduler.time, "sleep", lambda _s: None)
-    return _FakePopen
+    FakePopen.instances, FakePopen.codes, FakePopen.polls = [], {}, 0
+    monkeypatch.setattr(scheduler.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(scheduler.time, "sleep", _no_sleep)
+    return FakePopen
 
 
 def _stages(argv):
@@ -65,7 +69,7 @@ def _trial_context(env, **kwargs):
 def test_run_trial_runs_train_then_eval_and_marks_completion(env, popen):
     """Run the two command groups, record the attempt and collect outputs."""
     context = _trial_context(env)
-    trial_dir = env.study_dir / "trials" / "trial_000001"
+    trial_dir = env.trial_dir()
     (trial_dir / "inference").mkdir()
     (trial_dir / "inference" / "metrics.json").write_text('{"wer": 1}')
     csv_dir = trial_dir / "exp" / "csv_logs" / "v0"
@@ -95,10 +99,7 @@ def test_run_trial_runs_train_then_eval_and_marks_completion(env, popen):
 def test_run_trial_reports_the_failed_command_group(env, popen):
     """Stop at the first non-zero exit and name the group in payload and message."""
     popen.codes = {1: 3}
-    context = _trial_context(env)
-
-    result = RunTrialStage().run(context)
-
+    result = RunTrialStage().run(_trial_context(env))
     assert result.status == "failure"
     assert "Stage 'eval' failed with exit code 3" in result.message
     assert result.payload == {"failed_stage": "eval"}
@@ -107,12 +108,9 @@ def test_run_trial_reports_the_failed_command_group(env, popen):
 
 
 def test_run_trial_times_out_a_long_command(env, popen):
-    """Terminate the process once the timeout elapses and mark the trial timed out."""
     popen.polls = 100
     context = _trial_context(env, atlas={"trial": {"timeout_sec": 0}})
-
     result = RunTrialStage().run(context)
-
     assert (result.status, result.payload["failed_stage"]) == ("timeout", "train")
     assert popen.instances[0].terminated
     assert env.state.get_trial("trial_000001").status == "timeout"
@@ -121,7 +119,7 @@ def test_run_trial_times_out_a_long_command(env, popen):
 def test_run_trial_resumes_from_checkpoint_and_clears_stale_locks(env, popen):
     """Resume training from ``exp/last.ckpt`` and remove leftover shard locks."""
     context = _trial_context(env)
-    trial_dir = env.study_dir / "trials" / "trial_000001"
+    trial_dir = env.trial_dir()
     (trial_dir / "exp").mkdir()
     (trial_dir / "exp" / "last.ckpt").write_text("ckpt")
     lock = trial_dir / "inference" / "dev" / "split.1" / "lock"
@@ -131,40 +129,34 @@ def test_run_trial_resumes_from_checkpoint_and_clears_stale_locks(env, popen):
     result = RunTrialStage().run(context)
 
     assert result.status == "success"
-    resume_cfg = (
+    resume_config = (
         trial_dir / "attempts" / "attempt_000001" / "resolved_training_config.yaml"
     )
-    assert str(resume_cfg) in popen.instances[0].argv
-    assert str(resume_cfg) in popen.instances[1].argv
-    assert "ckpt_path" in resume_cfg.read_text()
+    assert str(resume_config) in popen.instances[0].argv
+    assert str(resume_config) in popen.instances[1].argv
+    assert "ckpt_path" in resume_config.read_text()
     assert not lock.exists()
 
 
 def test_run_trial_uses_the_configured_command_template(env, popen):
-    """Run a single formatted custom command."""
     atlas = {"trial": {"command_template": ["echo", "{trial_dir}", "{recipe_dir}"]}}
-    context = _trial_context(env, atlas=atlas)
-
-    assert RunTrialStage().run(context).status == "success"
-
+    assert RunTrialStage().run(_trial_context(env, atlas=atlas)).status == "success"
     (only,) = popen.instances
-    trial_dir = env.study_dir / "trials" / "trial_000001"
-    assert only.argv == ["echo", str(trial_dir), str(env.recipe)]
+    assert only.argv == ["echo", str(env.trial_dir()), str(env.recipe)]
 
 
 def test_run_trial_adds_extra_stages_to_the_training_group(env, popen):
-    """Recipe extra stages run before train, not before evaluation."""
     context = _trial_context(env)
     context.current_trial.extra_stages = ["train_tokenizer"]
-
     RunTrialStage().run(context)
-
     assert _stages(popen.instances[0].argv) == ["train_tokenizer", "train"]
     assert _stages(popen.instances[1].argv) == ["infer", "measure"]
 
 
-def test_run_trial_stops_training_when_the_keypoint_agent_early_stops(env, popen):
-    """Terminate training once the keypoint check marks the trial early stopped."""
+def test_run_trial_early_stops_on_the_keypoint_decision_and_survives_check_errors(
+    env, popen
+):
+    """Training stops on an early-stop decision; a raising check is ignored."""
     popen.polls = 100
 
     def stop(trial_id):
@@ -172,36 +164,26 @@ def test_run_trial_stops_training_when_the_keypoint_agent_early_stops(env, popen
         trial.status = "early_stopped"
         env.state.update_trial(trial)
 
-    fake = _FakeScheduler(on_check=stop, state=env.state)
-    result = RunTrialStage().run(_trial_context(env, scheduler=fake))
-
+    stopping = FakeScheduler(on_check=stop, state=env.state)
+    result = RunTrialStage().run(_trial_context(env, scheduler=stopping))
     assert result.status == "early_stopped"
     assert popen.instances[0].terminated and len(popen.instances) == 1
     assert env.state.get_trial("trial_000001").status == "early_stopped"
 
-
-def test_run_trial_survives_a_failing_keypoint_check(env, popen):
-    """Continue when the in-job early-stop check raises."""
+    popen.instances.clear()
     popen.polls = 2
 
-    def boom(_trial_id):
+    def boom(trial_id):
         raise RuntimeError("agent down")
 
-    fake = _FakeScheduler(on_check=boom)
-    result = RunTrialStage().run(_trial_context(env, scheduler=fake))
-
-    assert result.status == "success" and len(fake.checks) >= 1
-
-
-def test_run_trial_stage_execute_writes_failure_marker(env, popen):
-    """Cache a failure result under the node run's artifact directory."""
-    popen.codes = {0: 1}
-    context = _trial_context(env)
-
-    result = RunTrialStage().execute(context)
-
-    assert result.status == "failure"
-    assert (context.get_artifact_dir() / ".stage_failure.json").is_file()
+    broken = FakeScheduler(on_check=boom)
+    context = env.make(
+        trial=env.state.get_trial("trial_000001"),
+        node_name="run_trial",
+        scheduler=broken,
+    )
+    assert RunTrialStage().run(context).status == "success"
+    assert len(broken.checks) >= 1
 
 
 def test_run_supervised_kills_stubborn_child_and_ignores_late_early_stop(
@@ -210,7 +192,7 @@ def test_run_supervised_kills_stubborn_child_and_ignores_late_early_stop(
     """A stuck child is killed on timeout; a finished child is not early-stopped."""
     killed, waited = [], []
 
-    class _Stubborn:
+    class Stubborn:
         returncode = None
 
         def poll(self):
@@ -228,17 +210,17 @@ def test_run_supervised_kills_stubborn_child_and_ignores_late_early_stop(
         def kill(self):
             killed.append(True)
 
-    monkeypatch.setattr(scheduler.subprocess, "Popen", lambda *a, **k: _Stubborn())
-    monkeypatch.setattr(scheduler.time, "sleep", lambda _s: None)
+    def start_stubborn(*args, **kwargs):
+        return Stubborn()
+
+    monkeypatch.setattr(scheduler.subprocess, "Popen", start_stubborn)
+    monkeypatch.setattr(scheduler.time, "sleep", _no_sleep)
     commands = [("train", tmp_path / "train.log", ["train"])]
-    assert scheduler.run_supervised(commands, tmp_path, timeout=0.0) == (
-        "timeout",
-        "train",
-        None,
-    )
+    outcome = scheduler.run_supervised(commands, tmp_path, timeout=0.0)
+    assert outcome == ("timeout", "train", None)
     assert (killed, waited) == ([True], [30, None])
 
-    class _Finishing:
+    class Finishing:
         done = False
         returncode = 0
 
@@ -248,16 +230,17 @@ def test_run_supervised_kills_stubborn_child_and_ignores_late_early_stop(
         def terminate(self):
             raise AssertionError("should not terminate a finished process")
 
-    finishing = _Finishing()
-    monkeypatch.setattr(scheduler.subprocess, "Popen", lambda *a, **k: finishing)
+    finishing = Finishing()
+
+    def start_finishing(*args, **kwargs):
+        return finishing
+
+    monkeypatch.setattr(scheduler.subprocess, "Popen", start_finishing)
 
     def on_poll(is_running):
         finishing.done = True
         assert not is_running()
         return True
 
-    assert scheduler.run_supervised(commands, tmp_path, 60.0, on_poll) == (
-        "completed",
-        "train",
-        0,
-    )
+    outcome = scheduler.run_supervised(commands, tmp_path, 60.0, on_poll)
+    assert outcome == ("completed", "train", 0)

@@ -123,9 +123,9 @@ class SkillStage(BaseStage):
         status, message = reply.pop("status"), reply.pop("message")
         if trial is not None:
             updates = {
-                k: reply[k]
-                for k in node.trial_update_keys
-                if k in _UPDATABLE_TRIAL_FIELDS
+                key: reply[key]
+                for key in node.trial_update_keys
+                if key in _UPDATABLE_TRIAL_FIELDS
             }
             if response.thread_id:
                 updates["codex_thread_id"] = response.thread_id

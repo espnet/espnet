@@ -77,10 +77,13 @@ def _collect_usage_objects(value: Any) -> list[dict[str, Any]]:
 
 def _copy_private_file(source: Path, destination: Path) -> None:
     """Copy ``source`` to ``destination`` with owner-only (0600) permissions."""
-    fd, temp_name = tempfile.mkstemp(dir=destination.parent, prefix=".credentials_")
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=destination.parent, prefix=".credentials_"
+    )
     try:
-        with os.fdopen(fd, "wb") as dst, source.open("rb") as src:
-            shutil.copyfileobj(src, dst)
+        with os.fdopen(descriptor, "wb") as destination_handle:
+            with source.open("rb") as source_handle:
+                shutil.copyfileobj(source_handle, destination_handle)
         try:
             os.link(temp_name, destination)
         except FileExistsError:
