@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Tuple
 
 import torch
 
+from espnet2.asr.decoder.transformer_decoder import BaseTransformerDecoder
 from espnet2.asr.transducer.beam_search_transducer_streaming import (
     BeamSearchTransducerStreaming,
 )
@@ -368,8 +369,11 @@ class BatchBeamSearchOnline(BatchBeamSearch):
 
     def process_one_block(self, h, is_final, maxlen, minlen, maxlenratio):
         """Recognize one block."""
-        # extend states for ctc
-        self.extend(h, self.running_hyps)
+        # update the states that depend on the encoder output
+        if self.block_size == 0:
+            self.running_hyps = self.recompute(h, self.running_hyps)
+        else:
+            self.extend(h, self.running_hyps)
         local_ended_hyps = []
         # The search at position maxlen - 1 ends every hypothesis, so leave it to
         # the final block: a later block needs running hypotheses to continue from.
@@ -501,6 +505,45 @@ class BatchBeamSearchOnline(BatchBeamSearch):
                 + "\n"
             )
         return nbest_hyps
+
+    def recompute(self, x: torch.Tensor, hyps: BatchHypothesis) -> BatchHypothesis:
+        """Update the hypotheses for a recomputed encoder output.
+
+        The CTC scores and states are computed again. The cache of a Transformer
+        decoder is dropped, so that the next step computes it again for all
+        tokens. The decoder scores of the earlier tokens are kept.
+
+        Args:
+            x (torch.Tensor): The encoder output of the whole input so far (T, D)
+            hyps (BatchHypothesis): Current hypotheses
+
+        Returns:
+            BatchHypothesis: The updated hypotheses
+
+        """
+        score, scores, states = hyps.score, dict(hyps.scores), dict(hyps.states)
+        for k, d in self.full_scorers.items():
+            if isinstance(d, BaseTransformerDecoder):
+                states[k] = [None] * len(hyps)
+        for k, d in self.part_scorers.items():
+            if hasattr(d, "recompute_state"):
+                # The primer is not CTC output, see `BeamSearch.score_partial`.
+                y = hyps.yseq[:, self._primer_length() - 1 :]
+                new, states[k] = d.recompute_state(y, x)
+                new = new.to(scores[k])
+                score = score + self.weights[k] * (new - scores[k])
+                scores[k] = new
+        # `_replace` does not work, because `len(hyps)` is the number of hypotheses
+        return BatchHypothesis(
+            yseq=hyps.yseq,
+            score=score,
+            length=hyps.length,
+            scores=scores,
+            states=states,
+            hs=hyps.hs,
+            n_utt=hyps.n_utt,
+            done=hyps.done,
+        )
 
     def extend(self, x: torch.Tensor, hyps: Hypothesis) -> List[Hypothesis]:
         """Extend probabilities and states with more encoded chunks.

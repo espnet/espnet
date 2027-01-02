@@ -8,6 +8,7 @@ from espnet2.legacy.nets.batch_beam_search_online import BatchBeamSearchOnline
 from espnet2.legacy.nets.batch_beam_search_online_sim import BatchBeamSearchOnlineSim
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.legacy.nets.scorer_interface import BatchScorerInterface
+from espnet2.legacy.nets.scorers.ctc import CTCPrefixScorer
 from espnet2.legacy.nets.scorers.length_bonus import LengthBonus
 
 VOCAB_SIZE = 5
@@ -255,3 +256,113 @@ def test_online_sim_max_length(maxlenratio, maxlen, block_size, hop_size, look_a
         nbest = beam(torch.randn(20, 4), maxlenratio=maxlenratio)
 
     assert len(nbest[0].yseq) - 2 == maxlen
+
+
+class _IdentityCTC:
+    """Use the encoder output as the CTC logits."""
+
+    def log_softmax(self, x):
+        return x.log_softmax(-1)
+
+
+@pytest.mark.parametrize("incremental_decode", [True, False])
+@pytest.mark.parametrize("primer", [[SOS], [SOS, 1, 2]])
+def test_recomputed_encoder_output_replaces_the_ctc_posteriors(
+    incremental_decode, primer
+):
+    """With block_size == 0, CTC must score with the newest encoder output.
+
+    The CTC scorer used to keep the posteriors that it saw first, so the frames
+    of the earlier chunks were scored with an outdated encoder output.
+    """
+    torch.manual_seed(0)
+    beam = BatchBeamSearchOnline(
+        beam_size=3,
+        vocab_size=VOCAB_SIZE,
+        weights={"ctc": 0.5, "length_bonus": 1.0},
+        scorers={
+            "ctc": CTCPrefixScorer(ctc=_IdentityCTC(), eos=EOS),
+            "length_bonus": LengthBonus(VOCAB_SIZE),
+        },
+        sos=SOS,
+        eos=EOS,
+        token_list=[str(i) for i in range(VOCAB_SIZE)],
+        hyp_primer=primer,
+        block_size=0,
+        incremental_decode=incremental_decode,
+        disable_repetition_detection=True,
+        time_sync=False,
+    )
+    beam(torch.randn(6, VOCAB_SIZE), is_final=False)
+    x = torch.randn(10, VOCAB_SIZE)
+    old = beam.running_hyps
+    new = beam.recompute(x, old)
+
+    y = old.yseq[:, len(primer) - 1 :]
+    assert y.shape[1] > 1  # the first chunk gave some labels
+    for i in range(len(y)):
+        scorer = CTCPrefixScorer(ctc=_IdentityCTC(), eos=EOS)
+        state, score = scorer.batch_init_state(x), 0.0
+        for n in range(1, y.shape[1]):
+            local, state = scorer.batch_score_partial(
+                y[i : i + 1, :n], y[i : i + 1, n : n + 1], [state], x
+            )
+            score = score + local[0, y[i, n]]
+            state = scorer.select_state(state, 0, y[i, n])
+        torch.testing.assert_close(new.scores["ctc"][i], score)
+        torch.testing.assert_close(
+            new.states["ctc"][i][0].clamp(min=-1e9), state[0].clamp(min=-1e9)
+        )
+    torch.testing.assert_close(
+        new.score - old.score, 0.5 * (new.scores["ctc"] - old.scores["ctc"])
+    )
+    assert len(beam(x, is_final=True)) > 0
+    # the search itself used the new posteriors
+    torch.testing.assert_close(beam.scorers["ctc"].impl.x[0, :, 0], x.log_softmax(-1))
+
+
+@pytest.mark.parametrize("hold_n", [0, 1])
+def test_recomputed_encoder_output_replaces_the_decoder_cache(hold_n):
+    """With block_size == 0, the decoder must not reuse an outdated cache.
+
+    The cache of the earlier tokens comes from the cross attention to the
+    encoder output of the previous call.
+    """
+    torch.manual_seed(0)
+    decoder = TransformerDecoder(
+        VOCAB_SIZE, 8, attention_heads=2, linear_units=8, num_blocks=2
+    ).eval()
+    with torch.no_grad():
+        decoder.output_layer.bias[EOS] = -10.0  # do not end in the first chunk
+    beam = BatchBeamSearchOnline(
+        beam_size=2,
+        vocab_size=VOCAB_SIZE,
+        weights={"decoder": 1.0},
+        scorers={"decoder": decoder},
+        sos=SOS,
+        eos=EOS,
+        token_list=[str(i) for i in range(VOCAB_SIZE)],
+        block_size=0,
+        incremental_decode=True,
+        hold_n=hold_n,
+        disable_repetition_detection=True,
+        time_sync=False,
+    )
+    calls = []
+    batch_score = decoder.batch_score
+
+    def record(ys, states, xs, **kwargs):
+        logp, new_states = batch_score(ys, states, xs, **kwargs)
+        calls.append((ys, xs, logp))
+        return logp, new_states
+
+    decoder.batch_score = record
+    with torch.no_grad():
+        beam(torch.randn(6, 8), is_final=False)
+        assert beam.running_hyps.yseq.shape[1] > 2  # the first chunk gave tokens
+        calls.clear()
+        beam(torch.randn(10, 8), is_final=True)
+        assert len(calls) > 0
+        for ys, xs, logp in calls:
+            expected, _ = batch_score(ys, [None] * len(ys), xs)
+            torch.testing.assert_close(logp, expected)

@@ -305,6 +305,51 @@ class CTCPrefixScoreTH(object):
         )
         return r_new, s_new, f_min, f_max
 
+    def prefix_state(self, y):
+        """Compute the state of given prefixes from the current posteriors.
+
+        The result is the state that scoring the labels of `y` one by one
+        gives without windowing. It takes a single pass over the frames.
+
+        :param torch.Tensor y: prefixes with at least one label after sos (BW, L+1)
+        :return state, with the same elements as `index_select_state` returns
+        """
+        labels = y[:, 1:].to(self.device)  # (BW, L)
+        n_bh, n_labels = labels.shape
+        utt = self.idx_b.repeat_interleave(n_bh // self.batch).unsqueeze(1)  # (BW, 1)
+        x = self.x[0]  # (T, B, O)
+        x_label = x[:, utt, labels]  # (T, BW, L)
+        x_blank = x[:, utt, self.blank]  # (T, BW, 1)
+        repeated = torch.zeros_like(labels, dtype=torch.bool)
+        repeated[:, 1:] = labels[:, 1:] == labels[:, :-1]
+
+        # r_n, r_b: forward probabilities of the prefixes with 0, ..., L labels
+        r_n = x.new_full((n_bh, n_labels + 1), self.logzero)
+        r_b = r_n.clone()
+        r_n[:, 1] = x_label[0, :, 0]
+        r_b[:, 0] = x_blank[0, :, 0]
+        r = [torch.stack([r_n[:, -1], r_b[:, -1]])]
+        psi = [r_n[:, -1]]
+        for t in range(1, self.input_length):
+            r_sum = torch.logaddexp(r_n, r_b)
+            # a repeated label needs a blank in between
+            phi = torch.where(repeated, r_b[:, :-1], r_sum[:, :-1])
+            psi.append(phi[:, -1] + x_label[t, :, -1])
+            r_n = torch.cat(
+                [r_n[:, :1], torch.logaddexp(r_n[:, 1:], phi) + x_label[t]], dim=1
+            )
+            r_b = r_sum + x_blank[t]
+            r.append(torch.stack([r_n[:, -1], r_b[:, -1]]))
+        r = torch.stack(r)  # (T, 2, BW)
+        s = torch.logsumexp(torch.stack(psi), 0)  # (BW,)
+
+        # the window follows the frame that each prefix has reached
+        f_min, f_max = 0, 0
+        if self.margin > 0:
+            peak = torch.logsumexp(r, 1).argmax(dim=0)
+            f_min, f_max = int(peak.min()), max(int(peak.max()), 1)
+        return r, s.unsqueeze(1).repeat(1, self.odim), f_min, f_max
+
     def extend_prob(self, x):
         """Extend CTC prob.
 
