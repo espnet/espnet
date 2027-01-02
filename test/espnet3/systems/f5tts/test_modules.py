@@ -5,11 +5,14 @@ alternatives - the bigvgan mel front end, RMSNorm's two implementations,
 attention with qk-norm or a joint context - are instantiated here on their own.
 """
 
+import importlib.util
+import sys
 import warnings
 
 import pytest
 import torch
 
+from espnet3.systems.f5tts.src import modules
 from espnet3.systems.f5tts.src.modules import (
     Attention,
     AttnProcessor,
@@ -225,6 +228,29 @@ def test_the_torch_backend_warns_about_attention_mask_memory():
 def test_the_flash_attention_backend_requires_the_package():
     with pytest.raises(AssertionError, match="flash-attn"):
         _processor(attn_backend="flash_attn")
+
+
+def test_a_flash_attn_without_its_extension_only_fails_when_it_is_used(
+    tmp_path, monkeypatch
+):
+    """flash_attn imports its compiled extension, which can be missing."""
+    package = tmp_path / "flash_attn"
+    package.mkdir()
+    (package / "__init__.py").write_text("import flash_attn_2_cuda\n")
+    for name in [n for n in sys.modules if n.split(".")[0].startswith("flash_attn")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "flash_attn_2_cuda", None)
+    monkeypatch.syspath_prepend(tmp_path)
+
+    # A second copy of modules.py, so the one the other tests use stays as it is.
+    spec = importlib.util.spec_from_file_location("modules_copy", modules.__file__)
+    copy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(copy)
+
+    copy.AttnProcessor(attn_backend="torch", attn_mask_enabled=False)
+    for processor in (copy.AttnProcessor, copy.JointAttnProcessor):
+        with pytest.raises(AssertionError, match="flash_attn_2_cuda"):
+            processor(attn_backend="flash_attn")
 
 
 # --------------------------------------------------------- positional helpers
