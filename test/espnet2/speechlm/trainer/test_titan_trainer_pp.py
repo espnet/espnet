@@ -6,12 +6,13 @@ _save_checkpoint, _load_checkpoint) need torchtitan pipeline machinery
 and CUDA, which aren't available in CI.
 """
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import torch
 
 from espnet2.speechlm.trainer.titan_trainer_pp import TitanPPTrainer
+from test.speechlm_trainer_cases import STEP_INTERVALS
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +155,97 @@ class TestBroadcastStatsAcrossPp:
             trainer._broadcast_stats_across_pp(stats)
 
         # group_src should be 3 (pp_degree - 1) for every call
-        for call in mock_bcast.call_args_list:
-            assert call.kwargs["group_src"] == 3
-            assert call.kwargs["group"] == "mock_pg"
+        for broadcast in mock_bcast.call_args_list:
+            assert broadcast.kwargs["group_src"] == 3
+            assert broadcast.kwargs["group"] == "mock_pg"
+
+
+# ---------------------------------------------------------------------------
+# train / run — step accounting
+# ---------------------------------------------------------------------------
+class _FakeStage(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(2))
+        self._loss_stats = {"loss": torch.tensor(1.0), "count": torch.tensor(1.0)}
+
+    def reset_loss_stats(self):
+        pass
+
+
+class TestRunStepAccounting:
+    @pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
+    def test_run_counts_microbatches_and_stops_at_max_step(
+        self, start, max_step, intervals, checkpoints
+    ):
+        """Offsets and lengths count micro-batches; saving stops at max_step."""
+        lr_scheduler = MagicMock()
+        lr_scheduler.get_last_lr.return_value = [1e-4]
+        microbatches = 4
+        trainer = _make_bare_trainer(
+            model=torch.nn.ModuleList([_FakeStage()]),
+            count_normalized_keys={"loss"},
+            gradient_accumulation_steps=microbatches,
+            save_interval=2,
+            global_step=start,
+            max_step=max_step,
+            device=torch.device("cpu"),
+            dtype=torch.float32,
+            dp_pg="dp_group",
+            dp_size=1,
+            pp_has_last_stage=True,
+            max_norm=1.0,
+            global_rank=0,
+            log_interval=100,
+            gc_freq=100,
+            parallel_dims=MagicMock(),
+            optimizer=MagicMock(),
+            lr_scheduler=lr_scheduler,
+            pp_schedule=MagicMock(),
+            train_data_factory=MagicMock(),
+        )
+        batch = {"loss_masks": torch.ones(1, 2, 1)}
+        trainer.train_data_factory.build_iter.side_effect = (
+            lambda global_step, length: [batch] * length
+        )
+
+        with (
+            patch("espnet2.speechlm.trainer.titan_trainer_pp.dist.all_reduce"),
+            patch(
+                "espnet2.speechlm.trainer.titan_trainer_pp.dist_utils.clip_grad_norm_",
+                return_value=torch.tensor(0.5),
+            ),
+            patch.object(trainer, "_all_reduce_stats"),
+            patch.object(
+                trainer, "_broadcast_stats_across_pp", return_value={"loss": 1.0}
+            ),
+            patch.object(trainer, "_save_checkpoint") as save,
+        ):
+            trainer.run()
+
+        assert trainer.train_data_factory.build_iter.call_args_list == [
+            call(global_step=offset * microbatches, length=length * microbatches)
+            for offset, length in intervals
+        ]
+        assert trainer.pp_schedule.step.call_count == max_step - start
+        assert trainer.optimizer.step.call_count == max_step - start
+        assert trainer.global_step == max_step
+        assert save.call_args_list == [call(step) for step in checkpoints]
+
+    def test_train_at_max_step_requests_no_batches(self):
+        trainer = _make_bare_trainer(
+            model=MagicMock(),
+            train_data_factory=MagicMock(),
+            pp_schedule=MagicMock(),
+            gradient_accumulation_steps=4,
+            save_interval=2,
+            global_step=5,
+            max_step=5,
+        )
+
+        trainer.train()
+
+        trainer.train_data_factory.build_iter.assert_not_called()
+        trainer.model.train.assert_not_called()
+        trainer.pp_schedule.step.assert_not_called()
+        assert trainer.global_step == 5

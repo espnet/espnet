@@ -1,13 +1,15 @@
 # Default LID publication settings.
-recipe_dir: .
-exp_tag: ${self_name:}
-exp_dir: exp/${exp_tag}
-inference_dir: ${exp_dir}/inference
-data_dir: ${recipe_dir}/data
+# Training identity (recipe_dir, data_dir, exp_tag, exp_dir) is inherited
+# from the selected training node.
 pack_model:
+  # Stage snapshot/logs live outside the bundle so they are never copied to HF.
+  meta_dir: ${exp_dir}/.publication/${self_name:}
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # User-selected result leaves. [] publishes no evaluation result.
+  # The first selected result becomes bundle-root metrics.json; additional
+  # results are retained under results/.
+  results: []
   include_model_detail: false
   readme: ${config_path:../src/hf_model_readme.md}
   include:
@@ -28,4 +30,3 @@ upload_model:
   update: false
   delete_patterns:
     - '*'
-stats_dir: ${recipe_dir}/exp/stats

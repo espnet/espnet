@@ -42,7 +42,7 @@ echo "Successfully finished making wav.scp, utt2spk, spk2utt."
 # make text
 find "${db_root}" -name "transcript*.txt" | sort | while read -r filename; do
    sed < "${filename}" -e "s;^[1-4]/;;g" -e "s/.wav//g" |
-        awk -F "|" -v spk=kss '{print spk "_" $1 " " $2}' |
+        awk -F "|" -v spk=kss '{print spk "_" $1 " " $3}' |
         sort >> "${text}"
 done
 echo "Successfully finished making text."

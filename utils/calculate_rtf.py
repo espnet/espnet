@@ -4,6 +4,20 @@
 # Copyright 2021 Kyoto University (Hirofumi Inaguma)
 #  Apache 2.0  (http://www.apache.org/licenses/LICENSE-2.0)
 
+"""Calculate real time factor (RTF) and latency from decoding logs.
+
+An utterance interval runs from the start marker of the utterance, logged just
+before the encoder, to its end marker, logged after the beam search.
+
+Total decoding time: union of the utterance intervals within each log file,
+    without idle gaps, summed over the log files.
+RTF: total decoding time / total audio duration.
+Latency: mean length of the utterance intervals. This is a non-streaming
+    latency. It excludes data loading and the time spent waiting for a batch to
+    be formed. In batched decoding, each utterance gets roughly the processing
+    time of the whole batch.
+"""
+
 import argparse
 import codecs
 import glob
@@ -13,7 +27,10 @@ from dateutil import parser
 
 
 def get_parser():
-    parser = argparse.ArgumentParser(description="calculate real time factor (RTF)")
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--log-dir",
         type=str,
@@ -65,6 +82,7 @@ def main():
 
     audio_sec = 0
     decode_sec = 0
+    latency_sec = 0
     n_utt = 0
 
     log_files = args.log_name + ".*.log"
@@ -93,19 +111,24 @@ def main():
         )
         assert len(start_times) == len(end_times), (len(start_times), len(end_times))
         audio_sec += sum(audio_durations) * args.input_shift / 1000  # [sec]
-        decode_sec += sum(
-            [
-                (end - start).total_seconds()
-                for start, end in zip(start_times, end_times)
-            ]
-        )
+        intervals = list(zip(start_times, end_times))
+        latency_sec += sum((end - start).total_seconds() for start, end in intervals)
+        # Merge overlapping intervals within this job, but leave idle gaps out.
+        merged_end = None
+        for start, end in sorted(intervals):
+            if merged_end is None or start > merged_end:
+                decode_sec += (end - start).total_seconds()
+                merged_end = end
+            elif end > merged_end:
+                decode_sec += (end - merged_end).total_seconds()
+                merged_end = end
         n_utt += len(audio_durations)
 
     print("Total audio duration: %.3f [sec]" % audio_sec)
     print("Total decoding time: %.3f [sec]" % decode_sec)
     rtf = decode_sec / audio_sec if audio_sec > 0 else 0
     print("RTF: %.3f" % rtf)
-    latency = decode_sec * 1000 / n_utt if n_utt > 0 else 0
+    latency = latency_sec * 1000 / n_utt if n_utt > 0 else 0
     print("Latency: %.3f [ms/sentence]" % latency)
 
 

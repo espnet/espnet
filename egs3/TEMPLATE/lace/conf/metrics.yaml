@@ -16,7 +16,7 @@
 #   reference waveform is the data's, so it is read from the data, into
 #   `<test_name>/dataset/wav_path.scp` on first use.
 #
-# LACE recipes use the shared VersaMetric for scoring. See
+# LACE recipes use the shared Versa for scoring. See
 # `egs3/libritts/lace/conf/metrics.yaml` for an example with signal metrics and
 # pseudo-MOS predictors. Each entry declares its input bindings alongside
 # `metric` so `infer` can write just the model outputs.
@@ -28,9 +28,9 @@
 ##########################################################
 #                    PATHS AND INPUTS                    #
 ##########################################################
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
 
 ##########################################################
 #                    METRIC DEFINITION                   #

@@ -1,13 +1,8 @@
-ARG FROM_TAG=22.04
+ARG FROM_TAG=24.04
 
 FROM ubuntu:${FROM_TAG} AS main_builder
 LABEL maintainer="Nelson Yalta <nyalta21@gmail.com>"
 
-ARG NUM_BUILD_CORES=8
-ARG DOCKER_VER
-
-ENV DOCKER_BUILT_VER=${DOCKER_VER}
-ENV NUM_BUILD_CORES=${NUM_BUILD_CORES}
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \

@@ -66,21 +66,21 @@ if [ ! -e "e" ]; then
 else
     echo "e already exists, skipping..."
 fi
-unzip *.zip
+unzip '*.zip'
 rm ./*.zip
 cd "${cwd}"
 echo "successfully fetched data."
-if [ ! -e "${download_dir}/split"]; then
+if [ ! -e "${download_dir}/split" ]; then
     cd "${download_dir}"
     wget https://repository.clarin.is/repository/xmlui/bitstream/handle/20.500.12537/201/talromur-splits.zip
-    unzip *.zip
+    unzip '*.zip'
     rm ./*.zip
     cd "${cwd}"
     echo "successfully fetched splits."
 else
     echo "splits already present. skipped."
 fi
-if [ ! -e "${download_dir}/alignments"]; then
+if [ ! -e "${download_dir}/alignments" ]; then
     mkdir -p "${download_dir}/alignments"
     cd "${download_dir}/alignments"
     wget https://repository.clarin.is/repository/xmlui/bitstream/handle/20.500.12537/201/a.zip
@@ -91,7 +91,7 @@ if [ ! -e "${download_dir}/alignments"]; then
     wget https://repository.clarin.is/repository/xmlui/bitstream/handle/20.500.12537/201/f.zip
     wget https://repository.clarin.is/repository/xmlui/bitstream/handle/20.500.12537/201/g.zip
     wget https://repository.clarin.is/repository/xmlui/bitstream/handle/20.500.12537/201/h.zip
-    unzip *.zip
+    unzip '*.zip'
     rm ./*.zip
     cd "${cwd}"
     echo "successfully fetched alignments."

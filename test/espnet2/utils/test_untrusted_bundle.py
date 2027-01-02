@@ -88,6 +88,10 @@ def test_check_bundle_file_returns_the_blob_in_the_shared_store(tmp_path):
             check_bundle_file(root / "other.pth")
 
 
+# The download goes to tmp_path, so the CI Hugging Face cache never serves it
+# and every run fetches the 33 MB checkpoint from the Hub. The 10 s default
+# timed out on master (ubuntu and debian12, 2026-12-15).
+@pytest.mark.execution_timeout(60)
 def test_check_bundle_file_accepts_a_real_hub_snapshot(tmp_path):
     """Check files laid out by the installed huggingface_hub, not by hand.
 
@@ -97,17 +101,21 @@ def test_check_bundle_file_accepts_a_real_hub_snapshot(tmp_path):
     """
     from huggingface_hub import snapshot_download
 
+    names = (
+        "exp/asr_train_raw_bpe/config.yaml",
+        "exp/asr_train_raw_bpe/1epoch.pth",
+    )
+    # Download only the files checked below; the repository also holds a
+    # 27 MB LM checkpoint this test does not read.
     root = Path(
         snapshot_download(
             "espnet/kamo-naoyuki-mini_an4_asr_train_raw_bpe_valid.acc.best",
             cache_dir=tmp_path,
+            allow_patterns=list(names),
         )
     )
     with untrusted_bundle(root):
-        for name in (
-            "exp/asr_train_raw_bpe/config.yaml",
-            "exp/asr_train_raw_bpe/1epoch.pth",
-        ):
+        for name in names:
             assert Path(check_bundle_file(root / name)).is_file(), name
 
 

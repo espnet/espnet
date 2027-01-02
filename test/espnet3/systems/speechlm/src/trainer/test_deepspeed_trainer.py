@@ -5,11 +5,13 @@ import importlib.machinery
 import json
 import sys
 import types
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import torch
 import torch.nn as nn
+
+from test.speechlm_trainer_cases import STEP_INTERVALS
 
 
 class _MockEngine(nn.Module):
@@ -204,6 +206,8 @@ def test_all_reduce_stats_and_train_dtype(ds_mod, trainer):
             return_value=MagicMock(wait=lambda: None),
         ),
     ):
+        with pytest.raises(AssertionError, match="Expected tensor for stat 'loss'"):
+            trainer._all_reduce_stats({"loss": 1.0})
         trainer._all_reduce_stats(dist_stats)
     assert dist_stats["loss"].item() == 2.0
     assert dist_stats["acc"].item() == 1.0
@@ -217,23 +221,51 @@ def test_all_reduce_stats_and_train_dtype(ds_mod, trainer):
     assert ds_mod.DeepSpeedTrainer.train_dtype(None, {}) == torch.float
 
 
-def test_train_valid_and_run_save_checkpoint(ds_mod, trainer):
-    save_calls = []
-    trainer.model_engine.save_checkpoint = lambda path, client_state=None: (
-        save_calls.append(path)
-    )
-    logged = []
-    ds_mod.wandb.log.side_effect = lambda data, step=None: logged.append(data)
-
+@pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
+def test_train_valid_and_run_save_checkpoint(
+    ds_mod, trainer, start, max_step, intervals, checkpoints
+):
+    trainer.global_step = start
+    trainer.max_step = max_step
+    factory = trainer.train_data_factory
     with (
         patch.object(
             ds_mod, "to_device", side_effect=lambda batch, device, dtype=None: batch
         ),
         patch("torch.distributed.get_rank", return_value=0),
+        # The fake factory always yields two batches, even for a shorter request.
+        patch.object(factory, "build_iter", wraps=factory.build_iter) as build_iter,
+        patch.object(trainer.model_engine, "step") as step_engine,
+        patch.object(trainer.model_engine, "save_checkpoint") as save,
     ):
         trainer.run()
 
-    assert trainer.global_step == 4
-    assert len(save_calls) > 0
-    assert any("train/loss" in entry for entry in logged)
-    assert any(k.startswith("val/") for entry in logged for k in entry)
+    assert build_iter.call_args_list == [
+        call(global_step=offset, length=length) for offset, length in intervals
+    ]
+    assert step_engine.call_count == max_step - start
+    assert trainer.global_step == max_step
+    assert save.call_args_list == [
+        call(
+            trainer.output_dir / "checkpoints" / f"step_{step}",
+            client_state={"global_step": step},
+        )
+        for step in checkpoints
+    ]
+    if checkpoints:
+        logged = [entry.args[0] for entry in ds_mod.wandb.log.call_args_list]
+        assert any("train/loss" in entry for entry in logged)
+        assert any(k.startswith("val/") for entry in logged for k in entry)
+
+
+def test_train_at_max_step_requests_no_batches(trainer):
+    trainer.global_step = trainer.max_step
+    with (
+        patch.object(trainer.train_data_factory, "build_iter") as build_iter,
+        patch.object(trainer.model_engine, "train") as train_mode,
+    ):
+        trainer.train()
+
+    build_iter.assert_not_called()
+    train_mode.assert_not_called()
+    assert trainer.global_step == trainer.max_step

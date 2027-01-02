@@ -16,6 +16,7 @@ from espnet2.gan_codec.encodec.encodec import Encodec
 from espnet2.gan_codec.espnet_model import ESPnetGANCodecModel
 from espnet2.gan_codec.funcodec.funcodec import FunCodec
 from espnet2.gan_codec.soundstream.soundstream import SoundStream
+from espnet2.gan_codec.wavervq.wavervq_soundstream import WaveRVQSoundStream
 from espnet2.tasks.abs_task import AbsTask, optim_classes
 from espnet2.train.class_choices import ClassChoices
 from espnet2.train.collate_fn import CommonCollateFn
@@ -29,6 +30,7 @@ codec_choices = ClassChoices(
     "codec",
     classes=dict(
         soundstream=SoundStream,
+        wavervq_soundstream=WaveRVQSoundStream,
         encodec=Encodec,
         dac=DAC,
         funcodec=FunCodec,

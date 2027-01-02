@@ -144,6 +144,9 @@ class Speech2Understand:
 
         # 4. Build BeamSearch object
         if asr_model.use_transducer_decoder:
+            if transducer_conf is None:
+                transducer_conf = {}
+
             beam_search_transducer = BeamSearchTransducer(
                 decoder=asr_model.decoder,
                 joint_network=asr_model.joint_network,
@@ -151,7 +154,7 @@ class Speech2Understand:
                 lm=scorers["lm"] if "lm" in scorers else None,
                 lm_weight=lm_weight,
                 token_list=token_list,
-                **transducer_conf,
+                **{"nbest": nbest, **transducer_conf},
             )
             beam_search = None
         else:

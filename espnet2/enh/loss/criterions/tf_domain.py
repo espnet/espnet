@@ -56,7 +56,9 @@ def _create_mask_label(mix_spec, ref_spec, noise_spec=None, mask_type="IAM"):
             res_spec = sum(n for i, n in enumerate(ref_spec) if i != idx)
             if noise_spec is not None:
                 res_spec += noise_spec
-            mask = (abs(r).pow(2) / (abs(res_spec).pow(2) + EPS)).pow(beta)
+            target_power = abs(r).pow(2)
+            res_power = abs(res_spec).pow(2)
+            mask = (target_power / (target_power + res_power + EPS)).pow(beta)
         elif mask_type == "IAM":
             mask = abs(r) / (abs(mix_spec) + EPS)
             mask = mask.clamp(min=0, max=1)
@@ -333,8 +335,9 @@ class FrequencyDomainDPCL(FrequencyDomainLoss):
             for i in range(num_spk):
                 flags = [abs_ref[i] >= n for n in abs_ref]
                 mask = reduce(lambda x, y: x * y, flags)
-                mask = mask.int() * i
-                r += mask
+                # Assign instead of adding up, so that bins where speakers tie
+                # (e.g., zero padding) still belong to exactly one speaker
+                r[mask] = i
             r = r.contiguous().flatten().long()
             re = F.one_hot(r, num_classes=num_spk)
             re = re.contiguous().view(B, -1, num_spk)

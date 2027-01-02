@@ -127,6 +127,14 @@ def test_a_metric_refuses_a_symbol_it_cannot_split_on(metric_cls, symbol):
         ),
         ("nothing hypothesised", "<|0.00|> a<|2.00|>", "", 100.0),
         ("identical", "<|0.00|> a<|2.00|>", "<|0.00|> a<|2.00|>", 0.0),
+        # Two speakers with the same start and end are four seconds of speech, so
+        # one hypothesised speaker misses two of them.
+        (
+            "one of two simultaneous speakers missed",
+            "<|0.00|> a<|2.00|>????<|0.00|> b<|2.00|>",
+            "<|0.00|> a<|2.00|>",
+            50.0,
+        ),
     ],
 )
 def test_der_counts_the_seconds_it_should(
@@ -134,10 +142,10 @@ def test_der_counts_the_seconds_it_should(
 ):
     """The DER metric gives the right values on small cases checked by hand.
 
-    Every value is error seconds divided by reference seconds, with no collar. The
-    reference has two seconds of speech, and each case misplaces a known number of
-    them. Without this test, the only unconditional DER assertion was a 0.0, and an
-    accumulation that scored nothing would also give 0.0.
+    Every value is error seconds divided by reference seconds, with no collar. Each
+    case misplaces a known number of the reference seconds. Without this test, the
+    only unconditional DER assertion was a 0.0, and an accumulation that scored
+    nothing would also give 0.0.
     """
     ref, hyp = tmp_path / "ref.scp", tmp_path / "hyp.scp"
     ref.write_text(f"u1 {reference}\n", encoding="utf-8")

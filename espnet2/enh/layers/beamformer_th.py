@@ -619,14 +619,14 @@ def gev_phase_correction(vector):
     Returns:
         w: Phase corrected beamforming vectors
     """
-    B, F, C = vector.shape
-    correction = torch.empty_like(vector.real)
-    for f in range(F):
-        correction[:, f, :] = torch.exp(
-            (vector[:, f, :] * vector[:, f - 1, :].conj())
-            .sum(dim=-1, keepdim=True)
-            .angle()
-        )
+    # Phase difference between each frequency bin and the previous one
+    phase_diff = (
+        (vector[..., 1:, :] * vector[..., :-1, :].conj())
+        .sum(dim=-1, keepdim=True)
+        .angle()
+    )
+    # The previous bin is itself rotated, so its correction has to be added
+    correction = torch.nn.functional.pad(phase_diff.cumsum(dim=-2), (0, 0, 1, 0))
     correction = torch.exp(-1j * correction)
     return vector * correction
 
@@ -718,11 +718,13 @@ def get_gev_vector(
                     / FC.trace(psd_noise[..., f, :, :])
                     * C
                 )
+        # The phase of each eigenvector is arbitrary. The power method starts from
+        # the reference channel instead, so its phases need no correction.
+        e_vec = gev_phase_correction(e_vec)
     else:
         raise ValueError("Unknown mode: %s" % mode)
 
     beamforming_vector = e_vec / torch.norm(e_vec, dim=-1, keepdim=True)
-    beamforming_vector = gev_phase_correction(beamforming_vector)
     return beamforming_vector
 
 

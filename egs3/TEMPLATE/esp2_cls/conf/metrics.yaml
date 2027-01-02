@@ -16,17 +16,15 @@
 ##########################################################
 # Common case:
 # - pass `--training_config`, `--inference_config`, and `--metrics_config`
-# - `run.py` copies `training_config.exp_tag` / `training_config.exp_dir` here
-# - `run.py` also copies `inference_config.inference_dir` here, so `measure`
-#   reads the same directory used by `infer`
+# - select the parent inference run with `--inference-dir` or an inference config
+# - this metrics config creates a child directory under that inference run
 #
 # Standalone `measure` is also supported. In that case, set either `exp_tag` or
 # a concrete `exp_dir` below, and add `inference_dir` here unless
 # `--inference_config` provides it.
-recipe_dir: .
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
+# A metrics run is a child node of the inference run it evaluates.
+# The config stem distinguishes sibling metric variants.
+metrics_dir: ${inference_dir}/${self_name:}
 
 dataset:
 

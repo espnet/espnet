@@ -499,6 +499,7 @@ def test_a_missing_file_fails_before_a_model_is_fetched(command, capsys, monkeyp
 def _stub_live(monkeypatch, blocks, said):
     """Replace the module `cmd_asr` imports, so nothing is recorded or decoded."""
     live = types.ModuleType("espnet2.bin.live")
+    live.SAMPLE_RATE = 16000
     live.LiveError = type("LiveError", (RuntimeError,), {})
     live.from_file = lambda path, **kw: iter(blocks)
     live.from_microphone = lambda **kw: iter(blocks)
@@ -535,10 +536,35 @@ def test_stream_decodes_a_file_window_by_window(monkeypatch, tmp_path):
     assert said == ["hello"]
 
 
+def test_stream_resamples_the_file_to_the_checkpoint_rate(monkeypatch, tmp_path):
+    recorder = _Recorder([("hello", ["h"], [1], "hello", None)])
+    recorder.sample_rate = 8000
+    _fake_module(monkeypatch, "espnet2.bin.s2t_inference", "Speech2Text", recorder)
+    audio = tmp_path / "24khz.wav"
+    soundfile.write(audio, np.zeros(24000, dtype=np.float32), 24000)
+
+    assert cli.main(["transcribe", str(audio), "--stream"]) == 0
+    assert [len(args[0]) for args, _ in recorder.calls] == [8000]
+
+
 def test_live_records_instead_of_reading_a_file(monkeypatch):
     said = []
-    _stub_live(monkeypatch, [np.zeros(16000, dtype=np.float32)], said)
+    live = _stub_live(monkeypatch, [np.zeros(16000, dtype=np.float32)], said)
     recorder = _Recorder([("spoken", ["s"], [1], "spoken", None)])
+    recorder.sample_rate = 8000
+    capture = live.from_microphone
+    decode = live.transcribe
+
+    def microphone(*, sample_rate):
+        assert sample_rate == 8000
+        return capture()
+
+    def transcribe(fn, source, *, sample_rate):
+        assert sample_rate == 8000
+        return decode(fn, source)
+
+    live.from_microphone = microphone
+    live.transcribe = transcribe
     _fake_module(
         monkeypatch,
         "espnet2.bin.s2t_inference",
@@ -1091,7 +1117,9 @@ class _FakeVAD:
             [self.Segment(*s) for s in self.segments_by_file[str(p)]] for p in paths
         ]
 
-    def stream(self):
+    def stream(self, keep_probabilities=True):
+        self.keep_probabilities = keep_probabilities
+
         class _Stream:
             """Reads each block as the probabilities of its frames."""
 
@@ -1192,6 +1220,56 @@ def test_vad_stream_prints_each_segment_once_it_has_ended(
     # the first segment is printed when it has ended; the second, still open
     # when the audio stops, ends where the audio does
     assert capsys.readouterr().out == "0.00\t0.05\n0.10\t0.13\n"
+
+
+def test_vad_live_bounds_the_filter_window_across_silence_and_speech(
+    monkeypatch, capsys
+):
+    from scipy import signal
+
+    # Neither a long silence nor one long segment should grow the window.
+    block = np.ones(32, dtype=np.float32)
+    blocks = [block * 0] * 100 + [block] * 100 + [block * 0]
+    _stub_live(monkeypatch, blocks, [])
+    vad = _FakeVAD({})
+    vad.median = 25
+    _fake_vad(monkeypatch, vad)
+    sizes = []
+    medfilt = signal.medfilt
+
+    def record_window(values, kernel_size):
+        sizes.append(len(values))
+        return medfilt(values, kernel_size)
+
+    monkeypatch.setattr(signal, "medfilt", record_window)
+    assert cli.main(["detect", "--live"]) == 0
+    assert capsys.readouterr().out == "32.00\t64.00\n"
+    assert max(sizes) <= len(block) + vad.median - 1
+    assert not vad.keep_probabilities
+
+
+def test_vad_live_interrupt_resumes_at_first_undecided_frame(monkeypatch, capsys):
+    from espnet2.bin import diar_inference
+
+    _stub_live(monkeypatch, [np.ones(8, dtype=np.float32)], [])
+    vad = _FakeVAD({})
+    vad.median = 3
+    _fake_vad(monkeypatch, vad)
+    decide = diar_inference.frame_decisions
+
+    class Interrupted:
+        def __getitem__(self, frames):
+            yield True
+            yield True
+            yield True
+            raise KeyboardInterrupt
+
+    calls = iter([lambda *args: Interrupted(), decide])
+    monkeypatch.setattr(
+        diar_inference, "frame_decisions", lambda *args: next(calls)(*args)
+    )
+    assert cli.main(["detect", "--live"]) == 0
+    assert capsys.readouterr().out == "0.00\t0.08\n"
 
 
 def test_vad_live_does_not_also_take_a_file(monkeypatch, tmp_path, capsys):

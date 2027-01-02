@@ -64,7 +64,8 @@ split is left untouched so the reported scores cover the whole set.
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-`measure` writes all five metrics to `${inference_dir}/metrics.json`.
+`measure` writes all five metrics to `${inference_dir}/metrics/metrics.json`
+with the default `conf/metrics.yaml`.
 
 | | WA | UA | Macro F1 | mAP | AUC |
 |---|---|---|---|---|---|
