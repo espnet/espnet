@@ -147,9 +147,17 @@ class KNNVCSystem(BaseSystem):
         ),
         StageSpec(name="train", config="training", log_dir="exp_dir"),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
-        StageSpec(name="upload_model", config="publication"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+        StageSpec(
+            name="pack_model",
+            config=("training", "publication"),
+            log_dir="pack_model.meta_dir",
+        ),
+        StageSpec(
+            name="upload_model",
+            config="publication",
+            log_dir="pack_model.meta_dir",
+        ),
     )
 
     def prepare_features(self, *args, **kwargs):

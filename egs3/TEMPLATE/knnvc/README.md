@@ -50,7 +50,7 @@ metrics:
 
 ## Commands
 
-Run from a corpus recipe directory after configuring its dataset. Replace `<training_config>` with the recipe-specific path. The recipe's `run.py` uses `launch()` to combine these defaults with recipe-specific settings. When `--training_config` is also passed to `infer` or `measure`, `launch()` propagates only `exp_tag` and `exp_dir`, so anything else an inference config interpolates, such as `wavlm_checkpoint`, must be defined in that config too.
+Run from a corpus recipe directory after configuring its dataset. Replace `<training_config>` with the recipe-specific path. The recipe's `run.py` uses `launch()` to combine these defaults with recipe-specific settings. `infer` and `measure` inherit the experiment paths (such as `exp_dir`) from the training run, so anything else an inference config interpolates, such as `wavlm_checkpoint`, must be defined in that config too.
 
 ```bash
 python run.py --stages create_dataset prepare_features \

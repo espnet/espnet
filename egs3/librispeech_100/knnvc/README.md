@@ -52,8 +52,8 @@ environment variable to an existing LibriSpeech root (`train-clean-100` and
 - `wavlm_checkpoint` (a TEMPLATE default in both `training.yaml` and
   `inference*.yaml`) accepts a local path; by default the WavLM-Large checkpoint
   is fetched from the kNN-VC GitHub release. Override it in both files when
-  using a local copy, since `launch()` only propagates the experiment path
-  fields (`exp_tag`/`exp_dir`) between configs.
+  using a local copy, since an inference run inherits only the experiment
+  paths from the training run.
 - `create_dataset` needs `train-clean-100` and `dev-clean`; `infer` alone only
   needs the split it converts, so the pretrained-checkpoint workflow above runs
   with `test-clean` only. When the corpus is not under `download/`, set
@@ -258,8 +258,7 @@ utterance from the matching set, which no config in this directory reproduces. T
 fill the table, for each of the three systems:
 
 ```bash
-python run.py --stages infer --training_config conf/training.yaml \
-    --inference_config conf/inference_pretrained.yaml      # the authors' vocoder
+# the authors' vocoder, after its `infer` command above
 python run.py --stages measure --training_config conf/training.yaml \
     --inference_config conf/inference_pretrained.yaml --metrics_config conf/metrics.yaml
 # the same with `conf/inference.yaml` for a vocoder you trained, and, for the

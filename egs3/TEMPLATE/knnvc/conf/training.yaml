@@ -37,8 +37,8 @@ exp_dir: ${recipe_dir}/exp/${exp_tag}
 
 # Frozen encoder checkpoint shared by `prepare_features` (training config) and
 # the `infer` model. The same two keys are repeated in `inference.yaml`:
-# `run.py` only propagates `exp_tag`/`exp_dir` out of the training config, so
-# an inference run cannot read them from here. Set `wavlm_checkpoint` to a
+# an inference run inherits only the experiment paths from the training run, so
+# it cannot read them from here. Set `wavlm_checkpoint` to a
 # local copy to avoid the download.
 wavlm_checkpoint: https://github.com/bshall/knn-vc/releases/download/v0.1/WavLM-Large.pt
 wavlm_layer: 6
