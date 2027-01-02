@@ -38,6 +38,7 @@ from omegaconf import OmegaConf
 from espnet2.text.build_tokenizer import build_tokenizer
 from espnet2.text.cleaner import TextCleaner
 from espnet2.text.token_id_converter import TokenIDConverter
+from espnet2.text.utils import is_no_space_script
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.f5tts import VOCOS_DEFAULT_MODEL
@@ -89,10 +90,14 @@ def _chunk_text(text: str, max_chars: int) -> List[str]:
         ``max_chars`` characters. Unlike upstream, a single sentence longer
         than the budget is split rather than kept whole, so the limit always
         holds.
+        Arabic-script punctuation (``؛،؟۔``) is also treated as a boundary.
     """
     chunks = []
     current_chunk = ""
-    sentences = re.split(r"(?<=[;:,.!?])\s+|(?<=[；：，。！？])", text)
+    sentences = re.split(
+        r"(?<=[;:,.!?؛،؟۔])\s+|(?<=[؛،؟۔][»\"'”’)\]])\s+|(?<=[；：，。！？])",
+        text,
+    )
     for sentence in sentences:
         if not sentence:
             continue
@@ -102,7 +107,7 @@ def _chunk_text(text: str, max_chars: int) -> List[str]:
         ):
             current_chunk += (
                 sentence + " "
-                if sentence and len(sentence[-1].encode("utf-8")) == 1
+                if sentence and not is_no_space_script(sentence[-1])
                 else sentence
             )
         else:
@@ -117,7 +122,7 @@ def _chunk_text(text: str, max_chars: int) -> List[str]:
                 chunks.extend(piece.strip() for piece in head)
             current_chunk = (
                 sentence + " "
-                if sentence and len(sentence[-1].encode("utf-8")) == 1
+                if sentence and not is_no_space_script(sentence[-1])
                 else sentence
             )
     if current_chunk:
