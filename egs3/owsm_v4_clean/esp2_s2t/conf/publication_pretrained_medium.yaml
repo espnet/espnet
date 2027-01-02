@@ -16,6 +16,10 @@ recipe_dir: .
 #                   PACK MODEL SETTING                   #
 ##########################################################
 pack_model:
+  # Scores to publish: the run given by --inference_config and --metrics_config,
+  # or the default one.
+  results:
+    - ${oc.select:metrics_dir,${exp_dir}/inference_pretrained/metrics_pretrained}
   # Kept apart from the pack of a medium model trained by this recipe.
   out_dir: ${exp_dir}/model_pack_pretrained
   readme_context:

@@ -17,3 +17,9 @@
 # measurement, and packing, select a retained checkpoint in the inference config.
 # The package excludes last.ckpt and **/step*.ckpt.
 recipe_dir: .
+
+pack_model:
+  # Scores to publish: the run given by --inference_config and --metrics_config,
+  # or the default one.
+  results:
+    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}

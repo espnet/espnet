@@ -101,7 +101,7 @@ python run.py \
 ```
 
 All stage settings live in `conf/*.yaml` — there are no CLI key-value overrides.
-Outputs go to `exp/<exp_tag>/` (checkpoints, logs) and `exp/<exp_tag>/inference/` (hypotheses, `metrics.json`).
+Outputs go to `exp/<exp_tag>/` (checkpoints, logs), `exp/<exp_tag>/inference/` (hypotheses) and `exp/<exp_tag>/inference/metrics/` (`metrics.json`).
 
 ::: warning
 Unlike tools such as Hydra, ESPnet3 does not support overriding config values

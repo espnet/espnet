@@ -34,23 +34,20 @@ done
 
 ## Commands
 
-Run the following commands from `egs3/libritts/esp2_codec/`.
+After `create_dataset`, run the following commands from `egs3/libritts/esp2_codec/`.
 `path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`.
 
 ```bash
 . ./path.sh
 train_config=conf/training_encodec.yaml
 
-# 1) Build the manifests
-python run.py --stages create_dataset --training_config $train_config
-
-# 2) Collect feature statistics
+# 1) Collect feature statistics
 python run.py --stages collect_stats --training_config $train_config
 
-# 3) Train
+# 2) Train
 python run.py --stages train --training_config $train_config
 
-# 4) Resynthesize the test set and score it
+# 3) Resynthesize the test set and score it
 python run.py --stages infer measure --training_config $train_config \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml

@@ -7,8 +7,8 @@
 #       --metrics_config conf/metrics.yaml \
 #       --publication_config conf/publication.yaml
 #
-# --inference_config is passed so pack_model can find metrics.json under that
-# run's inference_dir and render the results table into the bundled README.
+# Run infer and measure first: pack_model renders the metrics.json listed in
+# pack_model.results into the bundled README.
 #
 # THE ARTIFACTS THE PACKED CONFIG POINTS AT LIVE OUTSIDE exp_dir.
 # exp/<tag>/config.yaml uses recipe-relative paths:
@@ -32,6 +32,10 @@
 
 
 pack_model:
+  # Scores to publish: the run given by --inference_config and --metrics_config,
+  # or the default one.
+  results:
+    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}
   include:
     - ${recipe_dir}/dataset
     # Globbed, so the vocabulary size lives only in the training config.

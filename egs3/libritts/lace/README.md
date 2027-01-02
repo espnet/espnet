@@ -28,7 +28,7 @@ To fine-tune a codec you trained with an ESPnet3 codec recipe instead, run its `
 
 ## Commands
 
-Run the following commands from `egs3/libritts/lace/`.
+After `create_dataset`, run the following commands from `egs3/libritts/lace/`.
 `path.sh` activates the tools environment and puts this checkout on `PYTHONPATH`.
 The commands use the DAC config.
 Pass `conf/training_lace_encodec.yaml` or `conf/training_lace_soundstream.yaml` for the other two codecs.
@@ -36,25 +36,22 @@ Pass `conf/training_lace_encodec.yaml` or `conf/training_lace_soundstream.yaml` 
 ```bash
 . ./path.sh
 
-# 1) Build the manifests
-python run.py --stages create_dataset --training_config conf/training_lace_dac.yaml
-
-# 2) Fine-tune the pretrained codec with the LACE wrapper
+# 1) Fine-tune the pretrained codec with the LACE wrapper
 python run.py --stages train --training_config conf/training_lace_dac.yaml
 
-# 3) Resynthesize the test set at the compression rate set in the config, then score it
+# 2) Resynthesize the test set at the compression rate set in the config, then score it
 python run.py --stages infer measure \
     --training_config conf/training_lace_dac.yaml \
     --inference_config conf/inference.yaml \
     --metrics_config conf/metrics.yaml
 
-# 4) Pack a self-contained bundle, then upload it
+# 3) Pack a self-contained bundle, then upload it
 python run.py --stages pack_model upload_model \
     --training_config conf/training_lace_dac.yaml \
     --inference_config conf/inference.yaml \
     --publication_config conf/publication.yaml
 
-# 5) Build the Gradio demo and push it as a Space
+# 4) Build the Gradio demo and push it as a Space
 python run.py --stages pack_demo upload_demo \
     --training_config conf/training_lace_dac.yaml \
     --demo_config conf/demo.yaml

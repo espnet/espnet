@@ -8,13 +8,16 @@
 #
 # This file overrides parts of egs3/TEMPLATE/esp2_s2t/conf/publication.yaml,
 # which sets out_dir, the README template and the upload_model block.
-# To publish scores, add the completed metrics directory to pack_model.results.
 recipe_dir: .
 
 ##########################################################
 #                   PACK MODEL SETTING                   #
 ##########################################################
 pack_model:
+  # Scores to publish: the run given by --inference_config and --metrics_config,
+  # or the default one.
+  results:
+    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}
   readme_context:
     # The description adds what the Usage example of the README template does
     # not say: what the input should be and what the output looks like. The

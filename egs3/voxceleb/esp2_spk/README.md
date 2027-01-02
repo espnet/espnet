@@ -134,7 +134,8 @@ python run.py --stages pack_model upload_model \
 ### XEUS and ECAPA-TDNN
 
 ECAPA-TDNN on a jointly fine-tuned XEUS frontend. Run the same commands with
-`--training_config conf/tuning/training_xeus_ecapa.yaml`. This config, and only
+`--training_config conf/tuning/training_xeus_ecapa.yaml`, without
+`create_dataset` if it has already run. This config, and only
 this one, expects a local XEUS checkpoint:
 
 ```bash

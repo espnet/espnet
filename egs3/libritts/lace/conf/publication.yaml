@@ -13,6 +13,10 @@
 # checkpoint registered below.
 
 pack_model:
+  # Scores to publish: the run given by --inference_config and --metrics_config,
+  # or the default one.
+  results:
+    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}
   # Keep in sync with `model.model_file` in conf/inference.yaml: the template
   # excludes every checkpoint from the bulk copy, so this one is registered.
   files:

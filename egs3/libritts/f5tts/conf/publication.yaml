@@ -15,6 +15,10 @@
 # bundle contents differ here: this recipe's `create_token_list` writes its
 # list to `${data_dir}/tokens`, and the packed training config points there.
 pack_model:
+  # Scores to publish: the run given by --inference_config and --metrics_config,
+  # or the default one.
+  results:
+    - ${oc.select:metrics_dir,${exp_dir}/inference/metrics}
   include:
     # The token list written by `create_token_list`.
     - ${data_dir}/tokens
