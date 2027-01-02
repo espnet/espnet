@@ -1,22 +1,20 @@
 """Resolve all public roles and retain recipe-specific decoding/scoring choices."""
 
-import logging
 from pathlib import Path
 
 from hydra.utils import get_class
-from omegaconf import OmegaConf
 
 from espnet3.contract.stages import roles, stage_names
 from espnet3.systems.esp2_asr.system import ASRSystem
 from espnet3.systems.esp2_lm.system import ESP2LMSystem
 from espnet3.systems.launch import build_parser, default_conf_package
 from espnet3.utils.config_utils import load_and_merge_config
-from espnet3.utils.run_utils import apply_training_experiment_context
+from espnet3.utils.stage_configs import resolve_stage_configs
 
 RECIPE = Path(__file__).resolve().parents[5] / "egs3/an4/esp2_asr"
 
 
-def test_all_roles_resolve_and_keep_shared_inference(tmp_path):
+def test_all_roles_resolve_and_keep_shared_inference(tmp_path, monkeypatch):
     """Resolve publication/demo too, and pair metric refs with the infer dataset."""
     configs = {}
     for role in roles(ASRSystem):
@@ -26,18 +24,19 @@ def test_all_roles_resolve_and_keep_shared_inference(tmp_path):
             path = tmp_path / "egs3/an4/esp2_asr/conf" / filename
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("{}\n")
-        configs[f"{role}_config"] = load_and_merge_config(
+        configs[role] = load_and_merge_config(
             path,
             f"{role}.yaml",
             default_package="egs3.TEMPLATE.esp2_asr",
             resolve=False,
         )
-    apply_training_experiment_context(log=logging.getLogger(__name__), **configs)
-    for config in configs.values():
-        OmegaConf.resolve(config)
-    inference = configs["inference_config"]
-    metrics = configs["metrics_config"]
+    monkeypatch.chdir(tmp_path)
+    stages = ["train", "infer", "measure", "pack_model", "pack_demo"]
+    resolved, _, _ = resolve_stage_configs(ASRSystem, stages, configs, {})
+    inference = resolved["infer"]
+    metrics = resolved["measure"]
     assert metrics.inference_dir == inference.inference_dir
+    assert metrics.metrics_dir == f"{inference.inference_dir}/metrics"
     assert "output_fn" not in inference
     assert inference.input_key == "speech"
     assert inference.contract.inputs.speech.sample_rate == 16000
@@ -53,11 +52,11 @@ def test_all_roles_resolve_and_keep_shared_inference(tmp_path):
         assert {field.name for field in cls.inputs} == set(metric.inputs)
         assert metric.inputs == {"ref": "dataset:text", "hyp": "text"}
     assert metrics.metrics[2].metric.bpemodel.endswith("data/unigram_30/unigram.model")
-    publication = configs["publication_config"]
-    assert publication.inference_dir == inference.inference_dir
+    publication = resolved["pack_model"]
+    assert publication.pack_model.results == [metrics.metrics_dir]
     assert publication.pack_model.files.language_model == inference.model.lm_file
     assert Path(publication.pack_model.readme).is_file()
-    assert Path(configs["demo_config"].ui.app_script).is_file()
+    assert Path(resolved["pack_demo"].ui.app_script).is_file()
 
 
 def test_lm_has_its_own_training_template_and_cli():

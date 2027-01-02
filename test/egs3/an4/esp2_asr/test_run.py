@@ -167,7 +167,7 @@ def test_complete_stage_pipeline_on_fixture(corpus, monkeypatch):
     run(["infer", "measure"])
     assert (recipe / "experiment/valid.acc.ave_1best.pth").is_file()
     assert (recipe / "inference/test/text.scp").is_file()
-    scores = json.loads((recipe / "inference/metrics.json").read_text())
+    scores = json.loads((recipe / "inference/metrics/metrics.json").read_text())
     assert scores
 
     # Each scorer consumes the raw dataset text and the same indexed hypotheses.
@@ -200,7 +200,6 @@ def test_complete_stage_pipeline_on_fixture(corpus, monkeypatch):
     )
     publication.recipe_dir = "."
     publication.exp_dir = str(Path(".") / "experiment")
-    publication.inference_dir = str(Path(".") / "inference")
     publication.tokenizer_dir = str(Path(".") / "tokenizer")
     publication.stats_dir = str(Path(".") / "statistics")
     publication.lm_exp_dir = str(Path(".") / "lm")
@@ -209,6 +208,7 @@ def test_complete_stage_pipeline_on_fixture(corpus, monkeypatch):
     )
     publication.pack_model.out_dir = str(Path(".") / "model_pack")
     publication.pack_model.include = []
+    publication.pack_model.results = ["inference/metrics"]
     publication.pack_model.readme = None
     training.recipe_dir = "."
     inference.recipe_dir = "."
