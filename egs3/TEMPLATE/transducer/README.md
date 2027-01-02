@@ -55,9 +55,11 @@ with each transducer loss in turn. NVIDIA H200, torch 2.11.0. Memory is the peak
 no optimizer state; time is the median of 3 steps. One run on random audio, with
 a script that is not part of the repository.
 
-Peak GiB / seconds per step:
+Each column is one setting, `<vocabulary size>, batch <utterances per step>`:
+a 5k-token vocabulary at batch sizes 8, 16 and 32, and a 50k-token vocabulary
+at batch size 16. Each cell is `<peak GiB> / <seconds per step>`.
 
-| Loss | 5k, batch 8 | 5k, batch 16 | 5k, batch 32 | 50k, batch 16 |
+| Loss | vocab 5k, batch 8 | vocab 5k, batch 16 | vocab 5k, batch 32 | vocab 50k, batch 16 |
 | --- | --- | --- | --- | --- |
 | none (CTC only) | 3.37 / 0.048 | 6.51 / 0.066 | 12.75 / 0.116 | 10.67 / 0.081 |
 | RNN-T | 10.24 / 0.113 | 13.92 / 0.203 | 19.86 / 0.400 | 14.90 / 1.378 |
@@ -66,8 +68,8 @@ Peak GiB / seconds per step:
 | TDT, pruned | 4.10 / 0.068 | 7.68 / 0.099 | 13.64 / 0.169 | 10.94 / 0.275 |
 
 - With pruned losses the step needs little more than CTC alone.
-- For RNN-T, `max_joint_rows` was 200000, and a tenth of that for the 50k
-  column.
+- For RNN-T, `max_joint_rows` was 200000, and a tenth of that for the
+  vocab 50k column.
 
 ## Search (`inference.yaml`, `model.search`)
 
@@ -88,7 +90,10 @@ run; both models are the 512-dimensional ones of the
 [LibriSpeech recipe](../../librispeech/transducer) (91.75M parameters). The
 script of this measurement is not part of the repository either.
 
-Search seconds / WER (%):
+`Batch` is the number of utterances searched at once. Each cell is
+`<seconds> / <WER %>`, one per model, where the seconds are the total for
+all 200 utterances (1543 s of audio) and cover the search only: the encoder
+forward pass is not included, so this is not the end-to-end decoding time.
 
 | Search | Batch | RNN-T | TDT |
 | --- | --- | --- | --- |
