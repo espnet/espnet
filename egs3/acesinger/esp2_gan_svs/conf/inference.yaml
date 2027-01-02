@@ -2,8 +2,7 @@
 #           ACE-OPENCPOP VISINGER2 INFERENCE SETTING     #
 ##########################################################
 # Merged over egs3/TEMPLATE/esp2_gan_svs/conf/inference.yaml, so only the values this
-# recipe changes are listed here. `exp_tag`/`exp_dir` are copied from the
-# training config by run.py.
+# recipe changes are listed here. `exp_dir` is inherited from the training run.
 #
 # Quick usage:
 #   python run.py --stages infer \

@@ -35,7 +35,7 @@ activates the tools environment and puts this checkout on `PYTHONPATH`.
 . ./path.sh
 train_config=conf/tuning/training_visinger2.yaml
 
-python run.py --stages create_dataset create_token_list --training_config $train_config
+python run.py --stages create_token_list --training_config $train_config
 python run.py --stages collect_stats --training_config $train_config
 python run.py --stages train --training_config $train_config
 python run.py --stages infer measure --training_config $train_config \
