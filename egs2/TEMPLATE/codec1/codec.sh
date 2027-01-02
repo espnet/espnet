@@ -67,8 +67,8 @@ split_by_length=true # Split collect-stats and inference jobs by total utt2num_s
 local_data_opts="" # Options to be passed to local/data.sh.
 
 # Feature extraction related
-feats_type=raw             # Input feature type.
-audio_format=flac          # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw).
+feats_type=raw             # Input feature type (raw or raw_copy).
+audio_format=flac          # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw or raw_copy).
 min_wav_duration=0.1       # Minimum duration in second.
 max_wav_duration=200000000 # Maximum duration in second.
 fs=16000                   # Sampling rate.
@@ -138,8 +138,8 @@ Options:
     --local_data_opts # Options to be passed to local/data.sh (default="${local_data_opts}").
 
     # Feature extraction related
-    --feats_type       # Feature type (default="${feats_type}").
-    --audio_format     # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw, default="${audio_format}").
+    --feats_type       # Feature type (raw or raw_copy, default="${feats_type}").
+    --audio_format     # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw or raw_copy, default="${audio_format}").
     --min_wav_duration # Minimum duration in second (default="${min_wav_duration}").
     --max_wav_duration # Maximum duration in second (default="${max_wav_duration}").
     --fs               # Sampling rate (default="${fs}").
@@ -203,9 +203,12 @@ fi
 # Check feature type
 if [ "${feats_type}" = raw ]; then
     data_feats="${dumpdir}/raw"
+elif [ "${feats_type}" = raw_copy ]; then
+    # raw_copy is the same as raw except that stage 2 does not format wav.scp
+    data_feats="${dumpdir}/raw_copy"
 else
     log "${help_message}"
-    log "Error: only supported: --feats_type raw"
+    log "Error: only supported: --feats_type raw or raw_copy"
     exit 2
 fi
 
@@ -283,6 +286,16 @@ if ! "${skip_data_prep}"; then
                 _suf=""
             fi
             mkdir -p "${data_feats}${_suf}/${dset}"
+            if [ "${feats_type}" = raw_copy ]; then
+                # data/ already has audio in ${audio_format} at ${fs}
+                if [ -e data/"${dset}"/segments ]; then
+                    log "Error: data/${dset}/segments exists. Please use --feats_type raw"
+                    exit 1
+                fi
+                cp data/"${dset}"/{wav.scp,utt2num_samples} "${data_feats}${_suf}/${dset}"
+                echo "${feats_type}" > "${data_feats}${_suf}/${dset}/feats_type"
+                continue
+            fi
             _opts=
             if [ -e data/"${dset}"/segments ]; then
                 _opts+="--segments data/${dset}/segments "
