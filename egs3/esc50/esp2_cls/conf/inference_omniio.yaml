@@ -3,11 +3,8 @@
 #   python run.py --stages infer \
 #       --training_config conf/training_omniio.yaml \
 #       --inference_config conf/inference_omniio.yaml
-recipe_dir: .
-exp_tag: null
-exp_dir: ${recipe_dir}/exp/${exp_tag}
-data_dir: ${recipe_dir}/data
-inference_dir: ${exp_dir}/${self_name:}
+# Inherit the per-fold data directory of the training run.
+data_dir:
 
 # The omniio dump: $OMNIIO_DUMP_ROOT, else ${recipe_dir}/dump/omniio.
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}

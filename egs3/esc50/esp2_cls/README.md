@@ -81,11 +81,12 @@ python run.py --stages measure \
     --metrics_config conf/metrics.yaml
 ```
 
-For the five-fold average, run that once per fold and mean the test WA. The
+For the five-fold average, run that once per fold and mean the test WA. The loop
+below starts at fold 2 because a completed stage is not run again. The
 folds are independent, so give each its own GPU if you have five.
 
 ```bash
-for fold in 1 2 3 4 5; do
+for fold in 2 3 4 5; do
     ESC50_FOLD=$fold python run.py \
         --stages create_dataset remove_long_short prepare_labels \
                  collect_stats train infer measure \
@@ -99,7 +100,7 @@ import json, pathlib
 wa = [
     json.loads(p.read_text())["espnet3.systems.esp2_cls.metrics.wa.WA"]["test"]["WA"]
     for p in sorted(
-        pathlib.Path("exp").glob("train_cls_beats_iter3_fold*/inference/metrics.json")
+        pathlib.Path("exp").glob("train_cls_beats_iter3_fold*/inference/metrics/metrics.json")
     )
 ]
 print([f"{v:.2f}" for v in wa], f"avg {sum(wa) / len(wa):.2f}")
@@ -163,7 +164,7 @@ trained with); whoever loads the packed model does not.
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-`measure` writes all five metrics to `${inference_dir}/metrics.json` per fold.
+`measure` writes all five metrics to `${inference_dir}/metrics/metrics.json` per fold.
 
 | Fold | WA | UA | Macro F1 | mAP | AUC | ESPnet2 WA |
 |---|---|---|---|---|---|---|

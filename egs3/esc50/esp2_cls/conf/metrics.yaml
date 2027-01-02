@@ -1,9 +1,5 @@
 # The metrics use the fold-specific token list. WA is comparable to ESPnet2 accuracy.
-data_dir: ${oc.env:ESC50_OUTPUT,./data}/fold${oc.env:ESC50_FOLD,1}
-
-recipe_dir: .
-exp_tag: null
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+# `data_dir`, which holds that list, is inherited from the training run.
 dataset: null
 
 metrics:

@@ -11,10 +11,10 @@ num_device: 1
 num_nodes: 1
 task: espnet3.systems.esp2_cls.task.CLSTask
 recipe_dir: .
-data_dir: ${oc.env:ESC50_OUTPUT,./data}/fold${oc.env:ESC50_FOLD,1}
+data_dir: ${oc.env:ESC50_OUTPUT,./data}/omniio_fold${oc.env:ESC50_FOLD,1}
 exp_tag: train_cls_beats_iter3_omniio_fold${oc.env:ESC50_FOLD,1}
 exp_dir: ${recipe_dir}/exp/${exp_tag}
-stats_dir: ${recipe_dir}/exp/stats/fold${oc.env:ESC50_FOLD,1}
+stats_dir: ${recipe_dir}/exp/stats/omniio_fold${oc.env:ESC50_FOLD,1}
 
 # The omniio dump: $OMNIIO_DUMP_ROOT, else ${recipe_dir}/dump/omniio.
 omniio_dump_root: ${oc.env:OMNIIO_DUMP_ROOT,${recipe_dir}/dump/omniio}
