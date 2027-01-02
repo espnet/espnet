@@ -105,6 +105,7 @@ def test_vctk_inherits_enhancement_demo_card():
     ("recipe", "system"),
     [
         ("ami", "esp2_s2t"),
+        ("bagpiper", "speechlm"),
         ("librispeech_100", "esp2_asr"),
         ("libritts", "esp2_codec"),
         ("libritts", "f5tts"),

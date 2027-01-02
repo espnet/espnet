@@ -113,13 +113,16 @@ def test_(float_pad_value, int_pad_value, not_sequence):
     [(0.0, -1, ()), (3.0, 2, ("a",)), (np.inf, 100, ("a", "b"))],
 )
 def test_CommonCollateFn_repr(float_pad_value, int_pad_value, not_sequence):
-    print(
+    text = repr(
         CommonCollateFn(
             float_pad_value=float_pad_value,
             int_pad_value=int_pad_value,
             not_sequence=not_sequence,
         )
     )
+    print(text)
+    assert f"float_pad_value={float_pad_value}," in text
+    assert f"int_pad_value={int_pad_value})" in text
 
 
 @pytest.mark.parametrize(
@@ -252,7 +255,7 @@ def test_HuBERTCollateFn_repr(
     window_shift,
     sample_rate,
 ):
-    print(
+    text = repr(
         HuBERTCollateFn(
             float_pad_value=float_pad_value,
             int_pad_value=int_pad_value,
@@ -265,6 +268,9 @@ def test_HuBERTCollateFn_repr(
             sample_rate=sample_rate,
         )
     )
+    print(text)
+    assert f"float_pad_value={float_pad_value}," in text
+    assert f"int_pad_value={int_pad_value}," in text
 
 
 def test_diar_collate_fn_widens_labels_to_num_spk():

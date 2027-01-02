@@ -517,7 +517,10 @@ if [ -z "${lm_exp}" ]; then
     lm_exp="${expdir}/lm_${lm_tag}"
 fi
 if [ -z "${ngram_exp}" ]; then
-    ngram_exp="${expdir}/ngram"
+    ngram_exp="${expdir}/ngram_${token_type}"
+    if [ "${token_type}" = bpe ]; then
+        ngram_exp+="${nbpe}"
+    fi
 fi
 
 
@@ -547,25 +550,25 @@ if [ -z "${inference_tag}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 "
+    skip_stages+=" 1 2 3 4 5 "
 fi
 if "${skip_train}"; then
-    skip_stages+="2 4 5 6 7 8 9 10 11 "
+    skip_stages+=" 2 4 5 6 7 8 9 10 11 "
 elif ! "${use_lm}"; then
-    skip_stages+="6 7 8 "
+    skip_stages+=" 6 7 8 "
 fi
 if ! "${use_ngram}"; then
-    skip_stages+="9 "
+    skip_stages+=" 9 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="12 13 "
+    skip_stages+=" 12 13 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="14 "
+    skip_stages+=" 14 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="15 "
+    skip_stages+=" 15 "
 fi
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
 log "Skipped stages: ${skip_stages}"
@@ -1185,7 +1188,21 @@ fi
 if [ ${stage} -le 9 ] && [ ${stop_stage} -ge 9 ] && ! [[ " ${skip_stages} " =~ [[:space:]]9[[:space:]] ]]; then
     log "Stage 9: Ngram Training: train_set=${data_feats}/lm_train.txt"
     mkdir -p ${ngram_exp}
-    cut -f 2- -d " " ${data_feats}/lm_train.txt | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
+    # The n-gram model scores the tokens of the ASR model, so it is trained on them
+    _opts=
+    if ${sot_asr} && [ "${token_type}" = char ]; then
+        _opts+="--add_nonsplit_symbol <sc>:2 "
+    fi
+    ${python} -m espnet2.bin.tokenize_text \
+        --token_type "${token_type}" \
+        --bpemodel "${bpemodel}" \
+        --non_linguistic_symbols "${nlsyms_txt}" \
+        --cleaner "${cleaner}" \
+        --g2p "${g2p}" \
+        --field 2- \
+        --input "${data_feats}/lm_train.txt" --output - \
+        ${_opts} \
+        | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
     build_binary -s ${ngram_exp}/${ngram_num}gram.arpa ${ngram_exp}/${ngram_num}gram.bin
 fi
 
@@ -1502,7 +1519,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_asr_model_file}" "${asr_exp}"
-    ln -sf "${_asr_train_config}" "${asr_exp}"
+    ln -sf "${_asr_train_config}" "${asr_exp}/config.yaml"
     inference_asr_model=$(basename "${_asr_model_file}")
 
     if [ "$(<${asr_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1513,7 +1530,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 

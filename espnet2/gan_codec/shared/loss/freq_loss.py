@@ -3,7 +3,7 @@
 
 """Frequency-Related Loss"""
 
-from typing import Optional
+from typing import List, Optional, Union
 
 import numpy as np
 import torch
@@ -20,7 +20,7 @@ class MultiScaleMelSpectrogramLoss(torch.nn.Module):
         range_start (int): Power of 2 to use for the first scale.
         range_stop (int): Power of 2 to use for the last scale.
         window (str): Window type.
-        n_mels (int): Number of mel bins.
+        n_mels (int or list of int): Number of mel bins at each scale.
         fmin (Optional[int]): Minimum frequency for Mel.
         fmax (Optional[int]): Maximum frequency for Mel.
         center (bool): Whether to use center window.
@@ -36,7 +36,7 @@ class MultiScaleMelSpectrogramLoss(torch.nn.Module):
         range_start: int = 6,
         range_end: int = 11,
         window: str = "hann",
-        n_mels: int = 80,
+        n_mels: Optional[Union[int, List[int]]] = 80,
         fmin: Optional[int] = 0,
         fmax: Optional[int] = None,
         center: bool = True,
@@ -51,7 +51,13 @@ class MultiScaleMelSpectrogramLoss(torch.nn.Module):
         self.total = 0
         self.normalized = normalized
         assert range_end > range_start, "error in index"
-        for i in range(range_start, range_end):
+        if n_mels is None:
+            n_mels = 80
+        if isinstance(n_mels, int):
+            n_mels = [n_mels] * (range_end - range_start)
+        if len(n_mels) != range_end - range_start:
+            raise ValueError("n_mels must have one value per spectrogram scale")
+        for index, i in enumerate(range(range_start, range_end)):
             assert range_start > 2, "range start should be more than 2 for hop_length"
             mel_loss.append(
                 MelSpectrogramLoss(
@@ -60,7 +66,7 @@ class MultiScaleMelSpectrogramLoss(torch.nn.Module):
                     hop_length=2 ** (i - 2),
                     win_length=2**i,
                     window=window,
-                    n_mels=n_mels,
+                    n_mels=n_mels[index],
                     fmin=fmin,
                     fmax=fmax,
                     center=center,

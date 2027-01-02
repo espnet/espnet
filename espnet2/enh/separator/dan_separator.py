@@ -116,8 +116,9 @@ class DANSeparator(AbsSeparator):
             for i in range(self._num_spk):
                 flags = [abs_origin[i] >= o for o in abs_origin]
                 Y = reduce(lambda x, y: x * y, flags)
-                Y = Y.int() * i
-                Y_t += Y
+                # Assign instead of adding up, so that bins where speakers tie
+                # (e.g., zero padding) still belong to exactly one speaker
+                Y_t[Y] = i
             Y_t = Y_t.contiguous().flatten().long()
             Y = Fun.one_hot(Y_t, num_classes=self._num_spk)
             Y = Y.contiguous().view(B, -1, self._num_spk).float()
@@ -130,7 +131,7 @@ class DANSeparator(AbsSeparator):
             attractor = v_y / (sum_y + 1e-8)
         else:
             # K-means for batch
-            centers = tf_embedding[:, : self._num_spk, :].detach()
+            centers = tf_embedding[:, : self._num_spk, :].detach().clone()
             dist = torch.empty(B, T * F, self._num_spk, device=tf_embedding.device)
             last_label = torch.zeros(B, T * F, device=tf_embedding.device)
             while True:

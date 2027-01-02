@@ -754,6 +754,7 @@ class JointScore2Wav(AbsGANSVS):
             spembs=spembs,
             lids=lids,
             joint_training=True,
+            alpha=alpha,
         )
         wav = self.generator["vocoder"].inference(output_dict["feat_gen"])
         if self.use_pqmf:

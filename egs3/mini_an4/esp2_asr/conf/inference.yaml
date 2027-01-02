@@ -33,13 +33,18 @@
 #     - split="test" from `MiniAn4Dataset`
 # Notes:
 #   - actual data sources are defined via `${recipe_dir}`
+# Inherit the data directory recorded by the training run.
+data_dir:
+
 dataset:
   test:
     - name: valid
       data_src_args:
+        data_path: ${data_dir}
         split: valid
     - name: test
       data_src_args:
+        data_path: ${data_dir}
         split: test
 
 ##########################################################

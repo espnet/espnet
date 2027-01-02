@@ -20,10 +20,9 @@ This is a two-step process:
 
 ## 1. Run
 
-`pack_model` needs `training_config` (to resolve `exp_tag`/`exp_dir`) and
-`publication_config`. Running `infer` and `measure` first is recommended so
-the bundle can include the inference results and `metrics.json` in the
-README:
+`pack_model` selects artifacts from an existing experiment tree. The training
+node supplies the model/checkpoint identity; one or more completed metrics
+leaves may be selected for publication:
 
 ```bash
 python run.py --stages pack_model \
@@ -33,11 +32,11 @@ python run.py --stages pack_model \
   --publication_config conf/publication.yaml
 ```
 
-`run.py` propagates the training identity (`exp_tag`, `exp_dir`) into
-`publication_config`, and propagates `inference_dir` from `inference_config`
-into `publication_config` so `pack_model` can find `metrics.json` under it.
-Add `upload_model` to `--stages` (with the same flags) to also push the
-bundle to Hugging Face Hub:
+The publication config may list several `pack_model.results` paths. The first
+selected metrics leaf is the primary result and is copied to bundle-root
+`metrics.json`; additional results are kept under `results/`. Select the
+inference branch explicitly as well when its config should be bundled.
+Add `upload_model` to `--stages` to also push the bundle to Hugging Face Hub:
 
 ```bash
 python run.py --stages pack_model upload_model \
@@ -54,6 +53,7 @@ and `upload_model` sections:
 | ----------------------------------------- | ---------------------------------------------------------------- |
 | `pack_model.out_dir`                      | output bundle directory (default `${exp_dir}/model_pack`)         |
 | `pack_model.allow_overwrite`               | overwrite an existing `out_dir` (default `false`)                 |
+| `pack_model.results`                       | ordered metrics leaf directories/files to publish                  |
 | `pack_model.include`, `exclude`            | extra paths to copy, and patterns skipped during the bulk copy   |
 | `pack_model.files`, `yaml_files`           | named artifacts, always copied and registered in `meta.yaml`      |
 | `pack_model.include_model_detail`          | include `repr(model)` in the README                               |
@@ -68,7 +68,9 @@ For a full list of options, see [Publication Configuration](../config/publish_co
 `pack_model` builds the bundle in this order:
 
 1. **Bulk copy** — copies `${exp_dir}` into the bundle, then each path in
-   `include`. `exclude` patterns apply only to this step.
+   `include`. `exclude` patterns apply only to this step. With
+   `model.normalize: global_mvn`, the statistics file named by
+   `model.normalize_conf.stats_file` in the training config is copied too.
 2. **Named artifacts (`files`)** — copies each entry individually and
    registers it in `meta.yaml`; `exclude` does not apply here.
 3. **Named YAML artifacts (`yaml_files`)** — same as `files`, but paths
@@ -103,7 +105,8 @@ model_pack/
 │   └── publication.yaml
 ├── exp/            # copied `exp_dir` contents (checkpoints, logs, ...)
 ├── src/            # if included via `pack_model.include`
-├── metrics.json    # copied from inference_dir, if `measure` already ran
+├── metrics.json    # primary selected metrics leaf
+├── results/        # optional additional selected metrics leaves
 ├── meta.yaml
 └── README.md
 ```
@@ -120,7 +123,7 @@ from espnet3.publication import InferenceModel
 model = InferenceModel.from_packed("exp/my_run/model_pack")
 
 # From a model uploaded to Hugging Face Hub via upload_model:
-model = InferenceModel.from_pretrained("espnet/my-model", trust_user_code=True)
+model = InferenceModel.from_pretrained("espnet/my-model")
 
 result = model(audio_array)
 batch_result = model.forward_batch([audio_a, audio_b])
@@ -141,8 +144,10 @@ classification, codec), `InferenceProvider`, and the runners that format their
 outputs. Hydra calls every `_target_` with arguments the bundle chooses, and
 ESPnet3 system backends such as F5-TTS, LACE and SNOAR rebuild their models
 from further bundled configs, so their bundles load only with
-`trust_user_code=True`. `pack_model` writes that flag into the README usage
-example of such a bundle. The `dataset` block of `inference.yaml` is removed
+`trust_user_code=True`. The README usage example `pack_model` writes never
+sets the flag: trusting a bundle's publisher is the reader's decision, and
+`InferenceModel` refuses a bundle that needs it with an error that says how to
+load it. The `dataset` block of `inference.yaml` is removed
 before an untrusted bundle is built, since `InferenceModel` never uses it.
 Hydra `_args_` and `_partial_` are refused. While the model is built,
 every training config and model file the ESPnet2 backend reads, including the

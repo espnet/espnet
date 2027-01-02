@@ -507,7 +507,8 @@ def inference(
                     results = speech2text(**batch)
                 else:
                     speech = batch["speech"]
-                    for i in range(len(speech) // sim_chunk_length):
+                    num_chunks = len(speech) // sim_chunk_length
+                    for i in range(num_chunks):
                         speech2text(
                             speech=speech[
                                 i * sim_chunk_length : (i + 1) * sim_chunk_length
@@ -515,7 +516,7 @@ def inference(
                             is_final=False,
                         )
                     results = speech2text(
-                        speech[(i + 1) * sim_chunk_length : len(speech)], is_final=True
+                        speech=speech[num_chunks * sim_chunk_length :], is_final=True
                     )
             except TooShortUttError as e:
                 logging.warning(f"Utterance {keys} {e}")
@@ -616,7 +617,9 @@ def get_parser():
         help="Input length ratio to obtain max output length. "
         "If maxlenratio=0.0 (default), it uses a end-detect "
         "function "
-        "to automatically find maximum hypothesis lengths",
+        "to automatically find maximum hypothesis lengths. "
+        "If maxlenratio<0.0, its absolute value is interpreted "
+        "as a constant max output length",
     )
     group.add_argument(
         "--minlenratio",

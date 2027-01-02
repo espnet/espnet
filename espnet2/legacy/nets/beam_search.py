@@ -230,6 +230,13 @@ class BeamSearch(torch.nn.Module):
         """Return how many tokens every hypothesis starts from."""
         return 1 if self.hyp_primer is None else len(self.hyp_primer)
 
+    def _log_unk_rate(self, best: Hypothesis, tag: str = "") -> None:
+        """Log the ratio of unknown tokens for the scorers that report it."""
+        token_ids = best.yseq[self._primer_length() : -1].tolist()
+        for d in chain(self.full_scorers.values(), self.part_scorers.values()):
+            if hasattr(d, "log_unk_rate"):
+                d.log_unk_rate(token_ids, tag)
+
     def init_hyp(self, x: torch.Tensor) -> List[Hypothesis]:
         """Get an initial hypothesis data.
 
@@ -557,10 +564,14 @@ class BeamSearch(torch.nn.Module):
                 logger.debug(f"remained hypotheses: {len(running_hyps)}")
 
         if self.normalize_length:
-            # Note (Jinchuan): -1 since hyp starts with <sos> and
-            # initially has score of 0.0
+            # Count the generated tokens and <eos>, not the primer every
+            # hypothesis starts from with a score of 0.0 (just <sos> unless
+            # a primer was set).
+            n_primer = self._primer_length()
             nbest_hyps = sorted(
-                ended_hyps, key=lambda x: x.score / (len(x.yseq) - 1), reverse=True
+                ended_hyps,
+                key=lambda x: x.score / (len(x.yseq) - n_primer),
+                reverse=True,
             )
         else:
             nbest_hyps = sorted(ended_hyps, key=lambda x: x.score, reverse=True)
@@ -579,23 +590,26 @@ class BeamSearch(torch.nn.Module):
 
         # report the best result
         best = nbest_hyps[0]
+        # tokens after the primer, <eos> included, as `normalize_length` counts
+        n_generated = len(best.yseq) - self._primer_length()
         for k, v in best.scores.items():
             logger.info(
                 f"{v:6.2f} * {self.weights[k]:3} = {v * self.weights[k]:6.2f} for {k}"
             )
         logger.info(f"total log probability: {best.score:.2f}")
-        logger.info(f"normalized log probability: {best.score / len(best.yseq):.2f}")
+        logger.info(f"normalized log probability: {best.score / n_generated:.2f}")
         logger.info(f"total number of ended hypotheses: {len(nbest_hyps)}")
+        self._log_unk_rate(best)
         if self.token_list is not None:
             logger.info(
                 "best hypo: "
                 + "".join([self.token_list[x] for x in best.yseq[1:-1]])
                 + "\n"
             )
-        if best.yseq[1:-1].shape[0] == maxlen:
+        if n_generated - 1 == maxlen:
             logger.warning(
                 "best hypo length: {} == max output length: {}".format(
-                    best.yseq[1:-1].shape[0], maxlen
+                    n_generated - 1, maxlen
                 )
             )
             logger.warning(

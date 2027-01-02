@@ -6,7 +6,10 @@ import numpy as np
 import pytest
 import soundfile
 import torch
+import yaml
 
+from espnet2.bin import cli
+from espnet2.bin.align import ForcedAligner
 from espnet2.bin.s2t_inference import Speech2Text, get_parser, inference, main
 from espnet2.legacy.nets.beam_search import Hypothesis
 from espnet2.tasks.s2t import S2TTask
@@ -128,6 +131,47 @@ def s2t_long_form_config_file(tmp_path: Path, token_list):
         ]
     )
     return tmp_path / "s2t_long" / "config.yaml"
+
+
+def test_stream_uses_frontend_rate_without_encoder_frame_rate(
+    s2t_long_form_config_file, tmp_path, monkeypatch
+):
+    config = yaml.safe_load(s2t_long_form_config_file.read_text())
+    config["frontend_conf"]["fs"] = "8k"
+    config["preprocessor_conf"]["fs"] = 8000
+    config["encoder_conf"]["input_layer"] = "conv1d2"
+    s2t_long_form_config_file.write_text(yaml.safe_dump(config))
+    s2t = Speech2Text(s2t_train_config=s2t_long_form_config_file, beam_size=1)
+    monkeypatch.setattr(cli, "_build", lambda *args: s2t)
+    lengths = []
+
+    def record(speech, **kwargs):
+        lengths.append(len(speech))
+        return []
+
+    monkeypatch.setattr(s2t, "best_path", record)
+    audio = tmp_path / "audio.wav"
+    soundfile.write(audio, np.zeros(16000, dtype=np.float32), 16000)
+    assert cli.main(["transcribe", str(audio), "--stream"]) == 0
+    assert lengths == [8000]
+    assert s2t.frames_per_sec is None
+    with pytest.raises(ValueError, match="encoder frame rate"):
+        s2t.ctc_log_probs(audio)
+
+
+def test_align_reports_an_unknown_encoder_frame_rate(
+    s2t_long_form_config_file, tmp_path, monkeypatch, capsys
+):
+    config = yaml.safe_load(s2t_long_form_config_file.read_text())
+    config["encoder_conf"]["input_layer"] = "conv1d2"
+    s2t_long_form_config_file.write_text(yaml.safe_dump(config))
+    s2t = Speech2Text(s2t_train_config=s2t_long_form_config_file, beam_size=1)
+    monkeypatch.setattr(cli, "_build", lambda *args: ForcedAligner(s2t))
+    audio = tmp_path / "audio.wav"
+    soundfile.write(audio, np.zeros(2000, dtype=np.float32), 2000)
+
+    assert cli.main(["align", str(audio), "--text", "a"]) == 1
+    assert "encoder frame rate" in capsys.readouterr().err
 
 
 @pytest.mark.execution_timeout(5)
@@ -881,13 +925,70 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(s2t_config_file_transf
 
     from_numpy = batched.batch_decode(padded, np.array(lengths))
     from_list = batched.batch_decode(speeches)
-    for actual in (from_numpy, from_list):
+    from_vectors = batched.batch_decode(
+        [speeches[0][:, None], speeches[1][None], speeches[2]]
+    )
+    for actual in (from_numpy, from_list, from_vectors):
         assert len(actual) == len(expected)
         for exp, act in zip(expected, actual):
             assert [e[1] for e in exp] == [a[1] for a in act]
             np.testing.assert_allclose(
                 float(exp[0][4].score), float(act[0][4].score), rtol=1e-4
             )
+
+
+def test_Speech2Text_uses_the_first_channel(
+    s2t_config_file_transformer, tmp_path, caplog
+):
+    """Every entry point uses the first channel and says so once."""
+    model = Speech2Text(
+        s2t_train_config=s2t_config_file_transformer,
+        beam_size=2,
+        batch_size=2,
+        maxlenratio=-8,
+    )
+    mono = torch.randn(4000)
+    stereo = torch.randn(4000, 2)
+    first = stereo[:, 0]
+    path = tmp_path / "stereo.wav"
+    soundfile.write(path, stereo.numpy(), model.sample_rate or 16000, subtype="FLOAT")
+
+    def scores(results):
+        return [float(nbest[0][4].score) for nbest in results]
+
+    expected = scores(model.batch_decode([mono, first]))
+    expected_one = scores([model(first)])
+    assert "channels" not in caplog.text
+
+    padded = torch.stack([mono[:, None].expand(-1, 2), stereo])
+    for run, reference in (
+        (lambda: scores(model.batch_decode([mono, stereo.numpy()])), expected),
+        (lambda: scores(model.batch_decode(padded)), expected),
+        (lambda: scores([model(stereo)]), expected_one),
+        # decode_long and iter_long read their audio with read_audio
+        (lambda: model.read_audio(stereo), first),
+        (lambda: model.read_audio(path), first),
+    ):
+        caplog.clear()
+        model._warned_multichannel = False
+        for _ in range(2):
+            np.testing.assert_allclose(run(), reference, rtol=1e-4, atol=1e-6)
+        assert caplog.text.count("2 channels. The first channel is used") == 1
+
+
+def test_Speech2Text_rejects_speech_with_channels_first(s2t_config_file_transformer):
+    """(nchannels, nsamples) is an error, not one sample of many channels."""
+    model = Speech2Text(s2t_train_config=s2t_config_file_transformer, beam_size=1)
+    speech = torch.randn(2, 4000)
+    for run in (
+        lambda: model(speech),
+        lambda: model.batch_decode([speech]),
+        lambda: model.batch_decode(speech[None]),
+        lambda: model.read_audio(speech),
+        lambda: model.batch_decode([speech[None]]),
+    ):
+        with pytest.raises(ValueError, match="not supported"):
+            run()
 
 
 @pytest.mark.execution_timeout(60)

@@ -30,7 +30,7 @@ class CommonCollateFn:
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value})"
+            f"int_pad_value={self.int_pad_value})"
         )
 
     def __call__(
@@ -174,7 +174,7 @@ class HuBERTCollateFn(CommonCollateFn):
 
         We cache the audio in memory to reduce I/O.
         """
-        rir_path = np.random.choice(self.rir_paths)
+        rir_path = self.rir_paths[np.random.choice(len(self.rir_paths))]
         rir = None
         if rir_path is not None:
             if rir_path in self.rirs:
@@ -192,7 +192,7 @@ class HuBERTCollateFn(CommonCollateFn):
 
         We cache the audio in memory to reduce I/O.
         """
-        noise_path = np.random.choice(self.noise_paths)
+        noise_path = self.noise_paths[np.random.choice(len(self.noise_paths))]
         noise = None
         if noise_path is not None:
             if noise_path in self.noises:
@@ -271,7 +271,7 @@ class HuBERTCollateFn(CommonCollateFn):
     def __repr__(self):
         return (
             f"{self.__class__}(float_pad_value={self.float_pad_value}, "
-            f"int_pad_value={self.float_pad_value}, "
+            f"int_pad_value={self.int_pad_value}, "
             f"label_downsampling={self.label_downsampling}, "
             f"pad_value={self.pad}, rand_crop={self.rand_crop}) "
         )
@@ -426,24 +426,24 @@ def common_collate_fn(
 
     """
     uttids = [u for u, _ in data]
-    data = [d for _, d in data]
+    samples = [d for _, d in data]
 
-    assert all(set(data[0]) == set(d) for d in data), "dict-keys mismatching"
+    assert all(set(samples[0]) == set(d) for d in samples), "dict-keys mismatching"
     assert all(
-        not k.endswith("_lengths") for k in data[0]
-    ), f"*_lengths is reserved: {list(data[0])}"
+        not k.endswith("_lengths") for k in samples[0]
+    ), f"*_lengths is reserved: {list(samples[0])}"
 
     output = {}
-    for key in data[0]:
+    for key in samples[0]:
         # NOTE(kamo):
         # Each models, which accepts these values finally, are responsible
         # to repaint the pad_value to the desired value for each tasks.
-        if data[0][key].dtype.kind == "i":
+        if samples[0][key].dtype.kind == "i":
             pad_value = int_pad_value
         else:
             pad_value = float_pad_value
 
-        array_list = [d[key] for d in data]
+        array_list = [d[key] for d in samples]
 
         # Assume the first axis is length:
         # tensor_list: Batch x (Length, ...)
@@ -454,7 +454,7 @@ def common_collate_fn(
 
         # lens: (Batch,)
         if key not in not_sequence:
-            lens = torch.tensor([d[key].shape[0] for d in data], dtype=torch.long)
+            lens = torch.tensor([d[key].shape[0] for d in samples], dtype=torch.long)
             output[key + "_lengths"] = lens
 
     output = (uttids, output)

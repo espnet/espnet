@@ -28,6 +28,58 @@ EOF
     diff "$tmpdir/valid" "${_logdir}"/calculate_rtf.log
 }
 
+marker() {
+    local job=$1 time=$2 message=$3
+    printf '2024-01-01 00:00:%s (test:1) INFO: %s\n' "$time" "$message" \
+        >> "${tmpdir}/asr_results/logdir/asr_inference.${job}.log"
+}
+
+check_metrics() {
+    local expected_time=$1 expected_rtf=$2
+    run utils/calculate_rtf.py \
+        --log-dir "${tmpdir}/asr_results/logdir" \
+        --log-name asr_inference --input-shift "${_sample_shift}" \
+        --start-times-marker "speech length" --end-times-marker "best hypo"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf 'Total audio duration: 2.000 [sec]\nTotal decoding time: %s [sec]\nRTF: %s\nLatency: 1000.000 [ms/sentence]' "$expected_time" "$expected_rtf")" ]
+}
+
+@test "concurrent utterances in one job" {
+    rm "${tmpdir}/asr_results/logdir/asr_inference.1.log"
+    marker 1 00.000 'speech length: 16000'
+    marker 1 00.000 'speech length: 16000'
+    marker 1 01.000 'best hypo: a'
+    marker 1 01.000 'best hypo: b'
+    check_metrics 1.000 0.500
+}
+
+@test "partially overlapping utterances in one job" {
+    rm "${tmpdir}/asr_results/logdir/asr_inference.1.log"
+    marker 1 00.000 'speech length: 16000'
+    marker 1 00.500 'speech length: 16000'
+    marker 1 01.000 'best hypo: a'
+    marker 1 01.500 'best hypo: b'
+    check_metrics 1.500 0.750
+}
+
+@test "sequential utterances exclude idle gaps" {
+    rm "${tmpdir}/asr_results/logdir/asr_inference.1.log"
+    marker 1 00.000 'speech length: 16000'
+    marker 1 01.000 'best hypo: a'
+    marker 1 03.000 'speech length: 16000'
+    marker 1 04.000 'best hypo: b'
+    check_metrics 2.000 1.000
+}
+
+@test "simultaneous independent jobs are summed" {
+    rm "${tmpdir}/asr_results/logdir/asr_inference.1.log"
+    marker 1 00.000 'speech length: 16000'
+    marker 1 01.000 'best hypo: a'
+    marker 2 00.000 'speech length: 16000'
+    marker 2 01.000 'best hypo: b'
+    check_metrics 2.000 1.000
+}
+
 teardown() {
     rm -r $tmpdir
 }
