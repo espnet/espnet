@@ -37,9 +37,8 @@ exp/training/
 ```
 
 If the same `run.py` invocation also passes `--inference_config`,
-`apply_training_experiment_context()` copies `exp_tag` and `exp_dir` from
-`training_config` into `inference_config` (overwriting any conflicting value there, with a
-warning). `TEMPLATE/esp2_asr/conf/inference.yaml` then resolves:
+the `infer` stage inherits `exp_tag` and `exp_dir` from the training config.
+`TEMPLATE/esp2_asr/conf/inference.yaml` then resolves:
 
 ```yaml
 inference_dir: ${exp_dir}/${self_name:}

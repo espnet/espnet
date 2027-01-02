@@ -62,11 +62,22 @@ class SpeechLMSystem(BaseSystem):
     stages: ClassVar[tuple[StageSpec, ...]] = (
         StageSpec(name="create_dataset", config="training", log_dir="data_dir"),
         StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
-        StageSpec(name="train", config="training", log_dir="exp_dir"),
+        StageSpec(
+            name="train",
+            config="training",
+            log_dir="exp_dir",
+            snapshot_stem="train_stage",
+        ),
         StageSpec(name="infer", config="inference", log_dir="inference_dir"),
-        StageSpec(name="measure", config="metrics", log_dir="inference_dir"),
-        StageSpec(name="pack_model", config=("training", "publication")),
-        StageSpec(name="upload_model", config="publication"),
+        StageSpec(name="measure", config="metrics", log_dir="metrics_dir"),
+        StageSpec(
+            name="pack_model",
+            config=("training", "publication"),
+            log_dir="pack_model.meta_dir",
+        ),
+        StageSpec(
+            name="upload_model", config="publication", log_dir="pack_model.meta_dir"
+        ),
     )
 
     def _native_args(self, *, require_both_splits):

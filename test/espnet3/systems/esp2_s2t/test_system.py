@@ -21,12 +21,17 @@ class _RecordingTrainer:
         self.collect_stats_calls += 1
 
 
-def _collect_stats_system(tmp_path, monkeypatch):
+def _collect_stats_system(tmp_path, monkeypatch, normalize=None, normalize_conf=None):
     """Build a system whose collect_stats records the config it would train on."""
     config = OmegaConf.create(
         {
             "exp_dir": str(tmp_path / "exp"),
-            "model": {"normalize": None, "normalize_conf": None},
+            "token_list_path": str(tmp_path / "tokens.txt"),
+            "model": {
+                "normalize": normalize,
+                "normalize_conf": normalize_conf,
+                "token_list": "${token_list_path}",
+            },
         }
     )
     system = ESP2S2TSystem(training_config=config)
@@ -47,7 +52,9 @@ def test_collect_stats_delegates_to_the_trainer(tmp_path, monkeypatch):
     system.collect_stats()
 
     assert trainer.collect_stats_calls == 1
-    assert seen == [system.training_config]
+    # The trainer detaches the model subtree before instantiating it.
+    assert OmegaConf.create(seen[0].model).token_list == str(tmp_path / "tokens.txt")
+    assert seen == [system.stage_configs["collect_stats"]]
 
 
 def test_collect_stats_preserves_a_null_normalize(tmp_path, monkeypatch):
@@ -74,16 +81,20 @@ def test_collect_stats_builds_without_a_stats_backed_normalizer(tmp_path, monkey
 
     The training config keeps ``global_mvn`` for the train stage.
     """
-    system, trainer, seen = _collect_stats_system(tmp_path, monkeypatch)
-    system.training_config.model.normalize = "global_mvn"
-    system.training_config.model.normalize_conf = {"stats_file": "feats_stats.npz"}
+    system, trainer, seen = _collect_stats_system(
+        tmp_path,
+        monkeypatch,
+        normalize="global_mvn",
+        normalize_conf={"stats_file": "feats_stats.npz"},
+    )
     system.collect_stats()
 
     assert trainer.collect_stats_calls == 1
     assert seen[0].model.normalize is None
     assert "normalize_conf" not in seen[0].model
-    assert system.training_config.model.normalize == "global_mvn"
-    assert system.training_config.model.normalize_conf.stats_file == "feats_stats.npz"
+    for config in (system.stage_configs["collect_stats"], system.training_config):
+        assert config.model.normalize == "global_mvn"
+        assert config.model.normalize_conf.stats_file == "feats_stats.npz"
 
 
 def test_stages_without_a_tokenizer_block_do_nothing(tmp_path, monkeypatch):
