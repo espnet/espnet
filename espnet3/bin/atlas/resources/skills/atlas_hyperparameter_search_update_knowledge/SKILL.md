@@ -7,7 +7,7 @@ description: Write the knowledge-pack entry for one finished hyperparameter sear
 
 The knowledge pack is the study's running notebook. Every later proposal reads it, so each entry has to be short, accurate and useful for choosing the next experiment. The caller appends your entry to the pack; you never edit the pack or any other file.
 
-Use the current trial (`current_trial` in the supplied context), the knowledge pack text, the trial history and the latest metrics provided by the caller.
+Use the current trial (`current_trial` in the supplied context) and the latest metrics; read the knowledge pack and the trial history at the `knowledge_pack` and `trial_history` paths in the supplied context.
 
 Return `status: success`, a one-line `message`, and `entry`: one Markdown entry for this trial only. Do not repeat earlier entries and do not restate the whole study.
 

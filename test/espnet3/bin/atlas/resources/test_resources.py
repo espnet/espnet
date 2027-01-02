@@ -1,7 +1,8 @@
-"""Tests for the packaged Atlas prompt templates."""
+"""Tests for the packaged Atlas prompt templates and reply schemas."""
 
 from __future__ import annotations
 
+import json
 import re
 from importlib import resources
 
@@ -10,6 +11,16 @@ import pytest
 from espnet3.bin.atlas.resources import load_prompt, load_schema
 
 _PROMPTS = resources.files("espnet3.bin.atlas").joinpath("resources", "prompts")
+
+
+def _schema_names() -> list[str]:
+    """Names of the packaged reply schemas (``_definitions`` only holds ``$defs``)."""
+    schemas = resources.files("espnet3.bin.atlas").joinpath("resources", "schemas")
+    return [
+        path.name[:-5]
+        for path in schemas.iterdir()
+        if path.name.endswith(".json") and not path.name.startswith("_")
+    ]
 
 
 def test_load_prompt_substitutes_every_placeholder_without_rescanning_values():
@@ -41,16 +52,21 @@ def test_missing_schema_raises():
 def test_every_packaged_schema_is_a_valid_json_schema():
     from jsonschema import Draft202012Validator
 
-    names = [
-        path.name[:-5]
-        for path in resources.files("espnet3.bin.atlas")
-        .joinpath("resources", "schemas")
-        .iterdir()
-        if path.name.endswith(".json")
-    ]
+    names = _schema_names()
     assert {"job_submit", "job_status", "early_stop"} <= set(names)
     for name in names:
         Draft202012Validator.check_schema(load_schema(name))
+
+
+def test_load_schema_inlines_the_shared_definitions():
+    """``$ref`` entries are replaced before a schema reaches a CLI or validator."""
+    schema = load_schema("debug")
+    patches = schema["properties"]["config_patches"]["properties"]
+    for role in ("training", "inference"):
+        item = patches[role]["items"]
+        assert item["properties"]["key"] == {"type": "string"}
+        assert item["required"] == ["key", "value"]
+    assert "$ref" not in json.dumps(schema) and "$defs" not in schema
 
 
 def test_every_packaged_schema_is_strict():
@@ -67,8 +83,5 @@ def test_every_packaged_schema_is_strict():
             for index, value in enumerate(node):
                 check(value, f"{where}[{index}]")
 
-    for path in (
-        resources.files("espnet3.bin.atlas").joinpath("resources", "schemas").iterdir()
-    ):
-        if path.name.endswith(".json"):
-            check(load_schema(path.name[:-5]), path.name)
+    for name in _schema_names():
+        check(load_schema(name), name)

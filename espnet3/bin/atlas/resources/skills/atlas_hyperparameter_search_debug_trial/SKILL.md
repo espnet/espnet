@@ -5,7 +5,7 @@ description: Diagnose a failed hyperparameter search trial and propose a minimal
 
 # Debug a trial
 
-Inspect the supplied failure logs, resolved training configuration, base configurations, and trial history.
+Read the failure logs, the resolved configs (`resolved_training_config`, `resolved_inference_config`), the base configs and the trial history at the paths in the supplied context; `last_attempt` names the command group that failed.
 
 - Identify the root cause from evidence in the logs; do not guess when evidence is missing.
 - Make only changes needed to fix the failure. Avoid unrelated hyperparameter changes.

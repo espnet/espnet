@@ -5,7 +5,7 @@ description: Reflect on a completed hyperparameter trial and suggest the next ex
 
 # Reflect on a trial
 
-Use the objective, knowledge, trial history, and latest metrics provided by the caller.
+Read the objective, the knowledge pack and the trial history at the paths in the supplied context; the latest metrics are supplied inline.
 
 - Summarize what the result says about the tested hypothesis.
 - Note useful lessons and a concrete next suggestion; avoid repeating failed or inflight configurations.

@@ -54,10 +54,10 @@ def test_propose_trial_writes_resolved_configs_for_a_schema_reply(env):
     assert result.artifacts["training_config"].endswith("resolved_training_config.yaml")
     request, artifact_dir = agent.requests[0]
     assert request.task == PROPOSE_SKILL
-    assert request.objective == "Minimize WER."
+    assert request.context_files["program"] == str(env.study_dir / "program.md")
+    assert request.context_files["training_config"].endswith("training.yaml")
     assert artifact_dir == trial_dir / PROPOSE_SKILL
     assert request.allowed_actions == ["read_only"]
-    assert "lr: 0.01" in request.repo_context
     assert request.output_schema["properties"]["status"]["enum"] == [
         "success",
         "duplicate",
@@ -154,24 +154,23 @@ def test_propose_trial_links_parent_and_inflight_patches(env):
     """Pass in-flight patches and the checklist to the agent; parent the next trial."""
     env.propose({"optimizer.lr": 0.001})
     (env.recipe / "src-checklist.md").write_text("- check things")
-    (env.study_dir / "knowledge" / "knowledge_pack.md").write_text("KNOW")
 
     _, _, agent = env.propose({"optimizer.lr": 0.002})
 
     request = agent.requests[0][0]
     assert request.inflight_patches == [{"optimizer.lr": 0.001}]
-    assert "KNOW" in request.knowledge and "- check things" in request.knowledge
     assert request.context_files["checklist"].endswith("src-checklist.md")
-    assert "trial_000001" in request.trial_history_csv
+    assert request.context_files["knowledge_pack"].endswith("knowledge_pack.md")
+    assert request.context_files["trial_history"] == str(env.study_dir / "trials.csv")
     assert env.state.get_trial("trial_000002").parent_trial_id == "trial_000001"
 
 
-def test_propose_trial_marks_unreadable_base_configs_unavailable(env):
+def test_propose_trial_fails_when_a_base_config_is_missing(env):
     (env.recipe / "conf" / "metrics.yaml").unlink()
     agent = QueuedAgent(proposal({"optimizer.lr": 0.3}))
     with pytest.raises(FileNotFoundError):
         ProposeTrialStage().run(env.make(agent=agent))
-    assert "(unavailable)" in agent.requests[0][0].repo_context
+    assert agent.requests[0][0].context_files["metrics_config"].endswith("metrics.yaml")
 
 
 def test_config_signature_ignores_trial_paths_and_logger_names(tmp_path):
@@ -305,18 +304,18 @@ def test_debug_trial_hands_a_code_fix_back_to_the_graph(env):
 def test_debug_trial_request_shows_logs_configs_and_the_failed_stage(env):
     """Expose the latest attempt's logs and what failed; actions come from the graph."""
     trial = env.failed_trial("eval", attempt_count=2)
-    (env.study_dir / "trials.csv").write_text("h\n")
-    (env.study_dir / "knowledge" / "knowledge_pack.md").write_text("KP")
     _, context = _debug(env, failure(), trial=trial)
     request, _ = context.agent.requests[0]
+    files = request.context_files
     assert request.task == DEBUG_SKILL
-    assert request.context_files["attempt_stdout"].endswith(
-        "attempts/attempt_000002/stdout.log"
-    )
+    assert files["attempt_stdout"].endswith("attempts/attempt_000002/stdout.log")
     assert request.allowed_actions == ["file_write", "pixi_add"]
-    assert request.knowledge == "KP" and request.trial_history_csv == "h\n"
-    assert "failed command group: eval" in request.repo_context
-    assert "lr: 0.01" in request.repo_context
+    assert files["last_attempt"] == "failed command group: eval"
+    assert files["resolved_training_config"].endswith("resolved_training_config.yaml")
+    assert files["training_config"].endswith("training.yaml")
+    assert files["knowledge_pack"] == str(
+        env.study_dir / "knowledge" / "knowledge_pack.md"
+    )
 
 
 def test_debug_trial_filters_training_patch_by_search_space(env):

@@ -2,17 +2,11 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "root_cause": {
-      "type": "string"
-    },
-    "fix_strategy": {
-      "type": "string"
-    },
+    "root_cause": {"type": "string"},
+    "fix_strategy": {"type": "string"},
     "files_modified": {
       "type": "array",
-      "items": {
-        "type": "string"
-      },
+      "items": {"type": "string"},
       "description": "list of src/ files edited (empty if none)"
     },
     "config_patches": {
@@ -22,116 +16,17 @@
         "training": {
           "type": "array",
           "description": "one {key: dotted.key, value} per change (or empty list)",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "key": {
-                "type": "string"
-              },
-              "value": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "boolean"
-                  },
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
-                        }
-                      ]
-                    }
-                  }
-                ]
-              }
-            },
-            "required": [
-              "key",
-              "value"
-            ]
-          }
+          "items": {"$ref": "_definitions.json#/$defs/key_value_pair"}
         },
         "inference": {
           "type": "array",
           "description": "one {key: dotted.key, value} per change (or empty list)",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "key": {
-                "type": "string"
-              },
-              "value": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "boolean"
-                  },
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
-                        }
-                      ]
-                    }
-                  }
-                ]
-              }
-            },
-            "required": [
-              "key",
-              "value"
-            ]
-          }
+          "items": {"$ref": "_definitions.json#/$defs/key_value_pair"}
         }
       },
-      "required": [
-        "training",
-        "inference"
-      ]
+      "required": ["training", "inference"]
     },
-    "should_retry": {
-      "type": "boolean"
-    }
+    "should_retry": {"type": "boolean"}
   },
-  "required": [
-    "root_cause",
-    "fix_strategy",
-    "files_modified",
-    "config_patches",
-    "should_retry"
-  ]
+  "required": ["root_cause", "fix_strategy", "files_modified", "config_patches", "should_retry"]
 }

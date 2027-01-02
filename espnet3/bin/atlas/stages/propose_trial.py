@@ -3,28 +3,14 @@
 from __future__ import annotations
 
 from espnet3.bin.atlas.core.models import StageResult, Trial
-from espnet3.bin.atlas.core.utils import read_optional
 from espnet3.bin.atlas.stages.skill import SkillStage
 from espnet3.bin.atlas.stages.trial_configs import (
-    base_configs_markdown,
     cancel,
     inflight_patches,
     propose_configs,
+    recipe_config_paths,
 )
 from espnet3.bin.atlas.stages.trial_files import TrialDir
-
-_BASE_CONFIG_NOTES = {
-    "training": "training config",
-    "inference": "Fixed inference config (immutable; do not propose patches)",
-    "metrics": "Fixed metrics config (immutable; do not propose patches)",
-}
-_PREAMBLE = (
-    "## Base configs\n"
-    "Runtime keys (exp_dir, stats_dir, recipe_dir, data_dir, exp_tag, inference_dir) "
-    "are injected automatically — do NOT include them in your patches.\n"
-    "Locked training keys: trainer.max_epochs, dataloader.*, dataset.train, and "
-    "dataset.valid. Do not propose patches for them.\n"
-)
 
 
 def _is_reusable(trial) -> bool:
@@ -58,36 +44,23 @@ class ProposeTrialStage(SkillStage):
         return None
 
     def request_extras(self, context, trial) -> dict:
-        """Add the base configs, the checklist and the in-flight patches."""
+        """Name the base configs, logs and checklist; list the in-flight patches."""
         trials = context.state.list_trials(context.scheduler.study_id)
         trial_dir = TrialDir(context.study_dir, trial.trial_id)
-        extras = {
-            "repo_context": _PREAMBLE
-            + "\n"
-            + base_configs_markdown(context, _BASE_CONFIG_NOTES),
-            "inflight_patches": inflight_patches(trials, trial.trial_id),
-            # The skill reads logs on demand instead of copying them into the prompt.
-            "context_files": {
-                "training_log": str(trial_dir / "train.log"),
-                "evaluation_log": str(trial_dir / "eval.log"),
-                "training_metrics_csv": str(trial_dir / "training_metrics.csv"),
-                "all_trials_dir": str(context.study_dir / "trials"),
-            },
+        context_files = {
+            **recipe_config_paths(context),
+            "training_log": str(trial_dir / "train.log"),
+            "evaluation_log": str(trial_dir / "eval.log"),
+            "training_metrics_csv": str(trial_dir / "training_metrics.csv"),
+            "all_trials_dir": str(context.study_dir / "trials"),
         }
         checklist = context.recipe_dir / "src-checklist.md"
         if checklist.is_file():
-            extras["context_files"]["checklist"] = str(checklist)
-            extras["knowledge"] = "\n\n".join(
-                [
-                    read_optional(
-                        context.study_dir / "knowledge" / "knowledge_pack.md"
-                    ),
-                    "## Required persistent checklist (read and update after a trial)",
-                    f"Path: {checklist}",
-                    checklist.read_text(encoding="utf-8"),
-                ]
-            )
-        return extras
+            context_files["checklist"] = str(checklist)
+        return {
+            "inflight_patches": inflight_patches(trials, trial.trial_id),
+            "context_files": context_files,
+        }
 
     def failed(self, context, trial, response) -> StageResult:
         """Cancel the reservation when the agent fails."""

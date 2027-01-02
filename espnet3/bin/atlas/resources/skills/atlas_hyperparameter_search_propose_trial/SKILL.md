@@ -5,7 +5,7 @@ description: Propose a new hyperparameter search trial using the study context a
 
 # Propose a trial
 
-Use the objective, knowledge pack, trial history, base configurations, and inflight patches supplied in the request.
+Read the objective (`program`), the knowledge pack (`knowledge_pack`), the trial history (`trial_history`) and the base configs (`training_config`, `inference_config`, `metrics_config`) at the paths in the supplied context; the in-flight patches are supplied inline.
 
 - Propose only training configuration changes allowed by the request.
 - Keep `trainer.max_epochs`, every `dataloader.*` setting, `dataset.train`, and

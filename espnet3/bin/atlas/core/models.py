@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from omegaconf import DictConfig, OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
-from espnet3.bin.atlas.core.utils import get_utc_now, read_optional
+from espnet3.bin.atlas.core.utils import get_utc_now
 
 if TYPE_CHECKING:
     from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
@@ -160,9 +160,6 @@ class AgentRequest:
 
     task: str
     objective: str = ""
-    knowledge: str = ""
-    repo_context: str = ""
-    trial_history_csv: str = ""
     latest_metrics: dict[str, Any] = field(default_factory=dict)
     context_files: dict[str, str] = field(default_factory=dict)
     allowed_actions: list[str] = field(default_factory=list)
@@ -307,12 +304,25 @@ class StageContext:
             self.scheduler.study_id, self.metric_name, self.metric_mode, exclude
         )
 
+    def study_files(self) -> dict[str, str]:
+        """Return the study files an agent reads on demand, by name."""
+        return {
+            "study_dir": str(self.study_dir),
+            "recipe_dir": str(self.recipe_dir),
+            "program": str(self.study_dir / "program.md"),
+            "knowledge_pack": str(self.study_dir / "knowledge" / "knowledge_pack.md"),
+            "trial_history": str(self.study_dir / "trials.csv"),
+            "atlas_config": str(self.study_dir / "atlas.yaml"),
+        }
+
     def request(self, task: str, **overrides) -> AgentRequest:
-        """Build an ``AgentRequest`` preloaded with the study's context files."""
-        base = dict(
-            objective=read_optional(self.study_dir / "program.md"),
-            knowledge=read_optional(self.study_dir / "knowledge" / "knowledge_pack.md"),
-            trial_history_csv=read_optional(self.study_dir / "trials.csv"),
-            latest_metrics=self.current_trial.metrics if self.current_trial else {},
-        )
-        return AgentRequest(task=task, **{**base, **overrides})
+        """Build an ``AgentRequest`` that points the agent at the study's files."""
+        values = {
+            "latest_metrics": self.current_trial.metrics if self.current_trial else {},
+            "context_files": {
+                **self.study_files(),
+                **overrides.pop("context_files", {}),
+            },
+        }
+        values.update(overrides)
+        return AgentRequest(task=task, **values)

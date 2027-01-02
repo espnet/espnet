@@ -38,14 +38,10 @@ def render_prompt(request: AgentRequest) -> str:
         "agent_request",
         task=request.task,
         objective=request.objective.strip(),
-        knowledge=request.knowledge.strip(),
-        repo_context=request.repo_context.strip(),
-        trial_history_csv=request.trial_history_csv.strip(),
         latest_metrics=dump(request.latest_metrics),
         context_files=dump(request.context_files),
         inflight_patches=dump(request.inflight_patches),
         allowed_actions=", ".join(request.allowed_actions),
-        output_schema=dump(request.output_schema),
     )
 
 

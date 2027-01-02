@@ -5,7 +5,7 @@ description: Summarize and analyze a completed hyperparameter search and write t
 
 # Summarize a completed study
 
-Use the objective, knowledge pack, trial history (`trials.csv`), and structured leaderboard/effect data supplied by the caller. The result is the study's `summary.md`: the one document someone reads to learn what the study did and found.
+Read the objective (`program`), the knowledge pack (`knowledge_pack`) and the trial history (`trial_history`) at the paths in the supplied context, plus the structured leaderboard/effect data the caller supplies inline. The result is the study's `summary.md`: the one document someone reads to learn what the study did and found.
 
 Write these sections, in this order:
 

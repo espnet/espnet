@@ -171,10 +171,15 @@ def test_build_agent_config_rejects_unsupported_providers(provider):
         build_agent_config({"provider": provider})
 
 
-def test_render_prompt_shows_the_schema():
-    prompt = render_prompt(_request(output_schema={"type": "object"}))
+def test_render_prompt_lists_files_and_leaves_the_schema_to_the_cli():
+    """The providers enforce the schema natively, so the prompt only names files."""
+    request = _request(
+        output_schema={"type": "object"}, context_files={"program": "/s/program.md"}
+    )
+    prompt = render_prompt(request)
     assert prompt.startswith("Task: t\n\nFollow the requested output shape exactly.")
-    assert '"type": "object"' in prompt
+    assert "/s/program.md" in prompt
+    assert '"type": "object"' not in prompt
 
 
 def test_cli_agent_returns_the_schema_constrained_reply(tmp_path):
@@ -250,23 +255,21 @@ def _session_client(tmp_path, delegate):
     return StudySessionAgentClient(delegate, state, "s1", study_dir, tmp_path)
 
 
-def test_study_session_preserves_task_repo_context(tmp_path):
-    """The session replaces the study context but keeps task-specific repo_context."""
+def test_study_session_replaces_the_objective_and_keeps_context_files(tmp_path):
+    """The session points the agent at the study files; task files stay as given."""
     delegate = RecordingDelegate()
     client = _session_client(tmp_path, delegate)
     request = AgentRequest(
         task="implement_code",
         objective="obj",
-        knowledge="k",
-        repo_context="Edit src/model.py to add layer norm.",
-        trial_history_csv="t",
+        context_files={"note": "Edit src/model.py to add layer norm."},
     )
 
     assert client.run(request).status == "success"
 
     (seen,) = delegate.requests
-    assert seen.repo_context == "Edit src/model.py to add layer norm."
-    assert seen.knowledge == "" and seen.trial_history_csv == ""
+    assert seen.context_files == {"note": "Edit src/model.py to add layer norm."}
+    assert "program.md" in seen.objective and "obj" not in seen.objective
 
 
 def test_stop_blocks_submissions_but_not_status_queries(tmp_path):

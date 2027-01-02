@@ -84,8 +84,6 @@ class SkillStage(BaseStage):
 
         extras = self.request_extras(context, trial)
         context_files = {
-            "study_dir": str(context.study_dir),
-            "recipe_dir": str(context.recipe_dir),
             "trial_dir": str(trial_dir),
             "current_trial": (
                 json.dumps(asdict(trial), indent=2, default=str) if trial else ""

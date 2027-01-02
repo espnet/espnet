@@ -61,22 +61,13 @@ def load_base_config(context, role: str):
     )
 
 
-def base_config_text(context, role: str) -> str:
-    """Return the base config of ``role`` as YAML, or ``(unavailable)``."""
-    try:
-        return OmegaConf.to_yaml(load_base_config(context, role))
-    except Exception:
-        return "(unavailable)"
-
-
-def base_configs_markdown(context, notes: dict[str, str]) -> str:
-    """Render the three base configs as Markdown sections with ``notes`` headings."""
-    sections = []
-    for role in ROLES:
-        sections.append(
-            f"### {notes[role]}\n```yaml\n{base_config_text(context, role)}```"
-        )
-    return "\n\n".join(sections)
+def recipe_config_paths(context) -> dict[str, str]:
+    """Return the recipe's base config path of every role, keyed ``<role>_config``."""
+    paths = {}
+    for role, (key, _) in ROLES.items():
+        relative = getattr(context.config.atlas.recipe, key)
+        paths[f"{role}_config"] = str(context.recipe_dir / relative)
+    return paths
 
 
 def resolve_config(context, role: str, *patches: dict) -> dict:

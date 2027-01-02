@@ -200,7 +200,7 @@ def test_skill_stage_serializes_trial_with_path_fields(tmp_path):
     request, _ = agent.requests[0]
     current_trial = json.loads(request.context_files["current_trial"])
     assert current_trial["resolved_config_path"] == str(config_path)
-    assert request.objective == "goal\n"
+    assert request.context_files["program"] == str(study_dir / "program.md")
 
 
 def test_skill_stage_requires_a_graph_skill(tmp_path):

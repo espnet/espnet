@@ -79,8 +79,6 @@ class StudySessionAgentClient:
                         recipe_dir=self._recipe_dir,
                     )
                 ),
-                knowledge="",
-                trial_history_csv="",
             )
             response = self._delegate.run(request, artifact_dir=artifact_dir)
             if self.session_id is None and response.thread_id:

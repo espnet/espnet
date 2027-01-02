@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 from espnet3.bin.atlas.core.models import StageResult
-from espnet3.bin.atlas.core.utils import read_optional
-from espnet3.bin.atlas.resources import load_prompt
 from espnet3.bin.atlas.stages.skill import SkillStage
 from espnet3.bin.atlas.stages.trial_configs import (
-    ROLES,
     apply_debug_fix,
-    base_config_text,
     failed_stage,
+    recipe_config_paths,
 )
 from espnet3.bin.atlas.stages.trial_files import TrialDir
 
@@ -26,34 +23,25 @@ class DebugTrialStage(SkillStage):
         return limit <= 0 or trial.attempt_count < limit
 
     def request_extras(self, context, trial) -> dict:
-        """Point the skill at the logs and show the configs that actually ran."""
+        """Point the skill at the logs, the configs that ran and the failed step."""
         trial_dir = TrialDir(context.study_dir, trial.trial_id)
-        logs = {
+        context_files = {
+            **recipe_config_paths(context),
             "training_log": str(trial_dir / "train.log"),
             "evaluation_log": str(trial_dir / "eval.log"),
+            "resolved_training_config": str(trial_dir.resolved("training")),
             "resolved_inference_config": str(trial_dir.resolved("inference")),
         }
         if trial.attempt_count > 0:
             attempt = trial_dir / "attempts" / f"attempt_{trial.attempt_count:06d}"
-            logs["attempt_stdout"] = str(attempt / "stdout.log")
-            logs["attempt_stderr"] = str(attempt / "stderr.log")
+            context_files["attempt_stdout"] = str(attempt / "stdout.log")
+            context_files["attempt_stderr"] = str(attempt / "stderr.log")
         stage = failed_stage(context, trial)
-        base_configs = {
-            f"{role}_config": base_config_text(context, role) for role in ROLES
-        }
-        repo_context = load_prompt(
-            "debug_repo_context",
-            trial_id=trial.trial_id,
-            status=trial.status,
-            patch=trial.config_patch,
-            resolved_training=read_optional(trial_dir.resolved("training"))
-            or "(missing)",
-            resolved_inference=read_optional(trial_dir.resolved("inference"))
-            or "(missing)",
-            last_attempt=f"failed command group: {stage}" if stage else "(no record)",
-            base_configs=load_prompt("debug_base_configs", **base_configs),
-        )
-        return {"repo_context": repo_context, "context_files": logs}
+        if stage:
+            context_files["last_attempt"] = f"failed command group: {stage}"
+        else:
+            context_files["last_attempt"] = "(no record)"
+        return {"context_files": context_files}
 
     def failed(self, context, trial, response) -> StageResult:
         """Retry unchanged while attempts remain, else reflect."""
