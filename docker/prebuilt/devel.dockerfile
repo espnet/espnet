@@ -68,6 +68,8 @@ RUN if [ -z "${CUDA_VER}" ]; then \
     rm -f *.tar.*  && \
     pip cache purge
 
-RUN rm -rf ../espnet*
+# run.sh mounts these packages from the checkout of the user. They are removed
+# after the installation, because pip has to register them.
+RUN rm -rf ../espnet* ../egs3
 
 WORKDIR /
