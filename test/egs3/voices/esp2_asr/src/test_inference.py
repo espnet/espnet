@@ -15,7 +15,11 @@ RECIPE = Path(__file__).resolve().parents[5] / "egs3/voices/esp2_asr"
 @pytest.fixture
 def inference_config():
     """Resolve the recipe overlay against the installed ASR template."""
-    return load_and_merge_config(RECIPE / "conf/inference.yaml", "inference.yaml")
+    config = load_and_merge_config(
+        RECIPE / "conf/inference.yaml", "inference.yaml", resolve=False
+    )
+    config.exp_dir = "./exp/training"  # inherited from the training run
+    return config
 
 
 def test_shared_runner_keeps_indices_and_excludes_references(inference_config):
