@@ -9,10 +9,8 @@ between generated and groundtruth audios using X-vector
 of the speechbrain pretrained models"""
 
 import argparse
-import fnmatch
 import logging
 import os
-from typing import List
 
 import librosa
 import numpy as np
@@ -21,6 +19,8 @@ import torch
 from scipy import spatial
 from speechbrain.dataio.preprocess import AudioNormalizer
 from speechbrain.pretrained import EncoderClassifier
+
+from espnet2.utils.audio_pairs import pair_audio_files
 
 
 class XVExtractor:
@@ -37,35 +37,6 @@ class XVExtractor:
         wav = self.audio_norm(torch.from_numpy(wav), in_sr).to(self.device)
         embeds = self.model.encode_batch(wav).detach().cpu().numpy()[0]
         return embeds
-
-
-def find_files(
-    root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
-) -> List[str]:
-    """Find files recursively.
-
-    Args:
-        root_dir (str): Root root_dir to find.
-        query (List[str]): Query to find.
-        include_root_dir (bool): If False, root_dir name is not included.
-
-    Returns:
-        List[str]: List of found filenames.
-
-    """
-    files = []
-    for root, dirnames, filenames in os.walk(root_dir, followlinks=True):
-        for q in query:
-            for filename in fnmatch.filter(filenames, q):
-                files.append(os.path.join(root, filename))
-    if not include_root_dir:
-        files = [file_.replace(root_dir + "/", "") for file_ in files]
-
-    return files
-
-
-def _get_basename(path: str) -> str:
-    return os.path.splitext(os.path.split(path)[-1])[0]
 
 
 def get_parser() -> argparse.Namespace:
@@ -129,30 +100,8 @@ def main():
         logging.warning("Skip DEBUG/INFO messages")
 
     # find files
-    if os.path.isdir(args.gen_wavdir_or_wavscp):
-        gen_files = sorted(find_files(args.gen_wavdir_or_wavscp))
-    else:
-        with open(args.gen_wavdir_or_wavscp) as f:
-            gen_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gen_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-    if os.path.isdir(args.gt_wavdir_or_wavscp):
-        gt_files = sorted(find_files(args.gt_wavdir_or_wavscp))
-    else:
-        with open(args.gt_wavdir_or_wavscp) as f:
-            gt_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gt_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-
-    if len(gen_files) == 0:
-        raise FileNotFoundError("Not found any generated audio files.")
-    if len(gen_files) > len(gt_files):
-        raise ValueError(
-            "#groundtruth files are less than #generated files "
-            f"(#gen={len(gen_files)} vs. #gt={len(gt_files)}). "
-            "Please check the groundtruth directory."
-        )
-    logging.info("The number of utterances = %d" % len(gen_files))
+    pairs = pair_audio_files(args.gen_wavdir_or_wavscp, args.gt_wavdir_or_wavscp)
+    logging.info("The number of utterances = %d" % len(pairs))
 
     if torch.cuda.is_available() and ("cuda" in args.device):
         device = args.device
@@ -163,14 +112,7 @@ def main():
 
     # calculate SECS
     secs_dict = dict()
-    for i, gen_path in enumerate(gen_files):
-        corresponding_list = list(
-            filter(lambda gt_path: _get_basename(gt_path) in gen_path, gt_files)
-        )
-        assert len(corresponding_list) == 1
-        gt_path = corresponding_list[0]
-        gt_basename = _get_basename(gt_path)
-
+    for utt_id, gen_path, gt_path in pairs:
         # load wav file as int16
         gen_x, gen_fs = sf.read(gen_path, dtype="int16")
         gt_x, gt_fs = sf.read(gt_path, dtype="int16")
@@ -189,8 +131,8 @@ def main():
         gt_embeds = xv_extractor(gt_x, fs)
         # Cosine Similarity
         secs = 1 - spatial.distance.cosine(gen_embeds[0], gt_embeds[0])
-        logging.info(f"{gt_basename} {secs:.4f}")
-        secs_dict[gt_basename] = secs
+        logging.info(f"{utt_id} {secs:.4f}")
+        secs_dict[utt_id] = secs
 
     # calculate statistics
     mean_secs = np.mean(np.array([v for v in secs_dict.values()]))
@@ -209,7 +151,7 @@ def main():
             secs = secs_dict[utt_id]
             f.write(f"{utt_id} {secs:.4f}\n")
     with open(f"{args.outdir}/secs_avg_result.txt", "w") as f:
-        f.write(f"#utterances: {len(gen_files)}\n")
+        f.write(f"#utterances: {len(pairs)}\n")
         f.write(f"Average: {mean_secs:.4f} ± {std_secs:.4f}")
 
     logging.info("Successfully finished SECS evaluation.")

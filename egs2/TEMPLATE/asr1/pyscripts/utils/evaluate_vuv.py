@@ -7,7 +7,6 @@
 """Evaluate VUV error between generated and groundtruth audios based on World."""
 
 import argparse
-import fnmatch
 import logging
 import multiprocessing as mp
 import os
@@ -21,37 +20,14 @@ import soundfile as sf
 from fastdtw import fastdtw
 from scipy import spatial
 
+from espnet2.utils.audio_pairs import pair_audio_files
+
 
 def _Hz2Flag(freq):
     if freq == 0:
         return False
     else:
         return True
-
-
-def find_files(
-    root_dir: str, query: List[str] = ["*.flac", "*.wav"], include_root_dir: bool = True
-) -> List[str]:
-    """Find files recursively.
-
-    Args:
-        root_dir (str): Root root_dir to find.
-        query (List[str]): Query to find.
-        include_root_dir (bool): If False, root_dir name is not included.
-
-    Returns:
-        List[str]: List of found filenames.
-
-    """
-    files = []
-    for root, dirnames, filenames in os.walk(root_dir, followlinks=True):
-        for q in query:
-            for filename in fnmatch.filter(filenames, q):
-                files.append(os.path.join(root, filename))
-    if not include_root_dir:
-        files = [file_.replace(root_dir + "/", "") for file_ in files]
-
-    return files
 
 
 def world_extract(
@@ -98,10 +74,6 @@ def world_extract(
     return mcep, f0
 
 
-def _get_basename(path: str) -> str:
-    return os.path.splitext(os.path.split(path)[-1])[0]
-
-
 def _get_best_mcep_params(fs: int) -> Tuple[int, float]:
     if fs == 16000:
         return 23, 0.42
@@ -118,20 +90,12 @@ def _get_best_mcep_params(fs: int) -> Tuple[int, float]:
 
 
 def calculate(
-    file_list: List[str],
-    gt_file_list: List[str],
+    pairs: List[Tuple[str, str, str]],
     args: argparse.Namespace,
     vuv_err_dict: Dict[str, float],
 ):
     """Calculate VUV error."""
-    for i, gen_path in enumerate(file_list):
-        corresponding_list = list(
-            filter(lambda gt_path: _get_basename(gt_path) in gen_path, gt_file_list)
-        )
-        assert len(corresponding_list) == 1
-        gt_path = corresponding_list[0]
-        gt_basename = _get_basename(gt_path)
-
+    for utt_id, gen_path, gt_path in pairs:
         # load wav file as int16
         gen_x, gen_fs = sf.read(gen_path, dtype="int16")
         gt_x, gt_fs = sf.read(gt_path, dtype="int16")
@@ -172,7 +136,7 @@ def calculate(
         vuv_GT = np.array([_Hz2Flag(_f0) for _f0 in gt_f0_dtw])
         vuv_predict = np.array([_Hz2Flag(_f0) for _f0 in gen_f0_dtw])
         vuv_ERR = float((vuv_GT != vuv_predict).sum()) / len(vuv_GT)
-        vuv_err_dict[gt_basename] = vuv_ERR
+        vuv_err_dict[utt_id] = vuv_ERR
 
 
 def get_parser() -> argparse.Namespace:
@@ -275,32 +239,9 @@ def main():
         logging.warning("Skip DEBUG/INFO messages")
 
     # find files
-    if os.path.isdir(args.gen_wavdir_or_wavscp):
-        gen_files = sorted(find_files(args.gen_wavdir_or_wavscp))
-    else:
-        with open(args.gen_wavdir_or_wavscp) as f:
-            gen_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gen_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-    if os.path.isdir(args.gt_wavdir_or_wavscp):
-        gt_files = sorted(find_files(args.gt_wavdir_or_wavscp))
-    else:
-        with open(args.gt_wavdir_or_wavscp) as f:
-            gt_files = [line.strip().split(None, 1)[1] for line in f.readlines()]
-        if gt_files[0].endswith("|"):
-            raise ValueError("Not supported wav.scp format.")
-
-    # Get and divide list
-    if len(gen_files) == 0:
-        raise FileNotFoundError("Not found any generated audio files.")
-    if len(gen_files) > len(gt_files):
-        raise ValueError(
-            "#groundtruth files are less than #generated files "
-            f"(#gen={len(gen_files)} vs. #gt={len(gt_files)}). "
-            "Please check the groundtruth directory."
-        )
-    logging.info("The number of utterances = %d" % len(gen_files))
-    file_lists = np.array_split(gen_files, args.nj)
+    pairs = pair_audio_files(args.gen_wavdir_or_wavscp, args.gt_wavdir_or_wavscp)
+    logging.info("The number of utterances = %d" % len(pairs))
+    file_lists = np.array_split(pairs, args.nj)
     file_lists = [f_list.tolist() for f_list in file_lists]
 
     # multi processing
@@ -308,13 +249,16 @@ def main():
         vuv_err_dict = manager.dict()
         processes = []
         for f in file_lists:
-            p = mp.Process(target=calculate, args=(f, gt_files, args, vuv_err_dict))
+            p = mp.Process(target=calculate, args=(f, args, vuv_err_dict))
             p.start()
             processes.append(p)
 
         # wait for all process
         for p in processes:
             p.join()
+        # The average of the remaining utterances is not a valid result
+        if any(p.exitcode != 0 for p in processes):
+            raise RuntimeError("Evaluation failed. See the error above.")
 
         # convert to standard list
         vuv_err_dict = dict(vuv_err_dict)
@@ -335,7 +279,7 @@ def main():
             vuv_ERR = vuv_err_dict[utt_id]
             f.write(f"{utt_id} {vuv_ERR * 100:.2f}%\n")
     with open(f"{args.outdir}/vuv_error_avg_result.txt", "w") as f:
-        f.write(f"#utterances: {len(gen_files)}\n")
+        f.write(f"#utterances: {len(pairs)}\n")
         f.write(f"Average: {mean_vuv_err * 100:.2f}%")
 
     logging.info("Successfully finished VUV error evaluation.")
