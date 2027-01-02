@@ -1,0 +1,18 @@
+builder:
+  # `downloads.tar.gz` is the fixture of egs3/mini_an4/esp2_asr, copied here.
+  archive_path: ./downloads.tar.gz
+  dataset_path: downloads
+  data_path: data
+  splits:
+    train:
+      transcript_name: an4_train.transcription
+      sph_subdir: an4_clstk
+    test:
+      transcript_name: an4_test.transcription
+      sph_subdir: an4test_clstk
+  # Training utterances held out as the validation set.
+  dev_size: 1
+  manifest_paths:
+    train: manifest/train.tsv
+    valid: manifest/valid.tsv
+    test: manifest/test.tsv

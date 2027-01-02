@@ -50,7 +50,7 @@ tokenizer:
   model_type: bpe
   save_path: ${data_dir}/${tokenizer.model_type}_${tokenizer.vocab_size}
   text_builder:
-    func: egs3.mini_an4.esp2_asr.src.tokenizer.gather_training_text
+    func: egs3.mini_an4.transducer.dataset.tokenizer.gather_training_text
     manifest_path: ${data_dir}/manifest/train.tsv
 
 ##########################################################
