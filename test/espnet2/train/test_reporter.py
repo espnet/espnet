@@ -85,6 +85,38 @@ def test_sort_epochs_and_values(mode):
         assert sort_values[e] == desired[e]
 
 
+@pytest.mark.parametrize(
+    "mode, values, expected",
+    [
+        ("min", [1.0, np.nan, 0.5, 0.4], [4, 3, 1, 2]),
+        ("max", [0.5, np.nan, 0.8, 0.9], [4, 3, 1, 2]),
+        ("min", [np.nan, 0.5, np.nan, 0.4], [4, 2, 1, 3]),
+        ("max", [np.nan, np.nan], [1, 2]),
+    ],
+)
+def test_sort_epochs_puts_nan_last(mode, values, expected):
+    reporter = Reporter()
+    for epoch, value in enumerate(values, 1):
+        reporter.set_epoch(epoch)
+        with reporter.observe("valid") as sub:
+            sub.register({"aa": value}, weight=1.0)
+            sub.next()
+
+    assert reporter.sort_epochs("valid", "aa", mode) == expected
+    assert reporter.get_best_epoch("valid", "aa", mode) == expected[0]
+
+
+def test_check_early_stopping_with_nan_epoch():
+    reporter = Reporter()
+    for epoch, value in enumerate([1.0, np.nan, 0.5, 0.4], 1):
+        reporter.set_epoch(epoch)
+        with reporter.observe("valid") as sub:
+            sub.register({"aa": value}, weight=1.0)
+            sub.next()
+
+    assert not reporter.check_early_stopping(2, "valid", "aa", "min")
+
+
 def test_sort_epochs_and_values_no_key():
     reporter = Reporter()
     key1 = uuid.uuid4().hex

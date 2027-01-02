@@ -53,43 +53,54 @@ ldir=${PWD}/local
 if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
     log "stage 1: Generating LibriMix to ./data/LibriMix"
 
-    git clone https://github.com/JorisCos/LibriMix ./data/LibriMix
+    if [ ! -d ./data/LibriMix ]; then
+        git clone https://github.com/JorisCos/LibriMix ./data/LibriMix
+    fi
+    # Also move an existing clone to this commit
+    git -C ./data/LibriMix cat-file -e b898ca375c03e4039cdb3dbe3dd485aad58ec7d1 2>/dev/null || git -C ./data/LibriMix fetch -q origin
+    git -C ./data/LibriMix checkout -q b898ca375c03e4039cdb3dbe3dd485aad58ec7d1
 
     # Download WHAM noise data
     if [ -z "${wham_noise}" ]; then
         # 17.65 GB unzipping to 35 GB
         mkdir -p ${cdir}/data/wham_noise
-        wham_noise_url=https://storage.googleapis.com/whisper-public/wham_noise.zip
-        wget --continue -O "${cdir}/data/wham_noise.zip" ${wham_noise_url}
+        # URL and MD5 from http://wham.whisper.ai (licence: CC BY-NC 4.0)
+        wham_noise_url=https://my-bucket-a8b4b49c25c811ee9a7e8bba05fa24c7.s3.amazonaws.com/wham_noise.zip
+        wham_noise_md5=d5af15645d521d3920e01954c6cd7594
         num_wavs=$(find "${cdir}/data/wham_noise" -iname "*.wav" | wc -l)
-        if [ "${num_wavs}" = "4" ]; then
+        # 20000 (tr) + 5000 (cv) + 3000 (tt) files
+        if [ "${num_wavs}" -ge 28000 ]; then
             echo "'${cdir}/data/wham_noise/' already exists. Skipping..."
         else
-            unzip "${cdir}/data/wham_noise.zip" -d "${cdir}/data/"
+            wget --continue -O "${cdir}/data/wham_noise.zip" ${wham_noise_url}
+            echo "${wham_noise_md5}  ${cdir}/data/wham_noise.zip" | md5sum -c -
+            unzip -q -o "${cdir}/data/wham_noise.zip" -d "${cdir}/data/"
         fi
         wham_noise="${cdir}/data/wham_noise"
     else
         # The simulation program will write data to wham_noie,
         # so copy it to user directory in case of permission issues.
-        rsync -r -P "${wham_noise}" "${cdir}/data/wham_noise"
+        rsync -r -P "${wham_noise%/}/" "${cdir}/data/wham_noise"
     fi
 
     (
+    python local/augment_train_noise.py --wham_dir "${cdir}/data/wham_noise"
+
     cd ./data/LibriMix
     librimix_outdir=./libri_mix_single_offset
 
-    ln -s ${ldir}/metadta_Libri2Mix_offset metadata/Libri2Mix_offset
-    patch scripts/create_librimix_from_metadata.py -i ${ldir}/create_librimix_from_metadata.patch
+    if [ ! -e metadata/Libri2Mix_offset ]; then
+        patch scripts/create_librimix_from_metadata.py -i ${ldir}/create_librimix_from_metadata.patch
+        ln -s ${ldir}/metadta_Libri2Mix_offset metadata/Libri2Mix_offset
+    fi
 
-
-    python scripts/augment_train_noise.py --wham_dir ${cdir}/data/wham_noise
     # shellcheck disable=SC2043
     # simulate 2mix data with a random overlap offset about 1-1.5s
     # only support 2mix data currently
     for n_src in 2;
     do
         metadata_dir=metadata/Libri${n_src}"Mix"_offset
-        python scripts/create_librimix_from_metadata.py \
+        python "${cdir}/local/create_librimix.py" \
             --librispeech_dir ${LIBRISPEECH}/LibriSpeech \
             --wham_dir ${cdir}/data/wham_noise \
             --metadata_dir ${metadata_dir} \

@@ -350,20 +350,20 @@ if [ -z "${lm_exp}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 "
+    skip_stages+=" 1 2 3 4 5 "
 fi
 if "${skip_train}"; then
-    skip_stages+="2 4 5 6 7 "
+    skip_stages+=" 2 4 5 6 7 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="8 9 10 "
+    skip_stages+=" 8 9 10 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="11 "
+    skip_stages+=" 11 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="12 "
+    skip_stages+=" 12 "
 fi
 
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')

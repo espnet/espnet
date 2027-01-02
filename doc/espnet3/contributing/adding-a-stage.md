@@ -141,9 +141,9 @@ automatically.
 
 ## Step 5: fail early when config is missing
 
-`check_requested_stages` (called by `launch()`) already raises a
-`StageContractError` before any stage runs if a requested stage's config
-role was not given and there is no `--exp_dir` to inherit it from. Add
+`launch()` already raises a `ConfigError` before any stage runs if a
+requested stage has neither its role config nor a saved config in the given
+stage directory. Add
 stage-specific validation inside the method itself for anything beyond
 "was this role's config provided at all" — for example, a required key
 within that config:

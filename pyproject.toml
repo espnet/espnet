@@ -187,7 +187,7 @@ asr = [
   "ctc-segmentation==1.7.5",
   "editdistance",
   "opt_einsum",
-  "jiwer",
+  "jiwer>=4.0.0",  # Empty references count only insertions.
 ]
 
 # Phone recognition (espnet3/systems/pr, egs3/*/pr). panphon supplies the IPA
@@ -212,7 +212,7 @@ tts = [
 enh = [
   "ci_sdr>=0.0.3",  # 0.0.2 declares a git URL dependency, which pip>=26.3 refuses
   "fast-bss-eval==0.1.3",
-  # Scoring for espnet3 enhancement recipes (espnet3/systems/esp2_enh/metrics).
+  # Scoring for espnet3 enhancement recipes (VERSA's pesq and stoi metrics).
   "pesq",
   "pystoi>=0.2.2",
 ]
@@ -251,6 +251,8 @@ s2t = [
   # compile with MSVC, so it is not installed on Windows.
   "meeteval; sys_platform != 'win32'",
   "pyannote.metrics",
+  # espnet3/systems/esp2_s2t/metrics/error_rate.py: CER, WER and TER.
+  "jiwer>=4.0.0",  # Empty references count only insertions.
 ]
 
 spk = [
@@ -363,7 +365,7 @@ dev = [
 test = [
   "espnet[train]",
   # Keep this version in sync with the Ruff hook in .pre-commit-config.yaml.
-  "ruff==0.17.7",
+  "ruff==0.17.8",
   "pytest>=7.0.0,<8.4.0",
   "pytest-timeouts>=1.2.1",
   "pytest-pythonpath>=0.7.3",

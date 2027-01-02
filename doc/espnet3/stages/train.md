@@ -80,13 +80,10 @@ from the config before building the model, so stats can be collected before
 those statistics exist.
 
 ::: note
-This removal happens on `collect_stats`'s own config object, not on `training_config` itself.
-`BaseSystem` builds a separate, independent `DictConfig` per stage
-(`self.stage_configs` in
-[`espnet3/systems/base/system.py`](https://github.com/espnet/espnet/blob/master/espnet3/systems/base/system.py)),
-so popping `model.normalize`/`model.normalize_conf` while collecting stats does not affect the
-`train` stage's own config -- `model.normalize` set in `training.yaml` is still applied during
-training, even when `collect_stats` and `train` run in the same `run.py --stages all` invocation.
+`collect_stats()` removes the keys from a copy of `training_config`
+([`espnet3/systems/base/training.py`](https://github.com/espnet/espnet/blob/master/espnet3/systems/base/training.py)).
+The `train` stage still applies the `model.normalize` set in `training.yaml`, even when
+`collect_stats` and `train` run in the same `run.py --stages all` invocation.
 :::
 
 ## 5. Outputs

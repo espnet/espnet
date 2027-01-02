@@ -33,6 +33,13 @@ def test_resolve_model_dir_finds_the_export_of_a_bundle(monkeypatch, tmp_path):
     assert calls["patterns"] == ["exp/seed/export/*"]
 
 
+def test_resolve_model_dir_finds_a_root_export(monkeypatch, tmp_path):
+    files = ["snoar.yaml", "config.yaml", "model.pth"]
+    calls = _fake_hub(monkeypatch, files, tmp_path)
+    assert resolve_model_dir("espnet/seed") == str(tmp_path)
+    assert calls["patterns"] == ["*"]
+
+
 def test_resolve_model_dir_leaves_local_dirs_and_espnet2_tags(monkeypatch, tmp_path):
     assert resolve_model_dir(str(tmp_path)) == str(tmp_path)
     _fake_hub(monkeypatch, ["meta.yaml", "exp/enh_train/valid.acc.pth"], tmp_path)

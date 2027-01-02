@@ -2,12 +2,75 @@
 
 from __future__ import annotations
 
+import logging
+
+from espnet2.asr_transducer.utils import TooShortUttError as TransducerTooShortUttError
+from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 from espnet3.contract.kinds.audio import Audio
 from espnet3.systems.base.inference_runner import InferenceRunner
+
+logger = logging.getLogger(__name__)
 
 
 class ASRInferenceRunner(InferenceRunner):
     """Convert ESPnet2 ASR n-best results to the contracted ``text`` field."""
+
+    @staticmethod
+    def call_model(model, inputs, model_kwargs, *, batched, utt_ids):
+        """Return a blank hypothesis for an utterance too short to subsample.
+
+        ESPnet2 scoring does the same, so the reference words count as
+        deletions. A batch that raises the error is decoded one utterance at a
+        time, and only the short ones become blank. The standalone transducer
+        (``espnet2.bin.asr_transducer_inference``) raises its own
+        ``TooShortUttError`` class, so both classes are caught.
+
+        Args:
+            model: The ESPnet2 ``Speech2Text``.
+            inputs: Its keyword arguments (a list per key for a batch).
+            model_kwargs: Extra keyword arguments for the model.
+            batched: Whether the call is a batch.
+            utt_ids: One utterance ID per item, named in the warnings.
+
+        Returns:
+            The n-best list of one utterance, or a list of them for a batch.
+
+        Examples:
+            >>> ASRInferenceRunner.call_model(
+            ...     lambda speech: [(speech, [], [], None)],
+            ...     {"speech": "hello"},
+            ...     {},
+            ...     batched=False,
+            ...     utt_ids=["utt1"],
+            ... )
+            [('hello', [], [], None)]
+        """
+        try:
+            return model(**inputs, **model_kwargs)
+        except (TooShortUttError, TransducerTooShortUttError) as exc:
+            if batched:
+                logger.warning(
+                    "Utterances %s %s; retrying them one at a time", utt_ids, exc
+                )
+                return [
+                    ASRInferenceRunner.call_model(
+                        model,
+                        {key: values[i] for key, values in inputs.items()},
+                        model_kwargs,
+                        batched=False,
+                        utt_ids=[utt_id],
+                    )
+                    for i, utt_id in enumerate(utt_ids)
+                ]
+            logger.warning(
+                "Utterance %s %s; scoring an empty hypothesis", utt_ids[0], exc
+            )
+            from espnet2.bin.asr_inference import _too_short_result
+
+            return [
+                tuple(hyp)
+                for hyp in _too_short_result(getattr(model, "nbest", 1), False, model)
+            ]
 
     @staticmethod
     def prepare_model_inputs(inputs):

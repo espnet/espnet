@@ -486,6 +486,13 @@ class FunCodec(AbsGANCodec):
         """
         return self.generator.decode(x)
 
+    def reconstruct(self, x: torch.Tensor, **kwargs) -> torch.Tensor:
+        """Report that reconstruction-only inference requires input scale support."""
+        raise NotImplementedError(
+            "FunCodec does not support reconstruct_only. Use the standard "
+            "encode/decode inference path."
+        )
+
 
 class FunCodecGenerator(nn.Module):
     """FunCodec generator module."""

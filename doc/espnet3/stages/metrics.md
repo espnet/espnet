@@ -12,55 +12,48 @@ This page describes the model evaluation flow in ESPnet3.
 
 ## 1. Run
 
-`measure` scores files written by the `infer` stage, so it needs to know
-where those files are. Pass `--training_config` and `--inference_config`
-alongside `--metrics_config` so `metrics_config.inference_dir` is inherited
-from `inference.yaml`'s own `inference_dir` automatically:
+A metrics run is a child of the inference run it evaluates. Select the parent
+inference directory explicitly and provide the metrics variant:
 
 ```bash
 python run.py --stages measure \
-  --training_config conf/training.yaml \
-  --inference_config conf/inference.yaml \
-  --metrics_config conf/metrics.yaml
+  --inference_dir exp/training_a/inference_beam10 \
+  --metrics_config conf/metrics_wer.yaml
 ```
 
-::: important
-Passing only `--training_config` and `--metrics_config` (without
-`--inference_config`) does **not** set `metrics_config.inference_dir` and
-raises `omegaconf.errors.ConfigAttributeError: Missing key inference_dir`.
-Stage configs inherit top-level keys from every earlier-declared stage's own
-config (`inherit`/`build_stage_configs` in
-[`espnet3/utils/stage_configs.py`](https://github.com/espnet/espnet/blob/master/espnet3/utils/stage_configs.py)),
-not just the directly preceding one -- `measure`'s config inherits
-`inference_dir` from `infer`'s own config (`inference.yaml` declares
-`inference_dir: ${exp_dir}/${self_name:}` as one of its own top-level keys),
-and `infer`'s own config only exists when `--inference_config` is given.
-`training.yaml` has no `inference_dir` key at all, so passing only
-`--training_config` never supplies it. Always pass `--inference_config` when
-running `--stages measure`.
-:::
+The metrics config defines
+`metrics_dir: ${inference_dir}/${self_name:}`, so different metric configs
+become sibling children of the same inference run.
 
-For a standalone `measure` run with no training/inference config, set
-`exp_tag` (or a concrete `exp_dir`) and `inference_dir` directly in
-`metrics.yaml`.
+The saved `measure.yaml` records `inference_dir`; the saved `infer.yaml`
+records `exp_dir`. The resolver can therefore follow a leaf back to the exact
+inference and training ancestors. Completed metrics leaves are immutable. If a
+metrics run was interrupted before `measure.done` was written, retry the same
+leaf with the same resolved config:
+
+```bash
+python run.py --stages measure \
+  --metrics_dir exp/training_a/inference_beam10/metrics_wer
+```
+
+There is no separate `<exp_dir>/config/<stage>.yaml` registry.
 
 ## 2. Outputs
 
-The summary file format is:
-
 ```text
 <inference_dir>/
-├── metrics.json
-└── test-clean/
-    ├── ref.scp
-    └── hyp.scp
+├── infer.yaml
+├── test-clean/
+│   ├── ref.scp
+│   └── hyp.scp
+└── metrics_wer/
+    ├── measure.yaml
+    └── metrics.json
 ```
 
 `metrics.json` is keyed by metric class path, then by test set name.
-`measure()` resolves test sets in this order:
-
-1. If `metrics_config.dataset.test` exists, use each item's `name`.
-2. Otherwise, scan `metrics_config.inference_dir` for subdirectories.
+`measure()` reads hypotheses and test-set artifacts from `inference_dir`,
+but writes its result to its own `metrics_dir` child node.
 
 ## 3. Configuration
 
@@ -135,12 +128,7 @@ A metric that declares `inputs` (as `WER`/`CER` do) requires a matching
 ### Sample config
 
 ```yaml
-recipe_dir: .
-# exp_tag / exp_dir / inference_dir are normally propagated automatically
-# from --training_config / --inference_config (see Section 1). Set them
-# here only for a standalone `measure` run.
-exp_tag:
-exp_dir: ${recipe_dir}/exp/${exp_tag}
+metrics_dir: ${inference_dir}/${self_name:}
 
 metrics:
   - metric:
