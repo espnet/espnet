@@ -84,7 +84,8 @@ def test_run_trial_runs_train_then_eval_and_marks_completion(env, popen):
     assert "--metrics_config" in train.argv and "--inference_config" in evaluation.argv
     assert train.kwargs["cwd"] == str(env.recipe)
     trial = env.state.get_trial("trial_000001")
-    assert (trial.status, trial.attempt_count) == ("completed", 1)
+    # Attempts are counted by the scheduler when the job is submitted, not here.
+    assert (trial.status, trial.attempt_count) == ("completed", 0)
     assert (trial_dir / "metrics.json").read_text() == '{"wer": 1}'
     assert (trial_dir / "training_metrics.csv").is_file()
     script = (trial_dir / "train_eval.sh").read_text()

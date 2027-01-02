@@ -61,11 +61,11 @@ def _still_running():
 
 
 def test_disabled_or_not_yet_due_never_asks(tmp_path):
-    """``check_every_epochs: 0`` and epochs between keypoints ask nothing."""
+    """``check_every_epochs: 0``, too few epochs since the last check, or no epoch."""
     agent = DecidingAgent()
     runtime, trial, trial_dir = _running_trial(tmp_path, agent, every=0, epoch=4)
     runtime.early_stop.check_early_stop(trial, trial_dir, _still_running)
-    runtime, trial, trial_dir = _running_trial(tmp_path / "b", agent, every=2, epoch=3)
+    runtime, trial, trial_dir = _running_trial(tmp_path / "b", agent, every=5, epoch=3)
     runtime.early_stop.check_early_stop(trial, trial_dir, _still_running)
     runtime, trial, trial_dir = _running_trial(tmp_path / "c", agent, every=2)
     runtime.early_stop.check_early_stop(trial, trial_dir, _still_running)
@@ -80,7 +80,7 @@ def test_asks_once_per_due_epoch_and_records_it(tmp_path):
     assert len(agent.requests) == 1
     assert agent.requests[0].task == "early_stop"
     assert "epoch 4" in agent.requests[0].context_files["early_stop_instructions"]
-    assert json.loads(trial_dir.early_stop_checked.read_text()) == [4]
+    assert json.loads(trial_dir.early_stop_checked.read_text()) == 4
     decision = json.loads((trial_dir.early_stop_check(4) / "decision.json").read_text())
     assert decision["key_metrics"] == {"loss": 9.0}
     assert runtime.state.get_trial("trial_001").status == "running"
@@ -108,3 +108,22 @@ def test_decision_is_discarded_once_training_finished(tmp_path, finished):
     status = runtime.state.get_trial("trial_001").status
     assert status == ("running" if finished else "early_stopped")
     assert trial_dir.early_stop_request.exists() is not finished
+
+
+def test_asks_when_enough_epochs_passed_since_the_last_check(tmp_path):
+    """Slow polling must not skip checks: 3-minute epochs, 10-minute polls."""
+    agent = DecidingAgent(should_stop=False)
+    runtime, trial, trial_dir = _running_trial(tmp_path, agent, every=5)
+    csv_dir = trial_dir / "exp" / "csv_logs" / "version_0"
+    csv_dir.mkdir(parents=True)
+    asked_at = []
+    # Epoch seen at each 600 s poll with 180 s epochs: 3, 6, 10, 13, 16, 20.
+    for epoch in (3, 6, 10, 13, 16, 20):
+        rows = "epoch,step,loss\n" + "".join(f"{e},{e},1\n" for e in range(epoch + 1))
+        (csv_dir / "metrics.csv").write_text(rows)
+        before = len(agent.requests)
+        runtime.early_stop.check_early_stop(trial, trial_dir, _still_running)
+        if len(agent.requests) > before:
+            asked_at.append(epoch)
+    assert asked_at == [6, 13, 20]
+    assert json.loads(trial_dir.early_stop_checked.read_text()) == 20

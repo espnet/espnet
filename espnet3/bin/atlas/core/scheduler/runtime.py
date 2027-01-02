@@ -43,7 +43,7 @@ class AtlasGraphRuntime:
         config,
         graph,
         state,
-        trial_resources_default,
+        trial_resources,
         agent,
     ):
         """Build the runtime from a loaded config, graph, state store and agent."""
@@ -53,7 +53,7 @@ class AtlasGraphRuntime:
         self.config = config
         self.graph = graph
         self.state = state
-        self.trial_resources_default = trial_resources_default
+        self.trial_resources = trial_resources
         self.study_id = str(config.atlas.study_name)
         self.agent = StudySessionAgentClient(
             agent,
@@ -82,7 +82,7 @@ class AtlasGraphRuntime:
             config=config,
             graph=load_graph(StudyDir(study_dir).graph, recipe_dir=recipe_dir),
             state=StateStore(study_dir),
-            trial_resources_default=Resources.from_config(resources_config),
+            trial_resources=Resources.from_config(resources_config),
             agent=agent or CliAgent(config.atlas.agent, recipe_dir=recipe_dir),
         )
 
@@ -143,6 +143,13 @@ class AtlasGraphRuntime:
     def stop_requested(self) -> bool:
         """Return whether the study's ``STOP`` file exists."""
         return self.files.stop_marker.exists()
+
+    def stop_study(self, reason: str, **details) -> None:
+        """Stop the study with ``reason``; the next ``atlas run`` resumes it."""
+        write_text_atomically(self.files.stop_marker, reason + "\n")
+        self.state.update_study_status(self.study_id, "stopped")
+        self.event("study_stopped", reason=reason, **details)
+        self.logger.error("Study stopped: %s", reason)
 
     def _new_node_run(self, node_name: str, trial_id=None, attempt=0, **extra) -> str:
         """Create a pending node run, record the event, and return its run id."""
@@ -283,6 +290,8 @@ class AtlasGraphRuntime:
                 current_node, result.status
             )
             if next_node is None:  # terminal, or no route declared for the status
+                if self.state.get_study(self.study_id).status == "stopped":
+                    return  # stopped by the stage; nothing more to route
                 if self._has_inflight_trial_work():
                     event = "study_completion_deferred"
                 else:

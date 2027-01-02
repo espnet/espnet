@@ -92,7 +92,6 @@ def make_node(name, execution="local", target=None, **fields):
         name=name,
         target=target or f"dummy.{name}",
         execution=execution,
-        resources=None,
         **fields,
     )
 
@@ -150,9 +149,16 @@ class FakeScheduler:
         self.interval = interval
         self.state = state
         self.checks = []
+        self.stops = []
 
     def should_stop(self):
         return self.stop
+
+    def stop_study(self, reason, **details):
+        """Record a stop request the way the runtime would."""
+        self.stops.append((reason, details))
+        if self.state is not None:
+            self.state.update_study_status(STUDY, "stopped")
 
     def check_early_stop(self, trial_id, is_still_running=None):
         self.checks.append(trial_id)
@@ -277,7 +283,7 @@ def make_runtime(tmp_path: Path, graph: ResearchGraph, agent=None, **atlas):
         graph=graph,
         state=state,
         agent=agent or StaticAgent(),
-        trial_resources_default=Resources(gpus=1),
+        trial_resources=Resources(gpus=1),
     )
 
 

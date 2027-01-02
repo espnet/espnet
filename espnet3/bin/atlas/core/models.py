@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -90,25 +90,6 @@ class Resources:
             extra=extra,
         )
 
-    def merge_with(self, override: "Resources | None") -> "Resources":
-        """Layer a node-level override onto this study-level default.
-
-        An override field still at its default value keeps the study value.
-        """
-        merged = Resources(
-            self.gpus, self.cpus, self.nodes, self.mem, self.time, dict(self.extra)
-        )
-        if override is None:
-            return merged
-        for resource_field in fields(Resources):
-            if resource_field.name == "extra":
-                continue
-            value = getattr(override, resource_field.name)
-            if value not in (resource_field.default, None, ""):
-                setattr(merged, resource_field.name, value)
-        merged.extra.update(override.extra)
-        return merged
-
 
 #: How the scheduler treats a node: ``proposal`` nodes are study-scoped and run
 #: in parallel up to the open slots, ``trial_run`` is the node whose attempts
@@ -123,7 +104,6 @@ class NodeConfig:
     name: str
     target: str
     execution: str
-    resources: Resources | None
     skill: str | None = None
     skill_context: dict[str, Any] = field(default_factory=dict)
     output_schema: dict[str, Any] = field(default_factory=dict)

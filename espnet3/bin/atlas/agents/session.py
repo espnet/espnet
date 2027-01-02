@@ -89,7 +89,7 @@ class StudySessionAgentClient:
                     f"Agent reply violated its schema for {request.task}: "
                     f"{response.message}"
                 )
-                write_text_atomically(self._study_dir / "STOP", reason + "\n")
+                write_text_atomically(self._files.stop_marker, reason + "\n")
                 self._state.update_study_status(self._study_id, "stopped")
                 self._state.append_event(
                     self._study_id,

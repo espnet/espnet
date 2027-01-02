@@ -39,23 +39,23 @@ class EarlyStopMonitor:
         self.runtime = runtime
 
     def check_early_stop(self, trial, trial_dir: TrialDir, is_still_running) -> None:
-        """Ask at every multiple of ``check_every_epochs`` not yet asked."""
+        """Ask once ``check_every_epochs`` epochs have passed since the last check."""
         every = int(self.runtime.config.atlas.early_stopping.check_every_epochs)
         if every == 0 or trial.status != "running":
             return
         epoch = read_current_epoch(trial_dir)
-        if epoch is None or epoch % every != 0:
+        if epoch is None:
             return
         checked_file = trial_dir.early_stop_checked
-        checked = []
+        last_checked_epoch = 0
         if checked_file.is_file():
-            checked = json.loads(checked_file.read_text(encoding="utf-8"))
-        if epoch in checked:
+            last_checked_epoch = json.loads(checked_file.read_text(encoding="utf-8"))
+        if epoch - last_checked_epoch < every:
             return
         decision = self.ask_early_stop(trial, trial_dir, epoch)
         if decision is None:
             return
-        write_json(checked_file, [*checked, epoch])
+        write_json(checked_file, epoch)
         if decision["should_stop"] and is_still_running():
             self.stop_trial_early(trial, trial_dir, decision)
 

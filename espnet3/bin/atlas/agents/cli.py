@@ -7,6 +7,7 @@ import os
 import shlex
 import signal
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -48,18 +49,35 @@ def render_prompt(request: AgentRequest) -> str:
 class CliAgent:
     """Run a coding-agent CLI as a subprocess and read its reply."""
 
-    def __init__(self, config, recipe_dir: Path) -> None:
-        """Configure the agent CLI wrapper."""
+    def __init__(self, config, recipe_dir: Path, sleep=time.sleep) -> None:
+        """Configure the agent CLI wrapper; ``sleep`` paces the retries."""
         self.config = build_agent_config(config)
         self.backend = create_backend(self.config)
         self.env = {str(key): str(value) for key, value in self.config.env.items()}
         self.recipe_dir = Path(recipe_dir).resolve()
         self.cwd = Path(self.config.cwd or self.recipe_dir).resolve()
+        self.sleep = sleep
 
     def run(self, request: AgentRequest, artifact_dir=None) -> AgentResponse:
-        """Execute one CLI invocation and validate its final structured response."""
+        """Invoke the CLI, retrying a failed call ``retries`` times with backoff.
+
+        A reply that violates its schema is not retried: the agent answered, and
+        the session client decides what to do with the invalid answer.
+        """
         if artifact_dir is None:
             raise ValueError("artifact_dir is required for CliAgent")
+        retries = int(self.config.retries)
+        for attempt in range(retries + 1):
+            response = self.invoke(request, artifact_dir)
+            if response.status == "success" or "parse_error" in response.artifacts:
+                return response
+            if attempt == retries:
+                return response
+            self.sleep(2**attempt)
+        return response
+
+    def invoke(self, request: AgentRequest, artifact_dir) -> AgentResponse:
+        """Execute one CLI invocation and validate its final structured response."""
         artifact_dir = Path(artifact_dir).resolve()
         artifact_dir.mkdir(parents=True, exist_ok=True)
         invocation_dir = artifact_dir / "agent_calls" / f"call_{uuid.uuid4().hex}"

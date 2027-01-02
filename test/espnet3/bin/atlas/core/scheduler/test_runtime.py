@@ -250,3 +250,17 @@ def test_packaged_skill_resolves_and_recipe_override_wins(tmp_path):
     assert find_skill_path(tmp_path, name).read_text() == "recipe override"
     with pytest.raises(FileNotFoundError):
         find_skill_path(tmp_path, "atlas_missing_skill")
+
+
+def test_a_stopped_study_is_not_marked_completed_by_an_unrouted_failure(tmp_path):
+    """A stage that stopped the study ends routing without completing the study."""
+    graph = make_graph(make_node("propose_trial", role="proposal", on={}))
+    runtime = make_runtime(tmp_path, graph)
+    runtime.stop_study("agent down", task="propose")
+
+    runtime.schedule_next("propose_trial", StageResult(status="failure"), None)
+
+    assert runtime.state.get_study(STUDY).status == "stopped"
+    assert runtime.stop_requested()
+    events = [event["event_type"] for event in runtime.state.list_events(STUDY)]
+    assert "study_completed" not in events and "study_stopped" in events

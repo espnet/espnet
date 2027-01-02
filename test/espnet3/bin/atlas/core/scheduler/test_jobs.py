@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from espnet3.bin.atlas.core import SubmissionCancelledError
+from espnet3.bin.atlas.core import SubmissionCancelledError, SubmissionFailedError
 from espnet3.bin.atlas.core.models import Resources
 from test.espnet3.bin.atlas._helpers import (
     STUDY,
@@ -121,7 +121,7 @@ def test_submit_reserves_record_then_marks_failed_or_cancelled(tmp_path, monkeyp
         return {"status": "failed", "message": "quota exceeded"}
 
     monkeypatch.setattr(runtime.jobs, "run_submission_action", reject_submission)
-    with pytest.raises(RuntimeError, match="quota exceeded"):
+    with pytest.raises(SubmissionFailedError, match="quota exceeded"):
         submit("job_rejected", "run_2")
     assert runtime.state.find_job_by_node_run("run_2").status == "failed"
 
@@ -258,3 +258,75 @@ def test_reconcile_applies_reported_statuses(tmp_path, monkeypatch, tick):
         assert runtime.state.get_node_run("run_1")["status"] == "failed"
         (pending,) = runtime.state.get_pending_node_runs(STUDY)
         assert pending["node_name"] == "debug_trial"
+
+
+def test_trial_job_uses_the_study_resources_only(tmp_path, monkeypatch):
+    """A trial job is submitted with ``atlas.submission.resources``, nothing else."""
+    runtime = make_runtime(
+        tmp_path,
+        make_graph(make_node("run_trial", "submission", role="trial_run")),
+        submission={
+            "resources": {"gpus": 1, "cpus": 16, "mem": "64G", "time": "24:00:00"}
+        },
+    )
+    runtime.trial_resources = Resources.from_config(
+        runtime.config.atlas.submission.resources
+    )
+    runtime.state.create_trial(make_trial("trial_001", status="proposed"))
+    runtime.state.create_node_run("run_1", STUDY, "run_trial", trial_id="trial_001")
+    submitted = []
+
+    def record_submission(**kwargs):
+        submitted.append(kwargs)
+
+    monkeypatch.setattr(runtime.jobs, "launch", record_submission)
+    runtime.jobs.submit_pending_trial_nodes()
+
+    (request,) = submitted
+    assert request["resources"] == Resources(
+        gpus=1, cpus=16, mem="64G", time="24:00:00"
+    )
+
+
+def test_attempts_are_counted_at_submission_and_bounded(tmp_path, monkeypatch):
+    """A job dying before its worker starts still counts; the limit ends the trial."""
+    graph = make_graph(
+        make_node(
+            "run_trial",
+            "submission",
+            role="trial_run",
+            on={"failure": "run_trial"},  # a graph that always retries
+        ),
+    )
+    runtime = make_runtime(tmp_path, graph, trial={"max_attempts": 3})
+    runtime.state.create_trial(make_trial("trial_001", status="proposed"))
+    submissions = []
+
+    def dies_before_the_worker(**kwargs):
+        submissions.append(kwargs["job_id"])
+        runtime.state.create_job(
+            make_job(
+                kwargs["job_id"],
+                "failed",
+                trial_id="trial_001",
+                node_run_id=kwargs["node_run_id"],
+            )
+        )
+
+    monkeypatch.setattr(runtime.jobs, "launch", dies_before_the_worker)
+    runtime.state.create_node_run("run_1", STUDY, "run_trial", trial_id="trial_001")
+    for _ in range(6):
+        runtime.jobs.submit_pending_trial_nodes()
+        runtime.jobs.refresh_active()  # replays the dead job -> failure -> run_trial
+
+    trial = runtime.state.get_trial("trial_001")
+    assert len(submissions) == 3 and trial.attempt_count == 3
+    assert trial.status == "failed"
+    assert runtime.state.get_pending_node_runs(STUDY) == []
+    runs = runtime.state.list_node_runs(STUDY)
+    exhausted = [
+        run
+        for run in runs
+        if "attempts_exhausted" in (run["result_payload_json"] or "")
+    ]
+    assert len(exhausted) == 1 and exhausted[0]["status"] == "failed"

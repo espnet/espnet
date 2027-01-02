@@ -63,10 +63,12 @@ class ProposeTrialStage(SkillStage):
         }
 
     def failed(self, context, trial, response) -> StageResult:
-        """Cancel the reservation when the agent fails."""
-        return cancel(
-            context, trial, "failure", f"Proposal agent failed: {response.message}"
-        )
+        """Cancel the reservation and stop the study; ``atlas run`` resumes it later."""
+        reason = f"Proposal agent failed after retries: {response.message}"
+        result = cancel(context, trial, "failure", reason)
+        context.scheduler.stop_study(reason, task="propose")
+        result.payload["invalid_agent_response"] = True
+        return result
 
     def finish(self, context, trial, status, message, reply: dict) -> StageResult:
         """Validate, dedupe and write the proposed configs."""

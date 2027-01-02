@@ -30,17 +30,13 @@ nodes:
       success: run_trial
       duplicate: propose_trial
       no_budget: select_best
-      failure: analyze
+      # No `failure` route: a proposal the agent could not make (after retries)
+      # stops the study; the next `atlas run` resumes it from this node.
 
   run_trial:
     target: espnet3.bin.atlas.stages.run_trial.RunTrialStage
     execution: submission
     role: trial_run
-    resources:
-      gpus: 0
-      cpus: 2
-      mem: 8G
-      time: "01:00:00"
     "on":
       success: collect_result
       failure: debug_trial

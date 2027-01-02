@@ -89,7 +89,6 @@ class RunTrialStage(BaseStage):
             },
         )
         trial.status = "running"
-        trial.attempt_count += 1
         context.state.update_trial(trial)
 
         outcome, group, code = context.scheduler.run_trial_commands(

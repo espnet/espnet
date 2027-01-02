@@ -1,4 +1,4 @@
-"""Tests for graph loading, the packaged graph, resources and config helpers."""
+"""Tests for graph loading, the packaged graph and config helpers."""
 
 from __future__ import annotations
 
@@ -65,20 +65,22 @@ def test_graph_routes_allow_forward_reference_and_reject_missing(tmp_path, monke
         load_graph(path)
 
 
-def test_resources_merge_keeps_study_values_and_plain_extra(hyperparameter_search):
-    """Node resources keep the study's partition/account; extra is plain data."""
-    node_resources = hyperparameter_search.nodes["run_trial"].resources
-    assert node_resources is not None
-    assert not {"partition", "account"} & set(node_resources.extra)
-    study = Resources(gpus=1, extra={"partition": "gpuA100", "account": "my-acct"})
-    merged = study.merge_with(node_resources)
-    assert (merged.extra["partition"], merged.extra["account"]) == (
-        "gpuA100",
-        "my-acct",
+def test_graph_nodes_declare_no_resources(hyperparameter_search, tmp_path):
+    """Resources come only from the study config; a node declaring them is rejected."""
+    assert all(
+        "resources" not in vars(node) for node in hyperparameter_search.nodes.values()
     )
-    assert merged.cpus == node_resources.cpus and merged.gpus == 1
-    assert study.merge_with(None) == study
+    path = tmp_path / "graph.yaml"
+    path.write_text(
+        "start: first\nnodes:\n  first:\n"
+        "    target: espnet3.bin.atlas.stages.check_budget.CheckBudgetStage\n"
+        "    resources: {cpus: 2}\n"
+    )
+    with pytest.raises(AtlasError, match="resources come only from"):
+        load_graph(path)
 
+
+def test_resources_from_config_keeps_extra_as_plain_data():
     parsed = Resources.from_config(
         OmegaConf.create(
             {

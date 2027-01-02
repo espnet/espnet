@@ -56,18 +56,22 @@ def _claude_agent(tmp_path, executable):
 def test_timeout_kills_the_whole_process_group_not_just_the_cli(tmp_path):
     """A timed-out call must not leave descendant tool processes running."""
     pid_path = tmp_path / "child.pid"
-    # The fake CLI spawns a descendant that records its pid and sleeps past the
-    # timeout, then stalls itself; killing the CLI's process group must reap both.
+    # The fake CLI spawns a descendant that records its pid, waits until that
+    # file exists (so the timeout cannot fire before the descendant is alive),
+    # then both stall; killing the CLI's process group must reap both.
     script = _write_script(
         tmp_path / "fake_claude_stall.py",
-        "import subprocess, sys, time\n"
+        "import os, subprocess, sys, time\n"
+        "pid_path = " + repr(str(pid_path)) + "\n"
         "child = subprocess.Popen([\n"
         "    sys.executable, '-c',\n"
         "    'import os, time, sys\\n'\n"
         "    'open(sys.argv[1], \"w\").write(str(os.getpid()))\\n'\n"
         "    'time.sleep(60)',\n"
-        "    " + repr(str(pid_path)) + ",\n"
+        "    pid_path,\n"
         "])\n"
+        "while not os.path.exists(pid_path):\n"
+        "    time.sleep(0.01)\n"
         "sys.stdin.read()\n"
         "time.sleep(60)\n",
     )
@@ -75,7 +79,8 @@ def test_timeout_kills_the_whole_process_group_not_just_the_cli(tmp_path):
         {
             "backend": "claude",
             "claude": {"executable": str(script)},
-            "timeout_sec": 0.5,
+            "timeout_sec": 5,
+            "retries": 0,
         },
         recipe_dir=tmp_path,
     )
@@ -83,9 +88,6 @@ def test_timeout_kills_the_whole_process_group_not_just_the_cli(tmp_path):
     response = agent.run(_request(), artifact_dir=tmp_path / "artifacts")
 
     assert response.status == "failure" and "timed out" in response.message
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not pid_path.exists():
-        time.sleep(0.05)
     assert pid_path.exists(), "descendant never started"
     child_pid = int(pid_path.read_text())
     deadline = time.monotonic() + 10
@@ -96,6 +98,39 @@ def test_timeout_kills_the_whole_process_group_not_just_the_cli(tmp_path):
             return
         time.sleep(0.05)
     pytest.fail("descendant process survived the timeout")
+
+
+def test_run_retries_a_failed_call_with_backoff_but_not_a_schema_violation(tmp_path):
+    """Failures are retried ``retries`` times, 1/2/4 s apart; bad replies are not."""
+    sleeps = []
+    responses = []
+
+    def fake_invoke(request, artifact_dir):
+        return responses.pop(0)
+
+    agent = _claude_agent(tmp_path, "unused")
+    agent.config.retries = 3
+    agent.sleep = sleeps.append
+    agent.invoke = fake_invoke
+
+    def failed(**artifacts):
+        return AgentResponse(
+            status="failure", message="down", content="", artifacts=artifacts
+        )
+
+    responses[:] = [failed(), failed(), AgentResponse("success", "ok", "{}")]
+    assert agent.run(_request(), artifact_dir=tmp_path).status == "success"
+    assert sleeps == [1, 2]
+
+    responses[:] = [failed()] * 4
+    sleeps.clear()
+    assert agent.run(_request(), artifact_dir=tmp_path).status == "failure"
+    assert sleeps == [1, 2, 4] and responses == []
+
+    responses[:] = [failed(parse_error="x"), failed()]
+    sleeps.clear()
+    assert agent.run(_request(), artifact_dir=tmp_path).status == "failure"
+    assert sleeps == [] and len(responses) == 1
 
 
 @pytest.mark.parametrize(

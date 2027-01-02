@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from filelock import FileLock
 
-from espnet3.bin.atlas.core import SubmissionCancelledError
+from espnet3.bin.atlas.core import SubmissionCancelledError, SubmissionFailedError
 from espnet3.bin.atlas.core.models import (
     JOB_STATUSES,
     OPEN_RUN_STATUSES,
@@ -251,11 +251,11 @@ class JobManager:
         )
         response = runtime.agent.run(request, artifact_dir=artifact_dir)
         if response.status != "success":
-            raise RuntimeError(
+            raise SubmissionFailedError(
                 f"Job {operation} agent failed: {response.message}: {response.content}"
             )
         if not response.structured:
-            raise RuntimeError(
+            raise SubmissionFailedError(
                 f"Job {operation} agent returned invalid JSON: {response.content}"
             )
         return response.structured
@@ -319,7 +319,7 @@ class JobManager:
             raise
         if result.get("status") != "submitted" or not result.get("external_id"):
             state.update_job_status(job_id, "failed")
-            raise RuntimeError(
+            raise SubmissionFailedError(
                 f"Job submission failed: {result.get('message', result)}"
             )
         backend = str(result.get("backend") or "custom")
@@ -433,6 +433,8 @@ class JobManager:
             ):
                 continue
             trial_id, run_id = node_run["trial_id"], node_run["run_id"]
+            if trial_id and self._attempts_exhausted(node_run):
+                continue
             attempt_id = f"attempt_{int(node_run['attempt'] or 0):06d}"
             marker_dir = runtime.files.node_runs / run_id
             output_dir = marker_dir
@@ -447,11 +449,49 @@ class JobManager:
                 node_name=node_run["node_name"],
                 command=command,
                 output_dir=output_dir,
-                resources=runtime.trial_resources_default.merge_with(
-                    node_config.resources
-                ),
+                resources=runtime.trial_resources,
                 trial_id=trial_id,
                 node_run_id=run_id,
                 metadata={"marker_dir": str(marker_dir)},
             )
+            if trial_id:
+                self._count_attempt(trial_id)
             active += 1
+
+    def _count_attempt(self, trial_id: str) -> None:
+        """One submission of a trial job is one attempt, whether or not it starts."""
+        trial = self.runtime.state.get_trial(trial_id)
+        trial.attempt_count += 1
+        self.runtime.state.update_trial(trial)
+
+    def _attempts_exhausted(self, node_run: dict) -> bool:
+        """Fail a trial-run node at ``trial.max_attempts`` instead of submitting it.
+
+        The trial's chain ends here: routing the failure through the graph would
+        only queue the same node again.
+        """
+        runtime = self.runtime
+        if runtime.graph.role_of(node_run["node_name"]) != "trial_run":
+            return False
+        limit = int(runtime.config.atlas.trial.max_attempts)
+        trial = runtime.state.get_trial(node_run["trial_id"])
+        if limit <= 0 or trial.attempt_count < limit:
+            return False
+        trial.status = "failed"
+        runtime.state.update_trial(trial)
+        result = StageResult(
+            status="failure",
+            message=f"{trial.trial_id} reached trial.max_attempts={limit}",
+            payload={"trial_id": trial.trial_id, "attempts_exhausted": True},
+        )
+        if runtime.state.claim_pending_node_run(node_run["run_id"]):
+            runtime.state.finish_node_run(node_run["run_id"], result)
+            runtime.event(
+                "node_finished",
+                run_id=node_run["run_id"],
+                node_name=node_run["node_name"],
+                trial_id=trial.trial_id,
+                status=result.status,
+                message=result.message,
+            )
+        return True

@@ -33,7 +33,7 @@ class DebugTrialStage(SkillStage):
             "resolved_inference_config": str(trial_dir.resolved("inference")),
         }
         if trial.attempt_count > 0:
-            attempt = trial_dir / "attempts" / f"attempt_{trial.attempt_count:06d}"
+            attempt = trial_dir.attempt(f"attempt_{trial.attempt_count:06d}")
             context_files["attempt_stdout"] = str(attempt / "stdout.log")
             context_files["attempt_stderr"] = str(attempt / "stderr.log")
         stage = failed_stage(context, trial)

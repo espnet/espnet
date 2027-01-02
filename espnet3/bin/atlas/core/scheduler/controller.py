@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from filelock import FileLock
 
+from espnet3.bin.atlas.core import SubmissionFailedError
 from espnet3.bin.atlas.core.models import Resources
 
 if TYPE_CHECKING:
@@ -133,13 +134,34 @@ class Controller:
             time_left = remaining()
             return time_left is not None and time_left <= 0
 
+        consecutive_failures = 0
         while True:
             if runtime.stop_requested():
                 return
             if past_deadline():
                 self.ensure_tick_job(exclude_job_id=job_id)
                 return
-            runtime.tick()
+            try:
+                runtime.tick()
+                consecutive_failures = 0
+            except SubmissionFailedError as exc:
+                consecutive_failures += 1
+                limit = int(runtime.config.atlas.submission.max_consecutive_failures)
+                runtime.logger.warning(
+                    "Tick failed to submit (%d/%d): %s",
+                    consecutive_failures,
+                    limit,
+                    exc,
+                )
+                runtime.event(
+                    "tick_submission_failed", error=str(exc), count=consecutive_failures
+                )
+                if consecutive_failures >= limit:
+                    runtime.stop_study(
+                        f"{limit} consecutive job submissions failed: {exc}",
+                        task="job_submit",
+                    )
+                    return
             running = runtime.state.list_trials(runtime.study_id, status="running")
             pending = runtime.state.get_pending_node_runs(runtime.study_id)
             runtime.logger.info(

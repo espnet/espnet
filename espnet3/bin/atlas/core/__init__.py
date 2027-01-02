@@ -11,3 +11,7 @@ class InvalidAgentResponseError(AtlasError):
 
 class SubmissionCancelledError(AtlasError):
     """A queued submission was stopped before the agent was invoked."""
+
+
+class SubmissionFailedError(AtlasError):
+    """The submission agent could not submit a job (after the agent's own retries)."""

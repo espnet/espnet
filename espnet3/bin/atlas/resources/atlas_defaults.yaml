@@ -17,7 +17,7 @@ atlas:
 
   trial:
     timeout_sec: 86400
-    max_attempts: 0    # 0 means unlimited retries after debugging
+    max_attempts: 3    # submissions of one trial, counted when the job is submitted
     command_template: []   # replaces the default train/eval commands when set
 
   # Ask the agent whether to stop a running trial every N epochs; 0 never asks.
@@ -34,6 +34,7 @@ atlas:
 
   submission:
     instructions: ""   # how to submit/query/cancel jobs; empty means local processes
+    max_consecutive_failures: 3   # failed submissions in a row before the study is stopped
     controller:
       run_in: local    # `local`: the `atlas run` process; `queue`: a tick job
       handoff_after_sec: 0   # a tick job hands over to a successor after this; 0 never

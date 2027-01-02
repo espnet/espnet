@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from espnet3.bin.atlas.core import SubmissionFailedError
 from espnet3.bin.atlas.core.scheduler.controller import Controller
 from test.espnet3.bin.atlas._helpers import (
     STUDY,
@@ -257,3 +258,39 @@ def test_run_local_loops_and_records_the_tick_job_status(tmp_path):
     with pytest.raises(ValueError):
         controller.run(job_id="tick_1")
     assert runtime.state.list_jobs(STUDY)[0].status == "failed"
+
+
+def test_run_loop_survives_submission_failures_until_the_limit(tmp_path):
+    """Failed submissions are retried next tick; the limit stops the study."""
+    runtime, controller, clock = _controller(tmp_path)
+    runtime.config.atlas.submission.max_consecutive_failures = 3
+    counter = {"ticks": 0}
+
+    def failing_tick(trial_id=None):
+        counter["ticks"] += 1
+        raise SubmissionFailedError("qsub down")
+
+    runtime.tick = failing_tick
+    controller.run_loop(None, None)
+
+    assert counter["ticks"] == 3 and len(clock.sleeps) == 2
+    assert runtime.state.get_study(STUDY).status == "stopped"
+    assert "qsub down" in (runtime.study_dir / "STOP").read_text()
+    events = [event["event_type"] for event in runtime.state.list_events(STUDY)]
+    assert events == ["tick_submission_failed"] * 3 + ["study_stopped"]
+
+    runtime, controller, clock = _controller(tmp_path / "recovers")
+    outcomes = [SubmissionFailedError("blip"), None, None]
+
+    def flaky_tick(trial_id=None):
+        outcome = outcomes.pop(0)
+        if outcome is not None:
+            raise outcome
+        if not outcomes:
+            (runtime.study_dir / "STOP").write_text("done")
+
+    runtime.tick = flaky_tick
+    controller.run_loop(None, None)
+    assert runtime.state.get_study(STUDY).status != "stopped"
+    events = [event["event_type"] for event in runtime.state.list_events(STUDY)]
+    assert events == ["tick_submission_failed"]

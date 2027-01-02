@@ -10,7 +10,7 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
-from espnet3.bin.atlas.core.models import NodeConfig, NodeRole, ResearchGraph, Resources
+from espnet3.bin.atlas.core.models import NodeConfig, NodeRole, ResearchGraph
 from espnet3.bin.atlas.resources import load_schema
 
 
@@ -89,14 +89,15 @@ def _load_node(name: str, node_config, recipe_dir) -> NodeConfig:
     if node_config.get("reuse_output") and not node_config.get("output_file"):
         raise AtlasError(f"Node '{name}' reuse_output needs an output_file.")
 
-    resources = None
-    if node_config.get("resources"):
-        resources = Resources.from_config(node_config["resources"])
+    if "resources" in node_config:
+        raise AtlasError(
+            f"Node '{name}' declares resources; job resources come only from "
+            "atlas.submission.resources in the study config."
+        )
     return NodeConfig(
         name=name,
         target=target,
         execution=execution,
-        resources=resources,
         skill=optional_text("skill"),
         skill_context=dict(node_config.get("skill_context", {}) or {}),
         output_schema=output_schema,

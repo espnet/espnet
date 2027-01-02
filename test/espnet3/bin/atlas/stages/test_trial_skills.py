@@ -63,7 +63,6 @@ def test_propose_trial_writes_resolved_configs_for_a_schema_reply(env):
         "success",
         "duplicate",
         "no_budget",
-        "failure",
     ]
     assert "config_patches" in request.output_schema["required"]
 
@@ -76,12 +75,19 @@ def test_propose_trial_returns_no_budget_when_scheduler_stops(env):
     assert agent.requests == [] and env.state.list_trials(STUDY) == []
 
 
-def test_propose_trial_cancels_the_trial_when_the_agent_fails(env):
-    """A failed reservation is cancelled and does not count as an experiment."""
-    result = ProposeTrialStage().run(env.make(agent=QueuedAgent(failure())))
+def test_propose_trial_cancels_the_trial_and_stops_the_study_when_the_agent_fails(env):
+    """A failed reservation is cancelled; the study stops instead of completing."""
+    scheduler = FakeScheduler()
+    context = env.make(agent=QueuedAgent(failure()), scheduler=scheduler)
+    result = ProposeTrialStage().run(context)
     assert result.status == "failure"
-    assert "Proposal agent failed: boom" in result.message
+    assert "Proposal agent failed after retries: boom" in result.message
+    assert result.payload["invalid_agent_response"] is True
     assert env.state.get_trial("trial_000001").status == "cancelled"
+    ((reason, details),) = scheduler.stops
+    assert "boom" in reason and details == {"task": "propose"}
+    assert env.state.get_study(STUDY).status == "stopped"
+    env.state.update_study_status(STUDY, "running")
     # The cancelled reservation has no config, so an empty proposal is not a duplicate.
     retry = ProposeTrialStage().run(env.make(agent=QueuedAgent(proposal({}))))
     assert retry.status == "success"
