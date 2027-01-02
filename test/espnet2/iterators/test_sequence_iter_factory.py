@@ -13,6 +13,26 @@ def collate_func(x):
     return torch.tensor(x)
 
 
+@pytest.mark.parametrize("num_iters_per_epoch", [None, 2])
+def test_shuffle_within_batch_preserves_sharded_batch_sizes(num_iters_per_epoch):
+    # Sharding batches of 4 and 5 gives one rank an extra sample, not an
+    # extra iteration. Both ranks must still finish in two steps.
+    batches = [list(range(4)), list(range(4, 9))]
+    for rank in range(2):
+        shard = [batch[rank::2] for batch in batches]
+        factory = SequenceIterFactory(
+            dataset=Dataset(),
+            batches=shard,
+            shuffle_within_batch=True,
+            num_iters_per_epoch=num_iters_per_epoch,
+        )
+        shuffled = [batch.tolist() for batch in factory.build_iter(1)]
+        assert list(map(len, shuffled)) == list(map(len, shard))
+        assert sorted(i for batch in shuffled for i in batch) == list(range(rank, 9, 2))
+        assert shuffled != shard
+        assert shuffled == [batch.tolist() for batch in factory.build_iter(1)]
+
+
 @pytest.mark.parametrize("collate", [None, collate_func])
 def test_SequenceIterFactory_larger_than_num_iters(collate):
     dataset = Dataset()

@@ -143,17 +143,18 @@ class SequenceIterFactory(AbsIterFactory):
         else:
             kwargs = {}
 
-        # reshuffle whole 'batches' so that elements within a batch can move
-        # between different batches
         if self.shuffle_within_batch:
-            _bs = len(batches[0])
-            batches = list(itertools.chain(*batches))
-            np.random.RandomState(epoch + self.seed).shuffle(batches)
-            _batches = []
-            for ii in range(0, len(batches), _bs):
-                _batches.append(batches[ii : ii + _bs])
-            batches = _batches
-            del _batches
+            # Mix samples across batches but preserve each batch size. After
+            # sharding, using the first size for all batches can change the
+            # number of iterations on just one rank.
+            sizes = [len(batch) for batch in batches]
+            samples = list(itertools.chain.from_iterable(batches))
+            np.random.RandomState(epoch + self.seed).shuffle(samples)
+            batches = []
+            offset = 0
+            for size in sizes:
+                batches.append(samples[offset : offset + size])
+                offset += size
 
         return DataLoader(
             dataset=self.dataset,
