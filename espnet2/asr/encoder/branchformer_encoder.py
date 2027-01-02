@@ -14,7 +14,6 @@ Reference:
 import logging
 from typing import List, Optional, Tuple, Union
 
-import numpy
 import torch
 from typeguard import typechecked
 
@@ -223,11 +222,7 @@ class BranchformerEncoderLayer(torch.nn.Module):
                         self.pooling_proj1(x1).transpose(1, 2) / self.size**0.5
                     )  # (batch, 1, time)
                     if mask is not None:
-                        min_value = float(
-                            numpy.finfo(
-                                torch.tensor(0, dtype=score1.dtype).numpy().dtype
-                            ).min
-                        )
+                        min_value = torch.finfo(score1.dtype).min
                         score1 = score1.masked_fill(mask.eq(0), min_value)
                         score1 = torch.softmax(score1, dim=-1).masked_fill(
                             mask.eq(0), 0.0
@@ -242,11 +237,7 @@ class BranchformerEncoderLayer(torch.nn.Module):
                         self.pooling_proj2(x2).transpose(1, 2) / self.size**0.5
                     )  # (batch, 1, time)
                     if mask is not None:
-                        min_value = float(
-                            numpy.finfo(
-                                torch.tensor(0, dtype=score2.dtype).numpy().dtype
-                            ).min
-                        )
+                        min_value = torch.finfo(score2.dtype).min
                         score2 = score2.masked_fill(mask.eq(0), min_value)
                         score2 = torch.softmax(score2, dim=-1).masked_fill(
                             mask.eq(0), 0.0

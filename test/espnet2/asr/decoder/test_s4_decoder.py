@@ -128,3 +128,42 @@ def test_S4Decoder_batch_score_keeps_each_state():
                     ys[b : b + 1, :i], alone[b], xs[b : b + 1]
                 )
                 torch.testing.assert_close(logp[b], expected[0], atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("ylen", [7, 8])
+@pytest.mark.execution_timeout(10)
+def test_S4Decoder_forward_matches_batch_score(ylen):
+    """The convolution in forward and the recurrence in step are the same model."""
+    torch.manual_seed(0)
+    vocab_size = 6
+    encoder_output_size = 4
+    decoder = S4Decoder(
+        vocab_size=vocab_size,
+        encoder_output_size=encoder_output_size,
+        n_layers=2,
+        layer=[
+            {"_name_": "s4", "keops": True},  # Do not use custom Cauchy kernel
+            {"_name_": "mha", "n_head": 2},
+            {"_name_": "ff"},
+        ],
+        norm="layer",
+        residual="residual",
+    )
+    decoder.to(dtype=torch.float64).eval()
+    for module in decoder.modules():
+        if hasattr(module, "setup_step"):
+            module.setup_step()
+
+    enc = torch.randn(1, 10, encoder_output_size, dtype=torch.float64)
+    ys = torch.randint(0, vocab_size, (1, ylen))
+    with torch.no_grad():
+        logits, _ = decoder(enc, torch.tensor([10]), ys, torch.tensor([ylen]))
+        states = [decoder.init_state(enc)]
+        stepwise = []
+        for i in range(1, ylen + 1):
+            logp, states = decoder.batch_score(ys[:, :i], states, enc)
+            stepwise.append(logp)
+
+    torch.testing.assert_close(
+        torch.stack(stepwise, dim=1), logits.log_softmax(dim=-1), rtol=0, atol=1e-9
+    )

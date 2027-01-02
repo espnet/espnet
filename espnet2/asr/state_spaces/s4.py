@@ -210,10 +210,11 @@ except ImportError:
         def cauchy_naive(v, z, w):
             """Naive version.
 
-            v, w: (..., N)
+            v, w: (..., N), one of each complex conjugate pair
             z: (..., L)
-            returns: (..., L)
+            returns: (..., L), summed over both halves of the pairs
             """
+            v, w = _conj(v), _conj(w)
             cauchy_matrix = v.unsqueeze(-1) / (
                 z.unsqueeze(-2) - w.unsqueeze(-1)
             )  # (... N L)

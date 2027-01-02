@@ -15,6 +15,11 @@ from argparse import ArgumentParser
 
 import torch
 
+from espnet2.main_funcs.average_nbest_models import (
+    accumulate_state_dict,
+    divide_state_dict,
+)
+
 
 def get_parser():
     parser = ArgumentParser(description="Average checkpoints.")
@@ -41,20 +46,9 @@ def main(args):
         if avg_state_dict is None:
             avg_state_dict = state_dict
         else:
-            for k in avg_state_dict:
-                avg_state_dict[k] = avg_state_dict[k] + state_dict[k]
+            accumulate_state_dict(avg_state_dict, state_dict)
 
-    for k in avg_state_dict:
-        if str(avg_state_dict[k].dtype).startswith("torch.int"):
-            # For int type, not averaged, but only accumulated.
-            # e.g. BatchNorm.num_batches_tracked
-            # (If there are any cases that requires averaging
-            #  or the other reducing method, e.g. max/min, for integer type,
-            #  please report.)
-            # See also: espnet2/main_funcs/average_nbest_models.py
-            pass
-        else:
-            avg_state_dict[k] = avg_state_dict[k] / len(args.inputs)
+    divide_state_dict(avg_state_dict, len(args.inputs))
 
     torch.save(avg_state_dict, args.output)
 

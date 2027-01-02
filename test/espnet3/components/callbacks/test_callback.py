@@ -50,8 +50,8 @@ from espnet3.components.trainers.trainer import ESPnet3LightningTrainer
 # |                       | trainer.is_global_zero is False (e.g., non-main DDP rank). |
 # | test_average_checkpoint_with_inconsistent_keys| Raises KeyError if state_dict keys |
 # |                                               | differ across checkpoints. |
-# | test_average_checkpoint_with_int_and_float_mix| Confirms floats are averaged and   |
-# |                          | ints are accumulated properly during checkpoint merging.|
+# | test_average_checkpoint_with_int_and_float_mix| Confirms floats are averaged,      |
+# |          | num_batches_tracked is summed and other ints keep the first value.|
 
 
 @pytest.fixture
@@ -255,7 +255,7 @@ def test_average_checkpoint_with_inconsistent_keys(tmp_path):
 
 
 def test_average_checkpoint_with_int_and_float_mix(tmp_path):
-    """Ensure float params are averaged, int params are accumulated."""
+    """Average floats, sum num_batches_tracked, keep other ints from the first."""
     ckpt_path1 = tmp_path / "ckpt_1.ckpt"
     ckpt_path2 = tmp_path / "ckpt_2.ckpt"
 
@@ -263,13 +263,15 @@ def test_average_checkpoint_with_int_and_float_mix(tmp_path):
         {
             "state_dict": {
                 "model.weight": torch.tensor([2.0, 4.0]),
-                "model.counter": torch.tensor(10, dtype=torch.int64),
+                "model.bn.num_batches_tracked": torch.tensor(10, dtype=torch.int64),
+                "model.kernel.L": torch.tensor(228, dtype=torch.int64),
             }
         },
         {
             "state_dict": {
                 "model.weight": torch.tensor([6.0, 2.0]),
-                "model.counter": torch.tensor(30, dtype=torch.int64),
+                "model.bn.num_batches_tracked": torch.tensor(30, dtype=torch.int64),
+                "model.kernel.L": torch.tensor(228, dtype=torch.int64),
             }
         },
     ]
@@ -291,14 +293,14 @@ def test_average_checkpoint_with_int_and_float_mix(tmp_path):
             ],
         )
         trainer = mock.Mock(is_global_zero=True)
-        pl_module = _mock_pl_module("weight", "counter")
+        pl_module = _mock_pl_module("weight", "bn.num_batches_tracked", "kernel.L")
         callback.on_validation_end(trainer, pl_module=pl_module)
 
         saved = mock_save.call_args[0][0]
         # Float averaged
         assert torch.allclose(saved["weight"], torch.tensor([4.0, 3.0]))
-        # Int not averaged
-        assert saved["counter"] == 40
+        assert saved["bn.num_batches_tracked"] == 40
+        assert saved["kernel.L"] == 228
 
 
 def test_average_checkpoint_without_model_prefix(tmp_path):

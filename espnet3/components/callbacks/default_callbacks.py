@@ -16,6 +16,10 @@ from lightning.pytorch.callbacks import (
 )
 from typeguard import typechecked
 
+from espnet2.main_funcs.average_nbest_models import (
+    accumulate_state_dict,
+    divide_state_dict,
+)
 from espnet2.torch_utils.safe_torch_load import safe_torch_load
 from espnet3.utils.logging_utils import log_component
 
@@ -83,8 +87,8 @@ class AverageCheckpointsCallback(Callback):
           keys match the current model's own `state_dict()` keys, they are
           averaged as-is; otherwise a `model.` prefix is stripped from each
           key before checking again.
-        - Ignores or simply accumulates integer-type parameters
-          (e.g., BatchNorm's `num_batches_tracked`).
+        - Sums BatchNorm's `num_batches_tracked` and keeps the value of the
+          first checkpoint for other integer and bool tensors.
         - Saves the averaged model as a `.pth` file in `output_dir`.
 
     Args:
@@ -169,23 +173,9 @@ class AverageCheckpointsCallback(Callback):
                                 f"Expected: {reference_keys}\n"
                                 f"Got: {current_keys} (from {ckpt_path})"
                             )
-                        for k in avg_state_dict:
-                            avg_state_dict[k] = avg_state_dict[k] + state_dict[k]
+                        accumulate_state_dict(avg_state_dict, state_dict)
 
-                for k in avg_state_dict:
-                    if str(avg_state_dict[k].dtype).startswith("torch.int"):
-                        # For int type, not averaged, but only accumulated.
-                        # e.g. BatchNorm.num_batches_tracked
-                        # (If there are any cases that requires averaging
-                        #  or the other reducing method, e.g. max/min, for integer type,
-                        #  please report.)
-                        logging.info(
-                            "The following parameters were only accumulated, "
-                            f"not averaged: {k}"
-                        )
-                        pass
-                    else:
-                        avg_state_dict[k] = avg_state_dict[k] / len(checkpoints)
+                divide_state_dict(avg_state_dict, len(checkpoints))
 
                 # `pl_module.state_dict()` (via `ESPnetLightningModule`'s
                 # override, see `espnet3/components/modeling/
