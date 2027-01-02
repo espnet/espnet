@@ -1,0 +1,7 @@
+model:
+  dir_or_tag: exp/training/model_pack
+  # The bundle packed by this recipe; TSE classes need this to be loaded.
+  trust_user_code: true
+ui:
+  title: Tiny TSE integration fixture
+  description: Two-source AN4 smoke test, not a benchmark model.

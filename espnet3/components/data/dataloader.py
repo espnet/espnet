@@ -627,9 +627,14 @@ class DataLoaderBuilder:
         # which are then discarded as cyclic garbage every epoch. `_args_=[]`
         # drops configured positional arguments, which the runtime dataset
         # replaces (as `instantiate(factory_config, dataset, ...)` did).
-        iter_factory = instantiate(factory_config, _args_=[], _partial_=True)(
-            dataset, batches=batches
-        )
+        # `_convert_="all"` gives the factory built-in lists and dicts.
+        iter_factory = instantiate(
+            factory_config, _args_=[], _partial_=True, _convert_="all"
+        )(dataset, batches=batches)
+        # espnet2 iter factories count epochs from 1 (their RNGs seed with
+        # epoch - 1), while self.epoch is Lightning's 0-based current_epoch;
+        # _maybe_shard_dataset keeps the 0-based convention.
+        espnet2_epoch = self.epoch + 1
         loader = EpochSyncIterator(partial(iter_factory.build_iter, espnet2_epoch))
         log_dataloader(
             logger,
