@@ -159,10 +159,10 @@ def test_load_atlas_config_rejects_modes_other_than_min_and_max(tmp_path):
     """``maximize`` is a typo, not a synonym of ``max``."""
     config = tmp_path / "atlas.yaml"
     config.write_text(
-        "atlas:\n  study_name: s\n  metric: {name: wer, mode: maximize}\n"
-        "  submission: {resources: {}}\n"
+        "atlas:\n  study_name: s\n  study_dir: exp/s\n"
+        "  metric: {name: wer, mode: maximize}\n  submission: {resources: {}}\n"
     )
-    with pytest.raises(ValueError, match="metric.mode"):
+    with pytest.raises(AtlasError, match="metric.mode"):
         load_atlas_config(config)
 
 
