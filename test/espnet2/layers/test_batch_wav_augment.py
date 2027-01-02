@@ -1396,6 +1396,70 @@ def test_telephone_rejects_invalid_full_scale(level):
         telephone(telephone_full_scale=level)
 
 
+@pytest.mark.parametrize("device", ["cpu"] + _accelerators)
+def test_telephone_full_scale_prob_mixes_the_two_scalings(device):
+    """Each row equals the fixed-scale or the peak-scaled result, as drawn."""
+    options = dict(
+        telephone_companding_prob=1.0,
+        clipping_apply_prob=0.3,
+        packet_loss_apply_prob=0.3,
+    )
+    fixed = telephone(telephone_full_scale=1.0, **options)
+    mixed = telephone(
+        telephone_full_scale=1.0, telephone_full_scale_prob=0.5, **options
+    )
+    peak = telephone(**options)
+    torch.manual_seed(20)
+    speech = torch.randn(32, 8000) * torch.logspace(-3, 0.3, 32)[:, None]
+    speech[:2] = 0
+    speech = speech.to(device)
+    valid = torch.ones_like(speech, dtype=torch.bool)
+    lengths = torch.full((32,), 8000, device=device)
+    torch.manual_seed(21)
+    draws = mixed.draw(lengths)
+    torch.manual_seed(21)
+    reference = peak.draw(lengths)
+    # the other choices of a seed stay the same
+    assert draws.keys() - reference.keys() == {"telephone_fixed_scale"}
+    for key in reference:
+        assert torch.equal(draws[key], reference[key])
+    chosen = draws["telephone_fixed_scale"].clone()
+    chosen[:2] = torch.tensor([True, False])
+    draws["telephone_fixed_scale"] = chosen
+    out = mixed.apply(speech, valid, draws).cpu()
+    by_fixed = fixed.apply(speech, valid, reference).cpu()
+    by_peak = peak.apply(speech, valid, reference).cpu()
+    assert chosen[2:].any() and (~chosen[2:]).any()
+    torch.testing.assert_close(out[chosen], by_fixed[chosen], rtol=0, atol=1e-6)
+    torch.testing.assert_close(out[~chosen], by_peak[~chosen], rtol=0, atol=1e-6)
+    assert torch.all(out[:2] == 0)
+    assert (by_fixed - by_peak).abs().amax(1)[2:].min() > 1e-5
+
+
+def test_telephone_full_scale_prob_sets_the_share_of_rows():
+    lengths = torch.full((20000,), 100)
+    torch.manual_seed(22)
+    aug = telephone(telephone_full_scale=1.0, telephone_full_scale_prob=0.1)
+    share = aug.draw(lengths)["telephone_fixed_scale"].float().mean()
+    assert abs(share - 0.1) < 0.01
+    assert "telephone_full_scale_prob=0.1" in repr(aug)
+    # the default uses the fixed scale for every row and draws nothing
+    assert "telephone_fixed_scale" not in telephone(telephone_full_scale=1.0).draw(
+        lengths
+    )
+
+
+@pytest.mark.parametrize("prob", [-0.1, 1.5, float("nan")])
+def test_telephone_rejects_invalid_full_scale_prob(prob):
+    with pytest.raises(ValueError, match="telephone_full_scale_prob"):
+        telephone(telephone_full_scale=1.0, telephone_full_scale_prob=prob)
+
+
+def test_telephone_full_scale_prob_needs_a_full_scale():
+    with pytest.raises(ValueError, match="needs telephone_full_scale"):
+        telephone(telephone_full_scale_prob=0.5)
+
+
 def test_telephone_companding_adds_quantisation_noise_in_band():
     torch.manual_seed(0)
     speech = torch.randn(4, 16000) * 0.1
@@ -1960,7 +2024,7 @@ def test_clipping_on_an_accelerator(device):
 def test_clipping_options_come_after_the_existing_parameters():
     """The new options are appended, so positional callers keep their meaning."""
     names = list(inspect.signature(BatchWavAugment).parameters)
-    assert names[-9:] == [
+    assert names[-10:] == [
         "additive_weighting",
         "telephone_full_scale",
         "clipping_apply_prob",
@@ -1970,6 +2034,7 @@ def test_clipping_options_come_after_the_existing_parameters():
         "packet_duration_ms",
         "packet_loss_rate_range",
         "max_continuous_packet_loss",
+        "telephone_full_scale_prob",
     ]
 
 

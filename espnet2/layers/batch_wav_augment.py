@@ -218,6 +218,9 @@ class BatchWavAugment(torch.nn.Module):
             any quantile clipping, before the final division by the peak, so a
             signal whose peak exceeds this value is clipped.
             By default each utterance is scaled to its own peak.
+        telephone_full_scale_prob: Probability of companding at
+            telephone_full_scale, per utterance that is companded; the others
+            are scaled to their own peak.
         telephone_transition_hz: Width in Hz of the raised-cosine transition of
             the low-pass and the high-pass.
         lowpass_apply_prob: Probability of the wide-band low-pass, per utterance
@@ -292,6 +295,7 @@ class BatchWavAugment(torch.nn.Module):
         packet_duration_ms: float = 20.0,
         packet_loss_rate_range: str = "0.05_0.25",
         max_continuous_packet_loss: int = 10,
+        telephone_full_scale_prob: float = 1.0,
     ):
         """Check the options; the lists and pools are read at the first step."""
         super().__init__()
@@ -348,6 +352,14 @@ class BatchWavAugment(torch.nn.Module):
         if telephone_full_scale is not None and not 0 < telephone_full_scale < np.inf:
             raise ValueError("telephone_full_scale must be finite and positive")
         self.telephone_full_scale = telephone_full_scale
+        if not 0 <= telephone_full_scale_prob <= 1:
+            raise ValueError(
+                "telephone_full_scale_prob must lie in [0, 1]: "
+                f"{telephone_full_scale_prob}"
+            )
+        if telephone_full_scale is None and telephone_full_scale_prob != 1:
+            raise ValueError("telephone_full_scale_prob needs telephone_full_scale")
+        self.telephone_full_scale_prob = telephone_full_scale_prob
         if telephone_apply_prob > 0 and float(telephone_transition_hz) <= 0:
             raise ValueError(
                 f"telephone_transition_hz must be > 0: {telephone_transition_hz}"
@@ -503,6 +515,7 @@ class BatchWavAugment(torch.nn.Module):
             f"telephone_highpass_prob={self.telephone_highpass_prob}, "
             f"telephone_companding_prob={self.telephone_companding_prob}, "
             f"telephone_full_scale={self.telephone_full_scale}, "
+            f"telephone_full_scale_prob={self.telephone_full_scale_prob}, "
             f"lowpass_apply_prob={self.lowpass_apply_prob}, "
             f"lowpass_cutoff_range=({self.lowpass_cutoff_low}, "
             f"{self.lowpass_cutoff_high}), "
@@ -924,10 +937,12 @@ class BatchWavAugment(torch.nn.Module):
         snr (dB) on the CPU, and noise_offset on the device of ``lengths``; the
         same for music (music_snr), and the telephone choices (telephone_apply,
         telephone_cutoff, telephone_highpass, telephone_compand,
-        telephone_alaw), the low-pass choices (lowpass_apply, lowpass_cutoff),
-        the clipping choices (clipping_apply, clipping_min_quantile,
-        clipping_max_quantile), and the lost packets (packet_loss_apply, and
-        packet_lost of shape (B, packets)) on the CPU. As in
+        telephone_alaw, and telephone_fixed_scale when
+        telephone_full_scale_prob is below 1), the low-pass choices
+        (lowpass_apply, lowpass_cutoff), the clipping choices
+        (clipping_apply, clipping_min_quantile, clipping_max_quantile), and
+        the lost packets (packet_loss_apply, and packet_lost of shape
+        (B, packets)) on the CPU. As in
         CommonPreprocessor, the noise is cut for each utterance by its own
         length: a noise at least as long as the utterance starts at any offset
         where the whole utterance fits (n_len - length + 1 offsets); a shorter
@@ -1009,6 +1024,11 @@ class BatchWavAugment(torch.nn.Module):
             apply = torch.rand(batch_size) < self.packet_loss_apply_prob
             draws["packet_loss_apply"] = apply
             draws["packet_lost"] = self._draw_packet_loss(lengths.cpu(), apply)
+        if self.telephone_apply_prob > 0 and self.telephone_full_scale_prob < 1:
+            # Drawn last, so that the other choices of a seed do not change.
+            draws["telephone_fixed_scale"] = (
+                torch.rand(batch_size) < self.telephone_full_scale_prob
+            )
         return draws
 
     def _additive(self, kind, draws, snr, speech_power, valid, t):
@@ -1057,14 +1077,16 @@ class BatchWavAugment(torch.nn.Module):
         )
         return (scale * draws[f"{kind}_apply"].to(device))[:, None] * noise
 
-    def _telephone(self, x, cutoff, highpass, compand, alaw):
+    def _telephone(self, x, cutoff, highpass, compand, alaw, fixed_scale=None):
         """Pass rows of x (B, T) through a telephone channel.
 
         In the frequency domain (one FFT of the row): a raised-cosine low-pass
         at ``cutoff`` (B,) Hz and, where ``highpass``, a high-pass at
         telephone_highpass_hz; the band up to 4 kHz is then taken as an 8 kHz
         signal, companded to 8 bits where ``compand`` (A-law where ``alaw``,
-        else mu-law; scaled by the row peak or a fixed full scale),
+        else mu-law; scaled by telephone_full_scale if it is set, else by the
+        row peak; with ``fixed_scale`` (B,) bool, the rows that are False are
+        scaled by their peak),
         and resampled back to fs by zero-padding its spectrum. Returns (B, T).
         """
         b, t = x.shape
@@ -1100,6 +1122,10 @@ class BatchWavAugment(torch.nn.Module):
                 if self.telephone_full_scale is None
                 else self.telephone_full_scale
             )
+            if fixed_scale is not None:
+                scale = torch.where(
+                    fixed_scale.to(device)[:, None], scale, peak.clamp(min=1e-10)
+                )
             y = (x8 / scale).clamp(-1, 1)
             y = torch.where(alaw.to(device)[:, None], a_law_8bit(y), mu_law_8bit(y))
             if self.telephone_full_scale is not None:
@@ -1292,6 +1318,11 @@ class BatchWavAugment(torch.nn.Module):
                 draws["telephone_highpass"].cpu()[rows],
                 draws["telephone_compand"].cpu()[rows],
                 draws["telephone_alaw"].cpu()[rows],
+                (
+                    draws["telephone_fixed_scale"].cpu()[rows]
+                    if "telephone_fixed_scale" in draws
+                    else None
+                ),
             )
             x = x.index_copy(0, rows_d, y * valid.index_select(0, rows_d))
 
