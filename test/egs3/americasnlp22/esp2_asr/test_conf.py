@@ -19,9 +19,20 @@ def _load(role: str, lang: str | None = None):
     With ``lang``, the per-language ``conf/tuning/<role>_<lang>.yaml``.
     """
     path = _CONF_DIR / (f"tuning/{role}_{lang}.yaml" if lang else f"{role}.yaml")
-    return load_and_merge_config(
-        path, config_name=f"{role}.yaml", default_package="egs3.TEMPLATE.esp2_asr"
+    config = load_and_merge_config(
+        path,
+        config_name=f"{role}.yaml",
+        default_package="egs3.TEMPLATE.esp2_asr",
+        resolve=False,
     )
+    # Paths that `launch()` takes from the earlier stages.
+    inherited = {
+        "inference": {"exp_dir": f"./exp/training_{lang}"},
+        "metrics": {"inference_dir": "./exp/training/inference"},
+    }
+    config = OmegaConf.merge(config, inherited.get(role, {}))
+    OmegaConf.resolve(config)
+    return config
 
 
 @pytest.mark.parametrize("lang", _LANGS)

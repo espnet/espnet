@@ -76,7 +76,7 @@ python run.py --stages measure \
 ```
 
 Results (WER/CER in percent) land in
-`exp/training_tav/inference_tav/metrics.json`, next to the per-test-set
+`exp/training_tav/inference_tav/metrics/metrics.json`, next to the per-test-set
 directory `dev_tav/` holding the hypotheses (`text.scp`), the references
 (`dataset/text.scp`) and the WER/CER alignments. Replace `tav` with any other
 language code for the remaining models; `conf/metrics.yaml` is shared across

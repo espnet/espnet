@@ -8,8 +8,8 @@
 #       --training_config conf/tuning/training_tav.yaml \
 #       --inference_config conf/tuning/inference_tav.yaml
 #
-# `exp_tag`/`exp_dir` are copied from the training config passed alongside,
-# and `inference_dir` defaults to `${exp_dir}/<stem of the inference config>`,
+# `exp_dir` is inherited from the training config passed alongside, and
+# `inference_dir` defaults to `${exp_dir}/<stem of the inference config>`,
 # e.g. `exp/training_tav/inference_tav`.
 #
 # Only overrides of egs3/TEMPLATE/esp2_asr/conf/inference.yaml live here. The

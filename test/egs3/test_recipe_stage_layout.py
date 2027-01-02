@@ -28,12 +28,18 @@ def _load_recipe_configs(conf, role, package):
         variants.insert(0, path)
     if not variants:
         return [(f"template:{default}", load_default_config(default, package))]
-    return [
+    configs = [
         (
             str(file.relative_to(conf)),
             load_and_merge_config(file, default, package, resolve=False),
         )
         for file in variants
+    ]
+    # A top-level `???` marks a base file that another variant completes.
+    return [
+        (name, config)
+        for name, config in configs
+        if not any(OmegaConf.is_missing(config, key) for key in config)
     ]
 
 
