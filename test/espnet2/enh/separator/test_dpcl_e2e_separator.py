@@ -176,3 +176,25 @@ def test_dpcl_e2e_separator_soft_kmeans_separates_clusters():
     expected = torch.tensor([1.0, 0.0, 1.0, 0.0]).expand(1, 3, 4)
     torch.testing.assert_close(spk1, expected, atol=1e-2, rtol=0)
     torch.testing.assert_close(spk2, 1 - expected, atol=1e-2, rtol=0)
+
+
+def test_dpcl_mask_deviation_averages_valid_frames_per_utterance():
+    model = DPCLE2ESeparator(
+        input_dim=3,
+        layer=1,
+        unit=9,
+        emb_D=3,
+        predict_noise=True,
+        nonlinear="relu",
+        alpha=100.0,
+    )
+    # The long item has uniform assignments. The one valid frame of the
+    # short item assigns one frequency bin to each speaker and to noise.
+    embeddings = torch.zeros(2, 3, 9)
+    embeddings[1, 0] = torch.eye(3).flatten()
+    model.blstm.forward = lambda x, ilens: (embeddings, ilens, None)
+    model.linear = torch.nn.Identity()
+    _, _, others = model(torch.ones(2, 3, 3), torch.tensor([3, 1]))
+
+    # Mean absolute deviation from 1/3 for [1, 0, 0] is 4/9.
+    assert others["dpcl_mask_deviation"].item() == pytest.approx(2 / 9, abs=1e-5)
