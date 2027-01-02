@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -173,12 +174,8 @@ class TrialDir:
 
 def write_leaderboard(study_dir: Path, trials: list["Trial"], mode: str) -> Path:
     """Write ``leaderboard.csv`` of the scored ``trials`` ordered by ``mode``."""
-
-    def score_of(trial: "Trial") -> float:
-        return float(trial.score)
-
     scored = [trial for trial in trials if trial.score is not None]
-    scored.sort(key=score_of, reverse=mode == "max")
+    scored.sort(key=attrgetter("score"), reverse=mode == "max")
     columns = ("rank", "trial_id", "score", "score_name", "status", "decision")
     rows = []
     for rank, trial in enumerate(scored, start=1):

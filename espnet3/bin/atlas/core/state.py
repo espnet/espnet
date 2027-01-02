@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, fields
 from datetime import datetime, timezone
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from pathlib import Path
 from typing import Callable
 
@@ -44,26 +44,6 @@ def _matches(**expected) -> Callable[[dict], bool]:
         return all(row.get(column) == value for column, value in expected.items())
 
     return predicate
-
-
-def _trial_score(trial: Trial) -> float:
-    """Return a trial's score as a float, for choosing the best trial."""
-    return float(trial.score)
-
-
-def _trial_order(row: dict) -> tuple:
-    """Sort key for trial rows: creation time, then id."""
-    return row["created_at"], row["trial_id"]
-
-
-def _finish_order(row: dict) -> tuple:
-    """Sort key for node runs: finish time, then id."""
-    return row.get("finished_at") or "", row["run_id"]
-
-
-def _event_order(row: dict) -> int:
-    """Sort key for event rows: their sequence id."""
-    return int(row.get("id") or 0)
 
 
 class StateStore:
@@ -244,7 +224,10 @@ class StateStore:
         expected = {"study_id": study_id}
         if status is not None:
             expected["status"] = status
-        rows = sorted(self._rows("trials", _matches(**expected)), key=_trial_order)
+        rows = sorted(
+            self._rows("trials", _matches(**expected)),
+            key=itemgetter("created_at", "trial_id"),
+        )
         return [self._row_to_trial(row) for row in rows]
 
     def get_best_trial(self, study_id, metric, mode, exclude_trial_id=None):
@@ -257,7 +240,7 @@ class StateStore:
             and trial.score_name == metric
             and trial.trial_id != exclude_trial_id
         ]
-        return pick(scored, key=_trial_score) if scored else None
+        return pick(scored, key=attrgetter("score")) if scored else None
 
     # ------------------------------------------------------------ node runs
     def create_node_run(self, run_id, study_id, node_name, trial_id=None, attempt=0):
@@ -343,7 +326,7 @@ class StateStore:
         ]
         if not runs:
             return None
-        latest = max(runs, key=_finish_order)
+        latest = max(runs, key=itemgetter("finished_at", "run_id"))
         return StageResult.from_json(latest["result_payload_json"])
 
     # ----------------------------------------------------------------- jobs
@@ -399,12 +382,9 @@ class StateStore:
         rows = self._rows("jobs", _matches(node_run_id=node_run_id))
         if not rows:
             return None
-
-        def creation_order(indexed_row) -> tuple:
-            index, row = indexed_row
-            return row["created_at"], index  # later insertion wins a timestamp tie
-
-        _, latest = max(enumerate(rows), key=creation_order)
+        # ``max`` keeps the first maximum, so scanning backwards lets the later
+        # insertion win a timestamp tie.
+        latest = max(reversed(rows), key=itemgetter("created_at"))
         return self._row_to_job(latest)
 
     def compute_trial_gpu_hours(self, study_id: str) -> float:
@@ -439,7 +419,7 @@ class StateStore:
     def list_events(self, study_id: str) -> list[dict]:
         """List the study's events ordered by id."""
         return sorted(
-            self._rows("events", _matches(study_id=study_id)), key=_event_order
+            self._rows("events", _matches(study_id=study_id)), key=itemgetter("id")
         )
 
     def append_event(self, study_id: str, event_type: str, payload: dict) -> None:

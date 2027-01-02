@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from operator import itemgetter
 from pathlib import Path
 
 from filelock import FileLock
@@ -442,17 +443,10 @@ class AtlasGraphRuntime:
                 payload.get("invalid_agent_response")
             )
 
-        def finish_order(run):
-            return (
-                run.get("finished_at") or "",
-                run.get("started_at") or "",
-                run["run_id"],
-            )
-
         failed = [run for run in runs if failed_on_invalid_response(run)]
         if not failed:
             return
-        latest = max(failed, key=finish_order)
+        latest = max(failed, key=itemgetter("finished_at", "started_at", "run_id"))
         self._new_node_run(
             latest["node_name"],
             latest["trial_id"],
