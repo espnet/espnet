@@ -33,7 +33,9 @@ _OWN_KEYS_HEADER = "# espnet3 stage keys: "
 # collect_stats does not use them.
 _STATS_KEYS = (
     "data_dir",
+    "dataset_dir",
     "prepared_dir",
+    "dataset._target_",
     "dataset.train",
     "dataset.valid",
     "dataset.preprocessor",
@@ -45,12 +47,31 @@ _STATS_KEYS = (
     "fs",
     "collect_stats_train_mode",
     "model.fs",
+    "model.preprocessor",
+    "model.preprocessor_conf",
     "model.token_type",
     "model.token_list",
+    "model.bpemodel",
+    "model.src_token_type",
+    "model.src_token_list",
+    "model.src_bpemodel",
+    "model.cleaner",
+    "model.g2p",
     "model.frontend",
     "model.frontend_conf",
     "model.feats_extract_config",
 )
+
+# Settings in the native SpeechLM file named by speechlm_config that determine
+# the collected lengths.
+_SPEECHLM_STATS_KEYS = (
+    "job_type",
+    "multimodal_io",
+    "preprocessor.audio_input",
+    "preprocessor.audio_output",
+)
+# Settings inside multimodal_io that do not change the lengths.
+_SPEECHLM_IGNORED_IO_KEYS = ("attn_implementation", "stream_weights")
 
 
 def _own_config_for(
@@ -347,6 +368,71 @@ def _warn_saved_predecessor_differences(
             )
 
 
+def _normalize_paths(value, *, specifier: bool = False):
+    """Rewrite every string as an absolute path so equal paths compare equal.
+
+    Strings that are not paths stay distinct because all of them are rewritten
+    in the same way.
+
+    Args:
+        value: Setting value, which can be a nested list or dict.
+        specifier: Whether the strings are SpeechLM data specifiers such as
+            ``task:name:path``. Each field is then rewritten on its own.
+
+    Returns:
+        The value with rewritten strings.
+
+    Example:
+        >>> _normalize_paths("data/") == _normalize_paths("./data")
+        True
+    """
+    if isinstance(value, dict):
+        return {k: _normalize_paths(v, specifier=specifier) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_paths(item, specifier=specifier) for item in value]
+    if not isinstance(value, str) or not value:
+        return value
+    if specifier:
+        return [os.path.realpath(part) for part in value.split(":")]
+    return os.path.realpath(value)
+
+
+def _stats_settings(config: DictConfig) -> dict:
+    """Return the settings that determine the collected statistics.
+
+    Args:
+        config: Resolved training config.
+
+    Returns:
+        Comparable values by setting name. Settings read from the native
+        SpeechLM file are named ``speechlm_config:<key>``.
+
+    Example:
+        >>> _stats_settings(OmegaConf.create({"fs": 16000}))["fs"]
+        16000
+    """
+    settings = {}
+    for key in _STATS_KEYS:
+        value = OmegaConf.select(config, key)
+        if OmegaConf.is_config(value):
+            value = OmegaConf.to_container(value, resolve=False)
+        settings[key] = _normalize_paths(value, specifier=key.endswith("_specifier"))
+
+    native_path = OmegaConf.select(config, "speechlm_config")
+    if native_path and Path(native_path).is_file():
+        native = OmegaConf.load(native_path)
+        for io_config in (native.get("multimodal_io") or {}).values():
+            for key in _SPEECHLM_IGNORED_IO_KEYS:
+                if io_config is not None:
+                    io_config.pop(key, None)
+        for key in _SPEECHLM_STATS_KEYS:
+            value = OmegaConf.select(native, key)
+            if OmegaConf.is_config(value):
+                value = OmegaConf.to_container(value, resolve=False)
+            settings[f"speechlm_config:{key}"] = _normalize_paths(value)
+    return settings
+
+
 def _warn_shared_stats_differences(
     requested: set[str],
     stage_configs: Mapping[str, DictConfig],
@@ -362,21 +448,23 @@ def _warn_shared_stats_differences(
         loaded_paths: Path of each saved config.
 
     Example:
+        >>> saved = OmegaConf.create({"data_dir": "data"})
         >>> _warn_shared_stats_differences(
-        ...     {"train"}, stage_configs, loaded, loaded_paths
-        ... )  # logs a warning if model.frontend_conf was changed
+        ...     {"train"},
+        ...     {"train": OmegaConf.create({"data_dir": "./data"})},
+        ...     {"collect_stats": saved},
+        ...     {"collect_stats": Path("exp/stats/collect_stats.yaml")},
+        ... )  # logs nothing because both paths are the same directory
     """
     if "train" not in requested or "collect_stats" in requested:
         return
     if "collect_stats" not in loaded:
         return
 
-    saved = loaded["collect_stats"]
-    current = stage_configs["train"]
+    saved = _stats_settings(loaded["collect_stats"])
+    current = _stats_settings(stage_configs["train"])
     differences = [
-        key
-        for key in _STATS_KEYS
-        if OmegaConf.select(saved, key) != OmegaConf.select(current, key)
+        key for key in {**saved, **current} if saved.get(key) != current.get(key)
     ]
     if differences:
         logger.warning(

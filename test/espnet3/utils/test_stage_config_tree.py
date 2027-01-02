@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -456,6 +457,12 @@ def _shared_stats_training(tmp_path, tag):
         ("hop_length", 128, "model.frontend_conf"),
         ("dataset.train", [{"data_src": "b"}], "dataset.train"),
         ("data_dir", "other_data", "data_dir"),
+        ("dataset_dir", "other_corpus", "dataset_dir"),
+        ("dataset._target_", "other.Dataset", "dataset._target_"),
+        ("model.preprocessor_conf", {"fs": 8000}, "model.preprocessor_conf"),
+        ("model.src_token_list", "src.txt", "model.src_token_list"),
+        ("model.bpemodel", "bpe.model", "model.bpemodel"),
+        ("model.src_bpemodel", "src.model", "model.src_bpemodel"),
         ("model.encoder_conf.num_blocks", 6, None),
         ("dataset.test", [{"name": "t2"}], None),
     ],
@@ -485,6 +492,110 @@ def test_train_warns_when_shared_stats_used_other_data_settings(
         [message] = messages
         assert f"collect them: {warns}. If" in message
         assert str(tmp_path / "stats" / "collect_stats.yaml") in message
+
+
+def _warned_settings(caplog):
+    """Return the setting names listed in the shared statistics warning."""
+    messages = [r.getMessage() for r in caplog.records if "statistics" in r.message]
+    if not messages:
+        return []
+    [message] = messages
+    names = message.split("used to collect them: ")[1].split(". If the change")[0]
+    return names.split(", ")
+
+
+def _reuse_stats(tmp_path, collected, trained):
+    """Collect statistics with one config and resolve train with another."""
+    first, _, _ = resolve_stage_configs(
+        _StatsTrainingSystem, ["collect_stats"], {"training": collected}, {}
+    )
+    snapshot_config(tmp_path / "stats", "collect_stats", first["collect_stats"])
+    resolve_stage_configs(_StatsTrainingSystem, ["train"], {"training": trained}, {})
+
+
+@pytest.mark.parametrize("same", ["data/", "./data", "exp/../data", "absolute"])
+def test_the_same_path_written_differently_does_not_warn(
+    tmp_path, caplog, monkeypatch, same
+):
+    monkeypatch.chdir(tmp_path)
+    same = str(tmp_path / "data") if same == "absolute" else same
+    configs = []
+    for path in ("data", same):
+        config = _shared_stats_training(tmp_path, "a")
+        config.data_dir = path
+        config.dataset.train = [{"data_src_args": {"data_path": path}}]
+        config.train_unregistered_specifier = [f"dialogue:set:{path}"]
+        configs.append(config)
+    with caplog.at_level(logging.WARNING):
+        _reuse_stats(tmp_path, *configs)
+    # A Windows drive letter adds a colon to the specifier, so the absolute
+    # form is compared only on the other systems.
+    expected = []
+    if os.name == "nt" and os.path.isabs(same):
+        expected = ["train_unregistered_specifier"]
+    assert _warned_settings(caplog) == expected
+
+
+@pytest.mark.parametrize(
+    "key, value, warned",
+    [
+        ("trainer.max_step", 10, []),
+        ("multimodal_io.continuous_audio.attn_implementation", "sdpa", []),
+        ("preprocessor.loss_region", "all", []),
+        (
+            "multimodal_io.text.tokenizer_name",
+            "other",
+            ["speechlm_config:multimodal_io"],
+        ),
+        (
+            "preprocessor.audio_input",
+            "discrete_audio",
+            ["speechlm_config:preprocessor.audio_input"],
+        ),
+    ],
+)
+def test_native_speechlm_settings_that_change_lengths_warn(
+    tmp_path, caplog, key, value, warned
+):
+    native = OmegaConf.create(
+        {
+            "job_type": "speechlm",
+            "multimodal_io": {
+                "text": {"tokenizer_name": "base"},
+                "continuous_audio": {"attn_implementation": "flash_attention_3"},
+            },
+            "preprocessor": {
+                "audio_input": "continuous_audio",
+                "loss_region": "assistant",
+            },
+            "trainer": {"max_step": 5},
+        }
+    )
+    OmegaConf.save(native, tmp_path / "full.yaml")
+    OmegaConf.update(native, key, value)
+    OmegaConf.save(native, tmp_path / "lora.yaml")
+
+    configs = []
+    for name in ("full.yaml", "lora.yaml"):
+        config = _shared_stats_training(tmp_path, "a")
+        config.speechlm_config = str(tmp_path / name)
+        configs.append(config)
+    with caplog.at_level(logging.WARNING):
+        _reuse_stats(tmp_path, *configs)
+    assert _warned_settings(caplog) == warned
+
+
+def test_bagpiper_presets_share_stats_without_a_warning(tmp_path, caplog):
+    conf = Path(__file__).resolve().parents[3] / "egs3/bagpiper/speechlm/conf/tuning"
+    configs = []
+    for name in ("sft", "full", "lora"):
+        config = _shared_stats_training(tmp_path, name)
+        config.speechlm_config = str(conf / f"{name}.yaml")
+        configs.append(config)
+    with caplog.at_level(logging.WARNING):
+        for trained in configs[1:]:
+            _reuse_stats(tmp_path, configs[0], trained)
+    assert _warned_settings(caplog) == []
 
 
 def test_collecting_stats_again_does_not_warn_about_shared_stats(tmp_path, caplog):
