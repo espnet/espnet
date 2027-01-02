@@ -10,12 +10,15 @@
 #       --publication_config conf/publication.yaml
 #
 # Run infer and measure with conf/inference.yaml first: pack_model bundles the
-# test metrics.json of that inference directory into the model card.
+# metrics.json of that run into the model card.
 
 pack_model:
   out_dir: ${exp_dir}/model_pack
   allow_overwrite: false
-  inference_dir: ${inference_dir}
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
+  results:
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/inference}/metrics}
   include_model_detail: false
   # This recipe's card: licence, data flags and both test sets.
   readme: ${config_path:../src/hf_model_readme.md}

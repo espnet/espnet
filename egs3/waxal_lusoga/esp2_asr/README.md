@@ -93,12 +93,12 @@ Further documentation gaps (upstream DOI, picture prompts, ages) are listed in
 Run from this directory after `. ./path.sh`.
 
 ```bash
-# 1) Manifests (see Data Preparation), BPE tokenizer (500 units, train_clean
+# 1) After create_dataset (see Data Preparation): BPE tokenizer (500 units, train_clean
 #    text only), feature statistics; then training in its own invocation:
 #    collect_stats removes the normalize layer from the loaded config, so a
 #    train stage in the same invocation would use utterance_mvn instead of
 #    the configured global_mvn
-python run.py --stages create_dataset train_tokenizer collect_stats \
+python run.py --stages train_tokenizer collect_stats \
     --training_config conf/training.yaml
 python run.py --stages train --training_config conf/training.yaml
 

@@ -12,7 +12,7 @@
 #       --inference_config conf/tuning/inference_valid_beam10_ctc02.yaml \
 #       --metrics_config conf/metrics.yaml
 #
-# Paths: run.py copies exp_tag and exp_dir from the training config, so the
+# Paths: exp_dir is inherited from the training run, so the
 # model is ${exp_dir}/valid.acc.ave_10best.pth and the output goes to
 # ${exp_dir}/inference_valid_beam10_ctc02/.
 
