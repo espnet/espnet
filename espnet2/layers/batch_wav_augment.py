@@ -214,9 +214,9 @@ class BatchWavAugment(torch.nn.Module):
         telephone_full_scale: Fixed peak amplitude for companding, e.g. 1.0
             for normalized audio. Samples outside this range saturate and
             quiet speech gets a lower signal-to-quantisation-noise ratio.
-            The level is the one after reverberation and the additive signals,
-            before the final division by the peak, so a mixture whose peak
-            exceeds this value is clipped.
+            The level is the one after reverberation, the additive signals and
+            any quantile clipping, before the final division by the peak, so a
+            signal whose peak exceeds this value is clipped.
             By default each utterance is scaled to its own peak.
         telephone_transition_hz: Width in Hz of the raised-cosine transition of
             the low-pass and the high-pass.
