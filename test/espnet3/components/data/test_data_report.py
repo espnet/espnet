@@ -302,6 +302,10 @@ def test_overlap_counts_evaluation_clips_and_compares_verbatim_text():
         {"speaker": "d", "text": "", "audio_sha256": "r"},
     ]
     assert calculate_overlap(evaluation, training * 2) == {
+        "warnings": [
+            "Training audio matches 1 of 4 evaluation clips.",
+            "Training transcripts match 1 of 4 evaluation clips.",
+        ],
         "skipped": {"evaluation": 0, "training": 0},
         "speaker": {"clips": 2, "of": 4, "pct": 50.0},
         "transcript": {"clips": 1, "of": 4, "pct": 25.0},
@@ -381,3 +385,115 @@ def test_missing_metadata_does_not_disable_other_checks():
     assert result["transcript"] == {"clips": 0, "of": 1, "pct": 0.0}
     assert describe_split(evaluation)["gender"]["F"] == {"hours": 1, "speakers": None}
     assert calculate_overlap([{"text": " "}], evaluation)["transcript"] is None
+
+
+def test_length_limits_include_normal_rate_extremes(caplog):
+    rows = [
+        {"index": 701, "duration_s": 0.02, "text": "a" * 208},
+        {"index": 702, "duration_s": 40, "text": "ab"},
+        {"index": 703, "duration_s": 0.05, "text": "a"},
+        {"index": 704, "duration_s": 600, "text": "a" * 8400},
+        {"index": 705, "duration_s": 1, "text": "a" * 15},
+    ]
+    local = {}
+    report = describe_split(rows, local_issues=local)
+    quality = report["quality"]
+    assert local["rate_outliers"] == [701, 702]
+    for name, indices in {
+        "short_audio": [701, 703],
+        "long_audio": [702, 704],
+        "short_text": [703],
+        "long_text": [704],
+    }.items():
+        assert local[name] == indices
+        assert quality[name] == len(indices)
+    assert quality["short_audio_hours"] == pytest.approx(0.07 / 3600)
+    assert quality["long_audio_hours"] == pytest.approx(640 / 3600)
+    assert len(report["warnings"]) == 4
+    assert report["warnings"] == caplog.messages
+    assert "701" not in json.dumps(report, allow_nan=False)
+
+
+def test_ten_extremes_are_local_and_ignore_broken_rows():
+    rows = [{"audio_error": "unreadable", "text": "bad"}] + [
+        {"duration_s": i, "text": "a" * (15 - i)} for i in range(1, 13)
+    ]
+    local = {}
+    report = describe_split(rows, local_issues=local)
+    assert local["shortest_audio"] == [(i, i) for i in range(1, 11)]
+    assert local["longest_audio"] == [(i, i) for i in range(12, 2, -1)]
+    assert local["shortest_text"] == [(i, 15 - i) for i in range(12, 2, -1)]
+    assert local["longest_text"] == [(i, 15 - i) for i in range(1, 11)]
+    assert "shortest" not in json.dumps(report)
+    assert "longest" not in json.dumps(report)
+    describe_split([{"index": 72, "text": "ok"}], local_issues=local)
+    assert local["longest_text"] == local["shortest_text"] == [(72, 2)]
+    assert local["shortest_audio"] is local["longest_audio"] is None
+
+
+def test_clean_split_and_shared_speaker_are_quiet(caplog):
+    rows = [
+        {"duration_s": 0.1, "text": "hi", "speaker": "a"},
+        {"duration_s": 30, "text": "a" * 1000, "speaker": "a"},
+    ]
+    report = describe_split(rows)
+    assert report["quality"]["short_audio_hours"] == 0
+    assert report["quality"]["long_audio_hours"] == 0
+    assert report["warnings"] == []
+    assert (
+        calculate_overlap(rows, [{"speaker": "a", "text": "other"}])["warnings"] == []
+    )
+    assert caplog.messages == []
+    custom = describe_split(
+        rows, min_duration_s=1, max_duration_s=10, min_text_chars=3, max_text_chars=8
+    )
+    assert len(custom["warnings"]) == 4
+
+
+def test_warning_messages_expose_only_counts(caplog):
+    rows = [
+        {"index": 789, "audio_error": "unreadable", "text": "private"},
+        {"index": 123, "speaker": "private", "text": "  "},
+    ]
+    report = describe_split(rows)
+    assert report["warnings"] == [
+        "Found 1 clip with audio errors.",
+        "Found 1 clip with empty transcripts.",
+    ]
+    good = {"index": 456, "text": "private", "audio_sha256": "private"}
+    overlap = calculate_overlap([good], [good])
+    assert len(overlap["warnings"]) == 2
+    assert caplog.messages == report["warnings"] + overlap["warnings"]
+    assert all(record.levelname == "WARNING" for record in caplog.records)
+    assert all(
+        s not in " ".join(caplog.messages) for s in ("private", "789", "123", "456")
+    )
+
+
+def test_overlap_warns_on_audio_and_unrounded_transcript_share():
+    train = [{"text": "match", "audio_sha256": "a"}]
+    rows = train + [{"text": "other", "audio_sha256": "b"}] * 19
+    assert len(calculate_overlap(rows, train)["warnings"]) == 2
+    assert (
+        len(calculate_overlap(rows, train, transcript_warning_pct=6)["warnings"]) == 1
+    )
+    assert calculate_overlap(rows + [{}], train)["warnings"] == []
+    # The displayed percentage rounds to 5%, but the exact share is below it.
+    overlap = calculate_overlap(train * 50 + rows[1:] * 50 + rows[1:2], train)
+    assert overlap["transcript"]["pct"] == 5.0
+    assert overlap["warnings"] == [
+        "Training audio matches 50 of 1001 evaluation clips."
+    ]
+    assert (
+        calculate_overlap(rows[1:], train, transcript_warning_pct=0)["warnings"] == []
+    )
+
+
+@pytest.mark.parametrize("limit", [-1, 101, float("nan")])
+def test_invalid_warning_limits(limit):
+    with pytest.raises(ValueError, match="transcript_warning_pct"):
+        calculate_overlap([], [], transcript_warning_pct=limit)
+    with pytest.raises(ValueError, match="duration"):
+        describe_split([], min_duration_s=limit)
+    with pytest.raises(ValueError, match="text"):
+        describe_split([], min_text_chars=limit, max_text_chars=10)

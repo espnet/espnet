@@ -7,10 +7,13 @@ contain no transcripts, speaker IDs or audio fingerprints.
 from __future__ import annotations
 
 import hashlib
+import heapq
+import logging
 import math
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from operator import gt, itemgetter, lt
 
 import numpy as np
 import soundfile as sf
@@ -18,6 +21,8 @@ import torch
 
 from espnet3.components.data.base_dataset import BaseDataset
 from espnet3.contract.kinds.audio import Audio, NonFiniteAudioError
+
+logger = logging.getLogger(__name__)
 
 
 def build_row(
@@ -181,7 +186,37 @@ def _usable(rows):
     return [row for row in rows if row.get("audio_error") is None]
 
 
-def _quality(rows, local_issues):
+def _length_checks(items, kind, limits, local_issues):
+    """Count strict tails and keep the ten extreme (index, value) pairs local."""
+    lower, upper = limits
+    field = "duration_s" if kind == "audio" else "text_characters"
+    result = {field: _points([value for _, value in items])}
+    for side, outside, limit, select in (
+        ("short", lt, lower, heapq.nsmallest),
+        ("long", gt, upper, heapq.nlargest),
+    ):
+        name = f"{side}_{kind}"
+        count = 0
+        total = 0.0
+        indices = []
+        for index, value in items:
+            if outside(value, limit):
+                count += 1
+                total += value
+                if local_issues is not None:
+                    indices.append(index)
+        result[name] = count if items else None
+        if kind == "audio":
+            result[f"{name}_hours"] = total / 3600 if items else None
+        if local_issues is not None:
+            local_issues[name] = indices if items else None
+            local_issues[f"{side}est_{kind}"] = (
+                select(10, items, key=itemgetter(1)) if items else None
+            )
+    return result
+
+
+def _quality(rows, local_issues, duration_limits, text_limits):
     """Measure each property on the rows where it can be checked."""
     result = {}
 
@@ -206,9 +241,17 @@ def _quality(rows, local_issues):
             if row.get("audio_error") is None and row.get(key) is not None:
                 yield row.get("index", i), row[key]
 
+    result.update(
+        _length_checks(
+            list(items("duration_s")), "audio", duration_limits, local_issues
+        )
+    )
     texts = list(items("text"))
-    result["duration_s"] = _points([s for _, s in items("duration_s")])
-    result["text_characters"] = _points([len(text) for _, text in texts])
+    result.update(
+        _length_checks(
+            [(i, len(t)) for i, t in texts], "text", text_limits, local_issues
+        )
+    )
     result["text_words"] = _points([len(text.split()) for _, text in texts])
     rates = [
         (row.get("index", i), len(row["text"]) / row["duration_s"])
@@ -248,14 +291,34 @@ def _quality(rows, local_issues):
     return result
 
 
-def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) -> dict:
+def _warn(warnings, message):
+    """Keep logged and returned warnings identical."""
+    logger.warning(message)
+    warnings.append(message)
+
+
+def describe_split(
+    rows: Sequence[dict],
+    *,
+    local_issues: dict | None = None,
+    min_duration_s: float = 0.1,
+    max_duration_s: float = 30.0,
+    min_text_chars: int = 2,
+    max_text_chars: int = 1000,
+) -> dict:
     """Summarize one split using raw, whitespace-separated words.
 
     Args:
         rows: Utterance dicts as returned by ``build_row``.
         local_issues: Optional dict to fill with flagged dataset indices by
             check. Keep this separate from the published report. For rows
-            without an index, positions in ``rows`` are used.
+            without an index, positions in ``rows`` are used. The shortest and
+            longest audio and text lists hold up to ten (index, value) pairs
+            each, in seconds or characters, with ties in input order.
+        min_duration_s: Flag audio strictly shorter than this many seconds.
+        max_duration_s: Flag audio strictly longer than this many seconds.
+        min_text_chars: Flag transcripts with fewer raw Unicode code points.
+        max_text_chars: Flag transcripts with more raw Unicode code points.
 
     Returns:
         Counts, hours, duration statistics and a breakdown by recorded gender.
@@ -268,14 +331,21 @@ def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) ->
         (the mean of the middle pair for even sample counts).
         Clipping flags peaks at either PCM16 limit. Duplicate counts exclude
         the first occurrence. Script shares require fontTools.
+        Short and long audio totals use unrounded hours. Limits only flag
+        items. Counts outside the limits, broken audio and empty transcripts
+        are logged and returned in ``warnings``, without identifiers.
 
     Raises:
-        ValueError: If a duration is negative or non-finite.
+        ValueError: If durations or limits are negative, non-finite or unordered.
 
     Examples:
         >>> describe_split([{"text": "one two one"}])["unique_words"]
         2
     """
+    if not 0 <= min_duration_s <= max_duration_s < math.inf:
+        raise ValueError("Expected finite 0 <= min_duration_s <= max_duration_s")
+    if not 0 <= min_text_chars <= max_text_chars < math.inf:
+        raise ValueError("Expected finite 0 <= min_text_chars <= max_text_chars")
     all_rows = rows
     rows = _usable(all_rows)
     seconds = [row.get("duration_s") for row in rows]
@@ -302,13 +372,32 @@ def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) ->
     if rows and all(row.get("text") is not None for row in rows):
         counts = Counter(word for row in rows for word in row["text"].split())
         words, unique_words = sum(counts.values()), len(counts)
-    quality = _quality(all_rows, local_issues)
+    quality = _quality(
+        all_rows,
+        local_issues,
+        (min_duration_s, max_duration_s),
+        (min_text_chars, max_text_chars),
+    )
     quality["speaker_balance"] = (
         _speaker_balance(rows) if speakers and hours is not None else None
     )
+    skipped = len(all_rows) - len(rows)
+    warnings = []
+    for count, reason in (
+        (skipped, "audio errors"),
+        (quality["empty_text"], "empty transcripts"),
+        (quality["short_audio"], "audio below the minimum duration"),
+        (quality["long_audio"], "audio above the maximum duration"),
+        (quality["short_text"], "text below the minimum length"),
+        (quality["long_text"], "text above the maximum length"),
+    ):
+        if count:
+            noun = "clip" if count == 1 else "clips"
+            _warn(warnings, f"Found {count} {noun} with {reason}.")
     return {
         "clips": len(all_rows),
-        "skipped": len(all_rows) - len(rows),
+        "skipped": skipped,
+        "warnings": warnings,
         "hours": hours,
         "speakers": len(speakers) if speakers is not None else None,
         "gender": gender,
@@ -348,13 +437,18 @@ def _vocabulary_overlap(evaluation, training):
 
 
 def calculate_overlap(
-    evaluation_rows: Sequence[dict], training_rows: Sequence[dict]
+    evaluation_rows: Sequence[dict],
+    training_rows: Sequence[dict],
+    *,
+    transcript_warning_pct: float = 5.0,
 ) -> dict:
     """Count evaluation utterances matching at least one training utterance.
 
     Args:
         evaluation_rows: Rows of the split being evaluated.
         training_rows: Rows to compare against.
+        transcript_warning_pct: Warn for a nonzero transcript match share
+            at or above this percentage, before rounding.
 
     Returns:
         Hits, denominator and percentage for each comparison, plus distinct
@@ -364,12 +458,19 @@ def calculate_overlap(
         but count towards the split size when there is text to compare.
         Unseen characters are counted by code point. Unknown word shares
         use all whitespace-separated evaluation words and distinct words.
+        Any audio match and high transcript overlap are logged and returned
+        in ``warnings`` as counts only. Shared speakers do not trigger warnings.
+
+    Raises:
+        ValueError: If the warning percentage is outside [0, 100].
 
     Examples:
         >>> rows = [{"text": "hello"}, {"text": "Hello"}]
         >>> calculate_overlap(rows, rows[:1])["transcript"]
         {'clips': 1, 'of': 2, 'pct': 50.0}
     """
+    if not 0 <= transcript_warning_pct <= 100:
+        raise ValueError("transcript_warning_pct must be between 0 and 100")
     evaluation_size, training_size = len(evaluation_rows), len(training_rows)
     evaluation_rows = _usable(evaluation_rows)
     training_rows = _usable(training_rows)
@@ -395,14 +496,29 @@ def calculate_overlap(
     speakers = _speakers(evaluation_rows)
     train_speakers = _speakers(training_rows)
     shared = speakers & train_speakers if speakers and train_speakers else None
+    audio = compare("audio_sha256")
+    transcript = compare("text")
+    warnings = []
+    if audio and audio["clips"]:
+        _warn(
+            warnings,
+            f"Training audio matches {audio['clips']} of {n} evaluation clips.",
+        )
+    hits = transcript["clips"] if transcript else 0
+    if hits and 100 * hits / n >= transcript_warning_pct:
+        _warn(
+            warnings,
+            f"Training transcripts match {hits} of {n} evaluation clips.",
+        )
     return {
+        "warnings": warnings,
         "skipped": {
             "evaluation": evaluation_size - n,
             "training": training_size - len(training_rows),
         },
         "speaker": share("speaker", train_speakers) if speakers else None,
-        "transcript": compare("text"),
-        "audio": compare("audio_sha256"),
+        "transcript": transcript,
+        "audio": audio,
         "distinct_speakers_in_train": len(shared) if shared is not None else None,
         "distinct_speakers": len(speakers) if speakers is not None else None,
         **_vocabulary_overlap(evaluation_rows, training_rows),
