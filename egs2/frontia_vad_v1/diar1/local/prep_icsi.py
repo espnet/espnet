@@ -24,6 +24,7 @@ from vad_data_utils import (
     clip_intervals,
     iter_annotation_files,
     merge_intervals,
+    nxt_meeting_labels,
     readable_audio_info,
     wav_scp_entry,
     write_skipped,
@@ -78,11 +79,15 @@ def main():
     args.icsi_root = args.icsi_root.resolve()
 
     segments = read_segments(args.annotations)
+    # word spans and vocal/non-vocal sounds of the words XML, for the category
+    # labels (segment_tags, categories); the speech stays that of the segments
+    labels = nxt_meeting_labels(args.annotations)
     meetings = args.meeting_list.read_text().split()
     check_expected_files(
         args.icsi_root, meetings, args.expected_files, args.allow_missing
     )
     recordings, speech, skipped = {}, {}, []
+    utterances, categories = {}, {}
     for meeting in meetings:
         if meeting not in segments:
             logging.warning("%s has no segment annotation, skipped", meeting)
@@ -106,8 +111,9 @@ def main():
             rec = f"icsi_{meeting}_{path.stem}"
             recordings[rec] = wav_scp_entry(path, args.sph2pipe)
             speech[rec] = clip_intervals(merged, duration)
+            utterances[rec], categories[rec] = labels.get(meeting, ([], []))
 
-    n = write_vad_dir(args.out_dir, recordings, speech)
+    n = write_vad_dir(args.out_dir, recordings, speech, utterances, categories)
     write_skipped(args.out_dir, skipped)
     logging.info(
         "%s: %d meetings, %d recordings -> %s",

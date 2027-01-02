@@ -1,0 +1,62 @@
+{
+ "checked": "2026-12-04",
+ "input": "https://hdl.handle.net/20.500.12185/273",
+ "host": "manual",
+ "doi": "",
+ "access": "open",
+ "upstream_mentions": [
+  "record dc.description: aligned audio samples from National Parliament using Hansard transcriptions",
+  "record dc.source: Audio recordings smartphone-collected in non-studio environment; Text prompts from various sources, predominantly from .gov.za (web)  [contradicts dc.description; looks copied from NCHLT Speech I]",
+  "transcripts: Hansard, with GOP scores from alignment"
+ ],
+ "content_mentions": [
+  "English; one file nchlt_speech_ii_corpus.zip 4,656,115,031 bytes; publisher Meraka Institute, CSIR"
+ ],
+ "access_mentions": [],
+ "related_identifiers": [],
+ "text_files_read": [],
+ "file_urls": [
+  "https://repo.sadilar.org/server/api/core/bitstreams/8a90c816-3b12-4232-ace3-045fc1c401d4/content"
+ ],
+ "verdict": "UNCLEAR",
+ "verdict_reason": "CC BY 3.0 ZA in SADiLaR record (CSIR Meraka), but the South African Parliament's terms for its session audio could not be read (parliament.gov.za refused connection; search snippet of its disclaimer: rights not expressly granted are reserved) and the record gives no statement of Parliament's permission. Record is internally inconsistent: dc.source says 'smartphone-collected ... text prompts from .gov.za' while dc.description says Parliament audio aligned with Hansard. Resolves to ALLOW if Parliament's reuse terms or a CSIR/Parliament agreement are found.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "traced_upstream": [
+  "NCHLT Speech II -> National Parliament of South Africa session audio + Hansard -> Parliament terms NOT VERIFIED (parliament.gov.za/disclaimer unreachable)"
+ ],
+ "pages_opened": [
+  "https://hdl.handle.net/20.500.12185/273",
+  "https://repo.sadilar.org/server/api/pid/find?id=20.500.12185/273"
+ ],
+ "record": "https://hdl.handle.net/20.500.12185/273",
+ "title": "NCHLT Speech II Corpus (South African Parliament, English), SADiLaR 20.500.12185/273",
+ "creators": [
+  "Jaco Badenhorst",
+  "Febe de Wet",
+  "Neil Kleynhans",
+  "Thipe Modipa"
+ ],
+ "date": "2016-05-09",
+ "licence_statements": [
+  {
+   "where": "record dc.rights.license",
+   "text": "Creative Commons Attribution 3.0 South Africa (CC BY 3.0 ZA): http://creativecommons.org/licenses/by/3.0/za/",
+   "cls": "permissive"
+  },
+  {
+   "where": "parliament.gov.za/disclaimer",
+   "text": "not opened (connection refused 2026-12-04); search snippet: rights of Parliament not expressly granted are reserved",
+   "cls": "unknown"
+  }
+ ],
+ "keys": [
+  "hdl:20.500.12185/273",
+  "prefix:https://repo.sadilar.org/server/api/core/bitstreams/8a90c816-3b12-4232-ace3-045fc1c401d4/"
+ ],
+ "licence_classes": [
+  "permissive",
+  "unknown"
+ ],
+ "conflict": false,
+ "no_licence": false
+}

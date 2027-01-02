@@ -1,0 +1,60 @@
+{
+ "checked": "2026-12-04",
+ "input": "https://zenodo.org/records/8161172",
+ "host": "zenodo",
+ "record": "https://zenodo.org/records/8161172",
+ "doi": "10.5281/zenodo.8161172",
+ "title": "Indian Broadcast News Debate (IBND) Corpus",
+ "creators": [
+  "Baghel, Shikha",
+  "Prasanna, S. R. Mahadeva",
+  "Guha Prithwijit"
+ ],
+ "date": "2023-06-01",
+ "access": "open",
+ "licence_statements": [
+  {
+   "where": "record licence field",
+   "text": "cc-by-4.0",
+   "cls": "permissive"
+  }
+ ],
+ "licence_classes": [
+  "permissive"
+ ],
+ "conflict": false,
+ "no_licence": false,
+ "upstream_mentions": [
+  "The Indian Broadcast News Debate (IBND) corpus is created by collecting news debates from two popular English Indian news channels The corpus contains audio data of 15 TV news debates obtained from two Indian English news channels."
+ ],
+ "content_mentions": [
+  "The Indian Broadcast News Debate (IBND) corpus is created by collecting news debates from two popular English Indian news channels The corpus contains audio data of 15 TV news debates obtained from two Indian English news channels.",
+  "The corpus contains 94 unique speakers (83 male and 11 female), excluding field reporters.",
+  "normal speech, overlapped vs.",
+  "single speaker's speech and competitive vs.",
+  "non-competitive speech."
+ ],
+ "access_mentions": [],
+ "related_identifiers": [],
+ "text_files_read": [],
+ "keys": [
+  "doi:10.5281/zenodo.8161172",
+  "zenodo:8161172"
+ ],
+ "file_urls": [
+  "https://zenodo.org/api/records/8161172/files/IBND_Corpus.zip/content"
+ ],
+ "verdict": "DOWNLOAD_ONLY",
+ "verdict_reason": "CC BY 4.0 in Zenodo licence field, but the audio is 15 TV news debates from two Indian English news channels; the record does not name the channels or state that they licensed the audio, so the depositors' CC BY cannot be relied on for the broadcast. Per PROMPT.md, TV audio without the rights holder's licence is EXCLUDE for training; proposed DOWNLOAD_ONLY because the data is already on disk (download broadly, filter at use). Never in training lists.",
+ "decided_by": "Claude (proposal, not yet decided)",
+ "redistribution": "",
+ "redistribution_reason": "",
+ "redistribution_conditions": [],
+ "redistribution_by": "",
+ "traced_upstream": [
+  "IBND -> 15 TV debates from two Indian English news channels (Zenodo description) -> broadcaster rights NOT STATED"
+ ],
+ "pages_opened": [
+  "https://zenodo.org/records/8161172"
+ ]
+}

@@ -35,6 +35,8 @@ from vad_data_utils import (
     clip_intervals,
     merge_intervals,
     readable_audio_info,
+    tag_only_categories,
+    transcript_info,
     write_skipped,
     write_vad_dir,
 )
@@ -53,6 +55,11 @@ def read_rttm(paths):
 
 def read_textgrid(path):
     """Non-empty intervals of every tier of a Praat TextGrid (long format)."""
+    return [(a, b) for a, b, _ in read_textgrid_text(path)]
+
+
+def read_textgrid_text(path):
+    """(start, end, text) of the non-empty intervals of every tier of a TextGrid."""
     raw = Path(path).read_bytes()
     text = (
         raw.decode("utf-16")
@@ -65,8 +72,23 @@ def read_textgrid(path):
             r'xmin = ([\d.]+)\s*xmax = ([\d.]+)\s*text = "(.*?)"', tier, re.S
         ):
             if m.group(3).strip():
-                out.append((float(m.group(1)), float(m.group(2))))
+                out.append((float(m.group(1)), float(m.group(2)), m.group(3)))
     return out
+
+
+def text_labels(items):
+    """(utterances, categories) for write_vad_dir from (start, end, text) intervals.
+
+    An interval with bracketed markers only ("[laugh]") has no words: it is
+    speech/blank in segment_tags and, for a sound marker, a vocal segment.
+    """
+    utts, cats = [], []
+    for a, b, text in items:
+        words, tags = transcript_info(text)
+        utts.append((a, b, words, tags))
+        if not words:
+            cats += tag_only_categories(a, b, tags)
+    return utts, cats
 
 
 def channel_pipe(path, channel=0):
@@ -85,17 +107,19 @@ def alimeeting(split, root):
     far = (
         root / {"dev": "Eval_Ali/Eval_Ali_far", "eval": "Test_Ali/Test_Ali_far"}[split]
     )
-    files, entries, turns = {}, {}, {}
+    files, entries, turns, labels = {}, {}, {}, {}
     for wav in sorted(far.glob("audio_dir/*.wav")):
         uid = wav.stem  # <room>_<meeting>_<mic>; TextGrid per <room>_<meeting>
         tg = far / "textgrid_dir" / ("_".join(uid.split("_")[:2]) + ".TextGrid")
         if tg.exists():
+            items = read_textgrid_text(tg)
             files[uid], entries[uid], turns[uid] = (
                 wav,
                 channel_pipe(wav),
-                read_textgrid(tg),
+                [(a, b) for a, b, _ in items],
             )
-    return files, entries, turns
+            labels[uid] = text_labels(items)
+    return files, entries, turns, labels
 
 
 def aishell4(split, root):
@@ -134,17 +158,29 @@ def earnings21(split, root):
     return files, {u: channel_pipe(p) for u, p in files.items()}, turns
 
 
+AVA_CATEGORIES = {
+    "SPEECH_WITH_MUSIC": ("music/music", "speech_with_music"),
+    "SPEECH_WITH_NOISE": ("sound/other_sound", "speech_with_noise"),
+}
+
+
 def ava_speech(split, root):
-    turns = {}
+    turns, labels = {}, {}
     with (root / "ava_speech_labels_v1.csv").open() as f:
         for vid, start, end, label in csv.reader(f):
             turns.setdefault(vid, [])
+            utts, cats = labels.setdefault(vid, ([], []))
+            a, b = float(start) - 900, float(end) - 900
             if label != "NO_SPEECH":
-                turns[vid].append((float(start) - 900, float(end) - 900))
+                turns[vid].append((a, b))
+                utts.append((a, b, True, [label.lower()]))
+            if label in AVA_CATEGORIES:
+                c, tag = AVA_CATEGORIES[label]
+                cats.append((a, b, c, [tag], 1))
     files = {
         p.stem: p for p in sorted((root / "audio").glob("*.flac")) if p.stem in turns
     }
-    return files, {u: str(p) for u, p in files.items()}, turns
+    return files, {u: str(p) for u, p in files.items()}, turns, labels
 
 
 def ten_vad(split, root):
@@ -188,9 +224,13 @@ def main():
     prep, splits = CORPORA[args.corpus]
     if args.split not in splits:
         raise SystemExit(f"{args.corpus} has no {args.split} split (only {splits})")
-    files, entries, turns = prep(args.split, *[p.resolve() for p in args.paths])
+    files, entries, turns, *rest = prep(args.split, *[p.resolve() for p in args.paths])
+    # (utterances, categories) per file, for the category labels, where the
+    # corpus has them (alimeeting, ava_speech)
+    labels = rest[0] if rest else None
 
     recordings, speech, skipped = {}, {}, []
+    utterances, categories = {}, {}
     for uid, entry in entries.items():
         duration = None
         if files[uid] is not None:  # zip members have no path to probe
@@ -202,7 +242,12 @@ def main():
         recordings[rec] = entry
         merged = merge_intervals(turns[uid])
         speech[rec] = clip_intervals(merged, duration) if duration else merged
-    n = write_vad_dir(args.out_dir, recordings, speech)
+        if labels is not None:
+            utterances[rec], categories[rec] = labels.get(uid, ([], []))
+    if labels is None:
+        n = write_vad_dir(args.out_dir, recordings, speech)
+    else:
+        n = write_vad_dir(args.out_dir, recordings, speech, utterances, categories)
     write_skipped(args.out_dir, skipped)
     logging.info("%s %s: %d recordings -> %s", args.corpus, args.split, n, args.out_dir)
 
