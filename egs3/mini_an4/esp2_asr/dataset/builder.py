@@ -56,7 +56,17 @@ def _parse_transcript_line(line: str) -> tuple[str, str, str]:
 
 
 class MiniAn4Builder(DatasetBuilder):
-    """Prepare and build Mini AN4 assets for ESPnet3 recipes."""
+    """Prepare and build Mini AN4 assets for ESPnet3 recipes.
+
+    Examples:
+        ```python
+        builder = MiniAn4Builder()
+        if not builder.is_source_prepared(recipe_dir="."):
+            builder.prepare_source(recipe_dir=".")
+        if not builder.is_built(recipe_dir="."):
+            builder.build(recipe_dir=".")
+        ```
+    """
 
     def is_source_prepared(self, recipe_dir: str | Path, **_kwargs) -> bool:
         """Check whether raw AN4 source files are already available.
@@ -114,8 +124,11 @@ class MiniAn4Builder(DatasetBuilder):
         recipe_root = Path(recipe_dir).resolve()
         dataset_root = recipe_root / _CFG["dataset_path"]
         archive = (recipe_root / _CFG["archive_path"]).resolve()
-        if not archive.exists():
-            raise FileNotFoundError(f"Archive not found: {archive}")
+        if not archive.is_file():
+            raise FileNotFoundError(
+                f"Archive not found: {archive}. Place the recipe's downloads.tar.gz "
+                "in the recipe directory before preparing the source."
+            )
         dataset_root.mkdir(parents=True, exist_ok=True)
         _normalize_downloads_layout(dataset_root)
         if self.is_source_prepared(recipe_dir=recipe_dir):
@@ -126,11 +139,14 @@ class MiniAn4Builder(DatasetBuilder):
         )
         _normalize_downloads_layout(dataset_root)
 
-    def is_built(self, recipe_dir: str | Path, **_kwargs) -> bool:
+    def is_built(
+        self, recipe_dir: str | Path, data_path: str | Path | None = None, **_kwargs
+    ) -> bool:
         """Check whether task-ready manifest files are already built.
 
         Args:
             recipe_dir: Recipe root directory.
+            data_path: Optional output path relative to the working directory.
             **_kwargs: Unused extra options for API compatibility.
 
         Returns:
@@ -150,14 +166,21 @@ class MiniAn4Builder(DatasetBuilder):
             True
         """
         recipe_root = Path(recipe_dir).resolve()
-        data = recipe_root / _CFG["data_path"]
+        data = (
+            Path(data_path)
+            if data_path is not None
+            else recipe_root / _CFG["data_path"]
+        )
         return all((data / p).is_file() for p in _CFG["manifest_paths"].values())
 
-    def build(self, recipe_dir: str | Path, **_kwargs) -> None:
+    def build(
+        self, recipe_dir: str | Path, data_path: str | Path | None = None, **_kwargs
+    ) -> None:
         """Build train/valid/test manifests and converted WAV files.
 
         Args:
             recipe_dir: Recipe root directory.
+            data_path: Optional output path relative to the working directory.
             **_kwargs: Unused extra options for API compatibility.
 
         Returns:
@@ -183,7 +206,11 @@ class MiniAn4Builder(DatasetBuilder):
             >>> builder.build("egs3/mini_an4/esp2_asr")
         """
         recipe_root = Path(recipe_dir).resolve()
-        data = recipe_root / _CFG["data_path"]
+        data = (
+            Path(data_path)
+            if data_path is not None
+            else recipe_root / _CFG["data_path"]
+        )
         an4 = recipe_root / _CFG["dataset_path"] / "an4"
         if not ((an4 / "etc").is_dir() and (an4 / "wav").is_dir()):
             raise RuntimeError(f"Source not prepared: {an4}")

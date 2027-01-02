@@ -203,7 +203,15 @@ class ESPnetLightningModule(lightning.LightningModule):
             self.collate_fn = instantiate(self.config.dataloader.collate_fn)
 
         # Named `optimizers` switches the module to the manual multi-optimizer path.
-        self.automatic_optimization = getattr(self.config, "optimizers", None) is None
+        # Resolved once: `getattr` on a DictConfig with a missing key raises and
+        # catches ConfigAttributeError, whose traceback cycle keeps every frame
+        # of the call stack (batch, gradients) alive until a full gc. Done every
+        # step, that left CUDA tensors in garbage that forked DataLoader workers
+        # inherited and aborted on.
+        self._has_named_optimizers = (
+            getattr(self.config, "optimizers", None) is not None
+        )
+        self.automatic_optimization = not self._has_named_optimizers
 
     def _freeze_parameters(self) -> None:
         """Apply ESPnet2-compatible ``model.freeze_param`` selectors.
@@ -1080,7 +1088,7 @@ class ESPnetLightningModule(lightning.LightningModule):
         # Single-optimizer-path training delegates optimization to Lightning automatic
         # optimization after `training_step` returns the loss tensor. Only the
         # named multi-optimizer path performs manual optimizer handling here.
-        if getattr(self.config, "optimizers", None) is not None:
+        if self._has_named_optimizers:
             optimizer_steps = self._validate_multi_loss_steps(loss)
             any_invalid = self._check_nan_inf_loss(
                 [step.loss for step in optimizer_steps], batch_idx

@@ -51,8 +51,6 @@ class ExponentialDecayWarmup(_LRScheduler, AbsBatchStepScheduler):
         # Precompute log decay factor
         self.log_decay = math.log(min_lr / max_lr)
 
-        self.base_lrs = [max_lr for _ in optimizer.param_groups]
-
         super(ExponentialDecayWarmup, self).__init__(optimizer, last_epoch)
 
         self.init_lr()
@@ -71,7 +69,7 @@ class ExponentialDecayWarmup(_LRScheduler, AbsBatchStepScheduler):
                 warmup_factor = (self.last_epoch + 1) / self.warmup_steps
                 return [self.initial_lr * warmup_factor for _ in self.base_lrs]
             else:
-                return self.base_lrs
+                return [self.initial_lr for _ in self.base_lrs]
         else:
             # Exponential decay phase
             decay_step = self.last_epoch - self.warmup_steps

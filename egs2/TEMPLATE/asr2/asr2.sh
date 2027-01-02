@@ -41,6 +41,7 @@ gpu_inference=false     # Whether to perform gpu decoding.
 dumpdir=dump            # Directory to dump features.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands.
+split_by_length=true    # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 
 # Data preparation related
 local_data_opts= # The options given to local/data.sh.
@@ -124,6 +125,7 @@ tgt_lang=en                     # target language abbrev. id (e.g., en)
 
 # Upload model related
 hf_repo=
+hf_license=
 
 # Decoding related
 use_k2=false      # Whether to use k2 based decoder
@@ -177,6 +179,8 @@ Options:
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --eval_valid_set     # Run decoding for the validation set (default="${eval_valid_set}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
@@ -186,6 +190,7 @@ Options:
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
+    --split_by_length    # Split collect-stats and inference jobs by total utt2num_samples, not line count (default="${split_by_length}").
 
     # Data preparation related
     --local_data_opts # The options given to local/data.sh (default="${local_data_opts}").
@@ -571,7 +576,10 @@ if [ -z "${lm_exp}" ]; then
     lm_exp="${expdir}/lm_${lm_tag}"
 fi
 if [ -z "${ngram_exp}" ]; then
-    ngram_exp="${expdir}/ngram"
+    ngram_exp="${expdir}/ngram_${tgt_token_type}"
+    if [ "${tgt_token_type}" = bpe ]; then
+        ngram_exp+="${tgt_nbpe}"
+    fi
 fi
 
 
@@ -601,25 +609,25 @@ if [ -z "${inference_tag}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 6 "
+    skip_stages+=" 1 2 3 4 5 6 "
 fi
 if "${skip_train}"; then
-    skip_stages+="5 6 7 8 9 10 11 12 13 "
+    skip_stages+=" 5 6 7 8 9 10 11 12 13 "
 elif ! "${use_lm}"; then
-    skip_stages+="8 9 10 "
+    skip_stages+=" 8 9 10 "
 fi
 if ! "${use_ngram}"; then
-    skip_stages+="11 "
+    skip_stages+=" 11 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="14 15 "
+    skip_stages+=" 14 15 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="16 "
+    skip_stages+=" 16 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="17 "
+    skip_stages+=" 17 "
 fi
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
 log "Skipped stages: ${skip_stages}"
@@ -942,11 +950,10 @@ if [ ${stage} -le 6 ] && [ ${stop_stage} -ge 6 ] && ! [[ " ${skip_stages} " =~ [
             _dsets="${train_set} ${valid_set} ${test_sets}"
         fi
     fi
-    if [ "${feats_type}" = raw ]; then
+    if [ "${feats_type}" = raw ] && [ "${tokenization_choice}" == "codec" ]; then
         # NOTE(Jinchuan): data prep with codec tokenization has been done. Skip this part
-        if [ "${tokenization_choice}" == "codec"]; then
-            continue
-        fi
+        log "Stage 6: stage 5 has already written the codec data to ${data_feats}"
+    elif [ "${feats_type}" = raw ]; then
         log "Stage 6: ${data_extract} -> ${data_feats}"
 
         _suf=
@@ -1312,7 +1319,16 @@ fi
 if [ ${stage} -le 11 ] && [ ${stop_stage} -ge 11 ] && ! [[ " ${skip_stages} " =~ [[:space:]]11[[:space:]] ]]; then
     log "Stage 11: Ngram Training: train_set=${data_feats}/lm_train.txt"
     mkdir -p ${ngram_exp}
-    cut -f 2- -d " " ${data_feats}/lm_train.txt | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
+    # The n-gram model scores the tokens of the ASR model, so it is trained on them
+    ${python} -m espnet2.bin.tokenize_text \
+        --token_type "${tgt_token_type}" \
+        --bpemodel "${tgt_bpemodel}" \
+        --non_linguistic_symbols "${nlsyms_txt}" \
+        --cleaner "${cleaner}" \
+        --g2p "${g2p}" \
+        --field 2- \
+        --input "${data_feats}/lm_train.txt" --output - \
+        | lmplz -S "20%" --discount_fallback -o ${ngram_num} - >${ngram_exp}/${ngram_num}gram.arpa
     build_binary -s ${ngram_exp}/${ngram_num}gram.arpa ${ngram_exp}/${ngram_num}gram.bin
 fi
 
@@ -1344,7 +1360,8 @@ if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ] && ! [[ " ${skip_stages} " =~
         split_scps+=" ${_logdir}/train.${n}.scp"
     done
     # shellcheck disable=SC2086
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     key_file="${_asr_valid_dir}/${_scp}"
     split_scps=""
@@ -1352,7 +1369,8 @@ if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ] && ! [[ " ${skip_stages} " =~
         split_scps+=" ${_logdir}/valid.${n}.scp"
     done
     # shellcheck disable=SC2086
-    utils/split_scp.pl "${key_file}" ${split_scps}
+    scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+        "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
     # 2. Generate run.sh
     log "Generate '${asr_stats_dir}/run.sh'. You can resume the process from stage 12 using this script"
@@ -1520,7 +1538,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_asr_model_file}" "${asr_exp}"
-    ln -sf "${_asr_train_config}" "${asr_exp}"
+    ln -sf "${_asr_train_config}" "${asr_exp}/config.yaml"
     inference_asr_model=$(basename "${_asr_model_file}")
 
     if [ "$(<${asr_exp}/config.txt grep -c lm_file)" -gt 0 ]; then
@@ -1531,7 +1549,7 @@ if [ -n "${download_model}" ]; then
         mkdir -p "${lm_exp}"
 
         ln -sf "${_lm_file}" "${lm_exp}"
-        ln -sf "${_lm_train_config}" "${lm_exp}"
+        ln -sf "${_lm_train_config}" "${lm_exp}/config.yaml"
         inference_lm=$(basename "${_lm_file}")
     fi
 
@@ -1593,7 +1611,8 @@ if [ ${stage} -le 14 ] && [ ${stop_stage} -ge 14 ] && ! [[ " ${skip_stages} " =~
             split_scps+=" ${_logdir}/keys.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         # 2. Submit decoding jobs
         log "Decoding started... log: '${_logdir}/asr_inference.*.log'"
@@ -1726,6 +1745,9 @@ fi
 if [ ${stage} -le 17 ] && [ ${stop_stage} -ge 17 ] && ! [[ " ${skip_stages} " =~ [[:space:]]18[[:space:]] ]]; then
     [ -z "${hf_repo}" ] && \
         log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace, follow the following steps described here https://github.com/espnet/espnet/blob/master/CONTRIBUTING.md#133-publishing-models" && \
+    exit 1
+    [ -z "${hf_license}" ] && \
+        log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
     exit 1
     log "Stage 17: Upload model to HuggingFace: ${hf_repo}"
 

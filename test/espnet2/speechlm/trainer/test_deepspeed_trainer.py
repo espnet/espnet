@@ -1,11 +1,13 @@
 """Tests for espnet2/speechlm/trainer/deepspeed_trainer.py — DeepSpeedTrainer."""
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import torch
 import torch.nn as nn
+
+from test.speechlm_trainer_cases import STEP_INTERVALS
 
 
 # ---------------------------------------------------------------------------
@@ -372,3 +374,37 @@ class TestRun:
             trainer.run()
 
         assert len(save_calls) > 0
+
+    @pytest.mark.parametrize("start, max_step, intervals, checkpoints", STEP_INTERVALS)
+    def test_run_stops_at_max_step(
+        self, trainer, start, max_step, intervals, checkpoints
+    ):
+        """Each interval is capped so training and saving stop at max_step."""
+        trainer.global_step = start
+        trainer.max_step = max_step
+        factory = trainer.train_data_factory
+        with (
+            patch(
+                "espnet2.speechlm.trainer.deepspeed_trainer.to_device",
+                side_effect=lambda batch, device, dtype=None: batch,
+            ),
+            patch("torch.distributed.get_rank", return_value=0),
+            # The fake factory always yields two batches, even for a shorter request.
+            patch.object(factory, "build_iter", wraps=factory.build_iter) as build_iter,
+            patch.object(trainer.model_engine, "step") as step_engine,
+            patch.object(trainer.model_engine, "save_checkpoint") as save,
+        ):
+            trainer.run()
+
+        assert build_iter.call_args_list == [
+            call(global_step=offset, length=length) for offset, length in intervals
+        ]
+        assert step_engine.call_count == max_step - start
+        assert trainer.global_step == max_step
+        assert save.call_args_list == [
+            call(
+                trainer.output_dir / "checkpoints" / f"step_{step}",
+                client_state={"global_step": step},
+            )
+            for step in checkpoints
+        ]

@@ -391,7 +391,7 @@ class ESPnetS2STModel(AbsESPnetModel):
 
             # NOTE(jiatong): tgt_text_lengths + 1 for <eos>
             encoder_out_mask = (
-                make_pad_mask(encoder_out_lens).to(encoder_out.device).unsqueeze(1)
+                ~make_pad_mask(encoder_out_lens).to(encoder_out.device).unsqueeze(1)
             )
             attention_out = self.aux_attention(
                 decoder_out, encoder_out, encoder_out, mask=encoder_out_mask
@@ -1012,7 +1012,9 @@ class ESPnetS2STModel(AbsESPnetModel):
         cer_ctc = None
         if not self.training and self.asr_error_calculator is not None:
             ys_hat = ctc.argmax(encoder_out).data
-            cer_ctc = self.asr_error_calculator(ys_hat.cpu(), ys_pad.cpu(), is_ctc=True)
+            cer_ctc = self.asr_error_calculator(
+                ys_hat.cpu(), ys_pad.cpu(), is_ctc=True, ys_hat_lens=encoder_out_lens
+            )
         return loss_ctc, cer_ctc
 
     @property

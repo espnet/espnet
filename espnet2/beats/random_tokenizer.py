@@ -1,4 +1,5 @@
 """BestRQ tokenizer.
+
 https://arxiv.org/abs/2202.01855
 """
 

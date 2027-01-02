@@ -453,7 +453,7 @@ class OmniInference:
 
         assert max_returned_tokens > T, (
             f"max_returned_tokens {max_returned_tokens} should be"
-            " greater than audio length {T}"
+            f" greater than audio length {T}"
         )
 
         if model.max_seq_length < max_returned_tokens - 1:

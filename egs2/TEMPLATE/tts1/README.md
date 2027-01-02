@@ -186,6 +186,9 @@ The default metrics is below in conf/versa.yaml:
 | 9 | Packet Loss Concealment-related MOS Score (PLCMOS) | pseudo_mos | plcmos |
 | 10 | Speaker Embedding Similarity | speaker | spk_similarity |
 
+Install VERSA with `tools/installers/install_versa.sh`. Every set in `test_sets` is scored, and the averages are written to `<tts_exp>/<inference_tag>/<test_set>/scoring/versa_eval/avg_result.txt`. The stage stops when a metric fails, for example because a package is missing.
+The default ASR model for WER/CER is English. For another language, add `conf/versa.yaml` to the recipe or use `--versa_config`; see `egs2/kss/tts1/conf/versa.yaml` for Korean.
+
 You can find more detail and more metrics on [VERSA README](https://github.com/wavlab-speech/versa/blob/main/README.md).
 
 ### 10. (Optional) Pack results for upload
@@ -918,7 +921,7 @@ X-Vector is provided by kaldi and pretrained with VoxCeleb corpus.
 You can find example configs of the above models in:
 
 - [`egs2/vctk/tts1/conf/tuning`](../../vctk/tts1/conf/tuning).
-- [`egs2/libritts/tts1/conf/tuning`](../../vctk/libritts/conf/tuning).
+- [`egs2/libritts/tts1/conf/tuning`](../../libritts/tts1/conf/tuning).
 
 And now we support other toolkit's speaker embeddings:
 Please check the following options.

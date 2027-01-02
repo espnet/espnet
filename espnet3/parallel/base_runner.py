@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import shutil
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -74,6 +75,9 @@ class BaseRunner(ABC):
     """
 
     # TODO(Masao) Add detailed description on Runner/Provider in the document.
+
+    # Minimum seconds between progress messages; non-positive values disable them.
+    progress_log_interval: float = 60.0
 
     def __init__(
         self,
@@ -396,9 +400,34 @@ class BaseRunner(ABC):
         shard_dir = Path(state["shard_dir"])
         try:
             cls._get_done_path(shard_dir).unlink(missing_ok=True)
-            for item in items:
+            started_at = time.monotonic()
+            last_logged_at = started_at
+            total_items = len(items)
+            for completed_items, item in enumerate(items, start=1):
                 result = cls.forward(item, **env)
                 state = cls.reduce_state(state, result, shard_id=shard_id, **env)
+                checked_at = time.monotonic()
+                should_log_progress = (
+                    cls.progress_log_interval > 0
+                    and checked_at - last_logged_at >= cls.progress_log_interval
+                )
+                if should_log_progress:
+                    elapsed = checked_at - started_at
+                    items_per_second = completed_items / elapsed if elapsed > 0 else 0.0
+                    seconds_left = (
+                        (total_items - completed_items) / items_per_second
+                        if items_per_second > 0
+                        else 0.0
+                    )
+                    logger.info(
+                        "shard %d: %d/%d items, %.1f items/s, %.0f s left",
+                        shard_id,
+                        completed_items,
+                        total_items,
+                        items_per_second,
+                        seconds_left,
+                    )
+                    last_logged_at = checked_at
             cls.finalize_state(state, shard_id=shard_id, **env)
             cls._get_done_path(shard_dir).write_text("", encoding="utf-8")
             return state
@@ -429,11 +458,15 @@ class BaseRunner(ABC):
         if not shards:
             return []
 
+        worker_log_level = logging.getLogger().getEffectiveLevel()
         provider_setup = self.provider.build_worker_setup_fn()
         output_dir_str = str(self.output_dir)
         shard_subdir = self.shard_subdir
 
         def setup_fn():
+            from espnet3.utils.logging_utils import configure_logging
+
+            configure_logging(level=worker_log_level)
             env = provider_setup()
             env.setdefault("output_dir", output_dir_str)
             if shard_subdir:

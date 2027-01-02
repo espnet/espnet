@@ -190,6 +190,13 @@ diar_attributes = [
     "label_aggregator_conf",
 ]
 
+name2attributes = dict(
+    enh=enh_attributes,
+    asr=asr_attributes,
+    st=st_attributes,
+    diar=diar_attributes,
+)
+
 
 class EnhS2TTask(AbsTask):
     # If you need more than one optimizers, change this value
@@ -518,13 +525,19 @@ class EnhS2TTask(AbsTask):
     def build_model(cls, args: argparse.Namespace) -> ESPnetEnhS2TModel:
 
         # Build submodels in the order of subtask_series
+        unknown = [s for s in args.subtask_series if s not in name2attributes]
+        if unknown:
+            raise ValueError(
+                f"subtask_series may only contain {sorted(name2attributes)}, "
+                f"but got {unknown}"
+            )
         model_conf = args.model_conf.copy()
-        for _, subtask in enumerate(args.subtask_series):
+        for subtask in args.subtask_series:
             subtask_conf = dict(
-                init=None, model_conf=eval(f"args.{subtask}_model_conf")
+                init=None, model_conf=getattr(args, f"{subtask}_model_conf")
             )
 
-            for attr in eval(f"{subtask}_attributes"):
+            for attr in name2attributes[subtask]:
                 subtask_conf[attr] = (
                     getattr(args, subtask + "_" + attr, None)
                     if getattr(args, subtask + "_" + attr, None) is not None

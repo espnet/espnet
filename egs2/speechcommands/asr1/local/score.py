@@ -3,7 +3,6 @@
 # Copyright 2021 Carnegie Mellon University (Yifan Peng)
 
 import argparse
-import os
 import os.path
 
 parser = argparse.ArgumentParser(description="Calculate classification accuracy.")

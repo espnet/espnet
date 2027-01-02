@@ -90,11 +90,6 @@ end_timer "install onnxruntime onnx2torch"
 #   See: https://github.com/psf/black/issues/1707
 python3 -m pip uninstall -y typing
 
-# NOTE(kamo): Workaround for pip resolve issue (I think this is a bug of pip)
-start_timer "install hacking flake8"
-python3 -m pip install "hacking>=2.0.0" "flake8>=3.7.8"
-end_timer "install hacking flake8"
-
 # install espnet
 # -c constraints.txt because this resolve is free to move torch otherwise: the
 # dependency range spans every supported version, pip re-resolves it from PyPI

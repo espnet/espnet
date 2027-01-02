@@ -68,12 +68,29 @@ def test_wer_rejects_unaligned_utt_ids(tmp_path: Path):
             metric(data, "test-clean", tmp_path)
 
 
-def test_wer_clean_uses_placeholder_for_empty_text():
-    assert WER()._clean("   ") == "."
+@pytest.mark.parametrize("kind", ["WER", "CER", "TER"])
+def test_empty_transcripts_do_not_create_reference_units(kind, tiny_bpemodel):
+    if kind == "TER":
+        metric = TER(bpemodel=tiny_bpemodel)
+    else:
+        metric = WER() if kind == "WER" else CER()
+    metric.update(ref=["hello", "   "], hyp=["", ""])
+    assert metric.compute() == {kind: 100.0}
+    assert metric.deletions > 0
+    assert metric.hits == metric.substitutions == metric.insertions == 0
+
+    metric.reset()
+    metric.update(ref=[""], hyp=["hello"])
+    assert metric.insertions > 0
+    assert metric.hits == metric.substitutions == metric.deletions == 0
+    message = rf"nothing to score.*\(insertions={metric.insertions}\)"
+    with pytest.raises(ValueError, match=message):
+        metric.compute()
 
 
-def test_cer_clean_uses_placeholder_for_empty_text():
-    assert CER()._clean("   ") == "."
+def test_wer_silence_in_file_counts_hallucination_as_insertion(tmp_path):
+    data = _build_inputs(tmp_path, ["utt1 hello", "utt2"], ["utt1 hello", "utt2 hi"])
+    assert WER()(data, "test", tmp_path) == {"WER": 100.0}
 
 
 def test_wer_requires_jiwer(monkeypatch):

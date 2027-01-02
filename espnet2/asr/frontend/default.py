@@ -1,4 +1,5 @@
 import copy
+import logging
 from typing import Optional, Tuple, Union
 
 import humanfriendly
@@ -75,6 +76,7 @@ class DefaultFrontend(AbsFrontend):
         )
         self.n_mels = n_mels
         self.frontend_type = "default"
+        self._warned_multichannel = False
 
     def output_size(self) -> int:
         return self.n_mels
@@ -103,6 +105,12 @@ class DefaultFrontend(AbsFrontend):
                 input_stft = input_stft[:, :, ch, :]
             else:
                 # Use the first channel
+                if input_stft.size(2) > 1 and not self._warned_multichannel:
+                    self._warned_multichannel = True
+                    logging.warning(
+                        f"The input has {input_stft.size(2)} channels. The first "
+                        "channel is used. This warning is shown only once."
+                    )
                 input_stft = input_stft[:, :, 0, :]
 
         # 4. STFT -> Power spectrum

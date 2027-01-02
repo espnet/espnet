@@ -36,8 +36,10 @@ nj=32                   # The number of parallel jobs.
 dumpdir=dump            # Directory to dump features.
 inference_nj=32         # The number of parallel jobs in inference.
 gpu_inference=false     # Whether to perform gpu inference.
+gpu_scoring=false       # Whether to use gpu for scoring. Only DNSMOS in scoring_opts can use it.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands
+split_by_length=true    # Split collect-stats and inference jobs by total utt2num_samples, not line count.
 
 # Data preparation related
 local_data_opts= # The options given to local/data.sh.
@@ -47,7 +49,7 @@ speed_perturb_factors=  # perturbation factors, e.g. "0.9 1.0 1.1" (separated by
 
 # Feature extraction related
 feats_type=raw    # Feature type (raw or fbank_pitch).
-audio_format=flac # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw).
+audio_format=flac # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw).
 fs=16k            # Sampling rate.
 min_wav_duration=0.1   # Minimum duration in second
 max_wav_duration=20    # Maximum duration in second
@@ -107,6 +109,7 @@ lang=noinfo      # The language type of corpus
 
 # Upload model related
 hf_repo=
+hf_license=
 
 help_message=$(cat << EOF
 Usage: $0 --train-set <train_set_name> --valid-set <valid_set_name> --test_sets <test_set_names>
@@ -120,14 +123,18 @@ Options:
     --skip_eval          # Skip inference and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
+    --hf_repo            # Hugging Face repository for upload (default="${hf_repo}").
+    --hf_license         # Hugging Face license identifier for the model card (default="${hf_license}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes
     --nj                 # The number of parallel jobs (default="${nj}").
     --inference_nj       # The number of parallel jobs in inference (default="${inference_nj}").
     --gpu_inference      # Whether to use gpu for inference (default="${gpu_inference}").
+    --gpu_scoring        # Whether to use gpu for scoring; only DNSMOS in scoring_opts can use it (default="${gpu_scoring}").
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
+    --split_by_length    # Split collect-stats and inference jobs by total utt2num_samples, not line count (default="${split_by_length}").
 
     # Data preparation related
     --local_data_opts # The options given to local/data.sh (default="${local_data_opts}").
@@ -137,7 +144,7 @@ Options:
 
     # Feature extraction related
     --feats_type   # Feature type (only support raw currently).
-    --audio_format # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw, default="${audio_format}").
+    --audio_format # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw, default="${audio_format}").
     --fs           # Sampling rate (default="${fs}").
     --min_wav_duration # Minimum duration in second (default="${min_wav_duration}").
     --max_wav_duration # Maximum duration in second (default="${max_wav_duration}").
@@ -534,6 +541,9 @@ if ! "${skip_train}"; then
         if [[ "${audio_format}" == *ark* ]]; then
             _type=kaldi_ark
             _type_ref=kaldi_ark
+        elif [[ "${audio_format}" == omniio ]]; then
+            _type=omniio
+            _type_ref=omniio
         else
             # "sound" supports "wav", "flac", etc.
             _type=sound
@@ -557,7 +567,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         key_file="${_enh_valid_dir}/${_scp}"
         split_scps=""
@@ -565,7 +576,8 @@ if ! "${skip_train}"; then
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${enh_stats_dir}/run.sh'. You can resume the process from stage 5 using this script"
@@ -680,6 +692,9 @@ if ! "${skip_train}"; then
         if [[ "${audio_format}" == *ark* ]]; then
             _type=kaldi_ark
             _type_ref=kaldi_ark
+        elif [[ "${audio_format}" == omniio ]]; then
+            _type=omniio
+            _type_ref=omniio
         else
             # "sound" supports "wav", "flac", etc.
             _type=sound
@@ -816,7 +831,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_enh_model_file}" "${enh_exp}"
-    ln -sf "${_enh_train_config}" "${enh_exp}"
+    ln -sf "${_enh_train_config}" "${enh_exp}/config.yaml"
     inference_model=$(basename "${_enh_model_file}")
 fi
 
@@ -846,6 +861,8 @@ if ! "${skip_eval}"; then
             _scp=wav.scp
             if [[ "${audio_format}" == *ark* ]]; then
                 _type=kaldi_ark
+            elif [[ "${audio_format}" == omniio ]]; then
+                _type=omniio
             else
                 # "sound" supports "wav", "flac", etc.
                 _type=sound
@@ -878,8 +895,16 @@ if ! "${skip_eval}"; then
             for n in $(seq "${_nj}"); do
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
+            # A diffusion model draws its noise sequentially within a job, so its
+            # outputs depend on the other keys of the same job: split by line count.
+            _split_by_length="${split_by_length}"
+            _diffusion_model=$(awk '$1 == "diffusion_model:" {print $2}' "${enh_exp}"/config.yaml)
+            if [ -n "${_diffusion_model}" ] && [ "${_diffusion_model}" != null ]; then
+                _split_by_length=false
+            fi
             # shellcheck disable=SC2086
-            utils/split_scp.pl "${key_file}" ${split_scps}
+            scripts/utils/split_by_length.sh --split_by_length "${_split_by_length}" --python "${python}" \
+                "${key_file}" "$(dirname "${key_file}")/utt2num_samples" ${split_scps}
 
             # 2. Submit inference jobs
             log "Enhancement started... log: '${_logdir}/enh_inference.*.log'"
@@ -920,9 +945,8 @@ if ! "${skip_eval}"; then
 
     if [ ${stage} -le 8 ] && [ ${stop_stage} -ge 8 ]; then
         log "Stage 8: Scoring"
-        _cmd=${decode_cmd}
 
-        if ${gpu_inference}; then
+        if ${gpu_scoring}; then
             _cmd=${cuda_cmd}
             _ngpu=1
         else
@@ -1007,12 +1031,24 @@ if ! "${skip_eval}"; then
 
 
                 for protocol in ${scoring_protocol}; do
-                    # shellcheck disable=SC2046
-                    paste $(for j in $(seq ${ref_num}); do echo "${_dir}"/"${protocol}"_spk"${j}" ; done)  |
-                    awk 'BEGIN{sum=0}
-                        {n=0;score=0;for (i=2; i<=NF; i+=2){n+=1;score+=$i}; sum+=score/n}
-                        END{printf ("%.2f\n",sum/NR)}' > "${_dir}/result_${protocol,,}.txt"
+                    # Mean over the speakers of an utterance, then over the utterances.
+                    # An utterance has no line for a missing speaker. The SIR of an utterance
+                    # with one reference is infinite and is left out.
+                    for j in $(seq "${ref_num}"); do
+                        cat "${_dir}/${protocol}_spk${j}"
+                    done |
+                    awk '$2!="inf" {n[$1]+=1; score[$1]+=$2}
+                        END{for (utt in n) {num+=1; sum+=score[utt]/n[utt]}; printf ("%.2f\n",num?sum/num:0)}' \
+                        > "${_dir}/result_${protocol,,}.txt"
                 done
+                if "${flexible_numspk}"; then
+                    for name in num_missing_spk num_extra_spk; do
+                        for i in $(seq "${_nj}"); do
+                            cat "${_logdir}/output.${i}/${name}"
+                        done | LC_ALL=C sort -k1 > "${_dir}/${name}"
+                        awk '{sum+=$2} END{print sum+0}' "${_dir}/${name}" > "${_dir}/result_${name}.txt"
+                    done
+                fi
             done
 
             ./scripts/utils/show_enh_score.sh "${_dir}/../.." > "${_dir}/../../RESULTS.md"
@@ -1099,6 +1135,8 @@ if "${score_with_asr}"; then
 
                     if [[ "${audio_format}" == *ark* ]]; then
                         _type=kaldi_ark
+                    elif [[ "${audio_format}" == omniio ]]; then
+                        _type=omniio
                     else
                         # "sound" supports "wav", "flac", etc.
                         _type=sound
@@ -1273,6 +1311,9 @@ if ! "${skip_upload_hf}"; then
     if [ ${stage} -le 12 ] && [ ${stop_stage} -ge 12 ]; then
         [ -z "${hf_repo}" ] && \
             log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace" && \
+            exit 1
+        [ -z "${hf_license}" ] && \
+            log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
             exit 1
         log "Stage 12: Upload model to HuggingFace: ${hf_repo}"
 

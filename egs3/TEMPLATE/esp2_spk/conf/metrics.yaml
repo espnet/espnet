@@ -1,0 +1,38 @@
+##########################################################
+#                 METRIC SCORING SETTING                 #
+##########################################################
+# Quick usage:
+#   python run.py --stages measure --metrics_config conf/metrics.yaml
+#
+# Assumptions:
+# - `infer` has already written `<test_name>/score.scp`.
+# - The target/nontarget labels are read from the inference dataset's
+#   `spk_labels` (`dataset:spk_labels`), which `measure` writes out itself.
+# - If `dataset.test` is omitted, test sets are discovered from
+#   `${inference_dir}` subdirectories.
+
+##########################################################
+#                    PATHS AND INPUTS                    #
+##########################################################
+# A metrics run is a child node of the inference run it evaluates.
+metrics_dir: ${inference_dir}/${self_name:}
+
+##########################################################
+#                    METRIC DEFINITION                   #
+##########################################################
+metrics:
+  - metric:
+      _target_: espnet3.systems.esp2_spk.metrics.eer.EER
+    inputs:
+      label: dataset:spk_labels   # 1 for a target trial, 0 for nontarget
+      score: score                # the `TrialScorer` output, `score.scp`
+
+  - metric:
+      _target_: espnet3.systems.esp2_spk.metrics.min_dcf.MinDCF
+      # VoxCeleb results are conventionally reported at this operating point.
+      p_target: 0.05
+      c_miss: 1.0
+      c_fa: 1.0
+    inputs:
+      label: dataset:spk_labels
+      score: score

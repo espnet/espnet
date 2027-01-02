@@ -8,12 +8,12 @@ from typing import Any, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import torch
 import torch.nn.functional as F
-import torch.quantization
 from typeguard import typechecked
 
 from espnet2.fileio.datadir_writer import DatadirWriter
 from espnet2.legacy.nets.pytorch_backend.transformer.subsampling import TooShortUttError
 from espnet2.legacy.utils.cli_utils import get_commandline_args
+from espnet2.s2t.preprocessor_conf import train_preprocessor_conf
 from espnet2.tasks.s2t import S2TTask
 from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.quantization import quantize_dynamic
@@ -65,7 +65,7 @@ class Speech2Language:
 
         self.s2t_model = s2t_model
         self.s2t_train_args = s2t_train_args
-        self.preprocessor_conf = s2t_train_args.preprocessor_conf
+        self.preprocessor_conf = train_preprocessor_conf(S2TTask, s2t_train_args)
         self.device = device
         self.dtype = dtype
         self.nbest = nbest

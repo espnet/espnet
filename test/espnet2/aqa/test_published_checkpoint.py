@@ -1,9 +1,6 @@
 """Exercise the opt-in validator with small local checkpoint packages."""
 
 import json
-from test.espnet2.aqa.check_published_checkpoint import main
-from test.espnet2.aqa.test_aqa_task import task_args
-from test.espnet2.aqa.test_metric_tokenizer import token_info
 
 import numpy as np
 import pytest
@@ -12,6 +9,9 @@ import yaml
 
 from espnet2.aqa.espnet_model import ESPnetUniversaModel
 from espnet2.tasks.aqa import AqaTask
+from test.espnet2.aqa.check_published_checkpoint import main
+from test.espnet2.aqa.test_aqa_task import task_args
+from test.espnet2.aqa.test_metric_tokenizer import token_info
 
 
 @pytest.fixture

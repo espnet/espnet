@@ -37,9 +37,11 @@ task: espnet3.systems.esp2_asr.task.ASRTask
 dataset:
   train:
     - data_src_args:
+        data_path: ${data_dir}
         split: train
   valid:
     - data_src_args:
+        data_path: ${data_dir}
         split: valid
   preprocessor:
     _target_: espnet2.train.preprocessor.CommonPreprocessor
@@ -50,6 +52,7 @@ dataset:
 
 create_dataset:
   recipe_dir: ${recipe_dir}
+  data_path: ${data_dir}
 
 ##########################################################
 #                   TOKENIZER SETTING                    #
@@ -136,10 +139,6 @@ collect_stats_train_mode: false
 # Unsorted mini-batches keep the streaming example simple.
 dataloader:
   train:
-    # `total_shards` is the total shard count.
-    # `dist_world_size` must match the runtime distributed world size.
-    total_shards: 1
-    dist_world_size: 1
     iter_factory:
       batches:
         type: unsorted

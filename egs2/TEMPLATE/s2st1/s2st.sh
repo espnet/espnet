@@ -38,13 +38,14 @@ gpu_inference=false     # Whether to perform gpu decoding.
 dumpdir=dump            # Directory to dump features.
 expdir=exp              # Directory to save experiments.
 python=python3          # Specify python to execute espnet commands.
+split_by_length=true    # Split collect-stats jobs by total utt2num_samples, not line count.
 
 # Data preparation related
 local_data_opts= # The options given to local/data.sh.
 
 # Feature extraction related
 feats_type=raw          # Feature type (raw or fbank_pitch).
-audio_format=flac       # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw).
+audio_format=flac       # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw).
 fs=16k                  # Sampling rate.
 min_wav_duration=0.1    # Minimum duration in second.
 max_wav_duration=20     # Maximum duration in second.
@@ -114,6 +115,7 @@ write_collected_feats=false  # Whether to dump feature in stats collection (for 
 
 # Upload model related
 hf_repo= # Huggingface repositary for model uploading
+hf_license= # Hugging Face license identifier for the model card
 
 # Decoding related
 batch_size=1      # decoding batch size
@@ -169,6 +171,7 @@ Options:
     --skip_train         # Skip training stages (default="${skip_train}").
     --skip_eval          # Skip decoding and evaluation stages (default="${skip_eval}").
     --skip_packing       # Skip the packing stage (default="${skip_packing}").
+                         # With --use_discrete_unit true, the k-means model is packed too.
     --skip_upload_hf     # Skip uploading to huggingface stage (default="${skip_upload_hf}").
     --ngpu               # The number of gpus ("0" uses cpu, otherwise use gpu, default="${ngpu}").
     --num_nodes          # The number of nodes (default="${num_nodes}").
@@ -178,13 +181,14 @@ Options:
     --dumpdir            # Directory to dump features (default="${dumpdir}").
     --expdir             # Directory to save experiments (default="${expdir}").
     --python             # Specify python to execute espnet commands (default="${python}").
+    --split_by_length    # Split collect-stats jobs by total utt2num_samples, not line count (default="${split_by_length}").
 
     # Data preparation related
     --local_data_opts # The options given to local/data.sh (default="${local_data_opts}").
 
     # Feature extraction related
     --feats_type       # Feature type (raw, fbank_pitch or extracted, default="${feats_type}").
-    --audio_format     # Audio format: wav, flac, wav.ark, flac.ark  (only in feats_type=raw, default="${audio_format}").
+    --audio_format     # Audio format: wav, flac, wav.ark, flac.ark, omniio  (only in feats_type=raw, default="${audio_format}").
     --fs               # Sampling rate (default="${fs}").
     --min_wav_duration # Minimum duration in second (default="${min_wav_duration}").
     --max_wav_duration # Maximum duration in second (default="${max_wav_duration}").
@@ -247,6 +251,7 @@ Options:
 
     # Upload model related
     --hf_repo          # Huggingface repositary for model uploading (default="${hf_repo}")
+    --hf_license       # Hugging Face license identifier for the model card (default="${hf_license}")
 
     # Decoding related
     --inference_tag       # Suffix to the result dir for decoding (default="${inference_tag}").
@@ -960,6 +965,8 @@ if ! "${skip_train}"; then
             _src_scp=wav.scp.${src_lang}
             if [[ "${audio_format}" == *ark* ]]; then
                 _src_type=kaldi_ark
+            elif [[ "${audio_format}" == omniio ]]; then
+                _src_type=omniio
             else
                 # "sound" supports "wav", "flac", etc.
                 _src_type=sound
@@ -974,6 +981,8 @@ if ! "${skip_train}"; then
                 _tgt_scp=wav.scp.${tgt_lang}
                 if [[ "${audio_format}" == *ark* ]]; then
                     _tgt_type=kaldi_ark
+                elif [[ "${audio_format}" == omniio ]]; then
+                    _tgt_type=omniio
                 else
                     # "sound" supports "wav", "flac", etc.
                     _tgt_type=sound
@@ -996,16 +1005,22 @@ if ! "${skip_train}"; then
         for n in $(seq "${_nj}"); do
             split_scps+=" ${_logdir}/train.${n}.scp"
         done
+        # Lengths of the source speech: the keys are the same, and the source is
+        # speech also when the target is discrete units.
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples.${src_lang}" ${split_scps}
 
         key_file="${_s2st_valid_dir}/${_tgt_scp}"
         split_scps=""
         for n in $(seq "${_nj}"); do
             split_scps+=" ${_logdir}/valid.${n}.scp"
         done
+        # Lengths of the source speech: the keys are the same, and the source is
+        # speech also when the target is discrete units.
         # shellcheck disable=SC2086
-        utils/split_scp.pl "${key_file}" ${split_scps}
+        scripts/utils/split_by_length.sh --split_by_length "${split_by_length}" --python "${python}" \
+            "${key_file}" "$(dirname "${key_file}")/utt2num_samples.${src_lang}" ${split_scps}
 
         # 2. Generate run.sh
         log "Generate '${s2st_stats_dir}/run.sh'. You can resume the process from stage 6 using this script"
@@ -1105,6 +1120,8 @@ if ! "${skip_train}"; then
             _src_scp=wav.scp.${src_lang}
             if [[ "${audio_format}" == *ark* ]]; then
                 _src_type=kaldi_ark
+            elif [[ "${audio_format}" == omniio ]]; then
+                _src_type=omniio
             else
                 # "sound" supports "wav", "flac", etc.
                 _src_type=sound
@@ -1119,6 +1136,8 @@ if ! "${skip_train}"; then
                 _tgt_scp=wav.scp.${tgt_lang}
                 if [[ "${audio_format}" == *ark* ]]; then
                     _tgt_type=kaldi_ark
+                elif [[ "${audio_format}" == omniio ]]; then
+                    _tgt_type=omniio
                 else
                     # "sound" supports "wav", "flac", etc.
                     _tgt_type=sound
@@ -1293,7 +1312,7 @@ if [ -n "${download_model}" ]; then
 
     # Create symbolic links
     ln -sf "${_s2st_model_file}" "${s2st_exp}"
-    ln -sf "${_s2st_train_config}" "${s2st_exp}"
+    ln -sf "${_s2st_train_config}" "${s2st_exp}/config.yaml"
     inference_s2st_model=$(basename "${_s2st_model_file}")
 
 fi
@@ -1333,6 +1352,8 @@ if ! "${skip_eval}"; then
                 _src_scp=wav.scp.${src_lang}
                 if [[ "${audio_format}" == *ark* ]]; then
                     _src_type=kaldi_ark
+                elif [[ "${audio_format}" == omniio ]]; then
+                    _src_type=omniio
                 else
                     _src_type=sound
                 fi
@@ -1345,6 +1366,8 @@ if ! "${skip_eval}"; then
                     _tgt_scp=wav.scp.${tgt_lang}
                     if [[ "${audio_format}" == *ark* ]]; then
                         _tgt_type=kaldi_ark
+                    elif [[ "${audio_format}" == omniio ]]; then
+                        _tgt_type=omniio
                     else
                         # "sound" supports "wav", "flac", etc.
                         _tgt_type=sound
@@ -1383,6 +1406,8 @@ if ! "${skip_eval}"; then
             for n in $(seq "${_nj}"); do
                 split_scps+=" ${_logdir}/keys.${n}.scp"
             done
+            # Split by line count, not by length (--split_by_length): generated outputs
+            # can depend on the other keys of the same job (random draws are sequential).
             # shellcheck disable=SC2086
             utils/split_scp.pl "${key_file}" ${split_scps}
 
@@ -1567,6 +1592,19 @@ if ! "${skip_packing}"; then
         if [ "${nlsyms_txt}" != none ]; then
             _opts+="--option ${nlsyms_txt} "
         fi
+        if "${use_discrete_unit}"; then
+            # The k-means model defines the target units: it is needed to extract
+            # targets in the same unit space, e.g., to fine-tune the model on
+            # another corpus. (The unit list is already in config.yaml.)
+            _km_model="${km_dir}/km_${feature_num_clusters}.mdl"
+            if [ -f "${_km_model}" ]; then
+                _opts+="--option ${_km_model} "
+            else
+                log "Warning: ${_km_model} is not found, so the k-means model is not packed." \
+                    "Use the same --km_tag (or --s3prl_upstream_name and --feature_layer)" \
+                    "and --feature_num_clusters as in stage 5 to pack it."
+            fi
+        fi
         # shellcheck disable=SC2086
         ${python} -m espnet2.bin.pack s2st \
             --s2st_train_config "${s2st_exp}"/config.yaml \
@@ -1585,6 +1623,9 @@ if ! "${skip_upload_hf}"; then
     if [ ${stage} -le 11 ] && [ ${stop_stage} -ge 11 ]; then
         [ -z "${hf_repo}" ] && \
             log "ERROR: You need to setup the variable hf_repo with the name of the repository located at HuggingFace" && \
+            exit 1
+        [ -z "${hf_license}" ] && \
+            log "ERROR: You need to setup the variable hf_license with the Hugging Face license identifier for the model card (for example apache-2.0, mit, cc-by-4.0, or other)" && \
             exit 1
         log "Stage 11: Upload model to HuggingFace: ${hf_repo}"
 
@@ -1630,6 +1671,8 @@ if ! "${skip_upload_hf}"; then
         this_folder=${PWD}
         cd ${dir_repo}
         if [ -n "$(git status --porcelain)" ]; then
+            # The k-means model of discrete-unit models
+            git lfs track "*.mdl"
             git add .
             git commit -m "Update model"
         fi

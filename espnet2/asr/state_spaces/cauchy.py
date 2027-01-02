@@ -110,7 +110,7 @@ class CauchyMultiplySymmetric(torch.autograd.Function):
             raise NotImplementedError(f"Only support N values in {supported_N_values}")
         max_L_value = 32 * 1024 * 64 * 1024
         if L > max_L_value:
-            raise NotImplementedError("Only support L values <= {max_L_value}")
+            raise NotImplementedError(f"Only support L values <= {max_L_value}")
         if not v.is_cuda and z.is_cuda and w.is_cuda:
             raise NotImplementedError("Only support CUDA tensors")
         ctx.save_for_backward(v, z, w)
