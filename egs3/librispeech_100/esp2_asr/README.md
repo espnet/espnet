@@ -239,7 +239,8 @@ No pretrained model has been published for this configuration.
 LibriSpeech through [Lhotse](https://github.com/lhotse-speech/lhotse) cuts
 instead of this recipe's default raw-directory dataset. It points `data_src`
 directly at `egs3.librispeech_100.esp2_asr.dataset.lhotse_dataset`, so it has
-no effect on any other training config here:
+no effect on any other training config here. It has its own `data_dir`
+(`data_lhotse`), since `create_dataset` runs once per `data_dir`:
 
 ```bash
 python run.py --stages create_dataset train \

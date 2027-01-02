@@ -21,9 +21,12 @@
 ##########################################################
 #                  SYSTEM AND PATH SETTING               #
 ##########################################################
-# `recipe_dir`, `data_dir`, `exp_tag`, `exp_dir`, and `stats_dir` are inherited
-# from the TEMPLATE config. In particular, `exp_tag` follows `${self_name:}`.
-task: espnet3.systems.asr.task.ASRTask
+# `recipe_dir`, `exp_tag`, `exp_dir`, and `stats_dir` are inherited from the
+# TEMPLATE config. In particular, `exp_tag` follows `${self_name:}`.
+# `create_dataset` runs once per `data_dir`, so this dataset has its own.
+data_dir: ${recipe_dir}/data_lhotse
+
+task: espnet3.systems.esp2_asr.task.ASRTask
 
 ##########################################################
 #                    DATASET DEFINITION                  #
