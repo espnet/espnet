@@ -63,7 +63,7 @@ def test_recipe_uses_the_stage_tree(entrypoint, tmp_path, monkeypatch):
     """Resolve each config variant through the recipe's registered system."""
     calls = []
 
-    def record_launch(system, *, conf_package=None):
+    def record_launch(system, *, conf_package=None, parser=None):
         calls.append((system, conf_package or default_conf_package(system)))
 
     monkeypatch.setattr("espnet3.systems.launch.launch", record_launch)
