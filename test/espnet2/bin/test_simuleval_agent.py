@@ -140,3 +140,20 @@ def test_short_final_chunk_keeps_the_previous_hypothesis(agent_module):
     # w11 was held back by token delay and is written at the end.
     assert "".join(agent.states.target).split() == [f"w{i}" for i in range(12)]
     assert agent.speech2text.resets == 1
+
+
+@pytest.mark.parametrize("token_delay", [True, False])
+def test_token_delay_keeps_words_whole(agent_module, token_delay):
+    """SimulEval splits every write into words and joins all words with spaces."""
+    agent = make_agent(agent_module)
+    agent.token_delay = token_delay
+    hyps = iter(
+        ["ein Wis", "ein Wissen", "ein Wissenschaft ler", "ein Wissenschaft ler"]
+    )
+    agent.speech2text = lambda speech, is_final: [[next(hyps)]]
+    agent.speech2text_buffers_audio = lambda: False
+    actions = feed(agent, [1, 1, 1, 1])
+    words = [
+        w for a in actions if isinstance(a, WriteAction) for w in a.content.split()
+    ]
+    assert (words == ["ein", "Wissenschaft", "ler"]) == token_delay
