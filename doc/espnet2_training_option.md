@@ -549,7 +549,14 @@ number of draws. These statements describe one full sampler pass. With
 
 The sampler reads `utt2category` beside the first data file, with one utterance ID
 and category per line. A language category balances languages. The diarization
-recipe copies `data/<set>/reco2category` to the dumped data's `utt2category`.
+recipe copies `data/<set>/reco2category` to the dumped data's `utt2category`, but
+it does not create `utt2dataset`.
+For two-level balancing, also set `--chunk_dataset_upsampling_factor` in `[0, 1]`
+and have the user or recipe place `utt2dataset` in the dumped training data
+directory, beside the first data file. Then
+`--chunk_upsampling_factor` is beta_L for categories within each dataset, and
+`--chunk_dataset_upsampling_factor` is beta_D across datasets. For domain-to-corpus
+balancing, put domains in `utt2dataset` and corpora in `utt2category`.
 
 ```bash
 python -m espnet2.bin.diar_train \
@@ -575,11 +582,12 @@ file can use language as `category2utt`, or use `catpow_balance_dataset` with
 languages as categories and corpora as datasets. The standard ASR and S2T recipe
 scripts do not satisfy that shape-file
 constraint. For chunk tasks such as diarization, map each recording to its language
-in `utt2category` and set `--chunk_upsampling_factor`. A flat composite category
+in `utt2category` and set `--chunk_upsampling_factor`. For a second level, add
+`utt2dataset` and `--chunk_dataset_upsampling_factor`. A flat composite category
 such as `language/corpus` also works with a one-level sampler, but it treats every
 composite value as a complete category; at `beta = 0`, even a tiny corpus then
-has the same target share as any other composite group. Use the two-level
-sampler when the language and dataset balances need separate controls.
+has the same target share as any other composite group. Use the two-level option
+when the language and dataset balances need separate controls.
 
 ## Gradient accumulating
 There are several ways to deal with larger model architectures than the capacity of your GPU device memory during training.

@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 
 import numpy as np
 import pytest
@@ -29,6 +29,173 @@ UTT2CAT = {"a1": "a", "a2": "a", "b1": "b", "c1": "c"}
 
 def _per_category(batches):
     return Counter(UTT2CAT[uid] for b in batches for uid, _, _ in b)
+
+
+def _two_level_chunks():
+    sizes = {("d1", "a"): 6, ("d1", "b"): 2, ("d2", "a"): 2}
+    chunks = []
+    utt2category = {}
+    utt2dataset = {}
+    for (dataset, category), size in sizes.items():
+        uid = f"{dataset}-{category}"
+        chunks.extend((uid, i, i + 1) for i in range(size))
+        utt2category[uid] = category
+        utt2dataset[uid] = dataset
+    return chunks, utt2category, utt2dataset
+
+
+def _two_level_sampler(beta_l=0.0, beta_d=0.0, **kwargs):
+    chunks, utt2category, utt2dataset = _two_level_chunks()
+    return CategoryPowerChunkSampler(
+        chunks,
+        utt2category,
+        2,
+        beta_l,
+        utt2dataset=utt2dataset,
+        dataset_upsampling_factor=beta_d,
+        **kwargs,
+    )
+
+
+def test_two_level_shares_are_dataset_times_category_shares():
+    # Both betas 0: datasets split 5/5; d1 categories split that share 3/2
+    # after largest-remainder rounding, while d2 has one category.
+    assert _two_level_sampler().category_counts() == {
+        '["d1","a"]': (6, 3),
+        '["d1","b"]': (2, 2),
+        '["d2","a"]': (2, 5),
+    }
+
+
+def test_two_level_factor_one_keeps_every_chunk_once():
+    sampler = _two_level_sampler(beta_l=1.0, beta_d=1.0)
+    chunks, _, _ = _two_level_chunks()
+    assert sorted(c for batch in sampler.generate(7) for c in batch) == sorted(chunks)
+
+
+def test_two_level_factor_zero_gives_equal_dataset_totals():
+    counts = _two_level_sampler(beta_l=0.3, beta_d=0.0).category_counts()
+    assert sum(m for key, (_, m) in counts.items() if key.startswith('["d1"')) == 5
+    assert sum(m for key, (_, m) in counts.items() if key.startswith('["d2"')) == 5
+
+
+def test_two_level_upsamples_tiny_corpus_inside_large_dataset():
+    chunks = [("large", i, i + 1) for i in range(90)]
+    chunks += [("tiny", i, i + 1) for i in range(10)]
+    chunks += [("other", i, i + 1) for i in range(100)]
+    utt2dataset = {"large": "d1", "tiny": "d1", "other": "d2"}
+    corpora = {"large": "large", "tiny": "tiny", "other": "other"}
+    composite = {uid: f"{utt2dataset[uid]}/{corpora[uid]}" for uid in utt2dataset}
+    flat = CategoryPowerChunkSampler(chunks, composite, 10, 0.0)
+    hierarchical = CategoryPowerChunkSampler(
+        chunks,
+        corpora,
+        10,
+        0.0,
+        utt2dataset=utt2dataset,
+        dataset_upsampling_factor=1.0,
+    )
+    flat_tiny = sum(c[0] == "tiny" for batch in flat.generate(1) for c in batch)
+    hierarchical_tiny = sum(
+        c[0] == "tiny" for batch in hierarchical.generate(1) for c in batch
+    )
+    assert 10 < hierarchical_tiny < flat_tiny
+    assert hierarchical_tiny == 50
+    assert flat_tiny == 67
+
+
+@pytest.mark.parametrize(
+    "max_repeat,expected_x,expected_y",
+    [(1, 1, 49), (2, 2, 48)],
+)
+def test_two_level_max_repeat_redistributes_inside_dataset_first(
+    max_repeat, expected_x, expected_y
+):
+    sizes = {("d1", "a"): 50, ("d2", "x"): 1, ("d2", "y"): 49}
+    chunks = []
+    utt2category = {}
+    utt2dataset = {}
+    for (dataset, category), size in sizes.items():
+        uid = f"{dataset}-{category}"
+        chunks.extend((uid, i, i + 1) for i in range(size))
+        utt2category[uid] = category
+        utt2dataset[uid] = dataset
+    sampler = CategoryPowerChunkSampler(
+        chunks,
+        utt2category,
+        10,
+        0.0,
+        max_repeat=max_repeat,
+        utt2dataset=utt2dataset,
+        dataset_upsampling_factor=0.0,
+    )
+    assert sampler.category_counts() == {
+        '["d1","a"]': (50, 50),
+        '["d2","x"]': (1, expected_x),
+        '["d2","y"]': (49, expected_y),
+    }
+
+
+def test_two_level_max_repeat_applies_to_pairs():
+    assert _two_level_sampler(max_repeat=1).category_counts() == {
+        '["d1","a"]': (6, 6),
+        '["d1","b"]': (2, 2),
+        '["d2","a"]': (2, 2),
+    }
+
+
+@pytest.mark.parametrize(
+    "utt2dataset,dataset_beta",
+    [(None, 0.5), ({"a1": "d"}, None)],
+)
+def test_two_level_options_must_be_given_together(utt2dataset, dataset_beta):
+    with pytest.raises(ValueError, match="must be supplied together"):
+        CategoryPowerChunkSampler(
+            _chunks(),
+            UTT2CAT,
+            8,
+            0.5,
+            utt2dataset=utt2dataset,
+            dataset_upsampling_factor=dataset_beta,
+        )
+
+
+@pytest.mark.parametrize("beta", [-0.1, 1.1, float("nan")])
+def test_bad_dataset_factor(beta):
+    with pytest.raises(ValueError, match="dataset_upsampling_factor"):
+        CategoryPowerChunkSampler(
+            _chunks(),
+            UTT2CAT,
+            8,
+            0.5,
+            utt2dataset={uid: "d" for uid in UTT2CAT},
+            dataset_upsampling_factor=beta,
+        )
+
+
+def test_sequence_without_dataset():
+    with pytest.raises(KeyError, match="z is not in utt2dataset"):
+        CategoryPowerChunkSampler(
+            _chunks() + [("z", 0, 10)],
+            {**UTT2CAT, "z": "z"},
+            8,
+            0.5,
+            utt2dataset={uid: "d" for uid in UTT2CAT},
+            dataset_upsampling_factor=0.5,
+        )
+
+
+def test_two_level_count_keys_are_collision_safe():
+    chunks = [("u1", 0, 1), ("u2", 0, 1)]
+    sampler = CategoryPowerChunkSampler(
+        chunks,
+        {"u1": "b/c", "u2": "c"},
+        2,
+        1.0,
+        utt2dataset={"u1": "a", "u2": "a/b"},
+        dataset_upsampling_factor=1.0,
+    )
+    assert set(sampler.category_counts()) == {'["a","b/c"]', '["a/b","c"]'}
 
 
 def test_factor_one_keeps_every_chunk_once():
@@ -201,6 +368,100 @@ def test_same_shares_as_category_power_sampler(tmp_path, beta):
     assert list(probs.values()) == list(
         category_power_weights(list(sizes.values()), beta)
     )
+
+
+@pytest.mark.parametrize(
+    "beta_l,beta_d", [(0.0, 0.0), (0.0, 1.0), (0.5, 0.3), (1.0, 1.0)]
+)
+def test_two_level_shares_match_category_dataset_power_sampler(
+    tmp_path, beta_l, beta_d
+):
+    sizes = {
+        ("d1", "a"): 600,
+        ("d1", "b"): 200,
+        ("d2", "a"): 100,
+        ("d2", "c"): 300,
+    }
+    chunks = []
+    utt2category = {}
+    utt2dataset = {}
+    category2utts = defaultdict(list)
+    dataset2utts = defaultdict(list)
+    for (dataset, category), size in sizes.items():
+        uid = f"u-{dataset}-{category}"
+        chunks.extend((uid, i, i + 1) for i in range(size))
+        utt2category[uid] = category
+        utt2dataset[uid] = dataset
+        category2utts[category].append(uid)
+        dataset2utts[dataset].append(uid)
+    (tmp_path / "shape").write_text(
+        "".join(f"u-{d}-{c} {n}\n" for (d, c), n in sizes.items())
+    )
+    (tmp_path / "category2utt").write_text(
+        "".join(f"{c} {' '.join(us)}\n" for c, us in category2utts.items())
+    )
+    (tmp_path / "dataset2utt").write_text(
+        "".join(f"{d} {' '.join(us)}\n" for d, us in dataset2utts.items())
+    )
+    (tmp_path / "utt2dataset").write_text(
+        "".join(f"{u} {d}\n" for u, d in utt2dataset.items())
+    )
+    utterance_sampler = CategoryDatasetPowerSampler(
+        batch_bins=1000,
+        shape_files=[str(tmp_path / "shape")],
+        category_upsampling_factor=beta_l,
+        dataset_upsampling_factor=beta_d,
+        category2utt_file=str(tmp_path / "category2utt"),
+        dataset2utt_file=str(tmp_path / "dataset2utt"),
+        utt2dataset_file=str(tmp_path / "utt2dataset"),
+    )
+    chunk_sampler = CategoryPowerChunkSampler(
+        chunks,
+        utt2category,
+        2,
+        beta_l,
+        utt2dataset=utt2dataset,
+        dataset_upsampling_factor=beta_d,
+    )
+    expected_probs = {}
+    for di, dataset in enumerate(utterance_sampler.datasets):
+        for category, category_prob in utterance_sampler.dataset_category_probs[
+            dataset
+        ].items():
+            expected_probs[f'["{dataset}","{category}"]'] = (
+                utterance_sampler.dataset_probs[di] * category_prob
+            )
+    counts = chunk_sampler.category_counts()
+    unit_keys = [f'["{d}","{c}"]' for d, c in chunk_sampler.categories]
+    dataset_sizes = defaultdict(int)
+    for (dataset, _), size in sizes.items():
+        dataset_sizes[dataset] += size
+    datasets = sorted(dataset_sizes)
+    dataset_probs = dict(
+        zip(
+            datasets,
+            category_power_weights(
+                [dataset_sizes[dataset] for dataset in datasets], beta_d
+            ),
+        )
+    )
+    chunk_probs = {}
+    for dataset in datasets:
+        units = [unit for unit in chunk_sampler.categories if unit[0] == dataset]
+        category_probs = category_power_weights([sizes[unit] for unit in units], beta_l)
+        for unit, category_prob in zip(units, category_probs):
+            chunk_probs[f'["{unit[0]}","{unit[1]}"]'] = (
+                dataset_probs[dataset] * category_prob
+            )
+    assert chunk_probs == pytest.approx(expected_probs, rel=1e-12)
+    actual = np.array([counts[key][1] for key in unit_keys])
+    ideal = sum(sizes.values()) * np.array([chunk_probs[key] for key in unit_keys])
+    # The chunk sampler rounds dataset totals first, then categories within
+    # each dataset. Each final unit remains within one chunk of the unrounded
+    # CategoryDatasetPowerSampler share.
+    assert np.max(np.abs(actual - ideal)) <= 1
+    assert np.all(np.abs(actual - ideal) / ideal < 0.01)
+    assert actual.sum() == sum(sizes.values())
 
 
 def _drawn(s, epoch):
