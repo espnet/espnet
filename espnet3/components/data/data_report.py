@@ -176,6 +176,11 @@ def _repeats(items):
             seen.add(value)
 
 
+def _usable(rows):
+    """Skip only known audio failures. Missing metadata stays visible."""
+    return [row for row in rows if row.get("audio_error") is None]
+
+
 def _quality(rows, local_issues):
     """Measure each property on the rows where it can be checked."""
     result = {}
@@ -198,7 +203,7 @@ def _quality(rows, local_issues):
     def items(key):
         """Pair available values with dataset indices, falling back to row order."""
         for i, row in enumerate(rows):
-            if row.get(key) is not None:
+            if row.get("audio_error") is None and row.get(key) is not None:
                 yield row.get("index", i), row[key]
 
     texts = list(items("text"))
@@ -208,7 +213,9 @@ def _quality(rows, local_issues):
     rates = [
         (row.get("index", i), len(row["text"]) / row["duration_s"])
         for i, row in enumerate(rows)
-        if row.get("text") is not None and (row.get("duration_s") or 0) > 0
+        if row.get("audio_error") is None
+        and row.get("text") is not None
+        and (row.get("duration_s") or 0) > 0
     ]
     values = [rate for _, rate in rates]
     result["characters_per_second"] = _points(values)
@@ -252,7 +259,9 @@ def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) ->
 
     Returns:
         Counts, hours, duration statistics and a breakdown by recorded gender.
-        Totals require complete data. The ``quality`` checks use available
+        ``clips`` counts all rows. Rows with an audio error contribute only to
+        ``skipped`` and error counts. Totals require complete data among the
+        remaining rows. The ``quality`` checks use available
         observations and return ``None`` when there are none. Percentiles use
         the nearest observation. Rates count raw Unicode code points, including
         spaces. Outliers fall outside half to twice the unrounded median
@@ -267,6 +276,8 @@ def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) ->
         >>> describe_split([{"text": "one two one"}])["unique_words"]
         2
     """
+    all_rows = rows
+    rows = _usable(all_rows)
     seconds = [row.get("duration_s") for row in rows]
     if any(s is not None and (not math.isfinite(s) or s < 0) for s in seconds):
         raise ValueError("duration_s must be finite and non-negative")
@@ -291,12 +302,13 @@ def describe_split(rows: Sequence[dict], *, local_issues: dict | None = None) ->
     if rows and all(row.get("text") is not None for row in rows):
         counts = Counter(word for row in rows for word in row["text"].split())
         words, unique_words = sum(counts.values()), len(counts)
-    quality = _quality(rows, local_issues)
+    quality = _quality(all_rows, local_issues)
     quality["speaker_balance"] = (
         _speaker_balance(rows) if speakers and hours is not None else None
     )
     return {
-        "clips": len(rows),
+        "clips": len(all_rows),
+        "skipped": len(all_rows) - len(rows),
         "hours": hours,
         "speakers": len(speakers) if speakers is not None else None,
         "gender": gender,
@@ -346,7 +358,8 @@ def calculate_overlap(
 
     Returns:
         Hits, denominator and percentage for each comparison, plus distinct
-        speaker counts. A missing field on either side gives ``None`` for that
+        speaker counts. Rows with audio errors are excluded and counted in
+        ``skipped`` by split. A missing field on either side gives ``None`` for that
         comparison. Text is compared verbatim. Blank transcripts never match,
         but count towards the split size when there is text to compare.
         Unseen characters are counted by code point. Unknown word shares
@@ -357,6 +370,9 @@ def calculate_overlap(
         >>> calculate_overlap(rows, rows[:1])["transcript"]
         {'clips': 1, 'of': 2, 'pct': 50.0}
     """
+    evaluation_size, training_size = len(evaluation_rows), len(training_rows)
+    evaluation_rows = _usable(evaluation_rows)
+    training_rows = _usable(training_rows)
     n = len(evaluation_rows)
 
     def share(key, train_values):
@@ -380,6 +396,10 @@ def calculate_overlap(
     train_speakers = _speakers(training_rows)
     shared = speakers & train_speakers if speakers and train_speakers else None
     return {
+        "skipped": {
+            "evaluation": evaluation_size - n,
+            "training": training_size - len(training_rows),
+        },
         "speaker": share("speaker", train_speakers) if speakers else None,
         "transcript": compare("text"),
         "audio": compare("audio_sha256"),

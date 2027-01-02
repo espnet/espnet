@@ -150,7 +150,8 @@ def test_broken_items_are_counted_and_indices_stay_local(tmp_path):
     ]
     local = {}
     report = describe_split(rows, local_issues=local)
-    assert report["clips"] == 7 and report["hours"] is None
+    assert report["clips"] == 7 and report["skipped"] == 4
+    assert report["durations"] == describe_split(rows[4:])["durations"]
     for name, indices in {
         "unreadable": [701],
         "non_finite": [702, 703],
@@ -301,6 +302,7 @@ def test_overlap_counts_evaluation_clips_and_compares_verbatim_text():
         {"speaker": "d", "text": "", "audio_sha256": "r"},
     ]
     assert calculate_overlap(evaluation, training * 2) == {
+        "skipped": {"evaluation": 0, "training": 0},
         "speaker": {"clips": 2, "of": 4, "pct": 50.0},
         "transcript": {"clips": 1, "of": 4, "pct": 25.0},
         "audio": {"clips": 1, "of": 4, "pct": 25.0},
@@ -310,6 +312,42 @@ def test_overlap_counts_evaluation_clips_and_compares_verbatim_text():
         "unknown_words": {"count": 2, "of": 3, "pct": 66.67},
         "unknown_word_types": {"count": 2, "of": 3, "pct": 66.67},
     }
+
+
+@pytest.mark.parametrize("retained", [{}, {"text": "other", "speaker": "b"}])
+def test_skip_broken_items_in_both_splits(retained):
+    good = {"speaker": "a", "text": "one", "audio_sha256": "x", "duration_s": 3600}
+    other = {"speaker": "b", "text": "other", "audio_sha256": "y", "duration_s": 1800}
+    bad = {"audio_error": "unreadable", **retained}
+    evaluation = [good, bad, other]
+    training = [bad, good]
+    summary = describe_split(evaluation)
+    assert (summary["clips"], summary["skipped"], summary["hours"]) == (3, 1, 1.5)
+    assert summary["durations"]["median_s"] == 2700
+    assert summary["quality"]["speaker_balance"]["largest_pct"] == 66.67
+    assert summary["quality"]["unreadable"] == 1
+    assert summary["words"] == summary["unique_words"] == 2
+    overlap = calculate_overlap(evaluation, training)
+    assert overlap["skipped"] == {"evaluation": 1, "training": 1}
+    for field in ("audio", "transcript", "speaker"):
+        assert overlap[field] == {"clips": 1, "of": 2, "pct": 50.0}
+    assert overlap["unknown_words"] == {"count": 1, "of": 2, "pct": 50.0}
+    assert calculate_overlap(evaluation, [good])["skipped"] == {
+        "evaluation": 1,
+        "training": 0,
+    }
+
+
+def test_all_broken_is_unavailable_even_if_text_was_read():
+    bad = [{"audio_error": "non_finite", "text": "one", "speaker": "a"}]
+    good = [{"text": "one", "speaker": "a", "audio_sha256": "x"}]
+    summary = describe_split(bad)
+    assert summary["skipped"] == 1 and summary["quality"]["non_finite"] == 1
+    assert summary["words"] is None and summary["hours"] is None
+    for evaluation, training in ((bad, good), (good, bad)):
+        overlap = calculate_overlap(evaluation, training)
+        for field in ("audio", "transcript", "speaker", "unknown_words"):
+            assert overlap[field] is None
 
 
 @pytest.mark.parametrize(
