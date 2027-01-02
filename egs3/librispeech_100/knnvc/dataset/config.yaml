@@ -1,0 +1,21 @@
+builder:
+  dataset_path: download
+  source_env_var: LIBRISPEECH
+  # Only named in the error message; this recipe does not download the corpus.
+  # Each required split is <download_url>/<split>.tar.gz.
+  download_url: https://www.openslr.org/resources/12
+  required_splits:
+    - train-clean-100
+    - dev-clean
+
+dataset:
+  supported_splits:
+    - train-clean-100
+    - dev-clean
+    - dev-other
+    - test-clean
+    - test-other
+  # WavLM frame hop in samples at 16 kHz; feature frame i covers waveform
+  # samples [i * hop_length, (i + 1) * hop_length).
+  hop_length: 320
+  sample_rate: 16000

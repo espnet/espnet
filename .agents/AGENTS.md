@@ -41,6 +41,12 @@ purpose, inputs, outputs, and meaningful failure cases; include a runnable
 example when configuration or calling conventions are not obvious. Keep private
 helpers brief unless their behavior needs explanation.
 
+Prefix a module-level function or class with `_` when it is a helper used only
+inside its own module, so readers can tell at a glance that it is not part of a
+public surface. Leave the prefix off when another module, a config
+`_target_`, `__all__`, or documented usage imports it. Tests exercise public
+behavior; do not make a helper public just so a test can import it.
+
 When changing a public contract, update its callers, tests, configs, and
 consumers together. Validate configuration early and raise actionable errors.
 Prefer an existing shared abstraction when it owns the behavior; put new shared
