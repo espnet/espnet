@@ -118,7 +118,7 @@ sys.exit(not (torch.cuda.is_available() and importlib.util.find_spec("triton")))
             --training_config "conf/${train_name}.yaml" \
             --inference_config "conf/${infer_name}.yaml" \
             --metrics_config conf/metrics.yaml
-        test -s "exp/${train_name}/${infer_name}/metrics.json"
+        test -s "exp/${train_name}/${infer_name}/metrics/metrics.json"
     done
     rm -rf exp data downloads downloads.tar.gz
     cd "${cwd}" || exit
