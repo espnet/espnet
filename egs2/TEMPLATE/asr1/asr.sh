@@ -871,7 +871,9 @@ if [ ${stage} -le 4 ] && [ ${stop_stage} -ge 4 ] && ! [[ " ${skip_stages} " =~ [
 
     if [ -n "${post_process_local_data_opts}" ]; then
         # Do any additional local data post-processing here
-        local/data.sh ${post_process_local_data_opts} --asr_data_dir "${data_feats}/${train_set}"
+        for dset in "${train_set}" "${valid_set}"; do
+            local/data.sh ${post_process_local_data_opts} --asr_data_dir "${data_feats}/${dset}"
+        done
     fi
 
     # shellcheck disable=SC2002,SC2068,SC2005
@@ -1410,7 +1412,8 @@ if [ ${stage} -le 11 ] && [ ${stop_stage} -ge 11 ] && ! [[ " ${skip_stages} " =~
         if [ ${#aux_list[@]} != 0 ]; then
             _opts+="--allow_variable_data_keys True "
             for aux_dset in "${aux_list[@]}"; do
-                 _opts+="--train_data_path_and_name_and_type ${_asr_train_dir}/${aux_dset},text,text "
+                 _opts+="--train_data_path_and_name_and_type ${_asr_train_dir}/${aux_dset},${aux_dset},text "
+                 _opts+="--valid_data_path_and_name_and_type ${_asr_valid_dir}/${aux_dset},${aux_dset},text "
             done
         fi
         # shellcheck disable=SC2068

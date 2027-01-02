@@ -1,5 +1,6 @@
 import argparse
 import traceback
+from pathlib import Path
 
 import pandas as pd
 
@@ -107,6 +108,7 @@ create_csv("validation")
 create_csv("test")
 
 if args.lang == "all":
+    Path(args.nlsyms_txt).parent.mkdir(parents=True, exist_ok=True)
     with open(args.nlsyms_txt, "w") as fp:
         for iso in lang_iso_map:
             fp.write(iso + "\n")

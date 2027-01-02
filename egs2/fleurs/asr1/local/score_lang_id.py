@@ -23,7 +23,7 @@ def main(args):
     args = get_parser().parse_args(args)
     decode_folders = next(os.walk(args.exp_folder))[1]
     for folder in decode_folders:
-        if "decode_asr" in folder:
+        if folder.startswith("decode"):
             scoring(args.exp_folder, folder, args.out)
 
 

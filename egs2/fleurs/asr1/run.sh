@@ -15,7 +15,7 @@ nlsyms_txt=data/nlsyms.txt
 monolingual_asr_config=conf/train_asr.yaml
 multilingual_asr_config=conf/tuning/train_asr_conformer_hier_lid_utt.yaml
 lm_config=conf/train_lm.yaml
-inference_config=conf/decode_lid.yaml
+inference_config=conf/tuning/decode_lid.yaml
 
 if [[ "zh" == *"${lang}"* ]]; then
   nbpe=2500
