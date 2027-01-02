@@ -3,8 +3,7 @@
 ##########################################################
 # AISHELL-1, character units, Conformer encoder, pruned RNN-T loss with the
 # Triton kernels (needs a CUDA build of torch) and an auxiliary CTC loss.
-#   python -m egs3.aishell.transducer.src.token_list
-#   python run.py --stages collect_stats --training_config conf/training_pruned_rnnt.yaml
+#   python run.py --stages train_tokenizer collect_stats --training_config conf/training_pruned_rnnt.yaml
 #   python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
 # Two separate calls: collect_stats drops the normalization from its config.
 task:
@@ -49,8 +48,25 @@ dataset:
         - speed_perturb
         - factor: 1.1
 
-# Written by `python -m egs3.aishell.transducer.src.token_list`.
-token_list: ${data_dir}/char/tokens.txt
+##########################################################
+#                   TOKENIZER SETTING                    #
+##########################################################
+# Character units: the `train_tokenizer` stage writes `tokens.txt` from the
+# training transcripts. A SentencePiece `char` model keeps every character
+# and ignores a larger `vocab_size`, so the value only has to be above the
+# number of distinct characters (about 4,200 in AISHELL-1); a smaller value
+# would silently drop the rarest characters.
+tokenizer:
+  vocab_size: 5000
+  character_coverage: 1.0
+  model_type: char
+  save_path: ${data_dir}/${tokenizer.model_type}
+  text_builder:
+    func: egs3.aishell.transducer.dataset.tokenizer.gather_training_text
+    dump_root: ${omniio_dump_root}
+    split: train
+
+token_list: ${tokenizer.save_path}/tokens.txt
 
 ##########################################################
 #                      MODEL SETTING                     #

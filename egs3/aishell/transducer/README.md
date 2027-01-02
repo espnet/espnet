@@ -31,8 +31,8 @@ kernels, so training needs a CUDA device and a CUDA build of torch, which
 includes `triton`.
 
 ```bash
-python -m egs3.aishell.transducer.src.token_list  # data/char/tokens.txt
-python run.py --stages collect_stats --training_config conf/training_pruned_rnnt.yaml
+python run.py --stages train_tokenizer collect_stats \
+    --training_config conf/training_pruned_rnnt.yaml
 # A separate call: collect_stats drops the normalization from its config.
 python run.py --stages train --training_config conf/training_pruned_rnnt.yaml
 python run.py --stages infer measure \

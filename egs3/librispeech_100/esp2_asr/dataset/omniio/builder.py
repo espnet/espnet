@@ -63,9 +63,6 @@ class LibriSpeech100OmniIOBuilder(LibriSpeech100Builder):
         False
     """
 
-    # Splits to dump; a subclass for more data replaces them.
-    splits = tuple(SPLITS)
-
     def is_source_prepared(
         self,
         recipe_dir: str | Path,
@@ -92,7 +89,7 @@ class LibriSpeech100OmniIOBuilder(LibriSpeech100Builder):
         root = resolve_dump_root(dump_root)
         return all(
             is_blob_dumped(get_blob_dir(root, modality, CORPUS, split))
-            for split in self.splits
+            for split in SPLITS
             for modality in ("audio", "text")
         )
 
@@ -117,7 +114,7 @@ class LibriSpeech100OmniIOBuilder(LibriSpeech100Builder):
         workers = int(
             dump_config["num_workers"] if num_workers is None else num_workers
         )
-        for split in self.splits:
+        for split in SPLITS:
             audio_dir = get_blob_dir(root, "audio", CORPUS, split)
             text_dir = get_blob_dir(root, "text", CORPUS, split)
             if is_blob_dumped(audio_dir) and is_blob_dumped(text_dir):

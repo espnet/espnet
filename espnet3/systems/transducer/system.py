@@ -16,8 +16,7 @@ class TransducerSystem(ASRSystem):
     The stages are those of :class:`ASRSystem` up to ``measure``; packing and
     demos are not supported yet. There is no ESPnet2 task, so
     ``train`` also writes ``${exp_dir}/model.yaml``, from which inference
-    rebuilds the model. A recipe whose token list is written beforehand, such
-    as a character-based one, leaves ``training_config.tokenizer`` empty.
+    rebuilds the model.
 
     Examples:
         >>> [s.name for s in TransducerSystem.stages[:2]]
@@ -45,16 +44,12 @@ class TransducerSystem(ASRSystem):
 
         """
         self._reject_stage_args("train", args, kwargs)
+        # The model config inlines the token list, so the tokenizer must exist
+        # before it is saved; train_tokenizer() skips an existing one.
         if not self._has_tokenizer():
             self.train_tokenizer()
         self._save_model_config()
         return super().train()
-
-    def _has_tokenizer(self) -> bool:
-        """Report a tokenizer as present when the recipe configures none."""
-        if self.training_config.get("tokenizer") is None:
-            return True
-        return super()._has_tokenizer()
 
     def _save_model_config(self) -> Path:
         """Write the resolved model config, with the tokens inlined.

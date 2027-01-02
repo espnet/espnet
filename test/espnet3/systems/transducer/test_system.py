@@ -26,15 +26,18 @@ def _train(tokenizer):
     return build
 
 
-def test_train_skips_tokenizer_without_tokenizer_config():
-    """A recipe with its own token list trains without a tokenizer."""
-    assert not _train(None).called
-
-
 def test_train_builds_missing_tokenizer(tmp_path):
     """A configured tokenizer that is missing is built first."""
     config = {"save_path": str(tmp_path), "model_type": "bpe"}
     assert _train(config).called
+
+
+def test_train_keeps_an_existing_tokenizer(tmp_path):
+    """A tokenizer whose files exist is not built again."""
+    for suffix in ("model", "vocab"):
+        (tmp_path / f"char.{suffix}").write_text("", encoding="utf-8")
+    config = {"save_path": str(tmp_path), "model_type": "char"}
+    assert not _train(config).called
 
 
 def test_train_rejects_arguments():

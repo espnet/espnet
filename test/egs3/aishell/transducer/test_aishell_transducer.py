@@ -13,7 +13,7 @@ duckdb = pytest.importorskip("duckdb")
 
 from egs3.aishell.transducer.dataset import Dataset, DatasetBuilder  # noqa: E402
 from egs3.aishell.transducer.dataset import builder as builder_module  # noqa: E402
-from egs3.aishell.transducer.src.token_list import write_token_list  # noqa: E402
+from egs3.aishell.transducer.dataset.tokenizer import gather_training_text  # noqa: E402
 
 
 def _write_dump(root):
@@ -66,21 +66,12 @@ def test_dataset_rejects_bad_arguments(dump):
         Dataset(split="train")
 
 
-def test_write_token_list(dump, tmp_path):
-    """Characters are ordered by count between the special tokens."""
-    path = tmp_path / "data" / "tokens.txt"
-    size = write_token_list(path, dump_root=dump)
-    tokens = path.read_text(encoding="utf-8").splitlines()
-    assert size == len(tokens) == 6
-    assert tokens[:2] == ["<blank>", "<unk>"] and tokens[-1] == "<sos/eos>"
-    assert sorted(tokens[2:-1]) == sorted("天气好")
-
-
-def test_write_token_list_needs_a_dump_root(tmp_path, monkeypatch):
-    """Without a dump there is nothing to count."""
-    monkeypatch.delenv("OMNIIO_DUMP_ROOT", raising=False)
-    with pytest.raises(ValueError):
-        write_token_list(tmp_path / "tokens.txt")
+def test_gather_training_text_reads_the_split_transcripts(dump):
+    """The tokenizer text is the transcripts of one split, without spaces."""
+    assert gather_training_text(dump_root=dump) == ["天气好"]
+    assert gather_training_text(dump_root=dump, split="dev") == ["天气"]
+    with pytest.raises(ValueError, match="OMNIIO_DUMP_ROOT"):
+        gather_training_text()
 
 
 def test_builder_dumps_what_the_dataset_reads(tmp_path, monkeypatch):
