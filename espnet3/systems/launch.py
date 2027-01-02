@@ -92,11 +92,12 @@ def launch(
             else None
         )
 
-    cli_dir_overrides = {}
-    for canonical_key in set(generate_stage_flag_mapping(system_cls.stages).values()):
-        value = getattr(args, canonical_key.replace(".", "_"), None)
-        if value is not None:
-            cli_dir_overrides[canonical_key] = str(value)
+    flag_mapping = generate_stage_flag_mapping(system_cls.stages)
+    cli_dir_overrides = {
+        key: getattr(args, flag)
+        for flag, key in flag_mapping.items()
+        if getattr(args, flag, None) is not None
+    }
 
     logger = configure_logging()
     stage_configs, own_keys, available = resolve_stage_configs(
@@ -109,10 +110,7 @@ def launch(
     if missing_stages:
         role_flags = ", ".join(f"--{role}_config" for role in system_roles)
         dir_flags = ", ".join(
-            "--" + key.replace(".", "-").replace("_", "-")
-            for key in sorted(
-                set(generate_stage_flag_mapping(system_cls.stages).values())
-            )
+            "--" + flag.replace("_", "-") for flag in sorted(flag_mapping)
         )
         raise ConfigError(
             "No supplied or saved config can resolve requested stage(s) "

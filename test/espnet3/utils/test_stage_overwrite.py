@@ -1,9 +1,13 @@
+from argparse import Namespace
+
 import pytest
 from omegaconf import OmegaConf
 
+from espnet3.contract.stages import StageSpec
 from espnet3.utils.stages_utils import (
     _guard_existing_stage_node,
     _mark_stage_complete,
+    run_stages,
 )
 
 
@@ -188,3 +192,84 @@ def test_nonzero_rank_ignores_rank0_snapshot_for_incomplete_first_run(tmp_path):
         config=config,
         rank=1,
     )
+
+
+class _TwoStageSystem:
+    """Record which stages a rank runs."""
+
+    stages = (
+        StageSpec(name="collect_stats", config="training", log_dir="stats_dir"),
+        StageSpec(name="train", config="training", log_dir="exp_dir"),
+    )
+
+    def __init__(self, root):
+        self.ran = []
+        config = OmegaConf.create(
+            {"stats_dir": str(root / "stats"), "exp_dir": str(root / "exp")}
+        )
+        self.stage_configs = {"collect_stats": config, "train": config}
+        self._default_log_dir = root
+
+    def collect_stats(self):
+        self.ran.append("collect_stats")
+
+    def train(self):
+        self.ran.append("train")
+
+
+def test_training_process_launched_by_rank0_skips_finished_stages(
+    tmp_path, monkeypatch
+):
+    """Lightning DDP starts the other ranks from the first requested stage."""
+    args = Namespace(dry_run=False, write_requirements=False)
+    monkeypatch.setenv("ESPNET3_RUN_START", "0")
+    monkeypatch.setattr("espnet3.utils.stages_utils._get_process_rank", lambda: 0)
+    run_stages(_TwoStageSystem(tmp_path), ["collect_stats"], args)
+
+    monkeypatch.setattr("espnet3.utils.stages_utils._get_process_rank", lambda: 1)
+    child = _TwoStageSystem(tmp_path)
+    run_stages(child, ["collect_stats", "train"], args)
+    assert child.ran == ["train"]
+
+    # A stage that an earlier run completed is still rejected on every rank.
+    monkeypatch.delenv("ESPNET3_RUN_START")
+    with pytest.raises(RuntimeError, match="completed stage node"):
+        run_stages(_TwoStageSystem(tmp_path), ["collect_stats"], args)
+
+
+def _guard(node, stage, config, rank=0):
+    return _guard_existing_stage_node(
+        stage=stage, log_dir=node, config=config, rank=rank
+    )
+
+
+def test_retry_accepts_the_same_directory_and_other_parallel_settings(tmp_path):
+    node = tmp_path / "infer"
+    saved = {"inference_dir": f"{tmp_path}/./infer", "batch_size": 4}
+    _write_snapshot(node, "infer", OmegaConf.create(saved))
+
+    retry = {
+        "inference_dir": str(node),
+        "batch_size": 4,
+        "parallel": {"allow_overwrite_lock": True},
+    }
+    assert _guard(node, "infer", OmegaConf.create(retry))
+    with pytest.raises(RuntimeError, match="different config"):
+        _guard(node, "infer", OmegaConf.create({**retry, "batch_size": 1}))
+
+
+@pytest.mark.parametrize(
+    "stage, key",
+    [
+        ("pack_model", "allow_overwrite"),
+        ("upload_model", "update"),
+        ("upload_demo", "update"),
+    ],
+)
+def test_completed_publication_stage_reruns_only_on_request(tmp_path, stage, key):
+    _mark_stage_complete(stage, tmp_path, rank=0)
+    with pytest.raises(RuntimeError, match="completed stage node"):
+        _guard(tmp_path, stage, OmegaConf.create({stage: {key: False}}))
+
+    assert _guard(tmp_path, stage, OmegaConf.create({stage: {key: True}}))
+    assert not (tmp_path / f"{stage}.done").exists()

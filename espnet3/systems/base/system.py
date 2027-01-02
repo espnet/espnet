@@ -11,11 +11,7 @@ from espnet3.components.data.dataset_module import (
     load_dataset_module,
     parse_dataset_reference_config,
 )
-from espnet3.contract.stages import (
-    StageSpec,
-    check_stage_contract,
-    resolve_config_roles,
-)
+from espnet3.contract.stages import StageSpec, check_stage_contract
 from espnet3.parallel.parallel import set_parallel
 from espnet3.publication.demo.packing import pack_demo as _pack_demo
 from espnet3.publication.demo.packing import upload_demo as _upload_demo
@@ -27,48 +23,6 @@ from espnet3.utils.publication_utils import upload_model as _upload_model
 from espnet3.utils.stage_configs import resolve_stage_configs
 
 logger = logging.getLogger(__name__)
-
-
-def _exp_dir_from(
-    system_cls: type, configs: Mapping[str, Optional[DictConfig]]
-) -> Optional[Path]:
-    """Return the first given config's own, self-resolving `exp_dir`.
-
-    Walks `system_cls.stages` in order, by role (each role considered
-    once); for the first role whose own config is given and whose
-    `exp_dir` resolves without depending on anything outside that one
-    config, returns it. A config that cannot resolve on its own (e.g. it
-    depends on `exp_tag` from a different role) is skipped, not an error.
-
-    Args:
-        system_cls: The system class whose declared `stages` sets the
-            role order.
-        configs: Each config role's own config, as given to `__init__`.
-
-    Returns:
-        The first resolvable `exp_dir`, or `None` if no given config has
-        one.
-    """
-    seen_roles = set()
-    for spec in system_cls.stages:
-        for role in resolve_config_roles(spec.config):
-            if role in seen_roles:
-                continue
-            seen_roles.add(role)
-            config = configs.get(role)
-            if config is None:
-                continue
-            try:
-                standalone = OmegaConf.create(
-                    OmegaConf.to_container(config, resolve=False)
-                )
-                OmegaConf.resolve(standalone)
-            except Exception:
-                continue
-            value = standalone.get("exp_dir")
-            if value:
-                return Path(value)
-    return None
 
 
 class BaseSystem:
@@ -156,8 +110,7 @@ class BaseSystem:
                 not from a separate constructor argument.
             exp_dir: The experiment directory to identify training runs under
                 and read saved stage snapshots from. When `None`, derived
-                from resolved stage configs or from the first supplied config
-                whose own `exp_dir` resolves by itself.
+                from the first resolved stage config that has one.
             resolved_configs: Optional `(stage_configs, own_keys)` pair from
                 `launch`. Avoids resolving a second time without CLI context.
             stages_to_run: The stages this run actually requests. Only
@@ -186,11 +139,6 @@ class BaseSystem:
             configs = dict(configs)
 
         if resolved_configs is None:
-            resolved_exp_dir = (
-                Path(exp_dir)
-                if exp_dir is not None
-                else _exp_dir_from(type(self), configs)
-            )
             requested = (
                 list(stages_to_run)
                 if stages_to_run is not None
@@ -200,22 +148,21 @@ class BaseSystem:
                 type(self),
                 requested,
                 configs,
-                {"exp_dir": str(resolved_exp_dir)} if resolved_exp_dir else {},
+                {"exp_dir": str(exp_dir)} if exp_dir else {},
             )
         else:
             stage_configs, own_keys = resolved_configs
-            resolved_exp_dir = Path(exp_dir) if exp_dir is not None else None
-            if resolved_exp_dir is None:
-                for config in stage_configs.values():
-                    try:
-                        value = config.get("exp_dir")
-                    except (InterpolationResolutionError, MissingMandatoryValue):
-                        continue
-                    if value:
-                        resolved_exp_dir = Path(value)
-                        break
 
-        self.exp_dir = resolved_exp_dir
+        self.exp_dir = Path(exp_dir) if exp_dir is not None else None
+        if self.exp_dir is None:
+            for config in stage_configs.values():
+                try:
+                    value = config.get("exp_dir")
+                except (InterpolationResolutionError, MissingMandatoryValue):
+                    continue
+                if value:
+                    self.exp_dir = Path(value)
+                    break
         if self.exp_dir is not None:
             self.exp_dir.mkdir(parents=True, exist_ok=True)
         self._default_log_dir = self.exp_dir or (Path.cwd() / "logs")
@@ -265,14 +212,14 @@ class BaseSystem:
             )
 
     @staticmethod
-    def _require(config, key: str, message: str):
+    def _get_required_config(config, key: str, error_message: str):
         """Return ``config[key]``, raising ``RuntimeError`` when missing.
 
         Args:
             config: Dict-like config (e.g. ``DictConfig``) to read from.
                 ``None`` is treated the same as a missing key.
             key: Field name to extract.
-            message: Message for the ``RuntimeError`` raised when the
+            error_message: Message for the ``RuntimeError`` raised when the
                 field is absent or ``None``. By convention, names the
                 stage and the key (e.g. ``"infer: the stage config has
                 no inference_dir; ..."``), not the config role.
@@ -286,18 +233,15 @@ class BaseSystem:
 
         Examples:
             >>> from omegaconf import OmegaConf
-            >>> BaseSystem._require(OmegaConf.create({"a": 1}), "a", "need a")
+            >>> BaseSystem._get_required_config(
+            ...     OmegaConf.create({"a": 1}), "a", "need a"
+            ... )
             1
         """
         value = config.get(key, None) if config is not None else None
         if value is None:
-            raise RuntimeError(message)
+            raise RuntimeError(error_message)
         return value
-
-    @staticmethod
-    def _get_required_config(config, key: str, error_message: str):
-        """Backward-compatible required-config helper used by system subclasses."""
-        return BaseSystem._require(config, key, error_message)
 
     # ---------------------------------------------------------
     # Stage stubs (override in subclasses if needed)
@@ -441,7 +385,7 @@ class BaseSystem:
         """
         self._reject_stage_args("infer", args, kwargs)
         config = self.inference_config
-        self._require(
+        self._get_required_config(
             config,
             "inference_dir",
             "infer: the stage config has no inference_dir; set it in "
@@ -464,7 +408,7 @@ class BaseSystem:
         """
         self._reject_stage_args("measure", args, kwargs)
         config = self.metrics_config
-        self._require(
+        self._get_required_config(
             config,
             "inference_dir",
             "measure: the stage config has no inference_dir; pass the parent "

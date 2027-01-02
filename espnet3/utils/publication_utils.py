@@ -256,12 +256,6 @@ def _resolve_result_paths(
     return paths
 
 
-def _resolve_results(publication_config: DictConfig | None) -> Path | None:
-    """Return the primary explicitly selected publication result, if any."""
-    paths = _resolve_result_paths(publication_config)
-    return paths[0] if paths else None
-
-
 def _build_results_table(results_path: Path | None) -> str:
     """Render a markdown results table from metrics.json.
 

@@ -21,7 +21,6 @@ from espnet3.utils.publication_utils import (
     _infer_recipe_name,
     _render_readme,
     _resolve_result_paths,
-    _resolve_results,
     _rewrite_paths_for_bundle,
 )
 from espnet3.utils.task_utils import get_espnet_model, save_espnet_config
@@ -53,34 +52,16 @@ def _make_system(
 
 
 # ---------------------------------------------------------------------------
-# _resolve_results
+# _resolve_result_paths
 # ---------------------------------------------------------------------------
 
 
-def test_resolve_results_returns_none_when_all_configs_none():
-    assert _resolve_results(None) is None
-
-
-def test_resolve_results_does_not_guess_from_publication_inference_dir(tmp_path):
-    metrics_path = tmp_path / "metrics.json"
-    metrics_path.write_text("{}", encoding="utf-8")
+def test_resolve_result_paths_does_not_guess(tmp_path):
+    (tmp_path / "metrics.json").write_text("{}", encoding="utf-8")
     publication = OmegaConf.create({"inference_dir": str(tmp_path)})
 
-    assert _resolve_results(publication) is None
-
-
-def test_resolve_results_does_not_guess_from_metrics_config(tmp_path):
-    metrics_path = tmp_path / "metrics.json"
-    metrics_path.write_text("{}", encoding="utf-8")
-
-    assert _resolve_results(None) is None
-
-
-def test_resolve_results_does_not_guess_from_inference_config(tmp_path):
-    metrics_path = tmp_path / "metrics.json"
-    metrics_path.write_text("{}", encoding="utf-8")
-
-    assert _resolve_results(None) is None
+    assert _resolve_result_paths(None) == []
+    assert _resolve_result_paths(publication) == []
 
 
 def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path):
@@ -98,7 +79,6 @@ def test_resolve_result_paths_supports_multiple_selected_metric_leaves(tmp_path)
         first / "metrics.json",
         second / "metrics.json",
     ]
-    assert _resolve_results(publication) == first / "metrics.json"
 
 
 def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
@@ -107,7 +87,6 @@ def test_explicit_empty_results_disables_legacy_result_fallback(tmp_path):
     publication = OmegaConf.create({"pack_model": {"results": []}})
 
     assert _resolve_result_paths(publication) == []
-    assert _resolve_results(publication) is None
 
 
 def test_resolve_result_paths_rejects_missing_selected_leaf(tmp_path):

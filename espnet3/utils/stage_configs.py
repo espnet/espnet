@@ -17,10 +17,14 @@ from pathlib import Path
 from typing import Dict, Iterable, Mapping, Optional, Tuple
 
 from omegaconf import DictConfig, OmegaConf
-from omegaconf.errors import InterpolationResolutionError, MissingMandatoryValue
+from omegaconf.errors import (
+    InterpolationResolutionError,
+    MissingMandatoryValue,
+    OmegaConfBaseException,
+)
 
 from espnet3.contract.stages import resolve_config_roles, resolve_stage_log_dir
-from espnet3.utils.run_utils import ConfigError, resolve_loaded_configs
+from espnet3.utils.run_utils import ConfigError
 from espnet3.utils.stage_cli import build_stage_flag_parser
 
 logger = logging.getLogger(__name__)
@@ -135,14 +139,6 @@ def _load_snapshot(path: Path, stage: str) -> tuple[DictConfig, tuple[str, ...] 
     return config, tuple(keys) if keys is not None else None
 
 
-def _top_level_differences(left: DictConfig, right: DictConfig) -> list[str]:
-    """Return top-level keys whose unresolved values differ."""
-    a = OmegaConf.to_container(left, resolve=False)
-    b = OmegaConf.to_container(right, resolve=False)
-    keys = set(a or {}) | set(b or {})
-    return sorted(key for key in keys if (a or {}).get(key) != (b or {}).get(key))
-
-
 def _merge_top_level(target: dict, payload: Mapping) -> None:
     """Merge top-level keys without erasing inherited values with null.
 
@@ -175,8 +171,8 @@ def _apply_overrides(config: DictConfig, overrides: Mapping[str, str]) -> None:
 def _resolve(stage: str, config: DictConfig, directory_help: str) -> None:
     """Resolve one effective config and report missing directory context clearly."""
     try:
-        resolve_loaded_configs(config)
-    except ConfigError as exc:
+        OmegaConf.resolve(config)
+    except OmegaConfBaseException as exc:
         raise ConfigError(
             f"{stage} config cannot be resolved. Set its parent directory/config "
             f"explicitly or point to a saved stage instance.\n{directory_help}\n{exc}"
@@ -332,29 +328,52 @@ def _validate_parent_links(
                 )
 
 
+def _changed_keys(
+    saved: DictConfig, supplied: DictConfig, overrides: Mapping[str, str]
+) -> list[str]:
+    """Return the top-level keys whose supplied value differs from the saved one.
+
+    The saved config is already resolved, so the supplied config is resolved on
+    top of it before the comparison. Values set on the command line are equal
+    on both sides.
+    """
+    merged = OmegaConf.to_container(saved, resolve=False)
+    _merge_top_level(merged, OmegaConf.to_container(supplied, resolve=False))
+    current = OmegaConf.create(merged)
+    _apply_overrides(current, overrides)
+    try:
+        OmegaConf.resolve(current)
+    except OmegaConfBaseException:
+        # The saved config is the one in use, so the supplied one may be partial.
+        return []
+    before = normalize_paths(OmegaConf.to_container(saved))
+    after = normalize_paths(OmegaConf.to_container(current))
+    return sorted(key for key in supplied if before.get(key) != after.get(key))
+
+
 def _warn_saved_predecessor_differences(
     specs: tuple,
     requested: set[str],
     own: Mapping[str, Optional[DictConfig]],
     loaded: Mapping[str, DictConfig],
     loaded_paths: Mapping[str, Path],
+    overrides: Mapping[str, str],
 ) -> None:
-    """Warn when an unrequested predecessor differs from its supplied config."""
-    requested_role_sets = {
-        tuple(resolve_config_roles(spec.config))
-        for spec in specs
-        if spec.name in requested
-    }
+    """Warn when an unrequested predecessor differs from its supplied config.
 
-    for spec in specs:
-        if spec.name in requested:
-            continue
-        if tuple(resolve_config_roles(spec.config)) in requested_role_sets:
+    Later stages inherit only from the last stage of each role, so the other
+    stages of that role are not compared.
+    """
+    last_by_role = {resolve_config_roles(spec.config): spec for spec in specs}
+    requested_roles = {
+        resolve_config_roles(spec.config) for spec in specs if spec.name in requested
+    }
+    for role, spec in last_by_role.items():
+        if role in requested_roles:
             continue
         if spec.name not in loaded or own[spec.name] is None:
             continue
-
-        differences = _top_level_differences(loaded[spec.name], own[spec.name])
+        differences = _changed_keys(loaded[spec.name], own[spec.name], overrides)
         if differences:
             logger.warning(
                 "%s config supplied on the command line differs from the saved "
@@ -368,7 +387,7 @@ def _warn_saved_predecessor_differences(
             )
 
 
-def _normalize_paths(value, *, specifier: bool = False):
+def normalize_paths(value, *, specifier: bool = False):
     """Rewrite every string as an absolute path so equal paths compare equal.
 
     Strings that are not paths stay distinct because all of them are rewritten
@@ -383,13 +402,13 @@ def _normalize_paths(value, *, specifier: bool = False):
         The value with rewritten strings.
 
     Example:
-        >>> _normalize_paths("data/") == _normalize_paths("./data")
+        >>> normalize_paths("data/") == normalize_paths("./data")
         True
     """
     if isinstance(value, dict):
-        return {k: _normalize_paths(v, specifier=specifier) for k, v in value.items()}
+        return {k: normalize_paths(v, specifier=specifier) for k, v in value.items()}
     if isinstance(value, list):
-        return [_normalize_paths(item, specifier=specifier) for item in value]
+        return [normalize_paths(item, specifier=specifier) for item in value]
     if not isinstance(value, str) or not value:
         return value
     if specifier:
@@ -416,7 +435,7 @@ def _stats_settings(config: DictConfig) -> dict:
         value = OmegaConf.select(config, key)
         if OmegaConf.is_config(value):
             value = OmegaConf.to_container(value, resolve=False)
-        settings[key] = _normalize_paths(value, specifier=key.endswith("_specifier"))
+        settings[key] = normalize_paths(value, specifier=key.endswith("_specifier"))
 
     native_path = OmegaConf.select(config, "speechlm_config")
     if native_path and Path(native_path).is_file():
@@ -429,7 +448,7 @@ def _stats_settings(config: DictConfig) -> dict:
             value = OmegaConf.select(native, key)
             if OmegaConf.is_config(value):
                 value = OmegaConf.to_container(value, resolve=False)
-            settings[f"speechlm_config:{key}"] = _normalize_paths(value)
+            settings[f"speechlm_config:{key}"] = normalize_paths(value)
     return settings
 
 
@@ -603,7 +622,9 @@ def resolve_stage_configs(
 
     loaded, loaded_paths, loaded_keys = _discover_snapshots(specs, own, overrides)
     _validate_parent_links(specs, loaded, loaded_paths, overrides)
-    _warn_saved_predecessor_differences(specs, requested, own, loaded, loaded_paths)
+    _warn_saved_predecessor_differences(
+        specs, requested, own, loaded, loaded_paths, overrides
+    )
     stage_configs, own_keys, available = _build_resolved_stage_configs(
         system_cls, specs, requested, own, loaded, loaded_keys, overrides
     )
@@ -651,4 +672,4 @@ def snapshot_config(
     return path
 
 
-__all__ = ["resolve_stage_configs", "snapshot_config"]
+__all__ = ["normalize_paths", "resolve_stage_configs", "snapshot_config"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -280,32 +280,6 @@ def resolve_stage_log_dir(config: Any, spec: StageSpec) -> Path | None:
     return Path(value) if value else None
 
 
-def check_requested_stages(
-    system_cls: type, requested: Sequence[str], provided: Mapping[str, Any]
-) -> None:
-    """Raise unless each requested stage is declared and its config is given."""
-    names = {s.name: s for s in system_cls.stages}
-    unknown = [s for s in requested if s not in names]
-    if unknown:
-        raise StageContractError(
-            f"{system_cls.__name__} has no stage {unknown}; declared stages "
-            f"are {list(names)}"
-        )
-    missing = [
-        (stage, role)
-        for stage in requested
-        for role in resolve_config_roles(names[stage].config)
-        if provided.get(role) is None
-    ]
-    if missing:
-        lines = "\n".join(
-            f"  - {stage} runs on the {role} config" for stage, role in missing
-        )
-        raise StageContractError(
-            f"config not provided for requested stage(s):\n{lines}"
-        )
-
-
 def generate_stage_flag_mapping(stage_specs) -> dict[str, str]:
     """Map each stage-directory CLI flag name to its config key."""
     mapping: dict[str, str] = {}
@@ -350,7 +324,6 @@ def stage_log_dir(system: Any, name: str) -> Path:
 __all__ = [
     "StageContractError",
     "StageSpec",
-    "check_requested_stages",
     "check_stage_contract",
     "generate_stage_flag_mapping",
     "resolve_config_roles",

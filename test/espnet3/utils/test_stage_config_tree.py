@@ -284,6 +284,24 @@ def test_saved_predecessor_wins_with_difference_warning(tmp_path, caplog):
     assert "training_value" in caplog.text
 
 
+def test_unchanged_predecessor_config_does_not_warn(tmp_path, caplog):
+    training = OmegaConf.create(
+        {"root": str(tmp_path), "exp_dir": "${root}/train", "lr": 1, "empty": None}
+    )
+    configs = {"training": training, "inference": _inference("infer"), "metrics": None}
+    trained, _, _ = resolve_stage_configs(_TreeSystem, ["train"], configs, {})
+    snapshot_config(tmp_path / "train", "train", trained["train"])
+
+    with caplog.at_level(logging.WARNING):
+        resolve_stage_configs(_TreeSystem, ["infer"], configs, {})
+    assert "Differing" not in caplog.text
+
+    training.lr = 2
+    with caplog.at_level(logging.WARNING):
+        resolve_stage_configs(_TreeSystem, ["infer"], configs, {})
+    assert caplog.text.rstrip().endswith("keys: lr")
+
+
 class _DataTreeSystem:
     stages = (
         StageSpec(name="create_dataset", config="training", log_dir="data_dir"),

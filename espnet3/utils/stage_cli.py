@@ -11,26 +11,15 @@ if TYPE_CHECKING:
     from espnet3.contract.stages import StageSpec
 
 
-def _sanitize_dest_key(key: str) -> str:
-    """Map an OmegaConf dotted key to an argparse destination."""
-    return key.replace(".", "_")
-
-
 def add_stage_flags(
     parser: argparse.ArgumentParser,
     system_stages: tuple["StageSpec", ...],
 ) -> argparse.ArgumentParser:
     """Add one CLI directory option for every declared stage log directory."""
     for flag_name, canonical_key in generate_stage_flag_mapping(system_stages).items():
-        dashed = f"--{flag_name.replace('_', '-')}"
-        underscored = f"--{flag_name.replace('.', '_')}"
-        option_strings = [dashed]
-        if underscored != dashed:
-            option_strings.append(underscored)
         parser.add_argument(
-            *option_strings,
-            dest=_sanitize_dest_key(canonical_key),
-            type=str,
+            *dict.fromkeys([f"--{flag_name.replace('_', '-')}", f"--{flag_name}"]),
+            dest=flag_name,
             default=None,
             help=(
                 "Directory identifying the stage instance. "

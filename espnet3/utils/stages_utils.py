@@ -18,7 +18,7 @@ from espnet3.utils.logging_utils import (
     log_stage_metadata,
     set_stage_log_handler,
 )
-from espnet3.utils.stage_configs import snapshot_config
+from espnet3.utils.stage_configs import normalize_paths, snapshot_config
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,17 @@ _RANK_ENV_KEYS = (
     "PMI_RANK",
     "MPI_RANK",
 )
+
+# Settings that allow a completed publication stage to run again.
+_RERUN_KEYS = {
+    "pack_model": "pack_model.allow_overwrite",
+    "upload_model": "upload_model.update",
+    "upload_demo": "upload_demo.update",
+}
+
+# Start time of the run. Rank 0 sets it, and the training processes that it
+# launches inherit it.
+_RUN_START_ENV = "ESPNET3_RUN_START"
 
 
 def _get_process_rank() -> int:
@@ -76,13 +87,10 @@ def _is_explicit_training_resume(stage: str, config: Any) -> bool:
     )
 
 
-def _is_explicit_upload_update(stage: str, config: Any) -> bool:
-    """Return True only for an explicitly requested Hugging Face repo update."""
-    return (
-        stage == "upload_model"
-        and config is not None
-        and bool(OmegaConf.select(config, "upload_model.update"))
-    )
+def _is_explicit_rerun(stage: str, config: Any) -> bool:
+    """Return True when the config explicitly asks to replace published output."""
+    key = _RERUN_KEYS.get(stage)
+    return bool(key and config is not None and OmegaConf.select(config, key))
 
 
 def _same_saved_config(snapshot: Path, config: Any) -> bool:
@@ -91,9 +99,15 @@ def _same_saved_config(snapshot: Path, config: Any) -> bool:
         return False
     try:
         saved = OmegaConf.load(snapshot)
-        return OmegaConf.to_container(saved, resolve=True) == OmegaConf.to_container(
-            config, resolve=True
+        before, after = (
+            normalize_paths(OmegaConf.to_container(cfg, resolve=True))
+            for cfg in (saved, config)
         )
+        # parallel only sets how the work is executed. Resuming after a killed
+        # job needs parallel.allow_overwrite_lock.
+        before.pop("parallel", None)
+        after.pop("parallel", None)
+        return before == after
     except Exception:
         return False
 
@@ -105,31 +119,44 @@ def _guard_existing_stage_node(
     snapshot_stem: str | None = None,
     config: Any,
     rank: int,
-) -> None:
+    run_start: float | None = None,
+) -> bool:
     """Protect completed experiment nodes from any overwrite.
 
     A completed node is immutable. An incomplete node may be retried only with
     the same resolved config, except training may explicitly add fit.ckpt_path
     to resume from a checkpoint.
+
+    Returns:
+        Whether this process should run the stage. False when rank 0 already
+        completed it in the same run, which happens when a distributed launcher
+        starts the other ranks from the first stage again.
     """
     if log_dir is None:
-        return
+        return True
 
     directory = Path(log_dir)
     snapshot = directory / f"{snapshot_stem or stage}.yaml"
     completed = directory / f"{stage}.done"
 
+    if rank != 0 and run_start is not None and completed.exists():
+        if float(completed.read_text()) >= run_start:
+            logger.info("Rank 0 completed %s in this run; skipping it", stage)
+            return False
+
     # Completion markers are written only after a successful stage, so every
     # rank can safely reject a completed node. This prevents rank 0 from
     # failing while other ranks enter DDP and hang at rendezvous.
-    if completed.exists() and _is_explicit_upload_update(stage, config):
+    if completed.exists() and _is_explicit_rerun(stage, config):
         if rank == 0:
             completed.unlink()
         logger.info(
-            "Re-running upload_model at %s because upload_model.update is true",
+            "Re-running %s at %s because %s is true",
+            stage,
             directory,
+            _RERUN_KEYS[stage],
         )
-        return
+        return True
 
     if completed.exists():
         raise RuntimeError(
@@ -150,21 +177,21 @@ def _guard_existing_stage_node(
     # ranks may observe the snapshot written moments earlier by rank 0; that
     # must not be mistaken for a pre-existing incomplete experiment.
     if rank != 0:
-        return
+        return True
 
     if not snapshot.exists():
-        return
+        return True
 
     if _same_saved_config(snapshot, config):
         logger.info("Retrying incomplete %s stage node at %s", stage, directory)
-        return
+        return True
 
     if _is_explicit_training_resume(stage, config):
         logger.info(
             "Resuming incomplete training node at %s because fit.ckpt_path is set",
             directory,
         )
-        return
+        return True
 
     raise RuntimeError(
         "Refusing to reuse incomplete stage node with a different config: "
@@ -233,6 +260,11 @@ def run_stages(
     """
     log = log or logger
     dry_run = bool(getattr(args, "dry_run", False))
+    run_start = time.time()
+    if _get_process_rank() == 0:
+        os.environ[_RUN_START_ENV] = str(run_start)
+    else:
+        run_start = float(os.environ.get(_RUN_START_ENV, run_start))
     for stage in stages_to_run:
         fn = getattr(system, stage, None)
         if fn is None:
@@ -249,13 +281,15 @@ def run_stages(
             _bind_resolved_stage_config(system, stage, config)
             snapshot_stem = stage_spec(type(system), stage).snapshot_stem
 
-            _guard_existing_stage_node(
+            if not _guard_existing_stage_node(
                 stage=stage,
                 log_dir=Path(log_dir) if log_dir else None,
                 snapshot_stem=snapshot_stem,
                 config=config,
                 rank=rank,
-            )
+                run_start=run_start,
+            ):
+                continue
 
             # The full resolved config lives in the same directory as this
             # concrete stage instance. This directory is the provenance node;
