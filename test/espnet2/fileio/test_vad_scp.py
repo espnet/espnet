@@ -29,3 +29,27 @@ def test_VADScpWriter(tmp_path: Path):
     target = VADScpReader(p)
     assert target["abc"] == [(0.0, 1.2)]
     assert target["def"] == [(3.0, 4.5), (7.0, 9.0)]
+
+
+def test_VADScpReader_empty_and_whitespace(tmp_path: Path):
+    p = tmp_path / "vad.scp"
+    with p.open("w") as f:
+        f.write("empty_bare\n")
+        f.write("empty_space \n")
+        f.write("multi_ws 1.0000:2.5000  3.0000:4.5000\t5.0000:6.0000\n")
+
+    reader = VADScpReader(p)
+    assert reader["empty_bare"] == []
+    assert reader["empty_space"] == []
+    assert reader["multi_ws"] == [(1.0, 2.5), (3.0, 4.5), (5.0, 6.0)]
+
+
+def test_VADScpWriter_empty_roundtrip(tmp_path: Path):
+    p = tmp_path / "vad.scp"
+    with VADScpWriter(p) as writer:
+        writer["silence"] = []
+        writer["speech"] = [(0.5, 1.5)]
+
+    reader = VADScpReader(p)
+    assert reader["silence"] == []
+    assert reader["speech"] == [(0.5, 1.5)]

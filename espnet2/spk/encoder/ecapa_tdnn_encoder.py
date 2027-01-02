@@ -3,7 +3,7 @@
 
 """ECAPA-TDNN Encoder"""
 
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -96,14 +96,20 @@ class EcapaTdnnEncoder(AbsEncoder):
     def output_size(self) -> int:
         return self._output_size
 
-    def forward(self, x: torch.Tensor):
+    def forward(
+        self, x: torch.Tensor, x_lengths: Optional[torch.Tensor] = None
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
         """Calculate forward propagation.
 
         Args:
             x (torch.Tensor): Input tensor (#batch, L, input_size).
+            x_lengths (torch.Tensor): Optional valid lengths (#batch,).
 
         Returns:
-            torch.Tensor: Output tensor (#batch, L, output_size).
+            torch.Tensor: Output tensor (#batch, output_size, L).
+            torch.Tensor: Output lengths (#batch,), only when ``x_lengths``
+                is given. The time axis is not subsampled, so they equal
+                ``x_lengths``.
 
         """
         x = self.conv(x.permute(0, 2, 1))
@@ -123,4 +129,6 @@ class EcapaTdnnEncoder(AbsEncoder):
         x = self.layer4(torch.cat(outputs, dim=1))
         x = self.relu(x)
 
-        return x
+        if x_lengths is None:
+            return x
+        return x, x_lengths

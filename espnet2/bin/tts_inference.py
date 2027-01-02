@@ -17,6 +17,8 @@ from packaging.version import parse as V
 from typeguard import typechecked
 
 from espnet2.fileio.npy_scp import NpyScpWriter
+from espnet2.gan_tts.jets import JETS
+from espnet2.gan_tts.joint import JointText2Wav
 from espnet2.gan_tts.vits import VITS
 from espnet2.legacy.utils.cli_utils import get_commandline_args
 from espnet2.tasks.tts import TTSTask
@@ -24,6 +26,7 @@ from espnet2.torch_utils.device_funcs import to_device
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.tts.fastspeech import FastSpeech
 from espnet2.tts.fastspeech2 import FastSpeech2
+from espnet2.tts.prodiff import ProDiff
 from espnet2.tts.tacotron2 import Tacotron2
 from espnet2.tts.transformer import Transformer
 from espnet2.tts.utils import DurationCalculator
@@ -124,21 +127,25 @@ class Text2Speech:
         # setup decoding config
         decode_conf = {}
         decode_conf.update(use_teacher_forcing=use_teacher_forcing)
-        if isinstance(self.tts, (Tacotron2, Transformer)):
+        # JointText2Wav passes these options on to its text2mel model
+        text2mel = self.tts
+        if isinstance(text2mel, JointText2Wav):
+            text2mel = text2mel.generator["text2mel"]
+        if isinstance(text2mel, (Tacotron2, Transformer)):
             decode_conf.update(
                 threshold=threshold,
                 maxlenratio=maxlenratio,
                 minlenratio=minlenratio,
             )
-        if isinstance(self.tts, Tacotron2):
+        if isinstance(text2mel, Tacotron2):
             decode_conf.update(
                 use_att_constraint=use_att_constraint,
                 forward_window=forward_window,
                 backward_window=backward_window,
             )
-        if isinstance(self.tts, (FastSpeech, FastSpeech2, VITS)):
+        if isinstance(text2mel, (FastSpeech, FastSpeech2, JETS, ProDiff, VITS)):
             decode_conf.update(alpha=speed_control_alpha)
-        if isinstance(self.tts, VITS):
+        if isinstance(text2mel, VITS):
             decode_conf.update(
                 noise_scale=noise_scale,
                 noise_scale_dur=noise_scale_dur,
@@ -900,7 +907,9 @@ def get_parser():
         "--speed_control_alpha",
         type=float,
         default=1.0,
-        help="Alpha in FastSpeech to change the speed of generated speech",
+        help="Scale of the predicted durations: a value larger than 1.0 makes the "
+        "speech slower. Used by FastSpeech, FastSpeech2, JETS, ProDiff, VITS, "
+        "and joint_text2wav with FastSpeech or FastSpeech2",
     )
     parser.add_argument(
         "--noise_scale",

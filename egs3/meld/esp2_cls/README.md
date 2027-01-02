@@ -27,6 +27,7 @@ default to `download/` and `data/` under the recipe.
 Run the following commands from `egs3/meld/esp2_cls/`.
 
 ```bash
+. ./path.sh
 # 1) Fetch MELD, convert the audio, and write the manifests
 python run.py --stages create_dataset remove_long_short prepare_labels \
     --training_config conf/training.yaml
@@ -63,7 +64,8 @@ split is left untouched so the reported scores cover the whole set.
 - Inference config: `conf/inference.yaml`
 - Metrics config: `conf/metrics.yaml`
 
-`measure` writes all five metrics to `${inference_dir}/metrics.json`.
+`measure` writes all five metrics to `${inference_dir}/metrics/metrics.json`
+with the default `conf/metrics.yaml`.
 
 | | WA | UA | Macro F1 | mAP | AUC |
 |---|---|---|---|---|---|

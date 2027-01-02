@@ -60,26 +60,39 @@ class SizedDict(collections.abc.MutableMapping):
             # NOTE(kamo): Don't set manager as a field because Manager, which includes
             # weakref object, causes following error with method="spawn",
             # "TypeError: can't pickle weakref objects"
-            self.cache = multiprocessing.Manager().dict(**data)
+            manager = multiprocessing.Manager()
+            self.cache = manager.dict()
+            self.sizes = manager.dict()
         else:
             self.manager = None
-            self.cache = dict(**data)
+            self.cache = {}
+            self.sizes = {}
         self.size = 0
+        # Insert through __setitem__ so that the tracked size includes
+        # the initial contents, not just later insertions.  Without
+        # this, size stayed 0 for a dict built from data and deleting
+        # one of the initial items drove it negative.
+        for key, value in data.items():
+            self[key] = value
 
     def __setitem__(self, key, value):
-        if key in self.cache:
-            self.size -= get_size(self.cache[key])
-        else:
-            self.size += sys.getsizeof(key)
-        self.size += get_size(value)
+        # The amount charged for a key is recorded here and reused on overwrite
+        # and on deletion.  Measuring the stored value again would be wrong with
+        # shared=True: the cache returns a copy that went through the Manager's
+        # serialization, whose size can differ from the size charged for the
+        # value that was inserted (a NumPy view is the simplest example).
+        charged = sys.getsizeof(key) + get_size(value)
+        if key in self.sizes:
+            self.size -= self.sizes[key]
+        self.size += charged
+        self.sizes[key] = charged
         self.cache[key] = value
 
     def __getitem__(self, key):
         return self.cache[key]
 
     def __delitem__(self, key):
-        self.size -= get_size(self.cache[key])
-        self.size -= sys.getsizeof(key)
+        self.size -= self.sizes.pop(key)
         del self.cache[key]
 
     def __iter__(self):

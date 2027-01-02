@@ -370,8 +370,11 @@ def test_chunks_at_any_rate_and_length(
     assert starts == grid + ([L - W] if grid[-1] != L - W else [])
 
 
-def _with_categories(d, beta, train=True, batch_size=2):
+def _with_categories(d, beta, train=True, batch_size=2, max_repeat=None):
     (d / "utt2category").write_text("recA big\nrecB small\nrecC small\n")
+    extra = []
+    if max_repeat is not None:
+        extra += ["--chunk_max_repeat", str(max_repeat)]
     args = DiarizationTask.get_parser().parse_args(
         [
             "--iterator_type",
@@ -387,6 +390,7 @@ def _with_categories(d, beta, train=True, batch_size=2):
             "--chunk_upsampling_factor",
             str(beta),
         ]
+        + extra
     )
     return DiarizationTask.build_chunk_iter_factory(
         args, _options(d, batch_size, train), "train"
@@ -426,6 +430,18 @@ def test_upsampling_balances_categories_per_epoch(data):
             np.testing.assert_allclose(
                 batch["speech"][k].numpy(), sigs[rec][st : st + 1000], atol=1e-7
             )
+
+
+def test_upsampling_max_repeat_caps_small_category(data):
+    """beta 0 gives 9 + 8; cap 1 fixes small at 6 and gives big 11."""
+    d, _ = data
+    factory = _with_categories(d, 0.0, max_repeat=1.0)
+    ids = [i for ids, _ in factory.build_iter(1) for i in ids]
+    big = [i for i in ids if i.startswith("recA-")]
+    small = [i for i in ids if not i.startswith("recA-")]
+    assert len(ids) == 17
+    assert len(big) == 11 and set(big) == set(ALL_BIG)
+    assert len(small) == 6 and set(small) == set(ALL_SMALL)
 
 
 def test_upsampling_factor_one_and_validation_keep_every_chunk(data):
@@ -597,3 +613,80 @@ def test_upsampling_factor_rejected_without_random_access_chunks(data):
     with pytest.raises(ValueError, match="chunk_upsampling_factor"):
         DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "train")
     DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "valid")
+
+
+def test_chunk_max_repeat_rejected_without_upsampling_factor(data):
+    from espnet2.train.distributed_utils import DistributedOption
+
+    d, _ = data
+    args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "chunk",
+            "--chunk_random_access",
+            "true",
+            "--chunk_length",
+            "1000",
+            "--num_spk",
+            "2",
+            "--chunk_max_repeat",
+            "1.0",
+        ]
+    )
+    with pytest.raises(ValueError, match="needs --chunk_upsampling_factor"):
+        DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")
+    DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, False), "valid")
+
+    seq_args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "sequence",
+            "--num_spk",
+            "2",
+            "--chunk_max_repeat",
+            "1.0",
+            "--train_data_path_and_name_and_type",
+            f"{d / 'wav.scp'},speech,omniio",
+            "--train_data_path_and_name_and_type",
+            f"{d / 'espnet_rttm'},spk_labels,rttm",
+            "--train_shape_file",
+            str(d / "speech_shape"),
+            "--valid_data_path_and_name_and_type",
+            f"{d / 'wav.scp'},speech,omniio",
+            "--valid_data_path_and_name_and_type",
+            f"{d / 'espnet_rttm'},spk_labels,rttm",
+            "--valid_shape_file",
+            str(d / "speech_shape"),
+            "--batch_type",
+            "unsorted",
+            "--batch_size",
+            "2",
+        ]
+    )
+    with pytest.raises(ValueError, match="needs --chunk_upsampling_factor"):
+        DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "train")
+    DiarizationTask.build_iter_factory(seq_args, DistributedOption(), "valid")
+
+
+def test_chunk_max_repeat_rejected_below_one(data):
+    d, _ = data
+    args = DiarizationTask.get_parser().parse_args(
+        [
+            "--iterator_type",
+            "chunk",
+            "--chunk_random_access",
+            "true",
+            "--chunk_length",
+            "1000",
+            "--num_spk",
+            "2",
+            "--chunk_upsampling_factor",
+            "0",
+            "--chunk_max_repeat",
+            "0.5",
+        ]
+    )
+    with pytest.raises(
+        ValueError, match=r"--chunk_max_repeat must be a finite number >= 1: 0\.5"
+    ):
+        DiarizationTask.build_chunk_iter_factory(args, _options(d, 2, True), "train")

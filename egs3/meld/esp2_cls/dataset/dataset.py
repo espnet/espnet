@@ -80,6 +80,7 @@ class MELDDataset(BaseDataset):
     fields = (Field("speech", "audio"), Field("label", "text"))
 
     def __init__(self, split: str, recipe_dir: str | Path | None = None) -> None:
+        """Load the split's examples from the recipe's data directory."""
         self.split = str(split)
         recipe_root = (
             Path(recipe_dir).resolve()
@@ -88,15 +89,17 @@ class MELDDataset(BaseDataset):
         )
         self.data_dir = resolve_data_root(recipe_root)
 
-        builder = MELDBuilder()
-        if not builder.is_source_prepared(recipe_dir=recipe_root):
-            builder.prepare_source(recipe_dir=recipe_root)
-        if not builder.is_built(recipe_dir=recipe_root):
-            builder.build(recipe_dir=recipe_root)
-
         if self.split not in _SPLIT_MANIFEST_PATHS:
             known = ", ".join(sorted(_SPLIT_MANIFEST_PATHS))
             raise ValueError(f"Unknown split '{self.split}'. Expected one of: {known}")
+
+        # The create_dataset stage (BaseSystem.create_dataset) prepares the
+        # source and builds the manifests; building it here instead would let
+        # concurrent DataLoader workers race to build it at once.
+        if not MELDBuilder().is_built(recipe_dir=recipe_root):
+            raise RuntimeError(
+                "MELD dataset is not built yet. Run --stages create_dataset first."
+            )
 
         manifest_path = self.data_dir / _SPLIT_MANIFEST_PATHS[self.split]
         if not manifest_path.is_file():
@@ -105,9 +108,11 @@ class MELDDataset(BaseDataset):
         self._entries = _read_manifest(manifest_path)
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._entries)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         entry = self._entries[int(idx)]
         array, _sr = sf.read(str(entry.wav_path))
         return {

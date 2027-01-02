@@ -1,7 +1,7 @@
-"""Reusable metrics for speech enhancement systems."""
+"""Metrics of the ESPnet2-backed speech enhancement system.
 
-from espnet3.systems.esp2_enh.metrics.pesq import PESQ
-from espnet3.systems.esp2_enh.metrics.sisnr import SISNR
-from espnet3.systems.esp2_enh.metrics.stoi import STOI
-
-__all__ = ["PESQ", "SISNR", "STOI"]
+``esp2_enh`` scores its outputs with the shared
+:class:`~espnet3.components.metrics.versa.Versa` (SI-SNR, PESQ, STOI;
+see ``egs3/TEMPLATE/esp2_enh/conf/metrics.yaml``), so it defines no metric of
+its own.
+"""

@@ -17,7 +17,7 @@
 ##########################################################
 #                    DATASET DEFINITION                  #
 ##########################################################
-# `return_utt_id` is set only here: training cannot take it, because
+# `inference` is set only here: training cannot take it, because
 # CommonCollateFn stacks every value and a str has no dtype.
 #
 # No `preprocessor:` -- `measure` reads the reference out of this test set
@@ -27,11 +27,11 @@ dataset:
     - name: valid
       data_src_args:
         split: valid
-        return_utt_id: true
+        inference: true
     - name: test
       data_src_args:
         split: test
-        return_utt_id: true
+        inference: true
 
 ##########################################################
 #                    MODEL AND OUTPUT                    #

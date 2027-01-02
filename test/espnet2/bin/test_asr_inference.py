@@ -1,17 +1,22 @@
 import logging
 import string
+import sys
 from argparse import ArgumentParser
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import torch
 import yaml
 
+from espnet2.asr.transducer.beam_search_transducer import Hypothesis as TransHypothesis
+from espnet2.bin import asr_inference_streaming
 from espnet2.bin.asr_inference import Speech2Text, get_parser, main
 from espnet2.bin.asr_inference_streaming import Speech2TextStreaming
 from espnet2.bin.whisper_export_vocabulary import export_vocabulary
 from espnet2.legacy.nets.beam_search import Hypothesis
+from espnet2.legacy.nets.beam_search_timesync import BeamSearchTimeSync
 from espnet2.tasks.asr import ASRTask
 from espnet2.tasks.enh_s2t import EnhS2TTask
 from espnet2.tasks.lm import LMTask
@@ -123,6 +128,32 @@ def test_Speech2Text(asr_config_file, lm_config_file):
         assert isinstance(hyp, Hypothesis)
 
 
+@pytest.mark.execution_timeout(20)
+@pytest.mark.parametrize("transducer_conf, expected", [(None, 3), ({"nbest": 2}, 2)])
+def test_Speech2Text_transducer_nbest(
+    monkeypatch, tmp_path, token_list, transducer_conf, expected
+):
+    # The model builds its training loss, which decoding does not use
+    monkeypatch.setitem(sys.modules, "warprnnt_pytorch", Mock())
+    cmd = (
+        f"--dry_run true --output_dir {tmp_path} --token_list {token_list} "
+        "--token_type char --encoder_conf hidden_size=4 --encoder_conf output_size=4 "
+        "--decoder transducer --decoder_conf hidden_size=4 "
+        "--joint_net_conf joint_space_size=4"
+    )
+    ASRTask.main(cmd=cmd.split())
+    decode = Speech2Text(
+        asr_train_config=tmp_path / "config.yaml",
+        beam_size=3,
+        nbest=3,
+        transducer_conf=transducer_conf,
+    )
+    results = decode(np.random.randn(1000))
+    assert len(results) == expected
+    for _, _, _, hyp in results:
+        assert isinstance(hyp, TransHypothesis)
+
+
 @pytest.mark.execution_timeout(10)
 def test_Speech2Text_quantized(asr_config_file, lm_config_file):
     speech2text = Speech2Text(
@@ -139,6 +170,42 @@ def test_Speech2Text_quantized(asr_config_file, lm_config_file):
         assert isinstance(token[0], str)
         assert isinstance(token_int[0], int)
         assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(10)
+def test_Speech2Text_time_sync(asr_config_file, lm_config_file):
+    speech2text = Speech2Text(
+        asr_train_config=asr_config_file,
+        lm_train_config=lm_config_file,
+        beam_size=2,
+        ctc_weight=0.5,
+        time_sync=True,
+    )
+    assert isinstance(speech2text.beam_search, BeamSearchTimeSync)
+    speech = np.random.randn(1000)
+    results = speech2text(speech)
+    assert len(results) > 0
+    for text, token, token_int, hyp in results:
+        assert isinstance(text, str)
+        assert isinstance(hyp, Hypothesis)
+
+
+@pytest.mark.execution_timeout(30)
+def test_Speech2Text_s4_decoder(asr_config_file):
+    config = yaml.safe_load(asr_config_file.read_text())
+    config["encoder_conf"] = {"output_size": 16, "hidden_size": 16, "num_layers": 1}
+    config["decoder"] = "s4"
+    config["decoder_conf"] = {
+        "n_layers": 1,
+        "layer": [{"_name_": "s4", "keops": True}, {"_name_": "mha", "n_head": 4}],
+        "residual": "residual",
+        "norm": "layer",
+    }
+    asr_config_file.write_text(yaml.safe_dump(config))
+    speech2text = Speech2Text(asr_train_config=asr_config_file, beam_size=2)
+    results = speech2text(np.random.randn(1000))
+    assert results
+    assert isinstance(results[0][-1], Hypothesis)
 
 
 @pytest.fixture()
@@ -293,6 +360,46 @@ def test_Speech2Text_batch_decode_rtf_log_contract(asr_config_file_transformer, 
     # each start line must parse the way calculate_rtf.py parses it
     for line in starts:
         int(line.split("speech length: ")[1])
+
+
+@pytest.mark.parametrize("lengths", [(3,), (9, 3), (8, 4, 5)])
+def test_streaming_simulated_chunks(tmp_path, monkeypatch, lengths):
+    task = Mock()
+    decoder = Mock(return_value=[])
+    monkeypatch.setattr(asr_inference_streaming, "ASRTask", task)
+    monkeypatch.setattr(
+        asr_inference_streaming, "Speech2TextStreaming", Mock(return_value=decoder)
+    )
+    task.build_streaming_iterator.return_value = [
+        ([str(i)], {"speech": torch.arange(n).unsqueeze(0)})
+        for i, n in enumerate(lengths)
+    ]
+    asr_inference_streaming.main(
+        [
+            "--output_dir",
+            str(tmp_path),
+            "--asr_train_config",
+            "config.yaml",
+            "--asr_model_file",
+            "model.pth",
+            "--data_path_and_name_and_type",
+            "wav.scp,speech,sound",
+            "--sim_chunk_length",
+            "4",
+        ]
+    )
+
+    chunks = []
+    utterances = []
+    for call in decoder.call_args_list:
+        chunks.append(call.args[0] if call.args else call.kwargs["speech"])
+        if call.kwargs["is_final"]:
+            utterances.append(torch.cat(chunks))
+            chunks = []
+    assert not chunks
+    assert len(utterances) == len(lengths)
+    for speech, length in zip(utterances, lengths):
+        torch.testing.assert_close(speech, torch.arange(length))
 
 
 @pytest.fixture()
@@ -1055,12 +1162,58 @@ def test_Speech2Text_batch_decode_accepts_numpy_and_lists(asr_config_file_transf
     from_list = batched.batch_decode(
         [padded[i, :n].numpy() for i, n in enumerate(lengths)]
     )
+    from_vectors = batched.batch_decode(
+        [padded[0, : lengths[0], None], padded[1, None, : lengths[1]], padded[2]]
+    )
     with_int_lengths = batched.batch_decode(padded, lengths)
     with_numpy_ints = batched.batch_decode(padded, [np.int64(x) for x in lengths])
-    for actual in (from_numpy, from_list, with_int_lengths, with_numpy_ints):
+    for actual in (
+        from_numpy,
+        from_list,
+        from_vectors,
+        with_int_lengths,
+        with_numpy_ints,
+    ):
         assert len(actual) == len(expected)
         for exp, act in zip(expected, actual):
             assert [e[1] for e in exp] == [a[1] for a in act]
             np.testing.assert_allclose(
                 [float(e[3].score) for e in exp], [float(a[3].score) for a in act]
             )
+
+
+def test_Speech2Text_batch_decode_keeps_channels(
+    asr_config_file_transformer, monkeypatch
+):
+    """The list path must give the encoder the same samples as a padded batch."""
+    model = Speech2Text(asr_train_config=asr_config_file_transformer, beam_size=1)
+    encode = Mock(wraps=model.asr_model.encode)
+    monkeypatch.setattr(model.asr_model, "encode", encode)
+    short = torch.randn(2, 4000).T
+    long = torch.randn(6000, 2)
+
+    model([short.numpy(), long])
+
+    encode.assert_called_once()
+    batch = encode.call_args.kwargs
+    # The batch is sorted by decreasing sample count before encoding.
+    assert batch["speech_lengths"].tolist() == [6000, 4000]
+    torch.testing.assert_close(batch["speech"][0], long)
+    torch.testing.assert_close(batch["speech"][1, :4000], short)
+    assert not batch["speech"][1, 4000:].any()
+
+
+def test_Speech2Text_mixed_channel_counts(asr_config_file_transformer):
+    """A mono recording must not be broadcast to the other recording's channels."""
+    model = Speech2Text(asr_train_config=asr_config_file_transformer, beam_size=1)
+    mono = torch.randn(4000)
+    stereo = torch.randn(6000, 2)
+    expected = [model(w)[0][2] for w in (mono, stereo)]
+    for waves, tokens in [
+        ([mono, stereo], expected),
+        ([stereo, mono[:, None]], expected[::-1]),
+    ]:
+        assert [result[0][2] for result in model(waves)] == tokens
+
+    with pytest.raises(ValueError, match="samples"):
+        model([torch.zeros(2, 3, 4)])

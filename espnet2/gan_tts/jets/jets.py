@@ -625,6 +625,7 @@ class JETS(AbsGANTTS):
         pitch: Optional[torch.Tensor] = None,
         energy: Optional[torch.Tensor] = None,
         use_teacher_forcing: bool = False,
+        alpha: float = 1.0,
         **kwargs,
     ) -> Dict[str, torch.Tensor]:
         """Run inference.
@@ -635,6 +636,8 @@ class JETS(AbsGANTTS):
             pitch (Tensor): Pitch tensor (T_feats, 1).
             energy (Tensor): Energy tensor (T_feats, 1).
             use_teacher_forcing (bool): Whether to use teacher forcing.
+            alpha (float): Scale of the predicted durations. Not used with teacher
+                forcing.
 
         Returns:
             Dict[str, Tensor]:
@@ -684,6 +687,7 @@ class JETS(AbsGANTTS):
                 text=text,
                 text_lengths=text_lengths,
                 feats=feats[None] if self.use_gst else None,
+                alpha=alpha,
                 **kwargs,
             )
         return dict(wav=wav.view(-1), duration=dur[0])

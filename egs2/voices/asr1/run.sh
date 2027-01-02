@@ -19,7 +19,7 @@ if $use_devkit_subsets; then
     fi
     train_set=devkit_${train_set}${suffix}
     valid_set=devkit_${valid_set}${suffix}
-    test_set=devkit_${test_set}${suffix}
+    test_sets=devkit_${test_sets}${suffix}
 else
     if $use_multich; then
         suffix="_multich"
@@ -28,7 +28,7 @@ else
     fi
     train_set=full_${train_set}${suffix}
     valid_set=full_${valid_set}${suffix}
-    test_set=full_${test_set}${suffix}
+    test_sets=full_${test_sets}${suffix}
 fi
 
 asr_config=conf/train_asr_conformer.yaml

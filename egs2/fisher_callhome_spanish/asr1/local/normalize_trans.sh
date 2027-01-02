@@ -57,7 +57,7 @@ for set in fisher_train fisher_dev fisher_dev2 fisher_test callhome_train callho
     cp data/local/fisher-callhome-corpus/corpus/ldc/${set}.es data/${set}/es.joshua.org
     normalize-punctuation.perl -l es < data/${set}/es.joshua.org  | local/normalize_punctuation.pl > data/${set}/es.joshua.norm.tc
     lowercase.perl < data/${set}/es.joshua.norm.tc > data/${set}/es.joshua.norm.lc
-    remove_punctuation.pl < data/${set}/es.joshua.norm.lc > data/${set}/es.joshua.norm.lc.rm
+    ../../../utils/remove_punctuation.pl < data/${set}/es.joshua.norm.lc > data/${set}/es.joshua.norm.lc.rm
     for case in lc.rm lc tc; do
         tokenizer.perl -l es -q < data/${set}/es.joshua.norm.${case} > data/${set}/es.joshua.norm.${case}.tok
     done
@@ -77,8 +77,8 @@ for set in fisher_train fisher_dev fisher_dev2 fisher_test callhome_train callho
     done
 
     # save original and cleaned punctuation
-    text2token.py -s 0 -n 1 data/${set}/es.joshua.org | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.es
-    text2token.py -s 0 -n 1 data/${set}/es.joshua.norm.tc | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.clean.es
+    ../../../utils/text2token.py -s 0 -n 1 data/${set}/es.joshua.org | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.es
+    ../../../utils/text2token.py -s 0 -n 1 data/${set}/es.joshua.norm.tc | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.clean.es
 done
 
 
@@ -88,7 +88,7 @@ for set in fisher_train callhome_train callhome_devtest callhome_evltest; do
     cp data/local/fisher-callhome-corpus/corpus/ldc/${set}.en data/${set}/en.org
     normalize-punctuation.perl -l en < data/${set}/en.org | sed -e "s/¿//g" | local/normalize_punctuation.pl > data/${set}/en.norm.tc
     lowercase.perl < data/${set}/en.norm.tc > data/${set}/en.norm.lc
-    remove_punctuation.pl < data/${set}/en.norm.lc > data/${set}/en.norm.lc.rm
+    ../../../utils/remove_punctuation.pl < data/${set}/en.norm.lc > data/${set}/en.norm.lc.rm
     for case in lc.rm lc tc; do
         tokenizer.perl -l en -q < data/${set}/en.norm.${case} > data/${set}/en.norm.${case}.tok
         paste -d " " <(awk '{print $1}' data/${set}/text.${case}.es) <(cat data/${set}/en.norm.${case}.tok | awk '{if(NF>0) {print $0;} else {print "emptyutterance";}}') \
@@ -96,8 +96,8 @@ for set in fisher_train callhome_train callhome_devtest callhome_evltest; do
     done
 
     # save original and cleaned punctuation
-    text2token.py -s 0 -n 1 data/${set}/en.org | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.en
-    text2token.py -s 0 -n 1 data/${set}/en.norm.tc | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.clean.en
+    ../../../utils/text2token.py -s 0 -n 1 data/${set}/en.org | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.en
+    ../../../utils/text2token.py -s 0 -n 1 data/${set}/en.norm.tc | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.clean.en
 done
 for set in fisher_dev fisher_dev2 fisher_test; do
     # having four En references
@@ -105,7 +105,7 @@ for set in fisher_dev fisher_dev2 fisher_test; do
         cp data/local/fisher-callhome-corpus/corpus/ldc/${set}.en.${no} data/${set}/en.${no}.org
         normalize-punctuation.perl -l en < data/${set}/en.${no}.org | sed -e "s/¿//g"| local/normalize_punctuation.pl > data/${set}/en.${no}.norm.tc
         lowercase.perl < data/${set}/en.${no}.norm.tc > data/${set}/en.${no}.norm.lc
-        remove_punctuation.pl < data/${set}/en.${no}.norm.lc > data/${set}/en.${no}.norm.lc.rm
+        ../../../utils/remove_punctuation.pl < data/${set}/en.${no}.norm.lc > data/${set}/en.${no}.norm.lc.rm
         for case in lc.rm lc tc; do
             tokenizer.perl -l en -q < data/${set}/en.${no}.norm.${case} > data/${set}/en.${no}.norm.${case}.tok
             paste -d " " <(awk '{print $1}' data/${set}/text.${case}.es) <(cat data/${set}/en.${no}.norm.${case}.tok | awk '{if(NF>0) {print $0;} else {print "emptyutterance";}}') \
@@ -114,8 +114,8 @@ for set in fisher_dev fisher_dev2 fisher_test; do
     done
 
     # save original and cleaned punctuation
-    cat data/${set}/en.*.org | text2token.py -s 0 -n 1 | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.en
-    cat data/${set}/en.*.norm.tc | text2token.py -s 0 -n 1 | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.clean.en
+    cat data/${set}/en.*.org | ../../../utils/text2token.py -s 0 -n 1 | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.en
+    cat data/${set}/en.*.norm.tc | ../../../utils/text2token.py -s 0 -n 1 | tr " " "\n" | sort | uniq | grep -v -e '^\s*$' | awk '{print $0 " " NR+1}' > data/${set}/punctuation.clean.en
 done
 
 
@@ -159,7 +159,7 @@ for set in fisher_train fisher_dev fisher_dev2 fisher_test callhome_train callho
         comm -12 data/${set}/reclist.en.tmp data/${set}/reclist.en.3 > data/${set}/reclist.en
     fi
     comm -12 data/${set}/reclist.es data/${set}/reclist.en > data/${set}/reclist
-    reduce_data_dir.sh data/${set}.tmp data/${set}/reclist data/${set}
+    ../../../utils/reduce_data_dir.sh data/${set}.tmp data/${set}/reclist data/${set}
     if [ -f data/${set}/text.tc.en ]; then
         utils/fix_data_dir.sh --utt_extra_files "text.tc.es text.lc.es text.lc.rm.es \
                                                  text.tc.en text.lc.en text.lc.rm.en" data/${set}

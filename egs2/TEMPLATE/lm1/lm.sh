@@ -107,6 +107,7 @@ lm_test_text_textlm="dummy"    # Text file path of textlm evaluation set.
 lm_test_text_speechlm="dummy"    # Text file path of unitlm evaluation set.
 lm_inference_asr_config=    # Config for decoding asr.
 lm_inference_tts_config=    # Config for decoding tts.
+tts_decode_tag=             # Optional separate output directory for TTS experiments.
 lang=noinfo      # The language type of corpus.
 nlsyms_txt=none  # Non-linguistic symbol list if existing.
 cleaner=none     # Text cleaner.
@@ -206,6 +207,7 @@ Options:
     --lm_test_text_speechlm    # Text file path of unitlm evaluation set.
     --lm_inference_asr_config    # Config for decoding asr.
     --lm_inference_tts_config    # Config for decoding tts.
+    --tts_decode_tag             # Optional subdirectory for independent TTS outputs.
     --nlsyms_txt    # Non-linguistic symbol list if existing (default="${nlsyms_txt}").
     --lang          # The language type of corpus (default=${lang}).
     --cleaner       # Text cleaner (default="${cleaner}").
@@ -348,20 +350,20 @@ if [ -z "${lm_exp}" ]; then
 fi
 
 if "${skip_data_prep}"; then
-    skip_stages+="1 2 3 4 5 "
+    skip_stages+=" 1 2 3 4 5 "
 fi
 if "${skip_train}"; then
-    skip_stages+="2 4 5 6 7 "
+    skip_stages+=" 2 4 5 6 7 "
 fi
 if "${skip_eval}"; then
-    skip_stages+="8 9 10 "
+    skip_stages+=" 8 9 10 "
 fi
 
 if "${skip_packing}"; then
-    skip_stages+="11 "
+    skip_stages+=" 11 "
 fi
 if "${skip_upload_hf}"; then
-    skip_stages+="12 "
+    skip_stages+=" 12 "
 fi
 
 skip_stages=$(echo "${skip_stages}" | tr ' ' '\n' | sort -nu | tr '\n' ' ')
@@ -975,6 +977,9 @@ if [ ${stage} -le 10 ] && [ ${stop_stage} -ge 10 ] && ! [[ " ${skip_stages} " =~
     if [ -f ${lm_test_text_tts} ]; then
         log "Stage 10: LM decoding for TTS: ${lm_test_text_tts}"
         _dir="${lm_exp}/decode_test_tts/$(basename ${lm_test_text_tts})"
+        if [ -n "${tts_decode_tag}" ]; then
+            _dir="${_dir}/${tts_decode_tag}"
+        fi
 
         _logdir="${_dir}/logdir"
         mkdir -p "${_logdir}"

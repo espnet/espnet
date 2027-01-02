@@ -277,7 +277,7 @@ _HF_CACHE_REQUIRED_COLUMNS = {
 
 
 def cache_language_error(found, requested, where) -> ValueError:
-    """The error the builder and the reader both raise on a pair mismatch."""
+    """Build the error the builder and the reader both raise on a pair mismatch."""
     return ValueError(
         f"The HF cache under {str(where)!r} holds en-{found}, but "
         f"tgt_lang={str(requested)!r} was requested. Point cache.cache_dir at "

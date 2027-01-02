@@ -18,6 +18,8 @@ class HuggingfaceOPTModel(AbsLM):
         opt_name: str,
     ):
         super().__init__()
+        # Inference-only opt-in; not persisted in the checkpoint.
+        self.use_kv_cache = False
         try:
             from transformers import OPTModel
         except Exception as e:
@@ -86,6 +88,10 @@ class HuggingfaceOPTModel(AbsLM):
                 and next state for ys
 
         """
+        if self.use_kv_cache:
+            logp, states = self._cached_batch_score(y.unsqueeze(0), [state])
+            return logp[0], states[0]
+
         if state is None:
             _use_cache = True
         else:
@@ -124,6 +130,9 @@ class HuggingfaceOPTModel(AbsLM):
                 and next state list for ys.
 
         """
+        if self.use_kv_cache:
+            return self._cached_batch_score(ys, states)
+
         # merge states
         n_batch = len(ys)
         n_layers = len(self.decoder.decoder.layers)
@@ -146,6 +155,64 @@ class HuggingfaceOPTModel(AbsLM):
 
         state_list = [[[] for i in range(n_layers)] for b in range(n_batch)]
         return logp, state_list
+
+    def _cached_batch_score(self, ys, states):
+        """Score the new token, retaining one KV state per parent beam.
+
+        The first call prefills the complete prompt. ESPnet reorders/duplicates
+        these per-parent states when it selects beams; subsequent calls consume
+        only the new final token. This does not change training forward().
+        """
+        if len(states) != len(ys):
+            raise ValueError("Expected one cache state per beam")
+        empty = [state is None for state in states]
+        if any(empty) and not all(empty):
+            raise ValueError("Mixed initialized and uninitialized OPT caches")
+        past = None
+        tokens = ys
+        if not all(empty):
+            past = tuple(
+                tuple(
+                    torch.cat([state[layer][item] for state in states], dim=0)
+                    for item in range(len(states[0][layer]))
+                )
+                for layer in range(len(states[0]))
+            )
+            if past[0][0].shape[-2] != ys.shape[1] - 1:
+                raise ValueError("OPT cache does not match the supplied prefix")
+            tokens = ys[:, -1:]
+            if self._kv_cache_is_dynamic:
+                from transformers.cache_utils import DynamicCache
+
+                # Rebuild a fresh cache: HF mutates it during decoding. Never
+                # mutate the parent states shared by multiple candidate beams.
+                dynamic_cache = DynamicCache()
+                for layer_idx, (key, value) in enumerate(past):
+                    dynamic_cache.update(key, value, layer_idx)
+                past = dynamic_cache
+        output = self.decoder(
+            tokens,
+            past_key_values=past,
+            use_cache=True,
+            output_hidden_states=False,
+            return_dict=True,
+        )
+        cache = output.past_key_values
+        self._kv_cache_is_dynamic = not isinstance(cache, (tuple, list))
+        if self._kv_cache_is_dynamic:
+            from transformers.cache_utils import DynamicCache
+
+            if not isinstance(cache, DynamicCache):
+                raise TypeError(f"Unsupported OPT cache format: {type(cache).__name__}")
+            # New DynamicCache iteration may also yield sliding-window metadata.
+            # OPT uses full attention; only keys and values belong to beam state.
+            cache = tuple((layer[0], layer[1]) for layer in cache)
+        logp = self.lm_head(output.last_hidden_state[:, -1]).log_softmax(-1)
+        states = [
+            tuple(tuple(t[b : b + 1] for t in layer) for layer in cache)
+            for b in range(len(ys))
+        ]
+        return logp, states
 
     def reload_pretrained_parameters(self):
         self.decoder.load_state_dict(self.pretrained_params, strict=False)

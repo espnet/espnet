@@ -77,6 +77,7 @@ class VCTKNoisyDataset(BaseDataset):
         sample_rate: int = 16000,
         **_kwargs,
     ) -> None:
+        """Load the split's noisy/clean pairs from the recipe's data directory."""
         self.split = split
         self.data_path = resolve_dataset_dir(data_path)
         self.chunk_length = None if inference else chunk_length
@@ -107,9 +108,11 @@ class VCTKNoisyDataset(BaseDataset):
         self._pairs = pairs
 
     def __len__(self) -> int:
+        """Return the number of examples in the split."""
         return len(self._pairs)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Return the example at the given index as a training sample."""
         utt_id, noisy_path, clean_path = self._pairs[int(idx)]
         speech_mix = _load_wav(noisy_path, self.sample_rate)
         speech_ref = _load_wav(clean_path, self.sample_rate)

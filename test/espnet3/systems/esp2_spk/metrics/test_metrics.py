@@ -18,8 +18,9 @@ def _build_inputs(tmp_path: Path, scores, labels) -> dict[str, Path]:
     return {"score": score_path, "label": label_path}
 
 
-def test_eer_is_zero_for_separable_scores(tmp_path: Path):
-    data = _build_inputs(tmp_path, [0.9, 0.8, 0.2, 0.1], [1, 1, 0, 0])
+@pytest.mark.parametrize("labels", [[1, 1, 0, 0], [1.0, 1.0, 0.0, 0.0]])
+def test_eer_is_zero_for_separable_scores(tmp_path: Path, labels):
+    data = _build_inputs(tmp_path, [0.9, 0.8, 0.2, 0.1], labels)
 
     assert EER()(data, "vox1_o", tmp_path) == {"EER": 0.0}
 
@@ -54,6 +55,14 @@ def test_min_dcf_follows_the_configured_operating_point(tmp_path: Path):
     strict = MinDCF(p_target=0.01)(data, "vox1_o", tmp_path)["minDCF"]
 
     assert strict > lenient
+
+
+@pytest.mark.parametrize("metric_class", [EER, MinDCF])
+def test_metrics_reject_fractional_trial_labels(tmp_path: Path, metric_class):
+    data = _build_inputs(tmp_path, [0.9, 0.8, 0.2, 0.1], [1, 1.5, 0, 0])
+
+    with pytest.raises(ValueError, match=r"label\[1\] must be 0 or 1, got 1\.5"):
+        metric_class()(data, "vox1_o", tmp_path)
 
 
 def test_metrics_reject_unaligned_trial_ids(tmp_path: Path):
