@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import csv
 import json
 import logging
 import os
 import shlex
+import subprocess
 import sys
+import time
 import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -35,6 +36,7 @@ from espnet3.bin.atlas.core.state import (
 from espnet3.bin.atlas.core.utils import (
     convert_pairs_to_dict,
     get_utc_now,
+    read_csv,
     write_text_atomically,
 )
 from espnet3.bin.atlas.resources import load_prompt, load_schema
@@ -126,10 +128,8 @@ def _external_job_result(status: str) -> StageResult:
 def _latest_progress(metrics_csv: Path, columns: tuple[str, ...]) -> int | None:
     """Return the last populated integer of any of ``columns`` in a Lightning CSV."""
     try:
-        with open(metrics_csv, newline="", encoding="utf-8", errors="replace") as f:
-            rows = list(csv.DictReader(f))
         # Lightning emits rows with only train or only validation fields.
-        for row in reversed(rows):
+        for row in reversed(read_csv(metrics_csv)):
             for col in columns:
                 if row.get(col) not in ("", None):
                     return int(float(row[col]))
@@ -138,19 +138,69 @@ def _latest_progress(metrics_csv: Path, columns: tuple[str, ...]) -> int | None:
     return None
 
 
+def _terminate(proc) -> None:
+    """Terminate ``proc``, killing it if it ignores the request."""
+    proc.terminate()
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def run_supervised(commands, cwd, timeout=None, on_poll=None, interval=0.0):
+    """Run ``(group, log, argv)`` commands in order under a timeout and a poll hook.
+
+    ``on_poll(is_running)`` is called every ``interval`` seconds; returning
+    ``True`` stops the current command. Returns ``(outcome, group, returncode)``
+    with outcome ``completed``, ``failure``, ``timeout`` or ``early_stopped``.
+    """
+    group = None
+    for group, log_path, argv in commands:
+        started = time.monotonic()
+        next_check = started + interval
+        with open(log_path, "a", encoding="utf-8") as handle:
+            proc = subprocess.Popen(
+                argv,
+                cwd=str(cwd),
+                env=os.environ.copy(),
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            while proc.poll() is None:
+                now = time.monotonic()
+                if timeout is not None and now - started >= timeout:
+                    _terminate(proc)
+                    return "timeout", group, None
+                if on_poll is not None and now >= next_check:
+                    if on_poll(lambda: proc.poll() is None) and proc.poll() is None:
+                        _terminate(proc)
+                        return "early_stopped", group, None
+                    next_check = time.monotonic() + interval
+                time.sleep(
+                    min(5.0, max(0.1, next_check - time.monotonic()))
+                    if on_poll
+                    else 0.5
+                )
+        if proc.returncode != 0:
+            return "failure", group, proc.returncode
+    return "completed", group, 0
+
+
 class AtlasGraphRuntime:
     """Drive one study's graph: run local nodes, submit jobs, reconcile, budget."""
 
     def __init__(
         self,
-        study_dir: Path,
-        recipe_dir: Path,
+        study_dir,
+        recipe_dir,
         config,
         graph,
         state,
         trial_resources_default,
         agent,
-    ) -> None:
+    ):
         """Build the runtime from a loaded config, graph, state store and agent."""
         self.study_dir = Path(study_dir).resolve()
         self.recipe_dir = Path(recipe_dir).resolve()
@@ -181,8 +231,11 @@ class AtlasGraphRuntime:
 
     def _active_trial_jobs(self) -> list[JobRecord]:
         """Return the study's active ``trial`` jobs."""
-        jobs = self.state.list_active_jobs(self.study_id)
-        return [j for j in jobs if j.job_type == "trial"]
+        return [
+            j
+            for j in self.state.list_active_jobs(self.study_id)
+            if j.job_type == "trial"
+        ]
 
     def _stop_requested(self) -> bool:
         """Return whether the study's ``STOP`` file exists."""
@@ -256,14 +309,17 @@ class AtlasGraphRuntime:
         return f"ar-{study}-{trial.replace('_', '-')}"[:200]
 
     def _build_node_worker_command(
-        self, node_name: str, run_id: str, trial_id: str | None, attempt_id: str
+        self, node_name, run_id, trial_id, attempt_id
     ) -> list[str]:
         """Build the ``espnet3.bin.atlas.worker`` argv for a submitted node run."""
         command = [sys.executable, "-m", "espnet3.bin.atlas.worker"]
-        command += ["--study-dir", str(self.study_dir)]
-        command += ["--recipe-dir", str(self.recipe_dir)]
-        command += ["--node", node_name, "--run-id", run_id]
-        command += ["--attempt-id", attempt_id]
+        command += [
+            "--study-dir",
+            str(self.study_dir),
+            "--recipe-dir",
+            str(self.recipe_dir),
+        ]
+        command += ["--node", node_name, "--run-id", run_id, "--attempt-id", attempt_id]
         if trial_id:
             command += ["--trial-id", trial_id]
         return command
@@ -271,13 +327,13 @@ class AtlasGraphRuntime:
     # --------------------------------------------------------- node running
     def run_node(
         self,
-        node_name: str,
-        run_id: str,
-        trial_id: str | None = None,
-        attempt_id: str | None = None,
-        controller_mode: bool = False,
-        gpu_self_controller: bool = False,
-    ) -> StageResult:
+        node_name,
+        run_id,
+        trial_id=None,
+        attempt_id=None,
+        controller_mode=False,
+        gpu_self_controller=False,
+    ):
         """Execute one node's stage and, unless it ended the graph, route onward."""
         result, done = self._execute_node_stage(
             node_name, run_id, trial_id, attempt_id, gpu_self_controller
@@ -287,13 +343,8 @@ class AtlasGraphRuntime:
         return result
 
     def _execute_node_stage(
-        self,
-        node_name: str,
-        run_id: str,
-        trial_id: str | None,
-        attempt_id: str | None,
-        gpu_self_controller: bool = False,
-    ) -> tuple[StageResult, bool]:
+        self, node_name, run_id, trial_id, attempt_id, gpu_self_controller=False
+    ):
         """Run one node's stage and record its events; ``done`` means stop routing."""
         node_cfg = self.graph.nodes[node_name]
         stage = load_stage_class(node_cfg.target, recipe_dir=self.recipe_dir)()
@@ -352,12 +403,8 @@ class AtlasGraphRuntime:
         return result, False
 
     def run_gpu_self_controller(
-        self,
-        node_name: str,
-        run_id: str,
-        trial_id: str | None = None,
-        attempt_id: str | None = None,
-    ) -> StageResult:
+        self, node_name, run_id, trial_id=None, attempt_id=None
+    ):
         """Run a node inside its own GPU job, release the job, submit successors."""
         result = self.run_node(
             node_name=node_name,
@@ -386,12 +433,22 @@ class AtlasGraphRuntime:
         self._submit_pending_trial_nodes()
         return result
 
+    def run_trial_commands(self, trial_id: str, commands, cwd, timeout=None):
+        """Run a trial's commands, checking keypoints for an early stop as they run."""
+
+        def on_poll(is_running) -> bool:
+            try:
+                self._maybe_check_keypoints(trial_id, is_still_running=is_running)
+            except Exception as exc:  # noqa: BLE001
+                self.logger.warning("In-job early-stop check failed: %s", exc)
+            return self.state.get_trial(trial_id).status == "early_stopped"
+
+        return run_supervised(
+            commands, cwd, timeout, on_poll, self.get_gpu_monitor_interval_sec()
+        )
+
     def _schedule_next(
-        self,
-        current_node: str,
-        result: StageResult,
-        current_trial_id: str | None,
-        controller_mode: bool = False,
+        self, current_node, result, current_trial_id, controller_mode=False
     ) -> None:
         """Route a finished node's result onward, looping over ready local nodes."""
         while not self._stop_requested():
@@ -464,14 +521,20 @@ class AtlasGraphRuntime:
             return True
         if 0 < self._budget("max_wallclock_hours") <= _hours_since(study.created_at):
             return True
-        gpu_hours = self.state.compute_trial_gpu_hours(self.study_id)
-        if 0 < self._budget("max_gpu_hours") <= gpu_hours:
+        if (
+            0
+            < self._budget("max_gpu_hours")
+            <= self.state.compute_trial_gpu_hours(self.study_id)
+        ):
             return True
         trials = self.state.list_trials(self.study_id)
         if len(trials) >= self._budget("max_trials") > 0:
             return True
-        failures = sum(t.status in _FAILED_TRIAL_STATUSES for t in trials)
-        if failures >= self._budget("max_failures") > 0:
+        if (
+            sum(t.status in _FAILED_TRIAL_STATUSES for t in trials)
+            >= self._budget("max_failures")
+            > 0
+        ):
             return True
         streak = 0
         for trial in reversed(trials):
@@ -512,7 +575,7 @@ class AtlasGraphRuntime:
 
     # --------------------------------------------------------------- jobs
     def _reconcile_unreconciled_terminal_jobs(
-        self, trial_id: str | None = None, include_trial_jobs: bool = True
+        self, trial_id=None, include_trial_jobs=True
     ) -> None:
         """Replay reconciliation for terminal jobs whose node run is still open."""
         for job in self.state.list_jobs(self.study_id):
@@ -529,26 +592,53 @@ class AtlasGraphRuntime:
             if node_run and node_run["status"] in _OPEN_RUN_STATUSES:
                 self._reconcile_terminal_job(job, job.status)
 
-    def _refresh_active_jobs(
-        self, trial_id: str | None = None, include_trial_jobs: bool = True
-    ) -> None:
-        """Query the agent for active non-tick jobs and reconcile those that ended."""
-        self._reconcile_unreconciled_terminal_jobs(trial_id, include_trial_jobs)
-        jobs = [
-            job
-            for job in self.state.list_active_jobs(self.study_id)
-            if job.job_type != "tick"
-            and (trial_id is None or job.trial_id == trial_id)
-            and (include_trial_jobs or job.job_type != "trial")
-        ]
+    def _reconcile_jobs(self, jobs: list[JobRecord], tick: bool = False) -> None:
+        """Ask the agent for ``jobs``' statuses and apply what changed."""
         statuses = self._query_job_statuses(jobs) if jobs else None
         for job in jobs if statuses else []:
             status = statuses[job.job_id]
+            if tick and status in {"unknown", job.status}:
+                continue
             self.state.update_job_status(
                 job.job_id, status, external_id=job.external_id
             )
-            if status in _TERMINAL_JOB_STATUSES:
+            if tick:
+                self._event(
+                    "tick_job_state_reconciled",
+                    job_id=job.job_id,
+                    external_id=job.external_id,
+                    previous_status=job.status,
+                    status=status,
+                    source="agent",
+                )
+            elif status in _TERMINAL_JOB_STATUSES:
                 self._reconcile_terminal_job(job, status)
+
+    def _refresh_active_jobs(self, trial_id=None, include_trial_jobs=True) -> None:
+        """Query the agent for active non-tick jobs and reconcile those that ended."""
+        self._reconcile_unreconciled_terminal_jobs(trial_id, include_trial_jobs)
+        self._reconcile_jobs(
+            [
+                job
+                for job in self.state.list_active_jobs(self.study_id)
+                if job.job_type != "tick"
+                and (trial_id is None or job.trial_id == trial_id)
+                and (include_trial_jobs or job.job_type != "trial")
+            ]
+        )
+
+    def reconcile_tick_jobs(self, exclude_job_id: str | None = None) -> None:
+        """Correct the recorded status of tick jobs that died (via the agent)."""
+        self._reconcile_jobs(
+            [
+                job
+                for job in self.state.list_active_jobs(self.study_id)
+                if job.job_type == "tick"
+                and job.job_id != exclude_job_id
+                and job.external_id
+            ],
+            tick=True,
+        )
 
     def _query_job_statuses(self, jobs) -> dict[str, str] | None:
         """Ask the agent for each job's status; ``None`` if the call fails."""
@@ -588,32 +678,6 @@ class AtlasGraphRuntime:
             )
             for job in jobs
         }
-
-    def reconcile_tick_jobs(self, exclude_job_id: str | None = None) -> None:
-        """Correct the recorded status of tick jobs that died (via the agent)."""
-        ticks = [
-            job
-            for job in self.state.list_active_jobs(self.study_id)
-            if job.job_type == "tick"
-            and job.job_id != exclude_job_id
-            and job.external_id
-        ]
-        statuses = self._query_job_statuses(ticks) if ticks else None
-        for job in ticks if statuses else []:
-            status = statuses[job.job_id]
-            if status in {"unknown", job.status}:
-                continue
-            self.state.update_job_status(
-                job.job_id, status, external_id=job.external_id
-            )
-            self._event(
-                "tick_job_state_reconciled",
-                job_id=job.job_id,
-                external_id=job.external_id,
-                previous_status=job.status,
-                status=status,
-                source="agent",
-            )
 
     def _budget_context(self) -> dict:
         """Summarize budget limits and what remains, for the submission agent."""
@@ -661,10 +725,6 @@ class AtlasGraphRuntime:
         request = AgentRequest(
             task=f"job_{operation}",
             objective=prompt,
-            knowledge="",
-            repo_context="",
-            trial_history_csv="",
-            latest_metrics={},
             context_files={
                 "submission_request": json.dumps(
                     request_context, ensure_ascii=False, indent=2, default=str
@@ -837,10 +897,6 @@ class AtlasGraphRuntime:
         request = AgentRequest(
             task="early_stop",
             objective=prompt,
-            knowledge="",
-            repo_context="",
-            trial_history_csv="",
-            latest_metrics={},
             context_files={"early_stop_instructions": prompt},
             allowed_actions=["read_only"],
             output_schema=load_schema("early_stop"),
@@ -867,15 +923,42 @@ class AtlasGraphRuntime:
             decision.get("key_metrics", {}), ensure_ascii=False, indent=2
         )
         (trial_dir / "EARLY_STOPPED.md").write_text(
-            f"# Early Stopped\n\n**Reason:** {reason}\n\n**Key Metrics:**\n"
-            f"```json\n{metrics}\n```\n",
+            f"# Early Stopped\n\n**Reason:** {reason}\n\n"
+            f"**Key Metrics:**\n```json\n{metrics}\n```\n",
             encoding="utf-8",
         )
         trial.status = "early_stopped"
         self.state.update_trial(trial)
         self.logger.info("Early stopping %s: %s", trial.trial_id, reason[:120])
-        # The GPU job's monitor sees this file and stops its training child.
+        # The supervising worker sees the trial status and stops its training child.
         (trial_dir / "EARLY_STOP_REQUESTED").write_text(reason, encoding="utf-8")
+
+    def _trial_progress(self, trial, trial_dir: Path):
+        """Return ``(current, total_epochs, metrics_csv)`` of a trial, or ``None``."""
+        total_epochs = 0
+        train_cfg_path = trial_dir / "resolved_training_config.yaml"
+        if train_cfg_path.exists():
+            try:
+                trainer = (
+                    yaml.safe_load(train_cfg_path.read_text(encoding="utf-8")) or {}
+                ).get("trainer") or {}
+                total_epochs = int(trainer.get("max_epochs") or 0)
+            except Exception:
+                pass
+        candidates = sorted(
+            trial_dir.glob("exp/csv_logs/**/metrics.csv"),
+            key=lambda p: p.stat().st_mtime,
+        )
+        if not candidates:
+            return None
+        current = {
+            k: _latest_progress(candidates[-1], c) for k, c in _PROGRESS_COLUMNS.items()
+        }
+        try:
+            current["elapsed_time"] = int(_hours_since(trial.updated_at) * 3600)
+        except (AttributeError, TypeError, ValueError):
+            current["elapsed_time"] = None
+        return current, total_epochs, candidates[-1]
 
     def _maybe_check_keypoints(self, trial_id: str, is_still_running=None) -> None:
         """Ask the agent whether to stop a running trial at a due progress keypoint."""
@@ -886,32 +969,11 @@ class AtlasGraphRuntime:
         if trial.status != "running":
             return
         trial_dir = self.study_dir / "trials" / trial_id
-        total_epochs = 0
-        train_cfg_path = trial_dir / "resolved_training_config.yaml"
-        if train_cfg_path.exists():
-            try:
-                train_cfg = yaml.safe_load(train_cfg_path.read_text(encoding="utf-8"))
-                trainer = (train_cfg or {}).get("trainer") or {}
-                total_epochs = int(trainer.get("max_epochs") or 0)
-            except Exception:
-                pass
+        progress = self._trial_progress(trial, trial_dir)
+        if progress is None:
+            return
+        current, total_epochs, metrics_csv = progress
         intervals = self._early_stop_intervals(total_epochs)
-        if not any(intervals.values()):
-            return
-        candidates = sorted(
-            trial_dir.glob("exp/csv_logs/**/metrics.csv"),
-            key=lambda p: p.stat().st_mtime,
-        )
-        if not candidates:
-            return
-        metrics_csv = candidates[-1]
-        current = {
-            k: _latest_progress(metrics_csv, c) for k, c in _PROGRESS_COLUMNS.items()
-        }
-        try:
-            current["elapsed_time"] = int(_hours_since(trial.updated_at) * 3600)
-        except (AttributeError, TypeError, ValueError):
-            current["elapsed_time"] = None
         due = [
             (kind, (current[kind] // interval) * interval)
             for kind, interval in intervals.items()
@@ -931,54 +993,9 @@ class AtlasGraphRuntime:
             unchecked = [(k, t) for k, t in due if t not in checked[k]]
             if not unchecked:
                 return
-            triggers = [
-                {
-                    "kind": k,
-                    "target": t,
-                    "label": _KEYPOINT_LABELS[k].format(
-                        target=t, total_epochs=total_epochs
-                    ),
-                }
-                for k, t in unchecked
-            ]
-            epoch = current["epoch"]
-            progress = ", ".join(
-                f"{name}={'unknown' if value is None else value}"
-                for name, value in (
-                    ("epoch", None if epoch is None else f"{epoch}/{total_epochs}"),
-                    ("iteration", current["iteration"]),
-                    ("elapsed_gpu_runtime_sec", current["elapsed_time"]),
-                )
+            result = self._check_keypoint(
+                trial, trial_dir, unchecked, current, total_epochs, metrics_csv
             )
-            kp_dir = (
-                trial_dir / "keypoints" / f"{unchecked[0][0]}_{unchecked[0][1]:06d}"
-            )
-            kp_dir.mkdir(parents=True, exist_ok=True)
-            (kp_dir / "triggers.json").write_text(
-                json.dumps(
-                    {
-                        "triggers": triggers,
-                        "current_epoch": epoch,
-                        "current_iteration": current["iteration"],
-                        "elapsed_gpu_runtime_sec": current["elapsed_time"],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                ),
-                encoding="utf-8",
-            )
-            labels = ", ".join(t["label"] for t in triggers)
-            self.logger.info("Keypoint check for %s: %s", trial_id, labels)
-            prompt = load_prompt(
-                "early_stop",
-                trial_id=trial_id,
-                labels=labels,
-                progress=progress,
-                trial_dir=trial_dir,
-                metrics_csv=metrics_csv,
-                study_dir=self.study_dir,
-            )
-            result = self._call_keypoint_agent(trial, prompt, kp_dir)
             if result is None:
                 return
             for k, t in unchecked:
@@ -994,6 +1011,57 @@ class AtlasGraphRuntime:
                 )
                 return
             self._stop_trial_early(trial, trial_dir, result)
+
+    def _check_keypoint(
+        self, trial, trial_dir, unchecked, current, total_epochs, metrics_csv
+    ):
+        """Record the due keypoints and ask the agent for its stop decision."""
+        triggers = [
+            {
+                "kind": k,
+                "target": t,
+                "label": _KEYPOINT_LABELS[k].format(
+                    target=t, total_epochs=total_epochs
+                ),
+            }
+            for k, t in unchecked
+        ]
+        epoch = current["epoch"]
+        progress = ", ".join(
+            f"{name}={'unknown' if value is None else value}"
+            for name, value in (
+                ("epoch", None if epoch is None else f"{epoch}/{total_epochs}"),
+                ("iteration", current["iteration"]),
+                ("elapsed_gpu_runtime_sec", current["elapsed_time"]),
+            )
+        )
+        kp_dir = trial_dir / "keypoints" / f"{unchecked[0][0]}_{unchecked[0][1]:06d}"
+        kp_dir.mkdir(parents=True, exist_ok=True)
+        (kp_dir / "triggers.json").write_text(
+            json.dumps(
+                {
+                    "triggers": triggers,
+                    "current_epoch": epoch,
+                    "current_iteration": current["iteration"],
+                    "elapsed_gpu_runtime_sec": current["elapsed_time"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        labels = ", ".join(t["label"] for t in triggers)
+        self.logger.info("Keypoint check for %s: %s", trial.trial_id, labels)
+        prompt = load_prompt(
+            "early_stop",
+            trial_id=trial.trial_id,
+            labels=labels,
+            progress=progress,
+            trial_dir=trial_dir,
+            metrics_csv=metrics_csv,
+            study_dir=self.study_dir,
+        )
+        return self._call_keypoint_agent(trial, prompt, kp_dir)
 
     # ----------------------------------------------------------- scheduling
     def _maybe_schedule_parallel_proposals(self) -> None:
@@ -1016,8 +1084,9 @@ class AtlasGraphRuntime:
             proposals = sum(r["node_name"] == "propose_trial" for r in open_runs)
             debugs = sum(r["node_name"] == "debug_trial" for r in open_runs)
             occupied = len(self._active_trial_jobs()) + queued_run_trials
-            open_slots = self._budget("max_parallel_trials", 1) - occupied
-            open_slots -= proposals + debugs
+            open_slots = (
+                self._budget("max_parallel_trials", 1) - occupied - proposals - debugs
+            )
             if self._budget("max_trials") > 0:
                 reserved = len(self.state.list_trials(self.study_id)) + proposals
                 open_slots = min(open_slots, self._budget("max_trials") - reserved)

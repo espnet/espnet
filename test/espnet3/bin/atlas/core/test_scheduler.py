@@ -337,6 +337,41 @@ def test_duplicate_proposal_routes_back_and_failures_count_toward_budget(tmp_pat
     assert runtime.should_stop() is True
 
 
+@pytest.mark.parametrize("tick", [False, True])
+def test_reconcile_jobs_applies_reported_statuses(tmp_path, monkeypatch, tick):
+    """Trial jobs that ended are routed; tick jobs only get their status corrected."""
+    graph = _graph(
+        _node("run_trial", "submission", on={"failure": "debug_trial"}),
+        _node("debug_trial", "submission"),
+    )
+    runtime = _trial_runtime(tmp_path, graph)
+    job_type = "tick" if tick else "trial"
+    job = _job(
+        "job_1", "running", job_type=job_type, trial_id="trial_001", node_run_id="run_1"
+    )
+    same = _job("job_2", "running", job_type=job_type, external_id="ext_2")
+    runtime.state.create_job(job)
+    runtime.state.create_job(same)
+    monkeypatch.setattr(
+        runtime,
+        "_query_job_statuses",
+        lambda jobs: {"job_1": "failed", "job_2": "running"},
+    )
+
+    runtime.reconcile_tick_jobs() if tick else runtime._refresh_active_jobs()
+
+    assert runtime.state.list_jobs(STUDY)[0].status == "failed"
+    events = [e["event_type"] for e in runtime.state.list_events(STUDY)]
+    if tick:
+        assert events == ["tick_job_state_reconciled"]
+        assert runtime.state.get_node_run("run_1")["status"] == "running"
+    else:
+        assert runtime.state.get_node_run("run_1")["status"] == "failed"
+        assert (
+            runtime.state.get_pending_node_runs(STUDY)[0]["node_name"] == "debug_trial"
+        )
+
+
 def test_packaged_skill_resolves_and_recipe_override_wins(tmp_path):
     """Packaged skills load anywhere; a recipe ``.agents/skills`` copy overrides."""
     name = "atlas_hyperparameter_search_research_context"

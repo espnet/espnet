@@ -10,6 +10,7 @@ from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
 from espnet3.bin.atlas.core.models import NodeConfig, ResearchGraph, Resources
+from espnet3.bin.atlas.resources import load_schema
 
 
 def load_stage_class(target: str, recipe_dir: Path | None = None) -> type:
@@ -67,6 +68,11 @@ def load_graph(path: Path, recipe_dir: Path | None = None) -> ResearchGraph:
             raise AtlasError(f"Node '{name}' routing must be a mapping.")
         terminal = bool(cfg.get("terminal", False))
         output_schema = dict(cfg.get("output_schema", {}) or {})
+        if cfg.get("schema"):  # a packaged reply schema the node's fields extend
+            output_schema = {
+                **load_schema(str(cfg["schema"]))["properties"],
+                **output_schema,
+            }
         for field_name, field_schema in output_schema.items():
             if not isinstance(field_schema, dict) or "type" not in field_schema:
                 raise AtlasError(

@@ -2,86 +2,52 @@
 
 from __future__ import annotations
 
-import csv
-import io
 from pathlib import Path
 
 from filelock import FileLock
 
-from espnet3.bin.atlas.core.utils import flatten_dict, write_text_atomically
+from espnet3.bin.atlas.core.utils import flatten_dict, write_csv
+
+_HEAD = (
+    "trial_id",
+    "status",
+    "parent_trial_id",
+    "score",
+    "score_name",
+    "decision",
+    "resolved_config_path",
+)
+_MID = ("rationale", "expected_effect", "risk")
+_TAIL = ("attempt_count", "created_at", "updated_at", "reflection", "next_suggestion")
 
 
 def sync_trials_csv(state, study_dir: Path, study_id: str) -> None:
     """Regenerate ``study_dir/trials.csv`` from a study's trial records."""
     study_dir.mkdir(parents=True, exist_ok=True)
     with FileLock(study_dir / ".trials-report.lock"):
-        _write_trials_csv(state, study_dir, study_id)
-
-
-def _write_trials_csv(state, study_dir: Path, study_id: str) -> None:
-    """Write one report while holding its publication lock."""
-    trials = state.list_trials(study_id)
-    all_patch_keys = sorted({k for trial in trials for k in trial.config_patch})
-    all_metric_keys = sorted(
-        {
-            key
-            for trial in trials
-            for key in flatten_dict(trial.metrics if trial.metrics else {}).keys()
-        }
-    )
-    rows = []
-    for trial in trials:
-        flat_metrics = flatten_dict(trial.metrics if trial.metrics else {})
-        row = {
-            "trial_id": trial.trial_id,
-            "status": trial.status,
-            "parent_trial_id": trial.parent_trial_id or "",
-            "score": trial.score if trial.score is not None else "",
-            "score_name": trial.score_name or "",
-            "decision": trial.decision or "",
-            "resolved_config_path": (
-                str(trial.resolved_config_path) if trial.resolved_config_path else ""
-            ),
-            "rationale": trial.rationale,
-            "expected_effect": trial.expected_effect,
-            "risk": trial.risk,
-            "attempt_count": trial.attempt_count,
-            "created_at": trial.created_at,
-            "updated_at": trial.updated_at,
-            "reflection_summary": trial.reflection,
-            "next_suggestion": trial.next_suggestion,
-        }
-        for key in all_patch_keys:
-            row[f"patch.{key}"] = trial.config_patch.get(key, "")
-        for key in all_metric_keys:
-            row[f"metric.{key}"] = flat_metrics.get(key, "")
-        rows.append(row)
-    fieldnames = (
-        [
-            "trial_id",
-            "status",
-            "parent_trial_id",
-            "score",
-            "score_name",
-            "decision",
-            "resolved_config_path",
-        ]
-        + [f"patch.{key}" for key in all_patch_keys]
-        + ["rationale", "expected_effect", "risk"]
-        + [f"metric.{key}" for key in all_metric_keys]
-        + [
-            "attempt_count",
-            "created_at",
-            "updated_at",
+        trials = state.list_trials(study_id)
+        patch_keys = sorted({k for t in trials for k in t.config_patch})
+        metric_keys = sorted({k for t in trials for k in flatten_dict(t.metrics or {})})
+        rows = []
+        for trial in trials:
+            flat = flatten_dict(trial.metrics or {})
+            row = {
+                name: "" if getattr(trial, name) is None else getattr(trial, name)
+                for name in (*_HEAD, *_MID, *_TAIL)
+            }
+            row["reflection_summary"] = row.pop("reflection")
+            row.update(
+                {f"patch.{k}": trial.config_patch.get(k, "") for k in patch_keys}
+            )
+            row.update({f"metric.{k}": flat.get(k, "") for k in metric_keys})
+            rows.append(row)
+        fieldnames = (
+            *_HEAD,
+            *(f"patch.{k}" for k in patch_keys),
+            *_MID,
+            *(f"metric.{k}" for k in metric_keys),
+            *_TAIL[:3],
             "reflection_summary",
             "next_suggestion",
-        ]
-    )
-    path = study_dir / "trials.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    buffer = io.StringIO(newline="")
-    writer = csv.DictWriter(buffer, fieldnames=fieldnames)
-    writer.writeheader()
-    for row in rows:
-        writer.writerow(row)
-    write_text_atomically(path, buffer.getvalue())
+        )
+        write_csv(study_dir / "trials.csv", fieldnames, rows)

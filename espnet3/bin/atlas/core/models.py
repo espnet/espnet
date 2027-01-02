@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from omegaconf import DictConfig, OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
+from espnet3.bin.atlas.core.utils import get_utc_now, read_optional
 
 if TYPE_CHECKING:
     from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class Study:
-    """One row of a study's persistent record, as read from/written to state."""
+    """One row of a study's persistent record."""
 
     study_id: str
     study_dir: str
@@ -33,7 +34,7 @@ class Study:
 
 @dataclass
 class JobRecord:
-    """One row of a submitted job's persistent record (Slurm or local process)."""
+    """One row of a submitted job's persistent record."""
 
     job_id: str
     study_id: str
@@ -73,26 +74,19 @@ class Resources:
         else:
             values = dict(config) if hasattr(config, "items") else vars(config)
         fields = ("gpus", "cpus", "nodes", "mem", "time")
-        known = {key: values.get(key) for key in fields}
-        extra = dict(values.get("extra", {}) or {})
-        extra.update(
-            {
-                key: value
-                for key, value in values.items()
-                if key not in (*fields, "extra")
-            }
-        )
+        extra = {**(values.get("extra") or {})}
+        extra.update({k: v for k, v in values.items() if k not in (*fields, "extra")})
         return cls(
-            gpus=int(known["gpus"] or 0),
-            cpus=int(known["cpus"] or 1),
-            nodes=int(known["nodes"] or 1),
-            mem=known["mem"],
-            time=known["time"],
+            gpus=int(values.get("gpus") or 0),
+            cpus=int(values.get("cpus") or 1),
+            nodes=int(values.get("nodes") or 1),
+            mem=values.get("mem"),
+            time=values.get("time"),
             extra=extra,
         )
 
     def merge_with(self, override: "Resources | None") -> "Resources":
-        """Layer a node-level resource override onto this (study-level) default."""
+        """Layer a node-level resource override onto this study-level default."""
         if override is None:
             return Resources(
                 self.gpus, self.cpus, self.nodes, self.mem, self.time, dict(self.extra)
@@ -109,7 +103,7 @@ class Resources:
 
 @dataclass
 class NodeConfig:
-    """One node of a loaded graph YAML, as parsed by ``load_graph``."""
+    """One node of a loaded graph YAML."""
 
     name: str
     target: str
@@ -130,7 +124,7 @@ class NodeConfig:
 
 @dataclass
 class ResearchGraph:
-    """A study's static stage graph, as loaded from ``graph.yaml``."""
+    """A study's static stage graph."""
 
     name: str
     version: int
@@ -138,7 +132,7 @@ class ResearchGraph:
     nodes: dict[str, NodeConfig]
 
     def route(self, node_name: str, status: str) -> str | None:
-        """Return the next node's name for a stage result, or ``None`` if terminal."""
+        """Return the next node for a stage result, or ``None`` if terminal."""
         node = self.nodes[node_name]
         if node.terminal:
             return None
@@ -153,17 +147,17 @@ class ResearchGraph:
 
 @dataclass
 class AgentRequest:
-    """One task sent to the configured coding agent (Codex or Claude Code)."""
+    """One task sent to the configured coding agent."""
 
     task: str
-    objective: str
-    knowledge: str
-    repo_context: str
-    trial_history_csv: str
-    latest_metrics: dict[str, Any]
-    context_files: dict[str, str]
-    allowed_actions: list[str]
-    output_schema: dict[str, Any]
+    objective: str = ""
+    knowledge: str = ""
+    repo_context: str = ""
+    trial_history_csv: str = ""
+    latest_metrics: dict[str, Any] = field(default_factory=dict)
+    context_files: dict[str, str] = field(default_factory=dict)
+    allowed_actions: list[str] = field(default_factory=list)
+    output_schema: dict[str, Any] = field(default_factory=dict)
     inflight_patches: list[dict] = field(default_factory=list)
     resume_thread_id: str | None = None
 
@@ -197,23 +191,23 @@ TrialStatus = Literal[
 
 @dataclass
 class Trial:
-    """One proposed/run hyperparameter or architecture experiment."""
+    """One proposed/run hyperparameter experiment."""
 
     trial_id: str
     study_id: str
-    status: TrialStatus
-    config_patch: dict[str, Any]
-    resolved_config_path: Path | None
-    rationale: str
-    expected_effect: str
-    risk: str
-    score: float | None
-    score_name: str | None
-    decision: str | None
-    parent_trial_id: str | None
-    attempt_count: int
-    created_at: str
-    updated_at: str
+    status: TrialStatus = "proposing"
+    config_patch: dict[str, Any] = field(default_factory=dict)
+    resolved_config_path: Path | None = None
+    rationale: str = ""
+    expected_effect: str = ""
+    risk: str = ""
+    score: float | None = None
+    score_name: str | None = None
+    decision: str | None = None
+    parent_trial_id: str | None = None
+    attempt_count: int = 0
+    created_at: str = field(default_factory=get_utc_now)
+    updated_at: str = field(default_factory=get_utc_now)
     recovery_active: bool = False
     metrics: dict[str, Any] = field(default_factory=dict)
     reflection: str = ""
@@ -237,6 +231,7 @@ StageStatus = Literal[
     "waiting_agent",
     "waiting_job",
     "terminal",
+    "early_stopped",
 ]
 
 
@@ -250,29 +245,19 @@ class StageResult:
     payload: dict[str, Any] = field(default_factory=dict)
     artifacts: dict[str, str] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
-        """Return this result as a plain dict with all five fields."""
-        return {
-            "status": self.status,
-            "message": self.message,
-            "next_node": self.next_node,
-            "payload": self.payload,
-            "artifacts": self.artifacts,
-        }
-
     def to_json(self) -> str:
-        r"""Serialize this result to JSON, for the stage marker file."""
-        return json.dumps(self.to_dict(), ensure_ascii=False, indent=2, default=str)
+        """Serialize this result to JSON for the stage marker file."""
+        return json.dumps(self.__dict__, ensure_ascii=False, indent=2, default=str)
 
     @classmethod
     def from_json(cls, text: str) -> "StageResult":
-        """Reconstruct a result from the JSON written by :meth:`to_json`."""
+        """Reconstruct a result from :meth:`to_json` output."""
         return cls(**json.loads(text))
 
 
 @dataclass
 class StageContext:
-    """Everything one node run of ``BaseStage.run`` needs to do its work."""
+    """Everything one node run of ``BaseStage.run`` needs."""
 
     study_dir: Path
     recipe_dir: Path
@@ -289,10 +274,36 @@ class StageContext:
     gpu_self_controller: bool = False
 
     def get_trial_dir(self) -> Path:
-        """Return this run's trial directory: ``study_dir/trials/<trial_id>``."""
+        """Return ``study_dir/trials/<trial_id>`` of the current trial."""
         assert self.current_trial is not None
         return self.study_dir / "trials" / self.current_trial.trial_id
 
     def get_artifact_dir(self, *parts: str) -> Path:
-        """Return this node run's artifact directory, optionally with subparts."""
+        """Return this node run's artifact directory."""
         return self.study_dir / "node_runs" / self.run_id / Path(*parts)
+
+    @property
+    def metric_name(self) -> str:
+        """Return ``atlas.metric.name``."""
+        return str(self.config.atlas.metric.name)
+
+    @property
+    def metric_mode(self) -> str:
+        """Return ``atlas.metric.mode`` (``min`` or ``max``)."""
+        return str(self.config.atlas.metric.mode)
+
+    def best_trial(self, exclude: str | None = None) -> Trial | None:
+        """Return the study's best scored trial, optionally excluding one."""
+        return self.state.get_best_trial(
+            self.scheduler.study_id, self.metric_name, self.metric_mode, exclude
+        )
+
+    def request(self, task: str, **overrides) -> AgentRequest:
+        """Build an ``AgentRequest`` preloaded with the study's context files."""
+        base = dict(
+            objective=read_optional(self.study_dir / "program.md"),
+            knowledge=read_optional(self.study_dir / "knowledge" / "knowledge_pack.md"),
+            trial_history_csv=read_optional(self.study_dir / "trials.csv"),
+            latest_metrics=self.current_trial.metrics if self.current_trial else {},
+        )
+        return AgentRequest(task=task, **{**base, **overrides})

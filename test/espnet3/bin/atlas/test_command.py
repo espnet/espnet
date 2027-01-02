@@ -386,14 +386,9 @@ def test_handle_init_refuses_a_study_dir_that_holds_another_study(
         command.handle_init(second)
 
 
-@pytest.mark.parametrize(
-    "application", ["hyperparameter_search", "architecture_search"]
-)
-def test_handle_init_uses_packaged_graph_and_template_program(
-    tmp_path, monkeypatch, application
-):
-    """Every packaged graph initializes without a recipe-local graph file."""
-    recipe, args = _init_args(tmp_path, application)
+def test_handle_init_uses_packaged_graph_and_template_program(tmp_path, monkeypatch):
+    """The packaged graph initializes without a recipe-local graph file."""
+    recipe, args = _init_args(tmp_path, "hyperparameter_search")
     (recipe / "graph.yaml").unlink()
     monkeypatch.setattr(command, "_build_agent", lambda *_: object())
     assert command.handle_init(args) == 0

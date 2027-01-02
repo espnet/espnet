@@ -70,52 +70,48 @@ class CliAgent:
         invocation_dir.mkdir(parents=True)
         (artifact_dir / "agent_parse_error.json").unlink(missing_ok=True)
 
-        def _write_artifact(path: Path, value: str) -> None:
+        def write(name: str, value: str) -> Path:
             """Keep both the latest artifact and an immutable per-invocation copy."""
+            path = artifact_dir / name
             path.write_text(value, encoding="utf-8")
-            (invocation_dir / path.name).write_text(value, encoding="utf-8")
+            (invocation_dir / name).write_text(value, encoding="utf-8")
+            return path
 
         prompt = render_prompt(request)
-        prompt_path = artifact_dir / "agent_prompt.txt"
-        output_path = artifact_dir / "agent_output.txt"
-        stdout_path = artifact_dir / "agent_stdout.log"
-        stderr_path = artifact_dir / "agent_stderr.log"
-        events_path = artifact_dir / "agent_events.jsonl"
+        artifacts = {"invocation": str(invocation_dir)}
+        for key, name, text in (
+            ("prompt", "agent_prompt.txt", prompt),
+            ("output", "agent_output.txt", ""),
+            ("stdout", "agent_stdout.log", ""),
+            ("stderr", "agent_stderr.log", ""),
+            ("events", "agent_events.jsonl", ""),
+        ):
+            artifacts[key] = str(write(name, text))
         schema_path = artifact_dir / "agent_schema.json"
-        _write_artifact(prompt_path, prompt)
         if request.output_schema:
-            _write_artifact(schema_path, json.dumps(request.output_schema, indent=2))
-        for path in (output_path, stdout_path, stderr_path, events_path):
-            _write_artifact(path, "")
-        artifacts = {
-            "prompt": str(prompt_path),
-            "output": str(output_path),
-            "stdout": str(stdout_path),
-            "stderr": str(stderr_path),
-            "events": str(events_path),
-            "invocation": str(invocation_dir),
-        }
+            write(schema_path.name, json.dumps(request.output_schema, indent=2))
+
+        def fail(message: str, content: str = "", thread_id=None) -> AgentResponse:
+            return AgentResponse(
+                status="failure",
+                message=message,
+                content=content,
+                thread_id=thread_id,
+                artifacts=artifacts,
+            )
 
         invocation = self.provider.build_command(
             request,
             prompt,
             cwd=self.cwd,
-            output_path=output_path,
+            output_path=Path(artifacts["output"]),
             schema_path=schema_path,
         )
         command = invocation.argv
         has_input = invocation.stdin is not None
-        env = {
-            **os.environ,
-            **self.provider.build_env(self.recipe_dir),
-            **self.env,
-        }
-        # Run the CLI in its own session, so any tool process it starts
-        # shares its process group: on a timeout, the whole group is
-        # killed below rather than leaving descendants running and
-        # writing to the trial workspace while debug_trial retries it.
-        # start_new_session is POSIX-only; on platforms without it (or
-        # without os.killpg) only the direct CLI process is killed.
+        env = {**os.environ, **self.provider.build_env(self.recipe_dir), **self.env}
+        # Run the CLI in its own session so a timeout kills the whole process
+        # group rather than leaving tool processes writing to the trial workspace.
         use_process_group = hasattr(os, "killpg") and hasattr(os, "getpgid")
         try:
             popen = subprocess.Popen(
@@ -129,17 +125,11 @@ class CliAgent:
                 start_new_session=use_process_group,
             )
         except FileNotFoundError:
-            message = f"Agent executable was not found: {command[0]}"
-            return AgentResponse(
-                status="failure", message=message, content="", artifacts=artifacts
-            )
+            return fail(f"Agent executable was not found: {command[0]}")
         try:
             stdout, stderr = popen.communicate(
                 input=invocation.stdin if has_input else None,
                 timeout=self.config.timeout_sec,
-            )
-            proc = subprocess.CompletedProcess(
-                command, popen.returncode, stdout, stderr
             )
         except subprocess.TimeoutExpired:
             if use_process_group:
@@ -150,46 +140,29 @@ class CliAgent:
             else:
                 popen.kill()
             try:
-                exc_stdout, exc_stderr = popen.communicate(timeout=10)
+                stdout, stderr = popen.communicate(timeout=10)
             except subprocess.TimeoutExpired:
-                exc_stdout, exc_stderr = "", ""
-            for path, value in (
-                (stdout_path, exc_stdout),
-                (stderr_path, exc_stderr),
-                (events_path, exc_stdout),
-            ):
-                _write_artifact(path, value or "")
-            message = f"Agent CLI timed out after {self.config.timeout_sec} seconds."
-            return AgentResponse(
-                status="failure", message=message, content="", artifacts=artifacts
-            )
-        _write_artifact(stdout_path, proc.stdout)
-        _write_artifact(stderr_path, proc.stderr)
-        _write_artifact(events_path, proc.stdout)
-        self.provider.record_usage(artifact_dir, request, command, proc.stdout)
-        parsed = self.provider.parse(proc.stdout, output_path)
+                stdout, stderr = "", ""
+            write("agent_stdout.log", stdout or "")
+            write("agent_stderr.log", stderr or "")
+            write("agent_events.jsonl", stdout or "")
+            return fail(f"Agent CLI timed out after {self.config.timeout_sec} seconds.")
+        write("agent_stdout.log", stdout)
+        write("agent_stderr.log", stderr)
+        write("agent_events.jsonl", stdout)
+        self.provider.record_usage(artifact_dir, request, command, stdout)
+        parsed = self.provider.parse(stdout, Path(artifacts["output"]))
         content, thread_id = parsed.content, parsed.thread_id
-        _write_artifact(output_path, content)
-        if proc.returncode != 0:
-            return AgentResponse(
-                status="failure",
-                message=(
-                    f"Agent CLI failed with exit code {proc.returncode}: "
-                    f"{' '.join(shlex.quote(part) for part in command)}"
-                ),
-                content=proc.stderr.strip() or proc.stdout.strip(),
-                thread_id=thread_id,
-                artifacts=artifacts,
+        write("agent_output.txt", content)
+        if popen.returncode != 0:
+            return fail(
+                f"Agent CLI failed with exit code {popen.returncode}: "
+                f"{' '.join(shlex.quote(part) for part in command)}",
+                stderr.strip() or stdout.strip(),
+                thread_id,
             )
-
         if parsed.error:
-            return AgentResponse(
-                status="failure",
-                message=parsed.error,
-                content=content,
-                thread_id=thread_id,
-                artifacts=artifacts,
-            )
+            return fail(parsed.error, content, thread_id)
         structured = {}
         if request.output_schema:
             try:
@@ -198,18 +171,10 @@ class CliAgent:
                     raise ValueError(f"expected a JSON object, got {content[:80]!r}")
                 self._validate_output(structured, request.output_schema)
             except ValueError as exc:
-                error_path = artifact_dir / "agent_parse_error.json"
-                _write_artifact(
-                    error_path,
-                    json.dumps({"task": request.task, "error": str(exc)}, indent=2),
-                )
-                artifacts["parse_error"] = str(error_path)
-                return AgentResponse(
-                    status="failure",
-                    message=f"Invalid structured agent output: {exc}",
-                    content=content,
-                    thread_id=thread_id,
-                    artifacts=artifacts,
+                error = json.dumps({"task": request.task, "error": str(exc)}, indent=2)
+                artifacts["parse_error"] = str(write("agent_parse_error.json", error))
+                return fail(
+                    f"Invalid structured agent output: {exc}", content, thread_id
                 )
         return AgentResponse(
             status="success",

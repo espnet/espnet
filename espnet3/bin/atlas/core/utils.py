@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import os
 import tempfile
 from dataclasses import asdict, is_dataclass
@@ -48,6 +50,25 @@ def write_text_atomically(path: Path, text: str) -> None:
         except OSError:
             pass
         raise
+
+
+def read_csv(path: Path) -> list[dict]:
+    """Read a CSV file as dict rows; a missing file is an empty table."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    csv.field_size_limit(max(csv.field_size_limit(), path.stat().st_size))
+    with path.open(newline="", encoding="utf-8", errors="replace") as f:
+        return list(csv.DictReader(f))
+
+
+def write_csv(path: Path, fieldnames, rows) -> None:
+    """Atomically write dict ``rows`` as a CSV file with ``fieldnames``."""
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=list(fieldnames))
+    writer.writeheader()
+    writer.writerows(rows)
+    write_text_atomically(path, buffer.getvalue())
 
 
 def save_yaml(path: Path, data: Any, resolve: bool = True) -> None:

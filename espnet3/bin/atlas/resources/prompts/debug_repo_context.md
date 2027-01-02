@@ -8,7 +8,7 @@ ${resolved_training}
 ## Resolved inference config (what actually ran)
 ${resolved_inference}
 
-## Per-stage status
-${stage_status}
+## Last attempt
+${last_attempt}
 
 ${base_configs}

@@ -21,29 +21,14 @@ nodes:
     target: espnet3.bin.atlas.stages.propose_trial.ProposeTrialStage
     execution: local
     skill: atlas_hyperparameter_search_propose_trial
+    allowed_actions: [read_only]
+    schema: propose
+    trial_update_keys: [rationale, expected_effect, risk, extra_stages]
     "on":
       success: run_trial
       duplicate: propose_trial
-      implement_code: implement_code
       no_budget: select_best
       failure: analyze
-
-  implement_code:
-    target: espnet3.bin.atlas.stages.skill.SkillStage
-    execution: local
-    skill: atlas_hyperparameter_search_implement_code
-    allowed_actions: [file_write, terminal]
-    output_schema:
-      files_created:
-        {type: array, items: {type: string}, description: "relative paths created"}
-      files_modified:
-        {type: array, items: {type: string}, description: "relative paths modified"}
-      packages_added:
-        {type: array, items: {type: string}, description: "packages added"}
-      summary: {type: string, description: "one-line implementation summary"}
-    "on":
-      success: run_trial
-      failure: reflect
 
   run_trial:
     target: espnet3.bin.atlas.stages.run_trial.RunTrialStage
@@ -64,6 +49,8 @@ nodes:
     target: espnet3.bin.atlas.stages.debug_trial.DebugTrialStage
     execution: local
     skill: atlas_hyperparameter_search_debug_trial
+    allowed_actions: [file_write, pixi_add]
+    schema: debug
     "on":
       success: run_trial
       continue: reflect

@@ -1,179 +1,109 @@
-"""Failure-analysis and debug stage for failed trials."""
+"""Debug a failed trial: the debug skill plus applying its config fix."""
 
 from __future__ import annotations
 
-from omegaconf import OmegaConf
-
-from espnet3.bin.atlas.core.models import AgentRequest, StageResult
-from espnet3.bin.atlas.core.utils import (
-    convert_pairs_to_dict,
-    read_optional,
-    save_yaml,
-    split_patch_by_search_space,
-)
-from espnet3.bin.atlas.resources import load_prompt, load_schema
-from espnet3.bin.atlas.stages.base import BaseStage
-from espnet3.bin.atlas.stages.recipe_configs import (
-    RUNTIME_KEYS,
+from espnet3.bin.atlas.core.models import StageResult
+from espnet3.bin.atlas.core.utils import read_optional
+from espnet3.bin.atlas.resources import load_prompt
+from espnet3.bin.atlas.stages.skill import SkillStage
+from espnet3.bin.atlas.stages.trial_configs import (
+    apply_debug_fix,
     base_config_text,
-    runtime_patch,
-    strip_runtime_keys,
-    write_resolved_config,
+    failed_stage,
 )
-from espnet3.bin.atlas.stages.stage_status import _invalidate_stages, _read_stage_status
-
-_INFERENCE_RUNTIME_KEYS = RUNTIME_KEYS | {"inference_dir"}
+from espnet3.bin.atlas.stages.trial_files import TrialDir
 
 
-class DebugTrialStage(BaseStage):
-    """Inspect failure logs and ask an agent for a patch-only retry fix."""
+class DebugTrialStage(SkillStage):
+    """Show the failure evidence to the debug skill and apply its retry fix."""
 
-    def _sanitize_inference_patch(self, patch: dict) -> tuple[dict, list[str]]:
-        """Remove inference patch keys that could redirect trial-owned outputs."""
-        removed = [
-            str(k)
-            for k in patch
-            if not k or str(k).split(".", 1)[0] in _INFERENCE_RUNTIME_KEYS
-        ]
-        return {str(k): v for k, v in patch.items() if str(k) not in removed}, removed
+    study_lock_name = None
 
-    def _build_request(self, context, trial) -> AgentRequest:
-        """Build the debug request from the trial's logs, configs and history."""
-        trial_dir = context.get_trial_dir()
+    def _retry_available(self, context, trial) -> bool:
+        """Whether the trial may be attempted again."""
+        limit = int(getattr(context.config.atlas.trial, "max_attempts", 0) or 0)
+        return limit <= 0 or trial.attempt_count < limit
+
+    def request_extras(self, context, trial) -> dict:
+        """Point the skill at the logs and show the configs that actually ran."""
+        td = TrialDir(context.study_dir, trial.trial_id)
         logs = {
-            "trial_dir": str(trial_dir),
-            "training_log": str(trial_dir / "train.log"),
-            "evaluation_log": str(trial_dir / "eval.log"),
-            "stage_status": str(trial_dir / "stage_status.yaml"),
-            "resolved_inference_config": str(
-                trial_dir / "resolved_inference_config.yaml"
-            ),
+            "training_log": str(td / "train.log"),
+            "evaluation_log": str(td / "eval.log"),
+            "resolved_inference_config": str(td.resolved("inference")),
         }
         if trial.attempt_count > 0:
-            attempt = trial_dir / "attempts" / f"attempt_{trial.attempt_count:06d}"
+            attempt = td / "attempts" / f"attempt_{trial.attempt_count:06d}"
             logs["attempt_stdout"] = str(attempt / "stdout.log")
             logs["attempt_stderr"] = str(attempt / "stderr.log")
+        stage = failed_stage(context, trial)
         repo_context = load_prompt(
             "debug_repo_context",
             trial_id=trial.trial_id,
             status=trial.status,
             patch=trial.config_patch,
-            resolved_training=read_optional(trial_dir / "resolved_training_config.yaml")
-            or "(missing)",
-            resolved_inference=read_optional(
-                trial_dir / "resolved_inference_config.yaml"
-            )
-            or "(missing)",
-            stage_status=OmegaConf.to_yaml(
-                OmegaConf.create(_read_stage_status(trial_dir))
-            ),
+            resolved_training=read_optional(td.resolved("training")) or "(missing)",
+            resolved_inference=read_optional(td.resolved("inference")) or "(missing)",
+            last_attempt=f"failed command group: {stage}" if stage else "(no record)",
             base_configs=load_prompt(
                 "debug_base_configs",
-                training_config=base_config_text(context, "training"),
-                inference_config=base_config_text(context, "inference"),
-                metrics_config=base_config_text(context, "metrics"),
+                **{
+                    f"{role}_config": base_config_text(context, role)
+                    for role in ("training", "inference", "metrics")
+                },
             ),
         )
-        code_edit = getattr(context.config.atlas, "code_edit", None)
-        allowed_actions = ["file_write"]
-        if bool(getattr(code_edit, "allow_pixi", True)):
-            allowed_actions.append("pixi_add")
-        return AgentRequest(
-            task="debug",
-            objective=read_optional(context.study_dir / "program.md"),
-            knowledge=read_optional(
-                context.study_dir / "knowledge" / "knowledge_pack.md"
+        return {"repo_context": repo_context, "context_files": logs}
+
+    def failed(self, context, trial, response) -> StageResult:
+        """Retry unchanged while attempts remain, else reflect."""
+        retry = self._retry_available(context, trial)
+        return StageResult(
+            status="continue",
+            message=(
+                "Debug agent failed; retrying the same trial without a fix."
+                if retry
+                else "Debug agent failed and the trial attempt limit was reached."
             ),
-            repo_context=repo_context,
-            trial_history_csv=read_optional(context.study_dir / "trials.csv"),
-            latest_metrics=trial.metrics,
-            context_files=logs,
-            allowed_actions=allowed_actions,
-            output_schema=load_schema("debug"),
+            next_node="run_trial" if retry else "reflect",
+            payload={"trial_id": trial.trial_id},
         )
 
-    def run(self, context) -> StageResult:
-        """Diagnose the failure, apply the agent's patch, and decide on a retry."""
-        trial = context.current_trial
-        assert trial is not None
-        max_attempts = int(getattr(context.config.atlas.trial, "max_attempts", 0) or 0)
-        retry_available = max_attempts <= 0 or trial.attempt_count < max_attempts
-        trial_dir = context.get_trial_dir()
+    def finish(self, context, trial, status, message, reply: dict) -> StageResult:
+        """Record the diagnosis, apply the fix and decide whether to retry."""
+        retry = self._retry_available(context, trial)
+        fix = apply_debug_fix(context, trial, reply)
+        has_fix = bool(fix["patch"] or fix["inference"] or fix["files_modified"])
+        should_retry = bool(reply.get("should_retry", has_fix))
+        note = TrialDir(context.study_dir, trial.trial_id).write_note(
+            "debug.md",
+            "Debug Result",
+            root_cause=reply.get("root_cause", ""),
+            fix_strategy=reply.get("fix_strategy", ""),
+            files_modified=fix["files_modified"],
+            removed_training_keys=fix["removed_training_keys"],
+            removed_inference_keys=fix["removed_inference_keys"],
+            should_retry=should_retry,
+        )
+        trial.reflection = (
+            trial.reflection + "\n\n" + note.read_text(encoding="utf-8")
+        ).strip()
+        context.state.update_trial(trial)
         payload = {"trial_id": trial.trial_id}
-        response = context.agent.run(
-            self._build_request(context, trial), artifact_dir=trial_dir
-        )
-        if response.status != "success":
-            return StageResult(
-                status="continue",
-                message=(
-                    "Debug agent failed; retrying the same trial without a fix."
-                    if retry_available
-                    else "Debug agent failed and the trial attempt limit was reached."
-                ),
-                next_node="run_trial" if retry_available else "reflect",
-                payload=payload,
-            )
-
-        structured = dict(response.structured or {})
-        config_patches = structured["config_patches"]
-        patch, removed = split_patch_by_search_space(
-            convert_pairs_to_dict(config_patches["training"]),
-            context.config.atlas.search_space,
-        )
-        removed += [k for k in patch if k in RUNTIME_KEYS]
-        patch = strip_runtime_keys(patch)
-        inference_patch, removed_inference = self._sanitize_inference_patch(
-            convert_pairs_to_dict(config_patches["inference"])
-        )
-        stages_before = _read_stage_status(trial_dir).get("stages", {})
-        inference_failed = any(
-            stages_before.get(name, {}).get("status") in {"failed", "timeout"}
-            for name in ("infer", "measure")
-        )
-        if inference_patch and not inference_failed:
-            # Only an inference/measure failure justifies touching evaluation.
-            removed_inference += sorted(inference_patch)
-            inference_patch = {}
-        files_modified = list(structured.get("files_modified", []) or [])
-        should_retry = bool(
-            structured.get(
-                "should_retry", bool(patch or inference_patch or files_modified)
-            )
-        )
-        debug_note = "\n".join(
-            [
-                "# Debug Result",
-                "",
-                f"- root_cause: {structured.get('root_cause', '')}",
-                "- fix_strategy: "
-                + str(structured.get("fix_strategy", response.content or "")),
-                f"- files_modified: {files_modified}",
-                f"- removed_training_keys: {removed}",
-                f"- removed_inference_keys: {removed_inference}",
-                f"- should_retry: {should_retry}",
-                "",
-            ]
-        )
-        (trial_dir / "debug.md").write_text(debug_note, encoding="utf-8")
-        trial.reflection = (trial.reflection + "\n\n" + debug_note).strip()
-        artifacts = {"debug": str(trial_dir / "debug.md")}
-
-        if not retry_available or structured.get("should_retry") is False:
-            context.state.update_trial(trial)
+        artifacts = {"debug": str(note)}
+        if not retry or reply.get("should_retry") is False:
             return StageResult(
                 status="continue",
                 message=(
                     "Debug declined retry for unrecoverable failure."
-                    if retry_available
+                    if retry
                     else f"Debug finished; {trial.trial_id} reached its attempt limit."
                 ),
                 next_node="reflect",
                 payload=payload,
                 artifacts=artifacts,
             )
-        if not patch and not inference_patch and not files_modified:
-            context.state.update_trial(trial)
+        if not has_fix:
             return StageResult(
                 status="success",
                 message="Debug found no fix; retrying the same trial unchanged.",
@@ -181,61 +111,10 @@ class DebugTrialStage(BaseStage):
                 payload=payload,
                 artifacts=artifacts,
             )
-
-        paths = runtime_patch(context, trial_dir, trial.trial_id)
-        eval_paths = runtime_patch(context, trial_dir, trial.trial_id, inference=True)
-        if patch:
-            # Re-resolve the trial's configs with the combined (parent + debug) patch.
-            trial.config_patch = {**strip_runtime_keys(trial.config_patch), **patch}
-            write_resolved_config(
-                context, trial_dir, "training", trial.config_patch, paths
-            )
-            save_yaml(
-                trial_dir / "config_patch.yaml", trial.config_patch, resolve=False
-            )
-            write_resolved_config(context, trial_dir, "metrics", eval_paths)
-        if patch or inference_patch:
-            patch_file = trial_dir / "inference_config_patch.yaml"
-            combined = {}
-            if patch_file.exists():
-                combined.update(
-                    OmegaConf.to_container(OmegaConf.load(patch_file), resolve=True)
-                    or {}
-                )
-            combined.update(inference_patch)
-            write_resolved_config(context, trial_dir, "inference", combined, eval_paths)
-            if combined:
-                save_yaml(patch_file, combined, resolve=False)
-
-        stale_ckpt = trial_dir / "exp" / "last.ckpt"
-        if files_modified:
-            stages = list(_read_stage_status(trial_dir).get("stages", {}))
-            _invalidate_stages(trial_dir, stages, "source files modified")
-            stale_ckpt.unlink(missing_ok=True)
-        else:
-            invalidated = set()
-            if patch:
-                invalidated |= {"train", "infer", "measure"}
-                if any(k.startswith("dataset.preprocessor.") for k in patch):
-                    invalidated.add("collect_stats")
-                if any(k == "tokenizer" or k.startswith("tokenizer.") for k in patch):
-                    invalidated |= {"train_tokenizer", "collect_stats"}
-                stale_ckpt.unlink(missing_ok=True)
-            if inference_patch:
-                invalidated |= {"infer", "measure"}
-            if invalidated:
-                _invalidate_stages(
-                    trial_dir, sorted(invalidated), "debug config patch applied"
-                )
-        context.state.update_trial(trial)
         return StageResult(
             status="success",
             message=f"Debug fix applied to {trial.trial_id}; retrying as next attempt.",
-            next_node=(
-                "run_trial"
-                if (patch or inference_patch) and not files_modified
-                else None
-            ),
+            next_node=None if fix["files_modified"] else "run_trial",
             payload=payload,
             artifacts=artifacts,
         )

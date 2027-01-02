@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from espnet3.bin.atlas.core.state import StateStore
+from espnet3.bin.atlas.core.state import StateStore, is_better
 from test.espnet3.bin.atlas._helpers import STUDY, _job, _trial
 
 
@@ -83,6 +83,36 @@ def test_best_trial_rejects_modes_other_than_min_and_max(store):
     store.create_trial(_trial(score=0.5))
     with pytest.raises(ValueError, match="'min' or 'max'"):
         store.get_best_trial(STUDY, "wer", "maximize")
+    with pytest.raises(ValueError, match="'min' or 'max'"):
+        is_better(0.1, 0.2, "maximize")
+
+
+@pytest.mark.parametrize(
+    "mode,score,other,expected",
+    [
+        ("min", 0.3, 0.5, True),
+        ("min", 0.5, 0.3, False),
+        ("max", 0.5, 0.3, True),
+        ("max", "0.3", 0.5, False),
+    ],
+)
+def test_is_better_follows_the_metric_mode(mode, score, other, expected):
+    assert is_better(score, other, mode) is expected
+
+
+def test_last_node_result_returns_the_latest_finished_run(store):
+    """The most recently finished run of a node for a trial is returned."""
+    from espnet3.bin.atlas.core.models import StageResult
+
+    for run_id, status in (("run-1", "failure"), ("run-2", "success")):
+        store.create_node_run(run_id, STUDY, "run_trial", "trial_000001")
+        store.begin_node_run(run_id)
+        store.finish_node_run(
+            run_id, StageResult(status=status, payload={"failed_stage": "eval"})
+        )
+    result = store.last_node_result(STUDY, "run_trial", "trial_000001")
+    assert result.status == "success" and result.payload == {"failed_stage": "eval"}
+    assert store.last_node_result(STUDY, "run_trial", "other") is None
 
 
 def test_tracks_active_jobs_and_node_runs(store, tmp_path):

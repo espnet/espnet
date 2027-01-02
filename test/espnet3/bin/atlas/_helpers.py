@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import logging
+from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
 
 from omegaconf import OmegaConf
 
+from espnet3.bin.atlas.core import scheduler as scheduler_module
+from espnet3.bin.atlas.core.graph import load_graph
 from espnet3.bin.atlas.core.models import (
     AgentResponse,
     JobRecord,
@@ -19,10 +22,11 @@ from espnet3.bin.atlas.core.models import (
 )
 from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
 from espnet3.bin.atlas.core.state import StateStore
-from espnet3.bin.atlas.core.utils import get_utc_now
 
 STUDY = "study"
 NOW = "2020-01-01T00:00:00+00:00"
+PROPOSE_SKILL = "atlas_hyperparameter_search_propose_trial"
+DEBUG_SKILL = "atlas_hyperparameter_search_debug_trial"
 
 TRAINING_YAML = """\
 optimizer:
@@ -45,6 +49,13 @@ INFERENCE_YAML = "inference_dir: base_inf\nbeam: 4\nexp_dir: x\n"
 METRICS_YAML = "metric: wer\ninference_dir: base_inf\n"
 
 
+def packaged_graph(name="hyperparameter_search") -> ResearchGraph:
+    """Load a packaged graph YAML."""
+    resource = resources.files("espnet3.bin.atlas").joinpath("graphs", f"{name}.yaml")
+    with resources.as_file(resource) as path:
+        return load_graph(Path(path))
+
+
 def load_yaml(path):
     """Load a YAML file as plain containers."""
     return OmegaConf.to_container(OmegaConf.load(path), resolve=True)
@@ -52,25 +63,8 @@ def load_yaml(path):
 
 def _trial(trial_id="trial_000001", score=None, score_name="wer", **kwargs):
     """Build a minimal trial; any field can be overridden."""
-    fields = dict(
-        trial_id=trial_id,
-        study_id=STUDY,
-        status="proposed",
-        config_patch={},
-        resolved_config_path=None,
-        rationale="",
-        expected_effect="",
-        risk="",
-        score=score,
-        score_name=score_name,
-        decision=None,
-        parent_trial_id=None,
-        attempt_count=0,
-        created_at=get_utc_now(),
-        updated_at=get_utc_now(),
-    )
-    fields.update(kwargs)
-    return Trial(**fields)
+    fields = {"status": "proposed", "score": score, "score_name": score_name, **kwargs}
+    return Trial(trial_id=trial_id, study_id=STUDY, **fields)
 
 
 def _job(job_id="job_1", status="running", job_type="trial", **kwargs):
@@ -147,28 +141,52 @@ class _FakeAgent:
 class _FakeScheduler:
     """Stand-in for the runtime with the few hooks the stages use."""
 
-    def __init__(self, stop=False, on_check=None, interval=0.0):
+    def __init__(self, stop=False, on_check=None, interval=0.0, state=None):
         self.study_id = STUDY
         self.stop = stop
         self.on_check = on_check
         self.interval = interval
+        self.state = state
         self.checks = []
 
     def should_stop(self):
         return self.stop
 
-    def get_gpu_monitor_interval_sec(self):
-        return self.interval
-
-    def _maybe_check_keypoints(self, trial_id):
+    def _maybe_check_keypoints(self, trial_id, is_still_running=None):
         self.checks.append(trial_id)
         if self.on_check:
             self.on_check(trial_id)
 
+    def run_trial_commands(self, trial_id, commands, cwd, timeout=None):
+        """Mirror ``AtlasGraphRuntime.run_trial_commands`` over the real supervisor."""
+
+        def on_poll(is_running):
+            try:
+                self._maybe_check_keypoints(trial_id, is_still_running=is_running)
+            except Exception:  # noqa: BLE001
+                pass
+            trial = self.state.get_trial(trial_id) if self.state else None
+            return bool(trial and trial.status == "early_stopped")
+
+        return scheduler_module.run_supervised(
+            commands, cwd, timeout, on_poll, self.interval
+        )
+
+
+def _reply(status="success", message="ok", thread_id=None, **fields):
+    """Build a successful skill reply carrying the node's status and message."""
+    return AgentResponse(
+        status="success",
+        message="ok",
+        content="",
+        structured={"status": status, "message": message, **fields},
+        thread_id=thread_id,
+    )
+
 
 def _proposal(patch=None, **extra):
     """Build a schema-shaped successful propose reply."""
-    structured = {
+    fields = {
         "rationale": "try it",
         "config_patches": {
             "training": [{"key": k, "value": v} for k, v in (patch or {}).items()]
@@ -176,20 +194,14 @@ def _proposal(patch=None, **extra):
         "expected_effect": "better",
         "risk": "low",
         "extra_stages": [],
+        **extra,
     }
-    structured.update(extra)
-    return AgentResponse(
-        status="success",
-        message="ok",
-        content="",
-        structured=structured,
-        thread_id="thread-1",
-    )
+    return _reply(thread_id="thread-1", **fields)
 
 
 def _debug_reply(training=(), inference=(), **extra):
     """Build a schema-shaped successful debug reply."""
-    structured = {
+    fields = {
         "root_cause": "bad lr",
         "fix_strategy": "lower lr",
         "files_modified": [],
@@ -197,11 +209,9 @@ def _debug_reply(training=(), inference=(), **extra):
             "training": [{"key": k, "value": v} for k, v in dict(training).items()],
             "inference": [{"key": k, "value": v} for k, v in dict(inference).items()],
         },
+        **extra,
     }
-    structured.update(extra)
-    return AgentResponse(
-        status="success", message="ok", content="", structured=structured
-    )
+    return _reply(**fields)
 
 
 def _failure():
@@ -227,7 +237,7 @@ def _study_config(**atlas):
 
 
 def _context(tmp_path, *, trial=None, atlas=None, agent=None, state=None):
-    """Build a StageContext stand-in backed by a real StateStore."""
+    """Build a ``StageContext`` backed by a real StateStore."""
     study_dir = tmp_path / "study"
     recipe_dir = tmp_path / "recipe"
     recipe_dir.mkdir(exist_ok=True)
@@ -235,21 +245,22 @@ def _context(tmp_path, *, trial=None, atlas=None, agent=None, state=None):
     state.create_or_load_study(STUDY, study_dir)
     if trial is not None:
         state.create_trial(trial)
-    trial_dir = study_dir / "trials" / (trial.trial_id if trial else "none")
-    trial_dir.mkdir(parents=True, exist_ok=True)
+        (study_dir / "trials" / trial.trial_id).mkdir(parents=True, exist_ok=True)
     base = {"metric": {"name": "wer", "mode": "min", "extraction": []}}
     base.update(atlas or {})
-    return SimpleNamespace(
-        config=OmegaConf.create({"atlas": base}),
+    return StageContext(
         study_dir=study_dir,
         recipe_dir=recipe_dir,
-        current_trial=trial,
+        node_name="node",
+        run_id="run",
+        attempt_id="attempt_000000",
+        graph=None,
+        config=OmegaConf.create({"atlas": base}),
         state=state,
         agent=agent,
-        scheduler=SimpleNamespace(study_id=STUDY, should_stop=lambda: False),
         logger=logging.getLogger("test_atlas"),
-        get_trial_dir=lambda: trial_dir,
-        get_artifact_dir=lambda: study_dir / "node_runs" / "run",
+        scheduler=SimpleNamespace(study_id=STUDY, should_stop=lambda: False),
+        current_trial=trial,
     )
 
 
@@ -275,6 +286,8 @@ def _make_runtime(tmp_path: Path, graph: ResearchGraph, agent=None, **atlas):
 class RecipeEnv:
     """A tiny recipe, study directory, state store and ``StageContext`` factory."""
 
+    graph = packaged_graph()
+
     def __init__(self, tmp_path, monkeypatch):
         self.tmp = tmp_path
         self.recipe = tmp_path / "egs3" / "corpus" / "esp2_asr"
@@ -287,10 +300,10 @@ class RecipeEnv:
         (self.study_dir / "program.md").write_text("Minimize WER.")
         self.state = StateStore(self.study_dir)
         self.state.create_or_load_study(STUDY, self.study_dir)
-        from espnet3.bin.atlas.stages import recipe_configs
+        from espnet3.bin.atlas.stages import trial_configs
 
         monkeypatch.setattr(
-            recipe_configs,
+            trial_configs,
             "load_and_merge_config",
             lambda path, **_: OmegaConf.load(path),
         )
@@ -301,13 +314,13 @@ class RecipeEnv:
         scheduler=None,
         trial=None,
         atlas=None,
-        gpu=False,
+        node_name="propose_trial",
         attempt_id="attempt_000001",
     ):
         """Build a ``StageContext`` for this recipe with the common study config."""
         atlas_cfg = {
             "application": "hyperparameter_search",
-            "metric": {"name": "wer"},
+            "metric": {"name": "wer", "mode": "min"},
             "search_space": {},
             "recipe": {
                 "training_config": "conf/training.yaml",
@@ -321,20 +334,22 @@ class RecipeEnv:
                 atlas_cfg[key].update(value)
             else:
                 atlas_cfg[key] = value
+        scheduler = scheduler or _FakeScheduler()
+        if getattr(scheduler, "state", None) is None:
+            scheduler.state = self.state
         return StageContext(
             study_dir=self.study_dir,
             recipe_dir=self.recipe,
-            node_name="node",
+            node_name=node_name,
             run_id="run_1",
             attempt_id=attempt_id,
-            graph=None,
+            graph=self.graph,
             config=OmegaConf.create({"atlas": atlas_cfg}),
             state=self.state,
             agent=agent,
             logger=logging.getLogger("test_trials"),
-            scheduler=scheduler or _FakeScheduler(),
+            scheduler=scheduler,
             current_trial=trial,
-            gpu_self_controller=gpu,
         )
 
     def propose(self, patch=None, **kwargs):
@@ -342,5 +357,19 @@ class RecipeEnv:
         from espnet3.bin.atlas.stages.propose_trial import ProposeTrialStage
 
         agent = _FakeAgent(_proposal(patch or {"optimizer.lr": 0.001}))
-        context = self.make(agent=agent, **kwargs)
+        context = self.make(agent=agent, node_name="propose_trial", **kwargs)
         return ProposeTrialStage().run(context), context, agent
+
+    def record_run_trial(self, trial_id, failed_stage=None):
+        """Record a finished ``run_trial`` node run, failed at ``failed_stage``."""
+        from espnet3.bin.atlas.core.models import StageResult
+
+        run_id = f"run_{trial_id}_{failed_stage or 'ok'}"
+        self.state.create_node_run(run_id, STUDY, "run_trial", trial_id=trial_id)
+        self.state.begin_node_run(run_id)
+        result = (
+            StageResult(status="failure", payload={"failed_stage": failed_stage})
+            if failed_stage
+            else StageResult(status="success")
+        )
+        self.state.finish_node_run(run_id, result)

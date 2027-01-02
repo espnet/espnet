@@ -1,39 +1,47 @@
-"""Tests for the packaged graphs, prompts and resource parsing."""
+"""Tests for the packaged graph, prompts and resource parsing."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from pathlib import Path
 
 import pytest
 from omegaconf import OmegaConf
 
-from espnet3.bin.atlas.core.graph import load_graph
 from espnet3.bin.atlas.core.models import Resources
 from espnet3.bin.atlas.resources import load_prompt
-
-GRAPHS = Path(__file__).resolve().parents[5] / "espnet3/bin/atlas/graphs"
+from test.espnet3.bin.atlas._helpers import packaged_graph
 
 
 @pytest.fixture(scope="module")
-def architecture_search():
-    """Load the packaged architecture search graph."""
-    return load_graph(GRAPHS / "architecture_search.yaml")
+def hyperparameter_search():
+    """Load the packaged hyperparameter search graph."""
+    return packaged_graph()
 
 
-def test_architecture_search_routing(architecture_search):
-    """Failed implementations never train; exhausted tests and duplicates re-route."""
-    route = architecture_search.route
-    assert route("implement_code", "success") == "run_tests"
-    assert route("implement_code", "failure") == "reflect"
-    assert route("run_tests", "max_retries_exceeded") == "reflect"
+def test_hyperparameter_search_routing(hyperparameter_search):
+    """Duplicates re-propose, failures debug, exhausted debugging reflects."""
+    route = hyperparameter_search.route
     assert route("propose_trial", "duplicate") == "propose_trial"
+    assert route("run_trial", "failure") == "debug_trial"
+    assert route("debug_trial", "continue") == "reflect"
+    assert route("check_budget", "done") == "select_best"
+    assert route("analyze", "terminal") is None
 
 
-def test_packaged_graph_does_not_override_partition_or_account(architecture_search):
+def test_skill_nodes_take_their_schemas_from_the_packaged_files(hyperparameter_search):
+    """``schema:`` merges the packaged JSON schema's properties into the node."""
+    propose = hyperparameter_search.nodes["propose_trial"]
+    assert {"config_patches", "rationale", "extra_stages"} <= set(propose.output_schema)
+    assert set(propose.trial_update_keys) <= set(propose.output_schema)
+    debug = hyperparameter_search.nodes["debug_trial"]
+    assert {"root_cause", "should_retry"} <= set(debug.output_schema)
+    assert debug.allowed_actions == ["file_write", "pixi_add"]
+
+
+def test_packaged_graph_does_not_override_partition_or_account(hyperparameter_search):
     """Node resources must not clobber the study's partition/account."""
-    res = architecture_search.nodes["run_trial"].resources
+    res = hyperparameter_search.nodes["run_trial"].resources
     assert res is not None and not {"partition", "account"} & set(res.extra)
     merged = Resources(
         gpus=1, extra={"partition": "gpuA100", "account": "my-acct"}
