@@ -11,15 +11,16 @@ environment variable to an existing LibriSpeech root, before running
 source path.sh
 
 #-----------------------------------------
-# Option 1: Run all/multiple stages in one command
+# Option 1: Run all/multiple stages in one command (use this or option 2,
+#   because a completed stage cannot run again)
 #-----------------------------------------
-python run.py \
-    --stages create_dataset collect_stats train infer measure \
-    --training_config conf/tuning/training_td_speakerbeam_16k.yaml \
-    --inference_config conf/inference.yaml \
-    --metrics_config conf/metrics.yaml \
-    --publication_config conf/publication.yaml \
-    --demo_config conf/demo.yaml
+# python run.py \
+#     --stages create_dataset collect_stats train infer measure \
+#     --training_config conf/tuning/training_td_speakerbeam_16k.yaml \
+#     --inference_config conf/inference.yaml \
+#     --metrics_config conf/metrics.yaml \
+#     --publication_config conf/publication.yaml \
+#     --demo_config conf/demo.yaml
 # You can also run specific stages, e.g., `--stages train infer measure`.
 
 #-----------------------------------------
