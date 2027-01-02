@@ -48,6 +48,13 @@ HF_URL = "https://huggingface.co/"
 # (espnet3/utils/publication_utils.py).
 _TOTAL_PARAMS = re.compile(r"Total parameters:\s*`?([\d,]+)`?")
 
+# Which way is better for the metrics `sub_task_db` uses, to catch a typo there.
+_BETTER = {
+    **dict.fromkeys(("wer", "cer", "ter", "eer", "mindcf"), "min"),
+    **dict.fromkeys(("mcd", "log_f0_rmse"), "min"),
+    **dict.fromkeys(("bleu", "utmos"), "max"),
+}
+
 
 class LeaderboardError(ValueError):
     """A model cannot be listed; the message says why, for its request."""
@@ -465,12 +472,15 @@ class JobReport:
         errors: One line per model left for the next run.
         unrouted: One line per model the subtask map or a subtask table does
             not cover yet; its requests are left as they are.
+        warnings: One line per problem :func:`check_tables` found in the
+            dataset; the job does not correct them.
         written: Configs written to the dataset (empty in a dry run).
     """
 
     changes: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     unrouted: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
     written: List[str] = field(default_factory=list)
 
 
@@ -589,6 +599,62 @@ def sort_rows(rows: List[Dict[str, Any]], column: str, descending: bool):
     without = [r for r in rows if r.get(column) is None]
     with_value.sort(key=lambda r: r[column], reverse=descending)
     return with_value + without
+
+
+def check_tables(
+    subtasks: Iterable[Mapping[str, Any]], read_table: Callable[[str], Table]
+) -> List[str]:
+    """Find subtask tables that disagree with their ``sub_task_db`` entry.
+
+    Three mistakes are reported: a known metric with the wrong ``min`` or
+    ``max``, a metric the table has no column for, and rows that are not in
+    the order of the ranking metric.
+
+    Args:
+        subtasks: The rows of ``sub_task_db``.
+        read_table: Returns the :class:`Table` of a config and raises
+            ``LookupError`` when there is none; such a subtask is skipped.
+
+    Returns:
+        One line per problem.
+
+    Examples:
+        >>> table = Table([{"cer": 8.1}], {"cer": "double"})
+        >>> check_tables([{"sub_task_id": "tts", "metrics": [":wer:max"]}],
+        ...              lambda config: table)  # doctest: +NORMALIZE_WHITESPACE
+        ['sub_task_db: tts has wer:max, but a lower wer is better',
+         'tts_db: no column wer, which sub_task_db lists']
+    """
+    problems = []
+    for subtask in subtasks:
+        config = f"{subtask['sub_task_id']}_db"
+        metrics = subtask.get("metrics")
+        try:
+            table = read_table(config)
+        except LookupError:
+            table = None
+        for entry in metrics or []:
+            parsed = parse_sort_metric([entry])
+            if parsed is None:
+                continue
+            column, descending = parsed
+            name, direction = column.split(":")[-1], "max" if descending else "min"
+            better = _BETTER.get(name.lower(), direction)
+            if better != direction:
+                problems.append(
+                    f"sub_task_db: {subtask['sub_task_id']} has {name}:{direction}, "
+                    f"but a {'lower' if better == 'min' else 'higher'} {name} is better"
+                )
+            if table is not None and column not in table.types:
+                problems.append(
+                    f"{config}: no column {column}, which sub_task_db lists"
+                )
+        ranking = parse_sort_metric(metrics)
+        if table is None or ranking is None or ranking[0] not in table.types:
+            continue
+        if sort_rows(table.rows, *ranking) != table.rows:
+            problems.append(f"{config}: rows are not in the order of {ranking[0]}")
+    return problems
 
 
 def fit_row(row: Mapping[str, Any], table: Table) -> Tuple[Dict[str, Any], List[str]]:
@@ -1316,9 +1382,17 @@ def process_requests(
         model_ids=model_ids,
         rankings=rankings,
     )
+
+    def check() -> List[str]:
+        """Check the tables as this run leaves them."""
+        return check_tables(subtasks, lambda c: changed.get(c) or store.read_table(c))
+
     if dry_run:
+        report.warnings = check()
         for line in report.changes or ["nothing to do"]:
             print(f"[dry run] {line}")
+        for line in report.warnings:
+            print(f"[dry run] warning, correct the dataset by hand: {line}")
         for line in report.unrouted:
             print(f"[dry run] not routed, request left open: {line}")
         for line in report.errors:
@@ -1335,8 +1409,11 @@ def process_requests(
             "leaderboard job: review requests",
         ):
             report.written.append("request_db")
+    report.warnings = check()  # after the writes, which it must not hold up
     for line in report.changes:
         logger.info(line)
+    for line in report.warnings:
+        logger.warning("correct the dataset by hand: %s", line)
     for line in report.unrouted:
         logger.warning("not routed, request left open: %s", line)
     for line in report.errors:

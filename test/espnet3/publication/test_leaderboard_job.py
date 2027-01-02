@@ -22,6 +22,7 @@ from espnet3.publication.leaderboard import (
     SubtaskMap,
     Table,
     apply_request_status,
+    check_tables,
     fit_row,
     process_requests,
     rename_columns,
@@ -842,3 +843,69 @@ def test_only_the_named_model_is_processed():
     other, mine = store.tables["request_db"].rows
     assert other == dict(request("someone/other"), sub_task_id=None)
     assert mine["reviewed"] and mine["commit_version"] == rawnet3().sha
+
+
+# --------------------------------------------------------------------------- #
+# Tables that disagree with sub_task_db
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "metrics, rows, problems",
+    [
+        (["test:bleu:max"], [{"test:bleu": 3.7}, {"test:bleu": 2.7}], []),
+        (
+            ["test:bleu:max"],
+            [{"test:bleu": 2.7}, {"test:bleu": 3.7}],
+            ["t_db: rows are not in the order of test:bleu"],
+        ),
+        (
+            [":mcd:min", ":wer:min"],
+            [{"mcd": 7.19, "cer": 8.1}],
+            ["t_db: no column wer, which sub_task_db lists"],
+        ),
+        (
+            [":eer:min", ":mindcf:max"],
+            [{"eer": 6.0, "mindcf": 0.29}],
+            ["sub_task_db: t has mindcf:max, but a lower mindcf is better"],
+        ),
+        # Equal scores, a missing score and an unknown metric are all fine.
+        ([":eer:min"], [{"eer": 1.0}, {"eer": 1.0}, {"eer": None}], []),
+        ([":new:max"], [{"new": 2.0}, {"new": 1.0}], []),
+        (None, [{"eer": 2.0}, {"eer": 1.0}], []),
+    ],
+)
+def test_check_tables(metrics, rows, problems):
+    table = Table(rows, dict.fromkeys(rows[0], "double"))
+    subtasks = [{"sub_task_id": "t", "metrics": metrics}]
+    assert check_tables(subtasks, {"t_db": table}.__getitem__) == problems
+
+
+def test_check_tables_skips_a_subtask_without_a_table():
+    subtasks = [{"sub_task_id": "t", "metrics": [":eer:min"]}]
+    assert check_tables(subtasks, {}.__getitem__) == []
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_job_warns_about_the_dataset_and_leaves_it_alone(dry_run, capsys, caplog):
+    store = make_prod_store()  # its mindcf is ranked by max
+    before = copy.deepcopy(store.tables)
+    report = process_requests(
+        "a/b", dry_run=dry_run, subtask_map=PROD_MAP, store=store, fetch=FakeHub({})
+    )
+    assert len(report.warnings) == 1 and "mindcf:max" in report.warnings[0]
+    assert report.errors == []  # the exit code stays 0
+    assert report.warnings[0] in capsys.readouterr().out + caplog.text
+    assert store.writes == [] and store.tables == before
+
+
+def test_check_sees_the_tables_the_run_leaves_behind():
+    """A table the run sorts again is not reported, in a dry run either."""
+    store = make_prod_store(request(RAWNET3))
+    store.tables["voxceleb_spk1_db"].rows.reverse()
+    report = process_requests(
+        "a/b",
+        dry_run=True,
+        subtask_map=PROD_MAP,
+        store=store,
+        fetch=FakeHub({RAWNET3: rawnet3()}),
+    )
+    assert not any("order" in line for line in report.warnings)

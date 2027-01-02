@@ -7,7 +7,9 @@
 leaderboard dataset, reads ``metrics.json`` from each requested model that
 was not reviewed at its current commit, and writes the model's row to the
 subtask table its task (from its system) and test sets map to
-(``subtasks.yaml``).
+(``subtasks.yaml``). It also warns when a table disagrees with its
+``sub_task_db`` entry (row order, columns, ``min``/``max``); these are to be
+corrected by hand.
 
 ``backfill-params`` fills zero or missing parameter counts in existing rows
 from public model metadata. It reports rows with no usable count.
