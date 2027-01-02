@@ -18,19 +18,30 @@ per utterance on the CPU in the data loader workers. For each utterance:
 4. With probability ``music_apply_prob``, add a random recording of a second
    list (``music_scp``) the same way, at an SNR drawn from its own
    ``music_db_range``.
-5. With probability ``telephone_apply_prob``, pass it through a telephone
+5. With probability ``clipping_apply_prob``, clip it at quantiles drawn from
+   ``clipping_min_quantile_range`` and ``clipping_max_quantile_range``, following
+   URGENT's quantile clipping. The quantiles are measured on the window after
+   the leading context, and the whole row is clipped to the resulting interval.
+6. With probability ``telephone_apply_prob``, pass it through a telephone
    channel: band-limited to a cut-off drawn from ``telephone_cutoff_range``,
    resampled to 8 kHz, optionally high-passed at ``telephone_highpass_hz``,
    optionally companded to 8 bits (mu-law or A-law, 50/50) and resampled back.
    A simplified channel written for this module: the 300-3400 Hz band of
    ITU-T G.712 and the companding of G.711 (see mu_law_8bit), with ideal
    zero-phase filters in the frequency domain. It does not model other codecs
-   (e.g. AMR-NB, GSM, G.729), packet loss, echo or the phase response of a line.
-6. Otherwise, with probability ``lowpass_apply_prob``, low-pass it at a cut-off
+   (e.g. AMR-NB, GSM, G.729), echo or the phase response of a line. Packet loss is
+   a separate step (9).
+7. Otherwise, with probability ``lowpass_apply_prob``, low-pass it at a cut-off
    drawn from ``lowpass_cutoff_range`` at its own rate (no resampling): a band
    limit between telephone and full band, as in recordings made or stored at a
    reduced bandwidth (e.g. 4-6 kHz meeting and earnings-call audio).
-7. Divide the utterance by its peak when the peak exceeds 1.
+8. Divide the utterance by its peak when the peak exceeds 1, including after
+   clipping.
+9. With probability ``packet_loss_apply_prob``, set packets of
+   ``packet_duration_ms`` to zero, following the packet loss of the URGENT 2025
+   simulation: a rate drawn from ``packet_loss_rate_range`` gives the number of
+   lost packets, which are split into bursts that start at random packets (see
+   _draw_packet_loss). No samples are removed, so labels keep their timing.
 
 Rotating banks: with ``noise_pool`` (or ``music_pool``) instead of a fixed list, the
 bank is a capped subset of a larger pool (espnet2.layers.rotating_bank.Pool: hours per
@@ -190,7 +201,8 @@ class BatchWavAugment(torch.nn.Module):
             each utterance.
         music_db_range: SNR range in dB of music_scp, ``"low_high"``.
         telephone_apply_prob: Probability of passing each utterance through the
-            telephone channel (after reverberation and the additive signals).
+            telephone channel (after reverberation, the additive signals and
+            clipping).
         telephone_cutoff_range: Low-pass cut-off range in Hz, ``"low_high"``,
             drawn per utterance; at most 4000 (the 8 kHz Nyquist frequency).
         telephone_highpass_hz: Cut-off of the optional high-pass in Hz.
@@ -202,10 +214,13 @@ class BatchWavAugment(torch.nn.Module):
         telephone_full_scale: Fixed peak amplitude for companding, e.g. 1.0
             for normalized audio. Samples outside this range saturate and
             quiet speech gets a lower signal-to-quantisation-noise ratio.
-            The level is the one after reverberation and the additive signals,
-            before the final division by the peak, so a mixture whose peak
-            exceeds this value is clipped.
+            The level is the one after reverberation, the additive signals and
+            any quantile clipping, before the final division by the peak, so a
+            signal whose peak exceeds this value is clipped.
             By default each utterance is scaled to its own peak.
+        telephone_full_scale_prob: Probability of companding at
+            telephone_full_scale, per utterance that is companded; the others
+            are scaled to their own peak.
         telephone_transition_hz: Width in Hz of the raised-cosine transition of
             the low-pass and the high-pass.
         lowpass_apply_prob: Probability of the wide-band low-pass, per utterance
@@ -219,6 +234,20 @@ class BatchWavAugment(torch.nn.Module):
             CommonPreprocessor does. "duration": in proportion to its length,
             so every second of the bank is equally likely and a few long
             recordings are not drawn as rarely as each of many short ones.
+        clipping_apply_prob: Probability of quantile clipping each utterance.
+        clipping_min_quantile_range: Range of lower quantiles, ``"low_high"``,
+            drawn per utterance.
+        clipping_max_quantile_range: Range of upper quantiles, ``"low_high"``,
+            drawn per utterance.
+        packet_loss_apply_prob: Probability of packet loss in each utterance.
+            Lost packets are set to zero, without concealment.
+        packet_duration_ms: Length of a packet in ms, rounded to the nearest
+            sample at fs. Packets start after the leading context.
+        packet_loss_rate_range: Range of the nominal share of lost packets,
+            ``"low_high"``, drawn per utterance.
+        max_continuous_packet_loss: Bound on the length of a burst of lost
+            packets, at least 2. As in URGENT, bursts are 1 to this - 1 packets
+            long, and the last one can reach this length.
     """
 
     def __init__(
@@ -259,6 +288,14 @@ class BatchWavAugment(torch.nn.Module):
         rotate_pin_memory: bool = False,
         additive_weighting: str = "file",
         telephone_full_scale: Optional[float] = None,
+        clipping_apply_prob: float = 0.0,
+        clipping_min_quantile_range: str = "0.0_0.1",
+        clipping_max_quantile_range: str = "0.9_1.0",
+        packet_loss_apply_prob: float = 0.0,
+        packet_duration_ms: float = 20.0,
+        packet_loss_rate_range: str = "0.05_0.25",
+        max_continuous_packet_loss: int = 10,
+        telephone_full_scale_prob: float = 1.0,
     ):
         """Check the options; the lists and pools are read at the first step."""
         super().__init__()
@@ -276,10 +313,13 @@ class BatchWavAugment(torch.nn.Module):
             and music_pool is None
             and telephone_apply_prob <= 0
             and lowpass_apply_prob <= 0
+            and clipping_apply_prob <= 0
+            and packet_loss_apply_prob <= 0
         ):
             raise ValueError(
-                "give noise_scp, rir_scp, music_scp, telephone_apply_prob > 0 or "
-                "lowpass_apply_prob > 0"
+                "give noise_scp, rir_scp, music_scp, telephone_apply_prob > 0, "
+                "lowpass_apply_prob > 0, clipping_apply_prob > 0 or "
+                "packet_loss_apply_prob > 0"
             )
         self.noise_scp = noise_scp
         self.noise_apply_prob = noise_apply_prob if (noise_scp or noise_pool) else 0.0
@@ -312,6 +352,14 @@ class BatchWavAugment(torch.nn.Module):
         if telephone_full_scale is not None and not 0 < telephone_full_scale < np.inf:
             raise ValueError("telephone_full_scale must be finite and positive")
         self.telephone_full_scale = telephone_full_scale
+        if not 0 <= telephone_full_scale_prob <= 1:
+            raise ValueError(
+                "telephone_full_scale_prob must lie in [0, 1]: "
+                f"{telephone_full_scale_prob}"
+            )
+        if telephone_full_scale is None and telephone_full_scale_prob != 1:
+            raise ValueError("telephone_full_scale_prob needs telephone_full_scale")
+        self.telephone_full_scale_prob = telephone_full_scale_prob
         if telephone_apply_prob > 0 and float(telephone_transition_hz) <= 0:
             raise ValueError(
                 f"telephone_transition_hz must be > 0: {telephone_transition_hz}"
@@ -330,6 +378,58 @@ class BatchWavAugment(torch.nn.Module):
                 f"lowpass_transition_hz must be > 0: {lowpass_transition_hz}"
             )
         self.lowpass_transition_hz = float(lowpass_transition_hz)
+        self.clipping_apply_prob = clipping_apply_prob
+        if clipping_apply_prob > 0:
+            min_low, min_high = _db_range(
+                "clipping_min_quantile_range", clipping_min_quantile_range
+            )
+            max_low, max_high = _db_range(
+                "clipping_max_quantile_range", clipping_max_quantile_range
+            )
+            if not 0 <= min_low <= min_high <= 1:
+                raise ValueError(
+                    "clipping_min_quantile_range must lie in [0, 1]: "
+                    f"{clipping_min_quantile_range}"
+                )
+            if not 0 <= max_low <= max_high <= 1:
+                raise ValueError(
+                    "clipping_max_quantile_range must lie in [0, 1]: "
+                    f"{clipping_max_quantile_range}"
+                )
+            if min_high >= max_low:
+                raise ValueError(
+                    "clipping_min_quantile_range must end below "
+                    "clipping_max_quantile_range: "
+                    f"{clipping_min_quantile_range}, "
+                    f"{clipping_max_quantile_range}"
+                )
+        else:
+            min_low, min_high = 0.0, 0.1
+            max_low, max_high = 0.9, 1.0
+        self.clipping_min_quantile_low = min_low
+        self.clipping_min_quantile_high = min_high
+        self.clipping_max_quantile_low = max_low
+        self.clipping_max_quantile_high = max_high
+        self.packet_loss_apply_prob = packet_loss_apply_prob
+        samples = int(fs) * packet_duration_ms / 1000
+        if not np.isfinite(samples) or round(samples) < 1:
+            raise ValueError(
+                "packet_duration_ms must give at least one sample: "
+                f"{packet_duration_ms}"
+            )
+        self.packet_samples = round(samples)
+        self.packet_duration_ms = float(packet_duration_ms)
+        low, high = _db_range("packet_loss_rate_range", packet_loss_rate_range)
+        if not 0 <= low <= high <= 1:
+            raise ValueError(
+                f"packet_loss_rate_range must lie in [0, 1]: {packet_loss_rate_range}"
+            )
+        self.packet_loss_rate_low, self.packet_loss_rate_high = low, high
+        if max_continuous_packet_loss < 2:
+            raise ValueError(
+                f"max_continuous_packet_loss must be >= 2: {max_continuous_packet_loss}"
+            )
+        self.max_continuous_packet_loss = int(max_continuous_packet_loss)
         self.rir_scp = rir_scp
         self.rir_apply_prob = rir_apply_prob if rir_scp else 0.0
         self.rir_shift = rir_shift
@@ -415,9 +515,22 @@ class BatchWavAugment(torch.nn.Module):
             f"telephone_highpass_prob={self.telephone_highpass_prob}, "
             f"telephone_companding_prob={self.telephone_companding_prob}, "
             f"telephone_full_scale={self.telephone_full_scale}, "
+            f"telephone_full_scale_prob={self.telephone_full_scale_prob}, "
             f"lowpass_apply_prob={self.lowpass_apply_prob}, "
             f"lowpass_cutoff_range=({self.lowpass_cutoff_low}, "
-            f"{self.lowpass_cutoff_high})"
+            f"{self.lowpass_cutoff_high}), "
+            f"clipping_apply_prob={self.clipping_apply_prob}, "
+            "clipping_min_quantile_range="
+            f"({self.clipping_min_quantile_low}, "
+            f"{self.clipping_min_quantile_high}), "
+            "clipping_max_quantile_range="
+            f"({self.clipping_max_quantile_low}, "
+            f"{self.clipping_max_quantile_high}), "
+            f"packet_loss_apply_prob={self.packet_loss_apply_prob}, "
+            f"packet_duration_ms={self.packet_duration_ms}, "
+            f"packet_loss_rate_range=({self.packet_loss_rate_low}, "
+            f"{self.packet_loss_rate_high}), "
+            f"max_continuous_packet_loss={self.max_continuous_packet_loss}"
         )
 
     def _load(self, kind: str) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -824,8 +937,12 @@ class BatchWavAugment(torch.nn.Module):
         snr (dB) on the CPU, and noise_offset on the device of ``lengths``; the
         same for music (music_snr), and the telephone choices (telephone_apply,
         telephone_cutoff, telephone_highpass, telephone_compand,
-        telephone_alaw), and the low-pass choices (lowpass_apply, lowpass_cutoff)
-        on the CPU. As in
+        telephone_alaw, and telephone_fixed_scale when
+        telephone_full_scale_prob is below 1), the low-pass choices
+        (lowpass_apply, lowpass_cutoff), the clipping choices
+        (clipping_apply, clipping_min_quantile, clipping_max_quantile), and
+        the lost packets (packet_loss_apply, and packet_lost of shape
+        (B, packets)) on the CPU. As in
         CommonPreprocessor, the noise is cut for each utterance by its own
         length: a noise at least as long as the utterance starts at any offset
         where the whole utterance fits (n_len - length + 1 offsets); a shorter
@@ -893,6 +1010,25 @@ class BatchWavAugment(torch.nn.Module):
             draws["lowpass_cutoff"] = torch.empty(batch_size).uniform_(
                 self.lowpass_cutoff_low, self.lowpass_cutoff_high
             )
+        if self.clipping_apply_prob > 0:
+            draws["clipping_apply"] = torch.rand(batch_size) < self.clipping_apply_prob
+            draws["clipping_min_quantile"] = torch.empty(batch_size).uniform_(
+                self.clipping_min_quantile_low,
+                self.clipping_min_quantile_high,
+            )
+            draws["clipping_max_quantile"] = torch.empty(batch_size).uniform_(
+                self.clipping_max_quantile_low,
+                self.clipping_max_quantile_high,
+            )
+        if self.packet_loss_apply_prob > 0:
+            apply = torch.rand(batch_size) < self.packet_loss_apply_prob
+            draws["packet_loss_apply"] = apply
+            draws["packet_lost"] = self._draw_packet_loss(lengths.cpu(), apply)
+        if self.telephone_apply_prob > 0 and self.telephone_full_scale_prob < 1:
+            # Drawn last, so that the other choices of a seed do not change.
+            draws["telephone_fixed_scale"] = (
+                torch.rand(batch_size) < self.telephone_full_scale_prob
+            )
         return draws
 
     def _additive(self, kind, draws, snr, speech_power, valid, t):
@@ -941,14 +1077,16 @@ class BatchWavAugment(torch.nn.Module):
         )
         return (scale * draws[f"{kind}_apply"].to(device))[:, None] * noise
 
-    def _telephone(self, x, cutoff, highpass, compand, alaw):
+    def _telephone(self, x, cutoff, highpass, compand, alaw, fixed_scale=None):
         """Pass rows of x (B, T) through a telephone channel.
 
         In the frequency domain (one FFT of the row): a raised-cosine low-pass
         at ``cutoff`` (B,) Hz and, where ``highpass``, a high-pass at
         telephone_highpass_hz; the band up to 4 kHz is then taken as an 8 kHz
         signal, companded to 8 bits where ``compand`` (A-law where ``alaw``,
-        else mu-law; scaled by the row peak or a fixed full scale),
+        else mu-law; scaled by telephone_full_scale if it is set, else by the
+        row peak; with ``fixed_scale`` (B,) bool, the rows that are False are
+        scaled by their peak),
         and resampled back to fs by zero-padding its spectrum. Returns (B, T).
         """
         b, t = x.shape
@@ -984,6 +1122,10 @@ class BatchWavAugment(torch.nn.Module):
                 if self.telephone_full_scale is None
                 else self.telephone_full_scale
             )
+            if fixed_scale is not None:
+                scale = torch.where(
+                    fixed_scale.to(device)[:, None], scale, peak.clamp(min=1e-10)
+                )
             y = (x8 / scale).clamp(-1, 1)
             y = torch.where(alaw.to(device)[:, None], a_law_8bit(y), mu_law_8bit(y))
             if self.telephone_full_scale is not None:
@@ -1014,6 +1156,98 @@ class BatchWavAugment(torch.nn.Module):
         f = (cutoff.to(x.device)[:, None] - freq) / w + 0.5
         gain = 0.5 - 0.5 * torch.cos(np.pi * f.clamp(0, 1))
         return torch.fft.irfft(spec * gain, n)[:, :t]
+
+    def _draw_packet_loss(self, lengths, apply):
+        """Draw the lost packets of each row as the URGENT 2025 simulation does.
+
+        Follows packet_loss in simulation/generate_data_param.py of
+        https://github.com/urgent-challenge/urgent2025_challenge (daf1730). A rate
+        drawn from packet_loss_rate_range gives the nominal number of lost
+        packets. They are split into bursts of 1 to max_continuous_packet_loss - 1
+        packets until at most max_continuous_packet_loss are left, which form the
+        last burst. The bursts start at distinct packets. The share really lost
+        differs from the rate: bursts can overlap or run past the end, and the
+        first burst can be longer than the nominal number in a short row.
+
+        Args:
+            lengths: Number of samples of each row with the context, (B,), on
+                the CPU.
+            apply: Which rows lose packets, (B,) bool, on the CPU.
+
+        Returns:
+            The lost packets, (B, P) bool on the CPU, where P is the number of
+            packets that cover the longest row after the context.
+        """
+        n = (lengths.long() - self.context).clamp(min=0)
+        width = (int(n.max()) + self.packet_samples - 1) // self.packet_samples
+        lost = torch.zeros(len(n), width, dtype=torch.bool)
+        longest = self.max_continuous_packet_loss
+        for row in apply.nonzero().squeeze(1).tolist():
+            # Bursts start at whole packets only, as in URGENT.
+            num_packets = int(n[row]) // self.packet_samples
+            rate = torch.empty(()).uniform_(
+                self.packet_loss_rate_low, self.packet_loss_rate_high
+            )
+            num_lost = round(float(rate) * int(n[row]) / self.packet_samples)
+            if num_lost == 0 or num_packets == 0:
+                continue
+            bursts = []
+            rest = num_lost
+            while rest > 0:
+                bursts.append(int(torch.randint(1, longest, ())))
+                rest -= bursts[-1]
+                if 0 < rest <= longest:
+                    bursts.append(rest)
+                    break
+            starts = torch.randperm(num_packets)[: len(bursts)].tolist()
+            for start, burst in zip(starts, bursts):
+                lost[row, start : start + burst] = True
+        return lost
+
+    def _clip(self, x, valid, min_quantile, max_quantile):
+        """Clip each row to quantiles of its valid samples after the context.
+
+        Args:
+            x: Waveforms shaped (B, T).
+            valid: Boolean mask shaped (B, T).
+            min_quantile: Lower quantile for each row, shaped (B,).
+            max_quantile: Upper quantile for each row, shaped (B,).
+
+        Returns:
+            Waveforms shaped (B, T), with rows that have no valid sample after
+            the leading context left unchanged.
+        """
+        window = x[:, self.context :]
+        window_valid = valid[:, self.context :]
+        if window.size(1) == 0:
+            return x
+        count = window_valid.sum(1)
+        ordered = window.masked_fill(~window_valid, float("inf")).sort(1).values
+        # float64 as np.quantile, except on MPS, which has no float64
+        dtype = torch.float32 if x.device.type == "mps" else torch.float64
+        last = (count - 1).clamp(min=0)
+
+        def quantile(q):
+            q = q.to(x.device, dtype=dtype)
+            position = q * last
+            below = position.floor().long()
+            fraction = position - below
+            above = position.ceil().long()
+            # Float32 positions can round the last index on long MPS rows.
+            below = torch.where(q == 1, last, below.minimum(last))
+            above = torch.where(q == 1, last, above.minimum(last))
+            lower = ordered.gather(1, below[:, None]).squeeze(1).to(dtype)
+            upper = ordered.gather(1, above[:, None]).squeeze(1).to(dtype)
+            has_samples = count > 0
+            lower = torch.where(has_samples, lower, torch.zeros_like(lower))
+            upper = torch.where(has_samples, upper, torch.zeros_like(upper))
+            return (lower + (upper - lower) * fraction).to(x.dtype)
+
+        low = quantile(min_quantile)
+        high = quantile(max_quantile)
+        clipped = torch.maximum(x, low[:, None])
+        clipped = torch.minimum(clipped, high[:, None])
+        return torch.where((count > 0)[:, None], clipped, x)
 
     def apply(
         self, speech: torch.Tensor, valid: torch.Tensor, draws: Dict
@@ -1063,6 +1297,18 @@ class BatchWavAugment(torch.nn.Module):
                 snr = draws["snr" if kind == "noise" else f"{kind}_snr"]
                 x = x + self._additive(kind, draws, snr, speech_power, valid, t)
 
+        if "clipping_apply" in draws and bool(draws["clipping_apply"].any()):
+            rows = draws["clipping_apply"].cpu().nonzero().squeeze(1)
+            rows_d = rows.to(device)
+            v = valid.index_select(0, rows_d)
+            y = self._clip(
+                x.index_select(0, rows_d),
+                v,
+                draws["clipping_min_quantile"].cpu()[rows],
+                draws["clipping_max_quantile"].cpu()[rows],
+            )
+            x = x.index_copy(0, rows_d, y * v)
+
         if "telephone_apply" in draws and bool(draws["telephone_apply"].any()):
             rows = draws["telephone_apply"].cpu().nonzero().squeeze(1)
             rows_d = rows.to(device)
@@ -1072,6 +1318,11 @@ class BatchWavAugment(torch.nn.Module):
                 draws["telephone_highpass"].cpu()[rows],
                 draws["telephone_compand"].cpu()[rows],
                 draws["telephone_alaw"].cpu()[rows],
+                (
+                    draws["telephone_fixed_scale"].cpu()[rows]
+                    if "telephone_fixed_scale" in draws
+                    else None
+                ),
             )
             x = x.index_copy(0, rows_d, y * valid.index_select(0, rows_d))
 
@@ -1085,7 +1336,14 @@ class BatchWavAugment(torch.nn.Module):
 
         # As the preprocessor: divide by the peak when it exceeds 1.
         peak = (x[:, c:].abs() * valid[:, c:]).amax(1, keepdim=True)
-        return torch.where(peak > 1.0, x / peak.clamp(min=1e-30), x)
+        x = torch.where(peak > 1.0, x / peak.clamp(min=1e-30), x)
+        if "packet_loss_apply" in draws and bool(draws["packet_loss_apply"].any()):
+            lost = draws["packet_lost"].to(device)
+            # The packets cover the longest row; the rest of the batch is padding.
+            lost = lost.repeat_interleave(self.packet_samples, dim=1)[:, : t - c]
+            lost = torch.nn.functional.pad(lost, (c, t - c - lost.size(1)))
+            x = x.masked_fill(lost, 0)
+        return x
 
     def forward(
         self, speech: torch.Tensor, speech_lengths: Optional[torch.Tensor] = None
@@ -1102,6 +1360,8 @@ class BatchWavAugment(torch.nn.Module):
             or self.music_apply_prob > 0
             or self.telephone_apply_prob > 0
             or self.lowpass_apply_prob > 0
+            or self.clipping_apply_prob > 0
+            or self.packet_loss_apply_prob > 0
         )
         if augment:
             if speech.dim() != 2:
