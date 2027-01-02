@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from espnet3.bin.atlas.core.models import StageResult
 from espnet3.bin.atlas.core.state import is_better
+from espnet3.bin.atlas.core.study_files import TrialDir
 from espnet3.bin.atlas.stages.base import BaseStage
-from espnet3.bin.atlas.stages.trial_files import TrialDir
 
 
 class AcceptOrRejectStage(BaseStage):

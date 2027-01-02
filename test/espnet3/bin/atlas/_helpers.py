@@ -8,7 +8,6 @@ from pathlib import Path
 
 from omegaconf import OmegaConf
 
-from espnet3.bin.atlas.core import scheduler as scheduler_module
 from espnet3.bin.atlas.core.graph import load_graph
 from espnet3.bin.atlas.core.models import (
     AgentResponse,
@@ -21,7 +20,9 @@ from espnet3.bin.atlas.core.models import (
     Trial,
 )
 from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
+from espnet3.bin.atlas.core.scheduler.supervise import run_supervised
 from espnet3.bin.atlas.core.state import StateStore
+from espnet3.bin.atlas.resources import load_atlas_defaults
 from espnet3.bin.atlas.stages import trial_configs
 
 STUDY = "study"
@@ -153,7 +154,7 @@ class FakeScheduler:
     def should_stop(self):
         return self.stop
 
-    def _maybe_check_keypoints(self, trial_id, is_still_running=None):
+    def check_early_stop(self, trial_id, is_still_running=None):
         self.checks.append(trial_id)
         if self.on_check:
             self.on_check(trial_id)
@@ -163,16 +164,14 @@ class FakeScheduler:
 
         def on_poll(is_running):
             try:
-                self._maybe_check_keypoints(trial_id, is_still_running=is_running)
+                self.check_early_stop(trial_id, is_still_running=is_running)
             except Exception:  # noqa: BLE001
                 pass
             if self.state is None:
                 return False
             return self.state.get_trial(trial_id).status == "early_stopped"
 
-        return scheduler_module.run_supervised(
-            commands, cwd, timeout, on_poll, self.interval
-        )
+        return run_supervised(commands, cwd, timeout, on_poll, self.interval)
 
 
 def reply(status="success", message="ok", thread_id=None, **fields):
@@ -230,12 +229,7 @@ def study_config(**atlas):
         "submission": {"resources": {"gpus": 1}},
         "agent": {},
     }
-    for key, value in atlas.items():
-        if isinstance(value, dict) and isinstance(base.get(key), dict):
-            base[key] = {**base[key], **value}
-        else:
-            base[key] = value
-    return OmegaConf.create({"atlas": base})
+    return OmegaConf.merge(load_atlas_defaults(), {"atlas": base}, {"atlas": atlas})
 
 
 def make_context(tmp_path, *, trial=None, atlas=None, agent=None, state=None):
@@ -249,7 +243,9 @@ def make_context(tmp_path, *, trial=None, atlas=None, agent=None, state=None):
         state.create_trial(trial)
         (study_dir / "trials" / trial.trial_id).mkdir(parents=True, exist_ok=True)
     base = {"metric": {"name": "wer", "mode": "min", "extraction": []}}
-    base.update(atlas or {})
+    config = OmegaConf.merge(
+        load_atlas_defaults(), {"atlas": base}, {"atlas": atlas or {}}
+    )
     return StageContext(
         study_dir=study_dir,
         recipe_dir=recipe_dir,
@@ -257,7 +253,7 @@ def make_context(tmp_path, *, trial=None, atlas=None, agent=None, state=None):
         run_id="run",
         attempt_id="attempt_000000",
         graph=None,
-        config=OmegaConf.create({"atlas": base}),
+        config=config,
         state=state,
         agent=agent,
         logger=logging.getLogger("test_atlas"),
@@ -336,11 +332,9 @@ class RecipeEnv:
             },
             "trial": {"max_attempts": 3, "timeout_sec": 10},
         }
-        for key, value in (atlas or {}).items():
-            if isinstance(value, dict) and isinstance(atlas_config.get(key), dict):
-                atlas_config[key].update(value)
-            else:
-                atlas_config[key] = value
+        config = OmegaConf.merge(
+            load_atlas_defaults(), {"atlas": atlas_config}, {"atlas": atlas or {}}
+        )
         scheduler = scheduler or FakeScheduler()
         if getattr(scheduler, "state", None) is None:
             scheduler.state = self.state
@@ -351,7 +345,7 @@ class RecipeEnv:
             run_id="run_1",
             attempt_id=attempt_id,
             graph=self.graph,
-            config=OmegaConf.create({"atlas": atlas_config}),
+            config=config,
             state=self.state,
             agent=agent,
             logger=logging.getLogger("test_trials"),

@@ -1,19 +1,76 @@
-"""The files Atlas writes into a trial directory and the study directory."""
+"""The files Atlas keeps in a study directory and in each trial directory."""
 
 from __future__ import annotations
 
 import shlex
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from espnet3.bin.atlas.core.models import Trial
 from espnet3.bin.atlas.core.utils import save_yaml, write_csv, write_json
 
-_LEADERBOARD_COLUMNS = ("rank", "trial_id", "score", "score_name", "status", "decision")
+if TYPE_CHECKING:
+    from espnet3.bin.atlas.core.models import Trial
 
 
-def _trial_score(trial: Trial) -> float:
-    """Return a trial's score as a float, for ranking."""
-    return float(trial.score)
+class StudyDir:
+    """Paths of one study directory: its config, objective, notebook and markers."""
+
+    def __init__(self, study_dir: Path) -> None:
+        """Locate the study at ``study_dir`` (not created)."""
+        self.path = Path(study_dir)
+
+    def __truediv__(self, name: str) -> Path:
+        """Return ``path / name``."""
+        return self.path / name
+
+    @property
+    def config(self) -> Path:
+        """Return the frozen study config, ``atlas.yaml``."""
+        return self.path / "atlas.yaml"
+
+    @property
+    def graph(self) -> Path:
+        """Return the frozen graph, ``graph.yaml``."""
+        return self.path / "graph.yaml"
+
+    @property
+    def program(self) -> Path:
+        """Return the objective, ``program.md``."""
+        return self.path / "program.md"
+
+    @property
+    def knowledge_pack(self) -> Path:
+        """Return the study notebook, ``knowledge/knowledge_pack.md``."""
+        return self.path / "knowledge" / "knowledge_pack.md"
+
+    @property
+    def trial_history(self) -> Path:
+        """Return the trial sheet, ``trials.csv``."""
+        return self.path / "trials.csv"
+
+    @property
+    def stop_marker(self) -> Path:
+        """Return the ``STOP`` file that halts the controller."""
+        return self.path / "STOP"
+
+    @property
+    def trials(self) -> Path:
+        """Return the directory holding one subdirectory per trial."""
+        return self.path / "trials"
+
+    @property
+    def node_runs(self) -> Path:
+        """Return the directory holding one subdirectory per node run."""
+        return self.path / "node_runs"
+
+    @property
+    def ticks(self) -> Path:
+        """Return the directory holding one subdirectory per controller tick job."""
+        return self.path / "ticks"
+
+    def trial(self, trial_id: str) -> "TrialDir":
+        """Return the directory of ``trial_id`` (created on demand)."""
+        return TrialDir(self.path, trial_id)
 
 
 class TrialDir:
@@ -37,13 +94,36 @@ class TrialDir:
         """Return the training checkpoint Lightning resumes from."""
         return self.path / "exp" / "last.ckpt"
 
+    @property
+    def early_stop_request(self) -> Path:
+        """Return the marker the trial supervisor watches to stop training."""
+        return self.path / "EARLY_STOP_REQUESTED"
+
+    @property
+    def early_stop_note(self) -> Path:
+        """Return the note explaining why the trial was stopped early."""
+        return self.path / "EARLY_STOPPED.md"
+
+    @property
+    def early_stop_checked(self) -> Path:
+        """Return the record of epochs at which the agent was already asked."""
+        return self.path / "early_stop_checked.json"
+
+    def early_stop_check(self, epoch: int) -> Path:
+        """Return the artifact directory of the early-stop check at ``epoch``."""
+        return self.path / "early_stop" / f"{epoch:06d}"
+
+    def metrics_files(self) -> list[Path]:
+        """Return the Lightning ``metrics.csv`` files of this trial, unsorted."""
+        return list(self.path.glob("exp/csv_logs/**/metrics.csv"))
+
     def attempt(self, attempt_id: str) -> Path:
         """Return (and create) the directory of one attempt."""
         path = self.path / "attempts" / attempt_id
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def write_meta(self, trial: Trial, hp_patch: dict | None = None, **extra) -> None:
+    def write_meta(self, trial: "Trial", hp_patch: dict | None = None, **extra) -> None:
         """Write ``trial.yaml``: the trial's state for humans and agents."""
         meta = {
             "trial_id": trial.trial_id,
@@ -91,10 +171,15 @@ class TrialDir:
         return write_json(self.path / name, data)
 
 
-def write_leaderboard(study_dir: Path, trials: list[Trial], mode: str) -> Path:
+def write_leaderboard(study_dir: Path, trials: list["Trial"], mode: str) -> Path:
     """Write ``leaderboard.csv`` of the scored ``trials`` ordered by ``mode``."""
+
+    def score_of(trial: "Trial") -> float:
+        return float(trial.score)
+
     scored = [trial for trial in trials if trial.score is not None]
-    scored.sort(key=_trial_score, reverse=mode == "max")
+    scored.sort(key=score_of, reverse=mode == "max")
+    columns = ("rank", "trial_id", "score", "score_name", "status", "decision")
     rows = []
     for rank, trial in enumerate(scored, start=1):
         rows.append(
@@ -108,11 +193,11 @@ def write_leaderboard(study_dir: Path, trials: list[Trial], mode: str) -> Path:
             }
         )
     path = study_dir / "leaderboard.csv"
-    write_csv(path, _LEADERBOARD_COLUMNS, rows)
+    write_csv(path, columns, rows)
     return path
 
 
-def write_best(study_dir: Path, best: Trial | None) -> None:
+def write_best(study_dir: Path, best: "Trial | None") -> None:
     """Write ``best_trial.yaml`` and copy the best resolved config, or remove it."""
     best_config = study_dir / "best_config.yaml"
     if best is None:

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from espnet3.bin.atlas.core.models import StageResult
+from espnet3.bin.atlas.core.study_files import TrialDir
 from espnet3.bin.atlas.stages.skill import SkillStage
 from espnet3.bin.atlas.stages.trial_configs import (
     apply_debug_fix,
     failed_stage,
     recipe_config_paths,
 )
-from espnet3.bin.atlas.stages.trial_files import TrialDir
 
 
 class DebugTrialStage(SkillStage):
@@ -19,7 +19,7 @@ class DebugTrialStage(SkillStage):
 
     def _retry_available(self, context, trial) -> bool:
         """Whether the trial may be attempted again."""
-        limit = int(getattr(context.config.atlas.trial, "max_attempts", 0) or 0)
+        limit = int(context.config.atlas.trial.max_attempts)
         return limit <= 0 or trial.attempt_count < limit
 
     def request_extras(self, context, trial) -> dict:

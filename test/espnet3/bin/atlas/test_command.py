@@ -1,9 +1,8 @@
-"""Tests for ``espnet3.bin.atlas.command``: init, stop, status, run and tick jobs."""
+"""Tests for ``espnet3.bin.atlas.command``: init, run, status and stop."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -14,21 +13,18 @@ from omegaconf import OmegaConf
 from espnet3.bin.atlas import command
 from espnet3.bin.atlas.core import AtlasError
 from espnet3.bin.atlas.core.config import load_atlas_config
-from espnet3.bin.atlas.core.models import Resources
 from espnet3.bin.atlas.core.state import StateStore
 from espnet3.bin.main import main
 from test.espnet3.bin.atlas._helpers import STUDY, make_job, make_trial
 
 
-def _write_config(study_dir, controller=None):
+def _write_config(study_dir):
     """Write a minimal frozen ``atlas.yaml`` into ``study_dir``."""
     config = {
         "atlas": {
             "study_name": STUDY,
             "metric": {"name": "wer", "mode": "min"},
-            "submission": {"controller": controller or {}},
-            "tick_interval_sec_idle": 3,
-            "tick_interval_sec_trial_active": 7,
+            "submission": {"controller": {}},
         }
     }
     study_dir.mkdir(parents=True, exist_ok=True)
@@ -40,81 +36,6 @@ def _args(study_dir, **extra):
     values = {"study_dir": str(study_dir), "recipe_dir": str(study_dir)}
     values.update({"poll_interval": None, **extra})
     return argparse.Namespace(**values)
-
-
-class FakeRuntime:
-    """Minimal runtime double for the controller loop and tick submission."""
-
-    def __init__(self, study_dir, stop_after=None, done_after=None):
-        self.study_dir = self.recipe_dir = study_dir
-        self.study_id = STUDY
-        self.logger = logging.getLogger("test")
-        self.config = OmegaConf.load(study_dir / "atlas.yaml")
-        self.state = StateStore(study_dir)
-        self.state.create_or_load_study(STUDY, study_dir)
-        self.ticks = 0
-        self.stop_after, self.done_after = stop_after, done_after
-        self.submitted, self.reconciled = [], []
-        self.fail_submit = False
-
-    def tick(self):
-        self.ticks += 1
-        if self.stop_after and self.ticks >= self.stop_after:
-            (self.study_dir / "STOP").write_text("x")
-
-    def should_stop(self):
-        return bool(self.done_after and self.ticks >= self.done_after)
-
-    def reconcile_tick_jobs(self, exclude_job_id=None):
-        self.reconciled.append(exclude_job_id)
-
-    def submit_job(self, **kwargs):
-        if self.fail_submit:
-            raise RuntimeError("qsub down")
-        self.submitted.append(kwargs)
-        job = make_job(kwargs["job_id"], job_type="tick", backend="pbs")
-        self.state.create_job(job)
-        return job
-
-
-@pytest.fixture
-def runtime(tmp_path):
-    """A fake runtime over a written study config."""
-    _write_config(tmp_path)
-    return FakeRuntime(tmp_path)
-
-
-@pytest.fixture
-def no_sleep(monkeypatch):
-    """Replace ``asyncio.sleep`` with a recorder."""
-    sleeps = []
-
-    async def fake_sleep(seconds):
-        sleeps.append(seconds)
-
-    monkeypatch.setattr(command.asyncio, "sleep", fake_sleep)
-    return sleeps
-
-
-@pytest.fixture
-def handoffs(monkeypatch):
-    """Record the job ids handed off instead of submitting a successor tick."""
-    recorded = []
-
-    def record_handoff(runtime, resources, exclude_job_id=None):
-        recorded.append(exclude_job_id)
-
-    monkeypatch.setattr(command, "_ensure_tick_job", record_handoff)
-    return recorded
-
-
-def _worker(runtime, job_id=None, handoff_after=None, started=0.0, poll=None):
-    """Run the controller worker to completion."""
-    asyncio.run(
-        command._run_controller_worker(
-            runtime, job_id, Resources(), handoff_after, started, poll
-        )
-    )
 
 
 def _no_agent(config, recipe_dir):
@@ -170,162 +91,38 @@ def test_handle_status_prints_trials_best_and_jobs(tmp_path, capsys):
         assert line in output
 
 
-# ---------------------------------------------------------------------- tick jobs
+# ----------------------------------------------------------------------------- run
 
 
-def test_ensure_tick_job_submits_reuses_and_honours_stop(runtime, tmp_path):
-    job_id = command._ensure_tick_job(runtime, Resources(cpus=2), exclude_job_id="me")
-    assert job_id.startswith("ar_tick_") and runtime.reconciled == ["me"]
-    (submitted,) = runtime.submitted
-    assert submitted["job_type"] == "tick"
-    assert submitted["command"][-2:] == ["--job-id", job_id]
-    assert "PYTHONPATH" in submitted["env"]
-    (job_yaml,) = (tmp_path / "ticks").glob("tick_*/job.yaml")
-    assert OmegaConf.load(job_yaml).backend == "pbs"
+class FakeRuntime:
+    """Record how ``handle_run`` hands the study over to the runtime."""
 
-    assert command._ensure_tick_job(runtime, Resources()) == job_id
-    assert len(runtime.submitted) == 1
-    (tmp_path / "STOP").write_text("x")
-    assert command._ensure_tick_job(runtime, Resources(), exclude_job_id=job_id) is None
-    assert len(runtime.submitted) == 1
+    def __init__(self):
+        self.calls = []
+
+    def run(self, job_id=None, poll_interval=None):
+        self.calls.append((job_id, poll_interval))
+        return 0
 
 
-def test_register_tick_job_records_failed_submission(runtime, tmp_path):
-    runtime.fail_submit = True
-    with pytest.raises(RuntimeError, match="qsub down"):
-        command._register_tick_job(runtime, Resources())
-    (error,) = (tmp_path / "ticks").glob("tick_*/submission_error.txt")
-    assert "RuntimeError: qsub down" in error.read_text()
-    assert "tick_job_submission_failed" in (tmp_path / "state_events.csv").read_text()
-
-
-# ------------------------------------------------------------------ controller loop
-
-
-def test_controller_worker_returns_immediately_on_stop_file(runtime, no_sleep):
-    (runtime.study_dir / "STOP").write_text("x")
-    _worker(runtime)
-    assert runtime.ticks == 0 and no_sleep == []
-
-
-@pytest.mark.parametrize(
-    "running_trial,poll,expected_sleeps",
-    [(True, None, [7, 7]), (False, None, [3, 3]), (False, 0.2, [1, 1])],
-)
-def test_controller_worker_sleeps_by_interval_until_stop(
-    runtime, no_sleep, running_trial, poll, expected_sleeps
-):
-    """The sleep is the active or idle interval, or the poll interval, min 1s."""
-    runtime.stop_after = 3
-    if running_trial:
-        runtime.state.create_trial(make_trial(status="running"))
-    _worker(runtime, poll=poll)
-    assert runtime.ticks == 3 and no_sleep == expected_sleeps
-
-
-def test_controller_worker_waits_for_outstanding_work_when_done(runtime, no_sleep):
-    runtime.done_after, runtime.stop_after = 1, 4
-    runtime.state.create_job(make_job("trial_job"))
-    runtime.state.create_node_run("r1", STUDY, "n")
-    _worker(runtime)
-    assert runtime.ticks == 4
-
-    no_sleep.clear()
-    fresh = runtime.study_dir / "fresh"
-    _write_config(fresh)
-    runtime = FakeRuntime(fresh, done_after=1)
-    _worker(runtime, job_id="me")
-    assert runtime.ticks == 1 and no_sleep == []
-
-
-@pytest.mark.parametrize("tick_is_slow", [False, True])
-def test_controller_worker_hands_off_at_the_deadline(
-    runtime, no_sleep, handoffs, monkeypatch, tick_is_slow
-):
-    """Past ``handoff_after`` the worker submits a successor instead of ticking."""
-    now = [0.0 if tick_is_slow else 1000.0]
-
-    def clock():
-        return now[0]
-
-    monkeypatch.setattr(command.time, "monotonic", clock)
-    if tick_is_slow:
-        original = runtime.tick
-
-        def slow_tick():
-            original()
-            now[0] = 1000.0
-
-        runtime.tick = slow_tick
-    _worker(runtime, job_id="me", handoff_after=10)
-    assert runtime.ticks == int(tick_is_slow)
-    assert handoffs == ["me"] and no_sleep == []
-
-
-def test_controller_sleep_is_capped_to_remaining_handoff_time(
-    runtime, handoffs, monkeypatch
-):
-    """The sleep never overshoots the handoff deadline, then hands off."""
-    sleeps, now = [], [0.0]
-
-    async def advancing_sleep(seconds):
-        sleeps.append(seconds)
-        now[0] += seconds
-
-    def clock():
-        return now[0]
-
-    monkeypatch.setattr(command.asyncio, "sleep", advancing_sleep)
-    monkeypatch.setattr(command.time, "monotonic", clock)
-    _worker(runtime, job_id="me", handoff_after=2.0, poll=600)
-    assert (runtime.ticks, sleeps, handoffs) == (1, [2.0], ["me"])
-
-
-def test_handle_run_queue_mode_submits_tick_job_and_returns(tmp_path, monkeypatch):
-    _write_config(tmp_path, {"run_in": "queue", "resources": {"cpus": 2}})
-    runtime = FakeRuntime(tmp_path)
-    seen = []
+def test_handle_run_hands_over_to_the_runtime(tmp_path, monkeypatch):
+    """The command only loads the study and calls ``runtime.run``."""
+    _write_config(tmp_path)
+    runtime = FakeRuntime()
 
     def load_fake_runtime(study_dir, recipe_dir):
-        return runtime
-
-    def record_tick(runtime, resources):
-        seen.append(resources.cpus)
-
-    monkeypatch.setattr(command, "_load_runtime", load_fake_runtime)
-    monkeypatch.setattr(command, "_ensure_tick_job", record_tick)
-    assert command.handle_run(_args(tmp_path)) == 0
-    assert seen == [2] and runtime.ticks == 0
-
-
-def test_handle_run_local_loops_and_records_tick_job_status(
-    tmp_path, monkeypatch, no_sleep
-):
-    """The in-process loop runs to completion; a tick job's status is recorded."""
-    _write_config(tmp_path, {"handoff_after_sec": 0})
-    runtime = FakeRuntime(tmp_path, done_after=2)
-
-    def load_fake_runtime(study_dir, recipe_dir):
+        assert (study_dir, recipe_dir) == (tmp_path, tmp_path)
         return runtime
 
     monkeypatch.setattr(command, "_load_runtime", load_fake_runtime)
-    args = _args(tmp_path, poll_interval=1.0)
-    assert command.handle_run(args) == 0 and runtime.ticks == 2
+    assert command.handle_run(_args(tmp_path, poll_interval=1.0)) == 0
+    assert command.handle_run(_args(tmp_path, job_id="tick_1")) == 0
+    assert runtime.calls == [(None, 1.0), ("tick_1", None)]
 
-    runtime.state.create_job(make_job("tick_1", job_type="tick"))
-    args.job_id = "tick_1"
-    runtime.done_after, runtime.ticks = 1, 0
-    command.handle_run(args)
-    assert runtime.state.list_jobs(STUDY)[0].status == "completed"
 
-    def broken_tick():
-        raise ValueError("boom")
-
-    runtime.state.update_job_status("tick_1", "running")
-    runtime.tick = broken_tick
-    with pytest.raises(ValueError):
-        command.handle_run(args)
-    assert runtime.state.list_jobs(STUDY)[0].status == "failed"
+def test_handle_run_requires_an_initialized_study(tmp_path):
+    with pytest.raises(AtlasError, match="not an Atlas study"):
+        command.handle_run(_args(tmp_path))
 
 
 # ---------------------------------------------------------------------------- init

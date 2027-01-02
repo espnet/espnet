@@ -1,22 +1,42 @@
 # Defaults for a study config (a recipe's conf/atlas*.yaml). A recipe states what
-# is specific to its study; everything else comes from here. `atlas.submission`
-# is deliberately not defaulted: how to submit jobs depends on the cluster, so
-# every study config has to give it (`instructions` and `resources`; without
-# instructions jobs run as local processes, and `controller.run_in` chooses
-# whether the controller runs in the `atlas run` process (`local`, default) or
-# is submitted as a tick job (`queue`)). The coding agent defaults are in
-# agent_defaults.yaml.
+# is specific to its study; everything else comes from here, so code reads keys
+# directly and never guesses a fallback. `atlas.submission.resources` has no
+# default: how to submit jobs depends on the cluster, so every study config has
+# to give it (without `instructions` jobs run as local processes). The coding
+# agent defaults are in agent_defaults.yaml.
 atlas:
+  application: hyperparameter_search
+  objective_file: program.md
+
   tick_interval_sec_idle: 60
   tick_interval_sec_trial_active: 600
 
   agent:
     provider: codex
+    session_id: null   # resume this agent session instead of the study's own
 
   trial:
     timeout_sec: 86400
+    max_attempts: 0    # 0 means unlimited retries after debugging
+    command_template: []   # replaces the default train/eval commands when set
+
+  # Ask the agent whether to stop a running trial every N epochs; 0 never asks.
+  early_stopping:
+    check_every_epochs: 0
 
   budget:
+    max_trials: 0      # 0 means no limit, for every limit below
     max_parallel_trials: 1
     max_failures: 10
     no_improve_stop: 10
+    max_wallclock_hours: 0
+    max_gpu_hours: 0
+
+  submission:
+    instructions: ""   # how to submit/query/cancel jobs; empty means local processes
+    controller:
+      run_in: local    # `local`: the `atlas run` process; `queue`: a tick job
+      handoff_after_sec: 0   # a tick job hands over to a successor after this; 0 never
+      resources: {}
+
+  code_edit: {}        # passed to skills that may edit source files

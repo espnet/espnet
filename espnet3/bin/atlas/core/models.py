@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from omegaconf import DictConfig, OmegaConf
 
-from espnet3.bin.atlas.core import AtlasError
+from espnet3.bin.atlas.core.study_files import StudyDir
 from espnet3.bin.atlas.core.utils import get_utc_now
 
 if TYPE_CHECKING:
-    from espnet3.bin.atlas.core.scheduler import AtlasGraphRuntime
+    from espnet3.bin.atlas.core.scheduler.runtime import AtlasGraphRuntime
     from espnet3.bin.atlas.core.state import StateStore
 
 
@@ -110,6 +110,12 @@ class Resources:
         return merged
 
 
+#: How the scheduler treats a node: ``proposal`` nodes are study-scoped and run
+#: in parallel up to the open slots, ``trial_run`` is the node whose attempts
+#: are counted and recovered, and ``debug`` nodes occupy a slot like proposals.
+NodeRole = Literal["proposal", "trial_run", "debug"]
+
+
 @dataclass
 class NodeConfig:
     """One node of a loaded graph YAML."""
@@ -129,6 +135,8 @@ class NodeConfig:
     fallback_output: str | None = None
     on: dict[str, str] = field(default_factory=dict)
     terminal: bool = False
+    role: NodeRole | None = None
+    reuse_output: bool = False
 
 
 @dataclass
@@ -141,17 +149,23 @@ class ResearchGraph:
     nodes: dict[str, NodeConfig]
 
     def route(self, node_name: str, status: str) -> str | None:
-        """Return the next node for a stage result, or ``None`` if terminal."""
+        """Return the next node for a stage result; ``None`` ends the path."""
         node = self.nodes[node_name]
         if node.terminal:
             return None
-        next_node = node.on.get(status)
-        if next_node is None:
-            raise AtlasError(
-                f"Node '{node_name}' has no routing for status '{status}'. "
-                f"Defined: {sorted(node.on.keys())}"
-            )
-        return next_node
+        return node.on.get(status)
+
+    def role_of(self, node_name: str) -> NodeRole | None:
+        """Return the scheduling role of ``node_name``, or ``None`` for plain nodes."""
+        node = self.nodes.get(node_name)
+        return node.role if node is not None else None
+
+    def node_with_role(self, role: NodeRole) -> NodeConfig | None:
+        """Return the node declared with ``role``, if the graph has one."""
+        for node in self.nodes.values():
+            if node.role == role:
+                return node
+        return None
 
 
 @dataclass
@@ -193,6 +207,29 @@ TrialStatus = Literal[
     "cancelled",
     "early_stopped",
 ]
+#: Trial statuses that count toward ``atlas.budget.max_failures``.
+FAILED_TRIAL_STATUSES = frozenset({"failed", "timeout", "cancelled"})
+
+JobStatus = Literal[
+    "submitting",
+    "submitted",
+    "pending",
+    "running",
+    "unknown",
+    "completed",
+    "failed",
+    "cancelled",
+    "timeout",
+]
+ACTIVE_JOB_STATUSES = frozenset(
+    {"submitting", "submitted", "pending", "running", "unknown"}
+)
+TERMINAL_JOB_STATUSES = frozenset({"completed", "failed", "cancelled", "timeout"})
+JOB_STATUSES = ACTIVE_JOB_STATUSES | TERMINAL_JOB_STATUSES
+
+RunStatus = Literal["pending", "running", "completed", "failed"]
+#: Node-run statuses that still own their node: claimed or not yet finished.
+OPEN_RUN_STATUSES = frozenset({"pending", "running"})
 
 
 @dataclass
@@ -279,14 +316,19 @@ class StageContext:
     current_trial: Trial | None = None
     gpu_self_controller: bool = False
 
+    @property
+    def files(self) -> StudyDir:
+        """Return the study directory's named files."""
+        return StudyDir(self.study_dir)
+
     def get_trial_dir(self) -> Path:
         """Return ``study_dir/trials/<trial_id>`` of the current trial."""
         assert self.current_trial is not None
-        return self.study_dir / "trials" / self.current_trial.trial_id
+        return self.files.trials / self.current_trial.trial_id
 
     def get_artifact_dir(self, *parts: str) -> Path:
         """Return this node run's artifact directory."""
-        return self.study_dir / "node_runs" / self.run_id / Path(*parts)
+        return self.files.node_runs / self.run_id / Path(*parts)
 
     @property
     def metric_name(self) -> str:
@@ -306,13 +348,14 @@ class StageContext:
 
     def study_files(self) -> dict[str, str]:
         """Return the study files an agent reads on demand, by name."""
+        files = self.files
         return {
             "study_dir": str(self.study_dir),
             "recipe_dir": str(self.recipe_dir),
-            "program": str(self.study_dir / "program.md"),
-            "knowledge_pack": str(self.study_dir / "knowledge" / "knowledge_pack.md"),
-            "trial_history": str(self.study_dir / "trials.csv"),
-            "atlas_config": str(self.study_dir / "atlas.yaml"),
+            "program": str(files.program),
+            "knowledge_pack": str(files.knowledge_pack),
+            "trial_history": str(files.trial_history),
+            "atlas_config": str(files.config),
         }
 
     def request(self, task: str, **overrides) -> AgentRequest:

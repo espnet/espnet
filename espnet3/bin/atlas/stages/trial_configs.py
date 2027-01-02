@@ -8,28 +8,23 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.core.models import StageResult, Trial
+from espnet3.bin.atlas.core.study_files import TrialDir
 from espnet3.bin.atlas.core.utils import (
     apply_dotted_patch,
     convert_pairs_to_dict,
     save_yaml,
     split_patch_by_search_space,
 )
-from espnet3.bin.atlas.stages.trial_files import TrialDir
 from espnet3.utils.config_utils import load_and_merge_config
 
 #: Keys Atlas sets per trial; an agent patch may never carry them.
 RUNTIME_KEYS = frozenset({"exp_dir", "stats_dir", "recipe_dir", "data_dir", "exp_tag"})
-_INFERENCE_RUNTIME_KEYS = RUNTIME_KEYS | {"inference_dir"}
 #: Config role -> (``atlas.recipe`` key, TEMPLATE config name).
 ROLES = {
     "training": ("training_config", "training.yaml"),
     "inference": ("inference_config", "inference.yaml"),
     "metrics": ("metrics_config", "metrics.yaml"),
 }
-#: ``run.py`` stages a proposal may ask for before ``train``.
-KNOWN_EXTRA_STAGES = frozenset({"create_dataset", "train_tokenizer", "collect_stats"})
-_INFLIGHT_STATUSES = frozenset({"running", "proposing", "proposed"})
-_PATH_KEYS = frozenset({"exp_dir", "exp_tag", "recipe_dir", "data_dir"})
 
 
 # ------------------------------------------------------------- base configs
@@ -55,7 +50,7 @@ def load_base_config(context, role: str):
     """Load the recipe's unresolved base config of ``role``."""
     key, name = ROLES[role]
     return load_and_merge_config(
-        context.recipe_dir / getattr(context.config.atlas.recipe, key),
+        context.recipe_dir / context.config.atlas.recipe[key],
         config_name=name,
         resolve=False,
     )
@@ -65,7 +60,7 @@ def recipe_config_paths(context) -> dict[str, str]:
     """Return the recipe's base config path of every role, keyed ``<role>_config``."""
     paths = {}
     for role, (key, _) in ROLES.items():
-        relative = getattr(context.config.atlas.recipe, key)
+        relative = context.config.atlas.recipe[key]
         paths[f"{role}_config"] = str(context.recipe_dir / relative)
     return paths
 
@@ -88,21 +83,23 @@ def write_resolved_config(
 
 def inflight_patches(trials: list[Trial], except_id: str) -> list[dict]:
     """Return the hyperparameter patches of trials still in flight."""
+    inflight_statuses = {"running", "proposing", "proposed"}
     return [
         strip_runtime_keys(trial.config_patch)
         for trial in trials
-        if trial.status in _INFLIGHT_STATUSES and trial.trial_id != except_id
+        if trial.status in inflight_statuses and trial.trial_id != except_id
     ]
 
 
 # ------------------------------------------------------------------- dedupe
 def _normalize(value, trial_dir: Path):
     """Remove trial-specific paths before comparing effective configs."""
+    path_keys = {"exp_dir", "exp_tag", "recipe_dir", "data_dir"}
     if isinstance(value, dict):
         return {
             key: _normalize(item, trial_dir)
             for key, item in value.items()
-            if key not in _PATH_KEYS
+            if key not in path_keys
         }
     if isinstance(value, list):
         return [_normalize(item, trial_dir) for item in value]
@@ -182,8 +179,10 @@ def propose_configs(context, trial: Trial, reply: dict) -> StageResult:
     write_resolved_config(context, trial_dir, "metrics", eval_paths)
     trial_dir.write_patch(hp_patch)
     (trial_dir / "rationale.md").write_text(trial.rationale, encoding="utf-8")
+    # ``run.py`` stages a proposal may ask for before ``train``.
+    known_extra_stages = {"create_dataset", "train_tokenizer", "collect_stats"}
     trial.extra_stages = [
-        stage for stage in trial.extra_stages if stage in KNOWN_EXTRA_STAGES
+        stage for stage in trial.extra_stages if stage in known_extra_stages
     ]
     trial.config_patch = effective
     trial.resolved_config_path = trial_dir.resolved("training")
@@ -212,11 +211,12 @@ def failed_stage(context, trial: Trial) -> str | None:
 
 def _sanitize_inference_patch(patch: dict) -> tuple[dict, list[str]]:
     """Drop inference keys that could redirect trial-owned outputs."""
+    inference_runtime_keys = RUNTIME_KEYS | {"inference_dir"}
     removed = []
     kept = {}
     for key, value in patch.items():
         key = str(key)
-        if not key or key.split(".", 1)[0] in _INFERENCE_RUNTIME_KEYS:
+        if not key or key.split(".", 1)[0] in inference_runtime_keys:
             removed.append(key)
         else:
             kept[key] = value

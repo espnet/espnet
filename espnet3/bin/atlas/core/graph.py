@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import importlib
 import sys
+import typing
 from pathlib import Path
 
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.core import AtlasError
-from espnet3.bin.atlas.core.models import NodeConfig, ResearchGraph, Resources
+from espnet3.bin.atlas.core.models import NodeConfig, NodeRole, ResearchGraph, Resources
 from espnet3.bin.atlas.resources import load_schema
 
 
@@ -79,6 +80,15 @@ def _load_node(name: str, node_config, recipe_dir) -> NodeConfig:
     def optional_text(key):
         return str(node_config[key]) if node_config.get(key) else None
 
+    role = optional_text("role")
+    if role is not None and role not in typing.get_args(NodeRole):
+        raise AtlasError(
+            f"Node '{name}' role must be one of {typing.get_args(NodeRole)}, "
+            f"got {role!r}."
+        )
+    if node_config.get("reuse_output") and not node_config.get("output_file"):
+        raise AtlasError(f"Node '{name}' reuse_output needs an output_file.")
+
     resources = None
     if node_config.get("resources"):
         resources = Resources.from_config(node_config["resources"])
@@ -100,6 +110,8 @@ def _load_node(name: str, node_config, recipe_dir) -> NodeConfig:
         fallback_output=optional_text("fallback_output"),
         on=on,
         terminal=bool(node_config.get("terminal", False)),
+        role=role,
+        reuse_output=bool(node_config.get("reuse_output", False)),
     )
 
 
@@ -121,6 +133,12 @@ def load_graph(path: Path, recipe_dir: Path | None = None) -> ResearchGraph:
                     f"Node '{name}' route '{status}' references "
                     f"undefined node {destination!r}."
                 )
+    for role in typing.get_args(NodeRole):
+        holders = [name for name, node in nodes.items() if node.role == role]
+        if len(holders) > 1:
+            raise AtlasError(
+                f"Only one node may have role '{role}', got {', '.join(holders)}."
+            )
     start = raw.get("start")
     if start not in nodes:
         raise AtlasError(f"Graph start node '{start}' is not defined.")

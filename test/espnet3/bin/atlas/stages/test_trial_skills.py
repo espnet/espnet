@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from espnet3.bin.atlas.core import study_files
 from espnet3.bin.atlas.core.models import Trial
-from espnet3.bin.atlas.stages import trial_configs, trial_files
+from espnet3.bin.atlas.stages import trial_configs
 from espnet3.bin.atlas.stages.debug_trial import DebugTrialStage
 from espnet3.bin.atlas.stages.propose_trial import ProposeTrialStage
 from test.espnet3.bin.atlas._helpers import (
@@ -185,14 +186,14 @@ def test_config_signature_ignores_trial_paths_and_logger_names(tmp_path):
 
 def test_failed_metadata_write_does_not_publish_proposed_trial(env, monkeypatch):
     """A partial trial remains provisional if its metadata cannot be written."""
-    save = trial_files.save_yaml
+    save = study_files.save_yaml
 
     def fail_metadata(path, *args, **kwargs):
         if path.name == "trial.yaml" and (path.parent / "rationale.md").exists():
             raise OSError("metadata write failed")
         return save(path, *args, **kwargs)
 
-    monkeypatch.setattr(trial_files, "save_yaml", fail_metadata)
+    monkeypatch.setattr(study_files, "save_yaml", fail_metadata)
     with pytest.raises(OSError, match="metadata write failed"):
         env.propose()
     assert env.state.get_trial("trial_000001").status == "proposing"

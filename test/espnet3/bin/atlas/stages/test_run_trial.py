@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 
-from espnet3.bin.atlas.core import scheduler
+from espnet3.bin.atlas.core.scheduler import supervise
 from espnet3.bin.atlas.stages.run_trial import RunTrialStage
 from test.espnet3.bin.atlas._helpers import FakeScheduler, load_yaml
 
@@ -50,8 +48,8 @@ def _no_sleep(seconds):
 def popen(monkeypatch):
     """Patch the supervisor's Popen and sleep; configure via the class attributes."""
     FakePopen.instances, FakePopen.codes, FakePopen.polls = [], {}, 0
-    monkeypatch.setattr(scheduler.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(scheduler.time, "sleep", _no_sleep)
+    monkeypatch.setattr(supervise.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(supervise.time, "sleep", _no_sleep)
     return FakePopen
 
 
@@ -153,7 +151,7 @@ def test_run_trial_adds_extra_stages_to_the_training_group(env, popen):
     assert _stages(popen.instances[1].argv) == ["infer", "measure"]
 
 
-def test_run_trial_early_stops_on_the_keypoint_decision_and_survives_check_errors(
+def test_run_trial_early_stops_on_the_agent_decision_and_survives_check_errors(
     env, popen
 ):
     """Training stops on an early-stop decision; a raising check is ignored."""
@@ -184,63 +182,3 @@ def test_run_trial_early_stops_on_the_keypoint_decision_and_survives_check_error
     )
     assert RunTrialStage().run(context).status == "success"
     assert len(broken.checks) >= 1
-
-
-def test_run_supervised_kills_stubborn_child_and_ignores_late_early_stop(
-    tmp_path, monkeypatch
-):
-    """A stuck child is killed on timeout; a finished child is not early-stopped."""
-    killed, waited = [], []
-
-    class Stubborn:
-        returncode = None
-
-        def poll(self):
-            return None
-
-        def terminate(self):
-            pass
-
-        def wait(self, timeout=None):
-            waited.append(timeout)
-            if timeout is not None:
-                raise subprocess.TimeoutExpired(cmd=["train"], timeout=timeout)
-            return -9
-
-        def kill(self):
-            killed.append(True)
-
-    def start_stubborn(*args, **kwargs):
-        return Stubborn()
-
-    monkeypatch.setattr(scheduler.subprocess, "Popen", start_stubborn)
-    monkeypatch.setattr(scheduler.time, "sleep", _no_sleep)
-    commands = [("train", tmp_path / "train.log", ["train"])]
-    outcome = scheduler.run_supervised(commands, tmp_path, timeout=0.0)
-    assert outcome == ("timeout", "train", None)
-    assert (killed, waited) == ([True], [30, None])
-
-    class Finishing:
-        done = False
-        returncode = 0
-
-        def poll(self):
-            return 0 if self.done else None
-
-        def terminate(self):
-            raise AssertionError("should not terminate a finished process")
-
-    finishing = Finishing()
-
-    def start_finishing(*args, **kwargs):
-        return finishing
-
-    monkeypatch.setattr(scheduler.subprocess, "Popen", start_finishing)
-
-    def on_poll(is_running):
-        finishing.done = True
-        assert not is_running()
-        return True
-
-    outcome = scheduler.run_supervised(commands, tmp_path, 60.0, on_poll)
-    assert outcome == ("completed", "train", 0)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from espnet3.bin.atlas.core.models import StageResult, Trial
+from espnet3.bin.atlas.core.study_files import TrialDir
 from espnet3.bin.atlas.stages.skill import SkillStage
 from espnet3.bin.atlas.stages.trial_configs import (
     cancel,
@@ -10,7 +11,6 @@ from espnet3.bin.atlas.stages.trial_configs import (
     propose_configs,
     recipe_config_paths,
 )
-from espnet3.bin.atlas.stages.trial_files import TrialDir
 
 
 def _is_reusable(trial) -> bool:

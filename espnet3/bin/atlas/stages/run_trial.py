@@ -9,25 +9,19 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from espnet3.bin.atlas.core.models import StageResult
+from espnet3.bin.atlas.core.study_files import TrialDir
 from espnet3.bin.atlas.core.utils import modified_time, save_yaml
 from espnet3.bin.atlas.stages.base import BaseStage
-from espnet3.bin.atlas.stages.trial_files import TrialDir
-
-#: The two command groups a default trial runs, with their ``run.py`` stages.
-_GROUPS = (("train", ("train",)), ("eval", ("infer", "measure")))
-_ROLES = ("training", "inference", "metrics")
-_OUTCOME_MESSAGES = {
-    "timeout": "Trial timed out",
-    "early_stopped": "Trial early stopped",
-}
 
 
 def build_commands(
     context, trial_dir: TrialDir, attempt_dir: Path
 ) -> list[tuple[str, list[str]]]:
     """Return ``(group, argv)`` pairs: the recipe template, or train then eval."""
-    configs = {role: trial_dir.resolved(role) for role in _ROLES}
-    template = list(getattr(context.config.atlas.trial, "command_template", []) or [])
+    configs = {
+        role: trial_dir.resolved(role) for role in ("training", "inference", "metrics")
+    }
+    template = list(context.config.atlas.trial.command_template)
     if template:
         values = {
             "trial_config": str(configs["training"]),
@@ -41,11 +35,12 @@ def build_commands(
     config_arguments = []
     for role, path in configs.items():
         config_arguments += [f"--{role}_config", str(path)]
-    extra_stages = list(context.current_trial.extra_stages or [])
+    extra_stages = list(context.current_trial.extra_stages)
+    # A default trial runs two command groups: training, then evaluation.
+    groups = (("train", [*extra_stages, "train"]), ("eval", ["infer", "measure"]))
     commands = []
-    for group, stages in _GROUPS:
-        group_stages = [*extra_stages, *stages] if group == "train" else list(stages)
-        argv = [sys.executable, "run.py", "--stages", *group_stages, *config_arguments]
+    for group, stages in groups:
+        argv = [sys.executable, "run.py", "--stages", *stages, *config_arguments]
         commands.append((group, argv))
     return commands
 
@@ -82,10 +77,8 @@ class RunTrialStage(BaseStage):
             context.logger.info(
                 "Resuming %s from %s", trial.trial_id, trial_dir.last_ckpt
             )
-        for lock in (trial_dir / "inference").glob(
-            "**/split.*/lock"
-        ):  # stale shard locks
-            lock.unlink(missing_ok=True)
+        for lock in (trial_dir / "inference").glob("**/split.*/lock"):
+            lock.unlink(missing_ok=True)  # stale shard locks of an earlier attempt
         trial_dir.write_script([argv for _, argv in commands], context.recipe_dir)
         save_yaml(
             attempt_dir / "job.yaml",
@@ -103,7 +96,7 @@ class RunTrialStage(BaseStage):
             trial.trial_id,
             [(group, trial_dir / f"{group}.log", argv) for group, argv in commands],
             cwd=context.recipe_dir,
-            timeout=getattr(context.config.atlas.trial, "timeout_sec", None),
+            timeout=context.config.atlas.trial.timeout_sec,
         )
         if outcome == "completed":
             trial.status = "completed"
@@ -119,12 +112,16 @@ class RunTrialStage(BaseStage):
                     "metrics": str(trial_dir / "metrics.json"),
                 },
             )
-        if outcome != "early_stopped":  # early_stopped is set by the keypoint agent
-            trial.status = "timeout" if outcome == "timeout" else "failed"
+        if outcome == "early_stopped":  # the early-stop check already updated the trial
+            message = "Trial early stopped"
+        elif outcome == "timeout":
+            trial.status = "timeout"
             context.state.update_trial(trial)
-        message = _OUTCOME_MESSAGES.get(
-            outcome, f"Stage '{group}' failed with exit code {code}"
-        )
+            message = "Trial timed out"
+        else:
+            trial.status = "failed"
+            context.state.update_trial(trial)
+            message = f"Stage '{group}' failed with exit code {code}"
         return StageResult(
             status=outcome, message=message, payload={"failed_stage": group}
         )
@@ -132,9 +129,7 @@ class RunTrialStage(BaseStage):
     @staticmethod
     def _collect_outputs(trial_dir: TrialDir, attempt_dir: Path) -> None:
         """Copy the latest Lightning ``metrics.csv`` and ``metrics.json`` up a level."""
-        metrics_files = sorted(
-            (trial_dir / "exp").glob("csv_logs/**/metrics.csv"), key=modified_time
-        )
+        metrics_files = sorted(trial_dir.metrics_files(), key=modified_time)
         if metrics_files:
             shutil.copyfile(metrics_files[-1], trial_dir / "training_metrics.csv")
             shutil.copyfile(metrics_files[-1], attempt_dir / "training_metrics.csv")

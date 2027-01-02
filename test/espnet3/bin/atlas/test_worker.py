@@ -11,51 +11,43 @@ from espnet3.bin.atlas import worker
 
 
 class FakeRuntime:
-    def __init__(self, execution, status):
-        self.graph = SimpleNamespace(nodes={"n": SimpleNamespace(execution=execution)})
+    """Record the worker-node call and return a result with a fixed status."""
+
+    def __init__(self, status):
         self.status = status
         self.calls = []
 
-    def run_gpu_self_controller(self, **kwargs):
-        self.calls.append(("gpu", kwargs))
-        return SimpleNamespace(status=self.status)
+    @classmethod
+    def load(cls, study_dir, recipe_dir):
+        return cls.instance
 
-    def run_node(self, **kwargs):
-        self.calls.append(("node", kwargs))
+    def run_worker_node(self, **kwargs):
+        self.calls.append(kwargs)
         return SimpleNamespace(status=self.status)
 
 
 @pytest.mark.parametrize(
-    "execution, status, code, kind",
-    [
-        ("submission", "success", 0, "gpu"),
-        ("submission", "failure", 1, "gpu"),
-        ("local", "terminal", 0, "node"),
-        ("local", "timeout", 1, "node"),
-    ],
+    "status, code", [("success", 0), ("terminal", 0), ("failure", 1), ("timeout", 1)]
 )
-def test_main_runs_node_and_maps_status_to_exit_code(
-    tmp_path, monkeypatch, execution, status, code, kind
+def test_main_runs_the_node_and_maps_status_to_exit_code(
+    tmp_path, monkeypatch, status, code
 ):
-    """Dispatch by execution mode and fail on failure/timeout results."""
-    runtime = FakeRuntime(execution, status)
-
-    def load_fake_runtime(study_dir, recipe_dir):
-        return runtime
-
-    monkeypatch.setattr(worker, "_load_runtime", load_fake_runtime)
+    """The worker only parses arguments; the runtime picks how the node runs."""
+    FakeRuntime.instance = FakeRuntime(status)
+    monkeypatch.setattr(worker, "AtlasGraphRuntime", FakeRuntime)
     argv = ["worker", "--study-dir", str(tmp_path), "--recipe-dir", str(tmp_path)]
     argv += ["--node", "n", "--run-id", "run_1", "--trial-id", "t1"]
     monkeypatch.setattr(sys, "argv", argv)
 
     assert worker.main() == code
 
-    ((called, kwargs),) = runtime.calls
-    assert called == kind
-    assert kwargs["node_name"] == "n" and kwargs["run_id"] == "run_1"
-    assert kwargs["trial_id"] == "t1" and kwargs["attempt_id"] == "attempt_000000"
-    if kind == "node":
-        assert kwargs["controller_mode"] is False
+    (kwargs,) = FakeRuntime.instance.calls
+    assert kwargs == {
+        "node_name": "n",
+        "run_id": "run_1",
+        "trial_id": "t1",
+        "attempt_id": "attempt_000000",
+    }
 
 
 def test_main_requires_study_arguments(monkeypatch):

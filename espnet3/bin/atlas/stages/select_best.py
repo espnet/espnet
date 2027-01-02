@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from espnet3.bin.atlas.core.models import StageResult
+from espnet3.bin.atlas.core.study_files import write_best, write_leaderboard
 from espnet3.bin.atlas.stages.base import BaseStage
-from espnet3.bin.atlas.stages.trial_files import write_best, write_leaderboard
 
 
 class SelectBestStage(BaseStage):

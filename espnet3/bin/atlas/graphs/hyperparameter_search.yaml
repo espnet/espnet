@@ -9,6 +9,7 @@ nodes:
     skill: atlas_hyperparameter_search_research_context
     output_file: knowledge/knowledge_pack.md
     output_key: pack
+    reuse_output: true  # a resumed study keeps its knowledge pack
     fallback_output: "# Knowledge Pack\n\nThe research context could not be generated. Read program.md and atlas.yaml in the study directory directly.\n"
     output_schema:
       pack: {type: string, description: "Markdown text of the first knowledge pack"}
@@ -20,6 +21,7 @@ nodes:
   propose_trial:
     target: espnet3.bin.atlas.stages.propose_trial.ProposeTrialStage
     execution: local
+    role: proposal
     skill: atlas_hyperparameter_search_propose_trial
     allowed_actions: [read_only]
     schema: propose
@@ -33,6 +35,7 @@ nodes:
   run_trial:
     target: espnet3.bin.atlas.stages.run_trial.RunTrialStage
     execution: submission
+    role: trial_run
     resources:
       gpus: 0
       cpus: 2
@@ -48,6 +51,7 @@ nodes:
   debug_trial:
     target: espnet3.bin.atlas.stages.debug_trial.DebugTrialStage
     execution: local
+    role: debug
     skill: atlas_hyperparameter_search_debug_trial
     allowed_actions: [file_write, pixi_add]
     schema: debug

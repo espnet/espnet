@@ -10,6 +10,7 @@ from filelock import FileLock
 
 from espnet3.bin.atlas.core import InvalidAgentResponseError, SubmissionCancelledError
 from espnet3.bin.atlas.core.models import AgentRequest, AgentResponse
+from espnet3.bin.atlas.core.study_files import StudyDir
 from espnet3.bin.atlas.core.utils import write_text_atomically
 from espnet3.bin.atlas.resources import load_prompt
 
@@ -32,6 +33,7 @@ class StudySessionAgentClient:
         self._study_id = study_id
         self._configured_session_id = str(configured_session_id or "").strip() or None
         self._study_dir = Path(study_dir)
+        self._files = StudyDir(self._study_dir)
         self._recipe_dir = Path(recipe_dir)
         self._lock_path = self._study_dir / ".lock_agent_session"
         self.session_id = self._configured_session_id or state.get_agent_session_id(
@@ -53,7 +55,7 @@ class StudySessionAgentClient:
     def run(self, request: AgentRequest, artifact_dir=None) -> AgentResponse:
         """Run one request through the shared session, persisting and validating it."""
         with self.lock_session():
-            if request.task == "job_submit" and (self._study_dir / "STOP").exists():
+            if request.task == "job_submit" and self._files.stop_marker.exists():
                 raise SubmissionCancelledError("Study stopped before job submission")
             # A study session deliberately overrides trial-local sessions so every
             # proposal, reflection, and debug action shares one conversation.
@@ -69,13 +71,11 @@ class StudySessionAgentClient:
                     )
                     + load_prompt(
                         "study_context",
-                        objective=self._study_dir / "program.md",
-                        knowledge_pack=(
-                            self._study_dir / "knowledge" / "knowledge_pack.md"
-                        ),
-                        trial_history=self._study_dir / "trials.csv",
-                        atlas_config=self._study_dir / "atlas.yaml",
-                        graph=self._study_dir / "graph.yaml",
+                        objective=self._files.program,
+                        knowledge_pack=self._files.knowledge_pack,
+                        trial_history=self._files.trial_history,
+                        atlas_config=self._files.config,
+                        graph=self._files.graph,
                         recipe_dir=self._recipe_dir,
                     )
                 ),

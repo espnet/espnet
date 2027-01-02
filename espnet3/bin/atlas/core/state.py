@@ -11,29 +11,17 @@ from typing import Callable
 
 from filelock import FileLock
 
-from espnet3.bin.atlas.core.models import JobRecord, StageResult, Study, Trial
+from espnet3.bin.atlas.core.models import (
+    ACTIVE_JOB_STATUSES,
+    OPEN_RUN_STATUSES,
+    TERMINAL_JOB_STATUSES,
+    JobRecord,
+    StageResult,
+    Study,
+    Trial,
+)
 from espnet3.bin.atlas.core.reports import sync_trials_csv
 from espnet3.bin.atlas.core.utils import get_utc_now, parse_utc, read_csv, write_csv
-
-_KEYS = {
-    "studies": "study_id",
-    "trials": "trial_id",
-    "node_runs": "run_id",
-    "jobs": "job_id",
-    "events": "id",
-}
-_TERMINAL_JOB_STATUSES = frozenset({"completed", "failed", "cancelled", "timeout"})
-_ACTIVE_JOB_STATUSES = frozenset(
-    {"submitting", "submitted", "pending", "running", "unknown"}
-)
-_OPEN_RUN_STATUSES = frozenset({"pending", "running"})
-# Trial fields stored as JSON text in their own CSV column.
-_TRIAL_JSON_FIELDS = {
-    "config_patch": "config_patch_json",
-    "metrics": "metrics_json",
-    "extra_stages": "extra_stages_json",
-}
-_TRIAL_FIELD_NAMES = {field.name for field in fields(Trial)}
 
 
 def check_mode(mode) -> str:
@@ -81,6 +69,21 @@ def _event_order(row: dict) -> int:
 class StateStore:
     """Persist study state in one CSV file per table under the study directory."""
 
+    #: Each table's primary-key column, used by every row lookup and update.
+    table_keys = {
+        "studies": "study_id",
+        "trials": "trial_id",
+        "node_runs": "run_id",
+        "jobs": "job_id",
+        "events": "id",
+    }
+    #: Trial fields stored as JSON text in their own CSV column.
+    trial_json_columns = {
+        "config_patch": "config_patch_json",
+        "metrics": "metrics_json",
+        "extra_stages": "extra_stages_json",
+    }
+
     def __init__(self, path: Path):
         """Open (or create) the state store of the study directory ``path``."""
         self.study_dir = Path(path)
@@ -118,12 +121,12 @@ class StateStore:
 
     def _row(self, table: str, key: str) -> dict | None:
         """Return the row of ``table`` with primary key ``key``, or ``None``."""
-        rows = self._rows(table, _matches(**{_KEYS[table]: key}))
+        rows = self._rows(table, _matches(**{self.table_keys[table]: key}))
         return rows[0] if rows else None
 
     def _upsert(self, table: str, value: dict) -> None:
         """Replace (or add) the row of ``table`` sharing ``value``'s primary key."""
-        key = _KEYS[table]
+        key = self.table_keys[table]
         with FileLock(self.lock_path):
             rows = [row for row in self._read_unlocked(table) if row[key] != value[key]]
             self._write_unlocked(table, [*rows, dict(value)])
@@ -133,7 +136,7 @@ class StateStore:
         with FileLock(self.lock_path):
             rows = self._read_unlocked(table)
             for row in rows:
-                if row[_KEYS[table]] != key:
+                if row[self.table_keys[table]] != key:
                     continue
                 if only_if is not None and not only_if(row):
                     continue
@@ -192,29 +195,30 @@ class StateStore:
         self._update_study(study_id, current_best_trial_id=trial_id)
 
     # --------------------------------------------------------------- trials
-    @staticmethod
-    def _row_to_trial(row: dict) -> Trial:
+    @classmethod
+    def _row_to_trial(cls, row: dict) -> Trial:
         """Decode a ``trials`` CSV row into a ``Trial``."""
-        json_columns = set(_TRIAL_JSON_FIELDS.values())
+        json_columns = set(cls.trial_json_columns.values())
         values = {key: value for key, value in row.items() if key not in json_columns}
-        for name, column in _TRIAL_JSON_FIELDS.items():
+        for name, column in cls.trial_json_columns.items():
             values[name] = json.loads(row.get(column) or "null")
+        field_names = {field.name for field in fields(Trial)}
         values = {
             key: value
             for key, value in values.items()
-            if key in _TRIAL_FIELD_NAMES and value is not None
+            if key in field_names and value is not None
         }
         if values.get("resolved_config_path"):
             values["resolved_config_path"] = Path(values["resolved_config_path"])
         return Trial(**values)
 
-    @staticmethod
-    def _trial_to_row(trial: Trial) -> dict:
+    @classmethod
+    def _trial_to_row(cls, trial: Trial) -> dict:
         """Encode a ``Trial`` as a ``trials`` CSV row."""
         row = asdict(trial)
         if trial.resolved_config_path:
             row["resolved_config_path"] = str(trial.resolved_config_path)
-        for name, column in _TRIAL_JSON_FIELDS.items():
+        for name, column in cls.trial_json_columns.items():
             row[column] = json.dumps(row.pop(name), ensure_ascii=False)
         return row
 
@@ -300,7 +304,7 @@ class StateStore:
         failed = result.status in {"failure", "timeout", "retry"}
 
         def is_open(row: dict) -> bool:
-            return row["status"] in _OPEN_RUN_STATUSES
+            return row["status"] in OPEN_RUN_STATUSES
 
         return self._update(
             "node_runs",
@@ -356,8 +360,8 @@ class StateStore:
         """Update a job's status and, once known, its backend and external id."""
 
         def changes(row: dict) -> dict:
-            if row.get("status") in _TERMINAL_JOB_STATUSES and (
-                status not in _TERMINAL_JOB_STATUSES
+            if row.get("status") in TERMINAL_JOB_STATUSES and (
+                status not in TERMINAL_JOB_STATUSES
             ):  # a terminal status is final; only fill in missing identifiers
                 return {
                     "external_id": row.get("external_id") or external_id,
@@ -387,9 +391,7 @@ class StateStore:
     def list_active_jobs(self, study_id: str) -> list[JobRecord]:
         """List the study's jobs that are not in a terminal status."""
         return [
-            job
-            for job in self.list_jobs(study_id)
-            if job.status in _ACTIVE_JOB_STATUSES
+            job for job in self.list_jobs(study_id) if job.status in ACTIVE_JOB_STATUSES
         ]
 
     def find_job_by_node_run(self, node_run_id: str) -> JobRecord | None:

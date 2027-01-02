@@ -10,16 +10,6 @@ from espnet3.bin.atlas.core.models import AgentResponse, StageResult, Trial
 from espnet3.bin.atlas.core.utils import to_plain_data, write_text_atomically
 from espnet3.bin.atlas.stages.base import BaseStage
 
-#: Trial fields a skill reply may set through ``trial_update_keys``.
-_UPDATABLE_TRIAL_FIELDS = {field.name for field in fields(Trial)} - {
-    "trial_id",
-    "study_id",
-    "created_at",
-    "updated_at",
-    "config_patch",
-    "resolved_config_path",
-}
-
 
 def build_reply_schema(node) -> dict:
     """Build the JSON Schema of a skill node's reply."""
@@ -40,6 +30,15 @@ class SkillStage(BaseStage):
     """Run a node's skill; subclasses add deterministic work before and after."""
 
     study_lock_name = "study_controller"
+    #: Trial fields a skill reply may set through ``trial_update_keys``.
+    updatable_trial_fields = {field.name for field in fields(Trial)} - {
+        "trial_id",
+        "study_id",
+        "created_at",
+        "updated_at",
+        "config_patch",
+        "resolved_config_path",
+    }
 
     def prepare(self, context) -> StageResult | None:
         """Run before the agent; a returned result ends the stage early."""
@@ -81,6 +80,12 @@ class SkillStage(BaseStage):
                     status="failure", message="Skill output_file must stay in study_dir"
                 )
             output_path = context.study_dir / relative
+            if node.reuse_output and output_path.is_file():
+                return StageResult(
+                    status="success",
+                    message=f"Reusing the existing {relative}",
+                    artifacts={node.output_key or "output": str(output_path)},
+                )
 
         extras = self.request_extras(context, trial)
         context_files = {
@@ -90,7 +95,7 @@ class SkillStage(BaseStage):
             ),
             "skill_context": json.dumps(node.skill_context, indent=2),
             "code_edit_config": json.dumps(
-                to_plain_data(getattr(context.config.atlas, "code_edit", {}) or {}),
+                to_plain_data(context.config.atlas.code_edit),
                 indent=2,
             ),
             "stop_after_trial": str(context.scheduler.should_stop()).lower(),
@@ -123,7 +128,7 @@ class SkillStage(BaseStage):
             updates = {
                 key: reply[key]
                 for key in node.trial_update_keys
-                if key in _UPDATABLE_TRIAL_FIELDS
+                if key in self.updatable_trial_fields
             }
             if response.thread_id:
                 updates["codex_thread_id"] = response.thread_id
