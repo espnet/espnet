@@ -3,6 +3,7 @@
 import json
 import logging
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
@@ -76,8 +77,14 @@ class AudioConversionRunner(BaseRunner):
 
         target.parent.mkdir(parents=True, exist_ok=True)
         # Convert into a part file and rename, so an interrupted run cannot
-        # leave a truncated WAV that the next run would accept as done.
-        part = target.with_suffix(target.suffix + ".part")
+        # leave a truncated WAV that the next run would accept as done. The
+        # part name carries a UUID, not just the destination's name, because
+        # two processes can both pass the exists() check above for the same
+        # destination (several callers share one output directory, such as
+        # egs3/esc50's five folds run concurrently on separate GPUs); a
+        # shared part name would let them write and rename the same file at
+        # once.
+        part = target.with_suffix(f".{uuid.uuid4().hex}{target.suffix}.part")
         subprocess.run(
             [
                 ffmpeg,

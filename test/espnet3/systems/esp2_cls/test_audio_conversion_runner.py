@@ -151,6 +151,37 @@ def test_forward_writes_through_a_part_file(tmp_path, monkeypatch):
     assert destination.exists()
 
 
+def test_forward_part_file_name_is_unique_per_call(tmp_path, monkeypatch):
+    """Two processes converting the same destination use different part files.
+
+    ESC-50's five folds share one converted-WAV directory and run
+    concurrently on separate GPUs (separate processes), so two of them can
+    both pass the destination exists() check for a clip neither has
+    converted yet. A shared, destination-derived part name would let both
+    write and rename the same file; a unique name per call keeps their
+    writes from colliding.
+    """
+    jobs = _jobs(tmp_path, n=1)
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        with open(cmd[-1], "wb") as fh:
+            fh.write(b"RIFF....WAVE")
+        seen.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(
+        "espnet3.systems.esp2_cls.src.audio_conversion_runner.subprocess.run", fake_run
+    )
+    destination = tmp_path / "wav" / "clip0.wav"
+    AudioConversionRunner.forward(0, jobs, FFMPEG, 16000, 1)
+    destination.unlink()
+    AudioConversionRunner.forward(0, jobs, FFMPEG, 16000, 1)
+
+    assert len(seen) == 2
+    assert seen[0] != seen[1]
+
+
 def test_forward_leaves_no_destination_on_failure(tmp_path, monkeypatch):
     jobs = _jobs(tmp_path, n=1)
 
