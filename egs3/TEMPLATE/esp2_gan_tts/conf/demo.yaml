@@ -8,9 +8,8 @@
 #       --training_config conf/training.yaml --demo_config conf/demo.yaml
 #
 # Shared default merged under every esp2_gan_tts recipe's demo config. Pass
-# `--training_config` too: `launch()` copies its `exp_tag` here, which
-# `model.dir_or_tag` and `upload_demo.hf_repo` are built from. `pack_model`
-# must already have written the bundle `model.dir_or_tag` points at.
+# `--training_config` too: the demo inherits `exp_dir` for the model bundle
+# and `exp_tag` for `upload_demo.hf_repo`. Run `pack_model` before `pack_demo`.
 
 recipe_dir: .
 
@@ -24,7 +23,7 @@ recipe_dir: .
 # contract inline, so the bundle's own files are never imported and
 # `trust_user_code` stays false.
 model:
-  dir_or_tag: exp/${exp_tag}/model_pack
+  dir_or_tag: ${exp_dir}/model_pack
   trust_user_code: false
 
 ##########################################################

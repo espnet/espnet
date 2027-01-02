@@ -11,8 +11,8 @@
 # (rebuilt from `${exp_dir}/config.yaml`, which also carries this recipe's
 # phoneme token list and g2p), `input_key: [text, spembs]`, the text-and-
 # embedding-in / audio-out `contract` at 22.05 kHz and the provider/runner
-# classes. `exp_tag`/`exp_dir` are copied in from the training config by
-# `launch()`, so only recipe-specific keys live here.
+# classes. `exp_dir` is inherited from the training run, so only
+# recipe-specific keys live here.
 
 ##########################################################
 #               SPEAKER EMBEDDING SETTING                #

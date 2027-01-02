@@ -121,9 +121,9 @@ def test_declares_the_stage_order():
         ("collect_stats", "training", "stats_dir"),
         ("train", "training", "exp_dir"),
         ("infer", "inference", "inference_dir"),
-        ("measure", "metrics", "inference_dir"),
-        ("pack_model", ("training", "publication"), None),
-        ("upload_model", "publication", None),
+        ("measure", "metrics", "metrics_dir"),
+        ("pack_model", ("training", "publication"), "pack_model.meta_dir"),
+        ("upload_model", "publication", "pack_model.meta_dir"),
         ("pack_demo", "demo", "pack.out_dir"),
         ("upload_demo", "demo", "pack.out_dir"),
     ]

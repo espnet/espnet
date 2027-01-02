@@ -32,7 +32,7 @@ The template's `conf/metrics.yaml` scores the synthesized speech through VERSA (
 ## Commands
 
 Run from a corpus recipe directory after editing its configs to set paths.
-When `--training_config` is also passed to `infer` or `measure`, `run.py` propagates the experiment path fields from training into inference and metrics; standalone inference or metrics configs must define their own `exp_tag` or `exp_dir`.
+Each stage saves its config in its own directory, and the directories are nested as `exp_dir/inference_dir/metrics_dir`. `infer` and `measure` inherit `exp_dir` from `--training_config` or `--exp-dir`; a standalone inference config must set `exp_dir` itself.
 
 ```bash
 # 1) Build manifests (run once)

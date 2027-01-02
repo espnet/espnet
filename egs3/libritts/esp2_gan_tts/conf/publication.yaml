@@ -13,4 +13,10 @@
 # Merged over egs3/TEMPLATE/esp2_gan_tts/conf/publication.yaml, which already
 # bundles `${exp_dir}` (checkpoint and espnet2-style config) plus the
 # `${data_dir}/tokens` directory this recipe's `create_token_list` writes
-# `phn_tokens.txt` to. Nothing is overridden here.
+# `phn_tokens.txt` to. Only the scores to publish are set here.
+
+pack_model:
+  # Scores to publish: the run given by --metrics_config, or the default one of
+  # the selected inference run. Run `measure` first, or set [] to pack without.
+  results:
+    - ${oc.select:metrics_dir,${oc.select:inference_dir,${exp_dir}/inference}/metrics}

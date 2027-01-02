@@ -117,6 +117,7 @@ def test_load_default_config_metrics_binds_versa_to_the_dataset_columns() -> Non
 def test_load_default_config_publication_ships_the_checkpoint_and_tokens() -> None:
     """The publication defaults keep last.ckpt and the token list, no code."""
     cfg = load_default_config("publication.yaml", PACKAGE)
+    cfg.data_dir = "./data"  # inherited from the training run
     assert [str(p) for p in cfg.pack_model.include] == ["./data/tokens"]
     # The packed inference config loads `${exp_dir}/last.ckpt`, so the bulk
     # copy must keep it; no recipe code is shipped.
@@ -171,8 +172,12 @@ create_token_list:
 def test_libritts_recipe_overlays_hold_only_their_deltas() -> None:
     """The recipe inherits the contract, runner and launcher from the template."""
     inference = load_and_merge_config(
-        RECIPE_CONF / "inference.yaml", "inference.yaml", default_package=PACKAGE
+        RECIPE_CONF / "inference.yaml",
+        "inference.yaml",
+        default_package=PACKAGE,
+        resolve=False,
     )
+    inference.exp_dir = "./exp/training"  # inherited from the training run
     assert inference.xvector.spk_embed_tag == "spkrec-ecapa-voxceleb"
     assert inference.dataset.preprocessor is None
     assert inference.input_key == ["text", "spembs"]
@@ -191,8 +196,12 @@ def test_libritts_recipe_overlays_hold_only_their_deltas() -> None:
     assert demo.model.trust_user_code is False
 
     publication = load_and_merge_config(
-        RECIPE_CONF / "publication.yaml", "publication.yaml", default_package=PACKAGE
+        RECIPE_CONF / "publication.yaml",
+        "publication.yaml",
+        default_package=PACKAGE,
+        resolve=False,
     )
+    publication.data_dir = "./data"  # inherited from the training run
     assert [str(p) for p in publication.pack_model.include] == ["./data/tokens"]
 
 

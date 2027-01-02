@@ -27,8 +27,7 @@ Run the following commands from `egs3/libritts/esp2_gan_tts/`.
 ```bash
 . ./path.sh
 
-# 1) Download LibriTTS and build per-split TSV manifests (run once)
-python run.py --stages create_dataset --training_config conf/training_vits_speechbrain.yaml
+# 1) Run create_dataset once (see Data Preparation)
 
 # 2) Extract x-vector speaker embeddings (one .pt file per utterance)
 python run.py --stages compute_xvectors --training_config conf/training_vits_speechbrain.yaml
