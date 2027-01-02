@@ -12,6 +12,10 @@ import numpy as np
 from espnet3.contract.kinds.base import Kind
 
 
+class NonFiniteAudioError(ValueError):
+    """Audio samples contain NaN or infinity after conversion to float32."""
+
+
 @dataclass(frozen=True)
 class Audio:
     """A float32 waveform and the rate it is sampled at.
@@ -77,7 +81,7 @@ class Audio:
         with np.errstate(over="ignore", invalid="ignore"):
             array = array.astype(np.float32, copy=False)
         if not np.isfinite(array).all():
-            raise ValueError("audio samples must be finite (no NaN or Inf)")
+            raise NonFiniteAudioError("audio samples must be finite (no NaN or Inf)")
         if array.ndim == 2:
             # (samples, channels) as soundfile and Gradio lay it out,
             # (channels, samples) as torchaudio does: channels are the short
@@ -276,7 +280,9 @@ class Audio:
             # Audio is frozen, but its NumPy buffer can still be modified by
             # callers or normalizers after construction.
             if not np.isfinite(value.array).all():
-                raise ValueError("audio samples must be finite (no NaN or Inf)")
+                raise NonFiniteAudioError(
+                    "audio samples must be finite (no NaN or Inf)"
+                )
             return value if rate is None else value.resample(rate)
         if isinstance(value, (str, Path)):
             return cls.read(value, rate)
