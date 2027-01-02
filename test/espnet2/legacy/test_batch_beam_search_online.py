@@ -319,3 +319,50 @@ def test_recomputed_encoder_output_replaces_the_ctc_posteriors(
     assert len(beam(x, is_final=True)) > 0
     # the search itself used the new posteriors
     torch.testing.assert_close(beam.scorers["ctc"].impl.x[0, :, 0], x.log_softmax(-1))
+
+
+@pytest.mark.parametrize("hold_n", [0, 1])
+def test_recomputed_encoder_output_replaces_the_decoder_cache(hold_n):
+    """With block_size == 0, the decoder must not reuse an outdated cache.
+
+    The cache of the earlier tokens comes from the cross attention to the
+    encoder output of the previous call.
+    """
+    torch.manual_seed(0)
+    decoder = TransformerDecoder(
+        VOCAB_SIZE, 8, attention_heads=2, linear_units=8, num_blocks=2
+    ).eval()
+    with torch.no_grad():
+        decoder.output_layer.bias[EOS] = -10.0  # do not end in the first chunk
+    beam = BatchBeamSearchOnline(
+        beam_size=2,
+        vocab_size=VOCAB_SIZE,
+        weights={"decoder": 1.0},
+        scorers={"decoder": decoder},
+        sos=SOS,
+        eos=EOS,
+        token_list=[str(i) for i in range(VOCAB_SIZE)],
+        block_size=0,
+        incremental_decode=True,
+        hold_n=hold_n,
+        disable_repetition_detection=True,
+        time_sync=False,
+    )
+    calls = []
+    batch_score = decoder.batch_score
+
+    def record(ys, states, xs, **kwargs):
+        logp, new_states = batch_score(ys, states, xs, **kwargs)
+        calls.append((ys, xs, logp))
+        return logp, new_states
+
+    decoder.batch_score = record
+    with torch.no_grad():
+        beam(torch.randn(6, 8), is_final=False)
+        assert beam.running_hyps.yseq.shape[1] > 2  # the first chunk gave tokens
+        calls.clear()
+        beam(torch.randn(10, 8), is_final=True)
+        assert len(calls) > 0
+        for ys, xs, logp in calls:
+            expected, _ = batch_score(ys, [None] * len(ys), xs)
+            torch.testing.assert_close(logp, expected)

@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Tuple
 
 import torch
 
+from espnet2.asr.decoder.transformer_decoder import BaseTransformerDecoder
 from espnet2.asr.transducer.beam_search_transducer_streaming import (
     BeamSearchTransducerStreaming,
 )
@@ -368,7 +369,7 @@ class BatchBeamSearchOnline(BatchBeamSearch):
 
     def process_one_block(self, h, is_final, maxlen, minlen, maxlenratio):
         """Recognize one block."""
-        # update states for ctc
+        # update the states that depend on the encoder output
         if self.block_size == 0:
             self.running_hyps = self.recompute(h, self.running_hyps)
         else:
@@ -506,17 +507,24 @@ class BatchBeamSearchOnline(BatchBeamSearch):
         return nbest_hyps
 
     def recompute(self, x: torch.Tensor, hyps: BatchHypothesis) -> BatchHypothesis:
-        """Compute the CTC scores and states again from a recomputed encoder output.
+        """Update the hypotheses for a recomputed encoder output.
+
+        The CTC scores and states are computed again. The cache of a Transformer
+        decoder is dropped, so that the next step computes it again for all
+        tokens. The decoder scores of the earlier tokens are kept.
 
         Args:
             x (torch.Tensor): The encoder output of the whole input so far (T, D)
             hyps (BatchHypothesis): Current hypotheses
 
         Returns:
-            BatchHypothesis: The hypotheses with the new CTC scores and states
+            BatchHypothesis: The updated hypotheses
 
         """
         score, scores, states = hyps.score, dict(hyps.scores), dict(hyps.states)
+        for k, d in self.full_scorers.items():
+            if isinstance(d, BaseTransformerDecoder):
+                states[k] = [None] * len(hyps)
         for k, d in self.part_scorers.items():
             if hasattr(d, "recompute_state"):
                 # The primer is not CTC output, see `BeamSearch.score_partial`.
