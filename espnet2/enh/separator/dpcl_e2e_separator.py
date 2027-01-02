@@ -131,8 +131,13 @@ class DPCLE2ESeparator(AbsSeparator):
         V = x.view(B, -1, self.D)
 
         # Soft KMeans
+        if F < self.num_outputs and (ilens * F < self.num_outputs).any():
+            raise ValueError("Each utterance needs at least one valid bin per output")
         centers = V[:, : self.num_outputs, :]
-        gamma = torch.zeros(B, T * F, self.num_outputs, device=input.device)
+        # A padded RNN frame can have a nonzero embedding after projection.
+        # Exclude its F bins from both sums in the centroid update.
+        lengths = ilens.to(V.device) * F
+        padding = torch.arange(T * F, device=V.device) >= lengths[:, None]
         count = 0
         while True:
             # Compute weight
@@ -145,20 +150,21 @@ class DPCLE2ESeparator(AbsSeparator):
             # softmax is exp(-alpha * dist) normalized over the clusters, without
             # underflowing to an all-zero row when every center is far away
             gamma = torch.softmax(-self.alpha * dist, dim=2)
+            gamma = gamma.masked_fill(padding.unsqueeze(-1), 0.0)
             # Update centers
             for i in range(self.num_outputs):
                 new_centers[:, i, :] = torch.sum(
                     V * gamma[:, :, i].unsqueeze(2), dim=1
                 ) / (torch.sum(gamma[:, :, i].unsqueeze(2), dim=1) + 1.0e-8)
 
-            if (
-                torch.pow(new_centers - centers, 2).sum() < self.threshold
-                or count > self.max_iteration
-            ):
+            # Keep the same centers an utterance would stop at on its own.
+            shift = (new_centers - centers).square().sum(dim=(1, 2))
+            converged = shift < self.threshold
+            if converged.all() or count > self.max_iteration:
                 break
 
             count += 1
-            centers = new_centers
+            centers = torch.where(converged[:, None, None], centers, new_centers)
 
         masks = gamma.contiguous().view(B, T, F, self.num_outputs).unbind(dim=3)
         masked = [feature * m for m in masks]

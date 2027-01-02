@@ -150,6 +150,52 @@ def test_dpcl_e2e_separator_output():
             assert specs[n].shape == others["mask_spk{}".format(n + 1)].shape
 
 
+def test_dpcl_e2e_cannot_initialize_centers_from_padding():
+    model = DPCLE2ESeparator(input_dim=2, layer=1, unit=4, predict_noise=True)
+    with pytest.raises(ValueError, match="valid bin per output"):
+        model(torch.ones(2, 3, 2), torch.tensor([3, 1]))
+
+
+@pytest.mark.parametrize("padded", [True, False])
+def test_dpcl_e2e_clustering_is_per_utterance(padded):
+    """Each utterance should give the same valid masks alone and in a batch."""
+    model = DPCLE2ESeparator(
+        input_dim=2,
+        num_spk=2,
+        emb_D=1,
+        unit=4,
+        layer=1,
+        nonlinear="relu",
+        alpha=3.0,
+        threshold=0.0 if padded else 0.001,
+        max_iteration=2 if padded else 100,
+    ).eval()
+    model.linear = torch.nn.Identity()
+    # The projection can produce nonzero embeddings even at padded frames.
+    # The companion takes more iterations even when both lengths are equal.
+    short = torch.tensor([[0.0, 1.0], [0.0, 1.0]], requires_grad=True)
+    long = torch.tensor([[0.0, 0.8], [0.2, 1.0]]).repeat(2, 1)
+    frames = 4 if padded else 2
+    recorded = []
+
+    def masks(embeddings, lengths):
+        model.blstm.forward = lambda x, ilens: (embeddings, ilens, None)
+        model(torch.ones_like(embeddings), lengths)
+        return recorded.pop()[-1, :2, :4]
+
+    model.enh_blstm.register_forward_pre_hook(
+        lambda module, args: recorded.append(args[0])
+    )
+    alone = masks(short[None], torch.tensor([2]))
+    padded_short = torch.nn.functional.pad(short, (0, 0, 0, frames - 2), value=2.0)
+    mixed = torch.stack([long[:frames], padded_short])
+    together = masks(mixed, torch.tensor([frames, 2]))
+    torch.testing.assert_close(together, alone)
+    (grad_alone,) = torch.autograd.grad(alone.square().sum(), short)
+    (grad_mixed,) = torch.autograd.grad(together.square().sum(), short)
+    torch.testing.assert_close(grad_mixed, grad_alone)
+
+
 def test_dpcl_e2e_separator_soft_kmeans_separates_clusters():
     """The stage-1 soft K-means must assign each T-F bin to its nearest center."""
     model = DPCLE2ESeparator(
