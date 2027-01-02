@@ -40,8 +40,8 @@ cmd_usage() {
             push            push to docker hub
             build_and_push  automated build, test and push
             local           build a docker container from the local ESPnet repository
-                            using the base image from Docker Hub (espnet/espnet:runtime)
-                            optional: cpu or CUDA version (default: cpu)
+                            using the base image from Docker Hub
+                            (runtime-latest for cpu, cuda-latest for gpu)
             fully_local     like local, but also builds the base image
 
         Arguments
@@ -54,9 +54,9 @@ cmd_usage() {
             th-ver          Pytorch version for fully local build (default: ${th_ver})
 
     CAVEATS
-        For local builds, the image pulled from Docker Hub is based on Ubuntu 16,
-        whereas a fully_local build uses the distribution specified in
-        prebuilt/runtime/Dockerfile (currently set to Ubuntu 18.04).
+        For local builds, the image pulled from Docker Hub is based on
+        Ubuntu ${ubuntu_ver}. Another Ubuntu version needs a fully_local build,
+        which builds prebuilt/runtime.dockerfile with --ubuntu-ver.
 
 	_EOF
     exit 1
@@ -151,7 +151,7 @@ build_local(){
             --build-arg FROM_TAG=${runtime_tag}  \
             --build-arg FROM_STAGE=builder_local  \
             --build-arg ESPNET_ARCHIVE=${ESPNET_ARCHIVE} \
-            -f prebuilt/devel.dockerfile -t espnet/espnet:cpu-local --target devel . || exit 1
+            -f prebuilt/devel.dockerfile -t espnet/espnet:cpu-latest-local --target devel . || exit 1
     elif [[ ${build_ver} == "gpu" ]]; then
         log "building ESPnet GPU Image with ubuntu:${ubuntu_ver} and cuda:${cuda_ver}"
         if [ "${cuda_ver}" != "${default_cuda_ver}" ]; then
@@ -176,7 +176,7 @@ build_local(){
             --build-arg CUDA_VER=${cuda_ver} \
             --build-arg ESPNET_ARCHIVE=${ESPNET_ARCHIVE} \
             -f prebuilt/devel.dockerfile \
-            -t espnet/espnet:gpu-${cuda_ver}-local \
+            -t espnet/espnet:gpu-latest-local \
             --target devel . || exit 1
     else
         log "ERROR: Parameter invalid: " ${cuda_ver}

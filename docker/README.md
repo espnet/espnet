@@ -108,9 +108,9 @@ Built on the prebuilt bases in [`prebuilt/`](prebuilt). `run.sh` wraps
 - GPU: Image to execute examples with GPU support.
 - Inference: `pip install espnet` and nothing else, to run published models.
 
-### Ubuntu 22.04
+### Ubuntu 24.04
 
 Python 3.12, Pytorch 2.11.0, No warp-ctc:
 
-- [`cuda12.6` (*docker/prebuilt/gpu.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/gpu.dockerfile)
-- [`cpu-u24` (*docker/prebuilt/devel.dockerfile)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile)
+- [`cuda-latest`, CUDA 12.6 (*docker/prebuilt/gpu.dockerfile*)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/gpu.dockerfile)
+- [`cpu-latest` and `gpu-latest` (*docker/prebuilt/devel.dockerfile*)](https://github.com/espnet/espnet/tree/master/docker/prebuilt/devel.dockerfile)
