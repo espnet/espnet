@@ -112,6 +112,10 @@ class DPCLE2ESeparator(AbsSeparator):
                 ...
                 'mask_spkn': torch.Tensor(Batch, Frames, Freq),
             ]
+            ``dpcl_mask_deviation`` is the mean absolute distance of the
+            first-stage assignments from uniform, averaged per utterance
+            over valid bins and outputs (including noise). Zero means
+            every bin was assigned equally to every output.
         """
 
         # if complex spectrum,
@@ -131,34 +135,40 @@ class DPCLE2ESeparator(AbsSeparator):
         V = x.view(B, -1, self.D)
 
         # Soft KMeans
+        if F < self.num_outputs and (ilens * F < self.num_outputs).any():
+            raise ValueError("Each utterance needs at least one valid bin per output")
         centers = V[:, : self.num_outputs, :]
-        gamma = torch.zeros(B, T * F, self.num_outputs, device=input.device)
+        # A padded RNN frame can have a nonzero embedding after projection.
+        # Exclude its F bins from both sums in the centroid update.
+        lengths = ilens.to(V.device) * F
+        padding = torch.arange(T * F, device=V.device) >= lengths[:, None]
         count = 0
         while True:
             # Compute weight
-            gamma_exp = torch.empty(B, T * F, self.num_outputs, device=input.device)
+            dist = torch.empty(B, T * F, self.num_outputs, device=input.device)
             new_centers = torch.empty(B, self.num_outputs, self.D, device=input.device)
             for i in range(self.num_outputs):
-                gamma_exp[:, :, i] = torch.exp(
-                    -self.alpha
-                    * torch.sum(V - centers[:, i, :].unsqueeze(1) ** 2, dim=2)
+                dist[:, :, i] = torch.sum(
+                    (V - centers[:, i, :].unsqueeze(1)) ** 2, dim=2
                 )
-            # To avoid grad becomes nan, we add a small constant in denominator
-            gamma = gamma_exp / (torch.sum(gamma_exp, dim=2, keepdim=True) + 1.0e-8)
+            # softmax is exp(-alpha * dist) normalized over the clusters, without
+            # underflowing to an all-zero row when every center is far away
+            gamma = torch.softmax(-self.alpha * dist, dim=2)
+            gamma = gamma.masked_fill(padding.unsqueeze(-1), 0.0)
             # Update centers
             for i in range(self.num_outputs):
                 new_centers[:, i, :] = torch.sum(
                     V * gamma[:, :, i].unsqueeze(2), dim=1
                 ) / (torch.sum(gamma[:, :, i].unsqueeze(2), dim=1) + 1.0e-8)
 
-            if (
-                torch.pow(new_centers - centers, 2).sum() < self.threshold
-                or count > self.max_iteration
-            ):
+            # Keep the same centers an utterance would stop at on its own.
+            shift = (new_centers - centers).square().sum(dim=(1, 2))
+            converged = shift < self.threshold
+            if converged.all() or count > self.max_iteration:
                 break
 
             count += 1
-            centers = new_centers
+            centers = torch.where(converged[:, None, None], centers, new_centers)
 
         masks = gamma.contiguous().view(B, T, F, self.num_outputs).unbind(dim=3)
         masked = [feature * m for m in masks]
@@ -183,6 +193,14 @@ class DPCLE2ESeparator(AbsSeparator):
         )
         if self.predict_noise:
             others["noise1"] = input * mask_noise
+
+        # The enhancement BLSTM can learn even if the first stage collapses.
+        # Track its assignments separately without retaining the training graph.
+        assignments = gamma.detach().view(B, T, F, self.num_outputs)
+        deviation = (assignments - 1.0 / self.num_outputs).abs().mean(dim=(2, 3))
+        lengths = ilens.to(deviation.device)
+        valid = torch.arange(T, device=deviation.device) < lengths[:, None]
+        others["dpcl_mask_deviation"] = ((deviation * valid).sum(1) / lengths).mean()
 
         return enh_masked, ilens, others
 

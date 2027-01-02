@@ -80,6 +80,65 @@ def test_chunk_text_of_empty_text_is_empty():
     assert _chunk_text("", max_chars=10) == []
 
 
+def test_chunk_text_splits_arabic_script_punctuation():
+    """Persian and Urdu sentence marks split cleanly instead of mid-sentence."""
+    assert _chunk_text(
+        "سلام، حالت چطور است؟ من خوب هستم؛ فردا می‌بینمت؟", max_chars=55
+    ) == ["سلام، حالت چطور است؟", "من خوب هستم؛ فردا می‌بینمت؟"]
+    assert _chunk_text("سلام، من خوب هستم", max_chars=24) == [
+        "سلام،",
+        "من خوب هستم",
+    ]
+    assert _chunk_text("من خوبم؛ تو چطوری؟", max_chars=25) == [
+        "من خوبم؛",
+        "تو چطوری؟",
+    ]
+    assert _chunk_text("یہ پہلا جملہ ہے۔ یہ دوسرا جملہ ہے۔", max_chars=40) == [
+        "یہ پہلا جملہ ہے۔",
+        "یہ دوسرا جملہ ہے۔",
+    ]
+
+
+def test_chunk_text_preserves_space_when_rejoining_arabic_script():
+    """Re-joined Persian sentences keep their inter-sentence space."""
+    text = "آیا امروز می‌آیی؟ فردا چطور است؟"
+
+    assert _chunk_text(text, max_chars=100) == [text]
+    assert _chunk_text(text, max_chars=45) == [
+        "آیا امروز می‌آیی؟",
+        "فردا چطور است؟",
+    ]
+
+
+def test_chunk_text_handles_persian_guillemets_and_decimal():
+    """Closing guillemets after Arabic marks split; decimal separator stays intact."""
+    assert _chunk_text("«سلام؟» من خوب هستم.", max_chars=30) == [
+        "«سلام؟»",
+        "من خوب هستم.",
+    ]
+    assert _chunk_text("«سلام.» من خوب هستم.", max_chars=25) == [
+        "«سلام.» من",
+        "خوب هستم.",
+    ]
+    assert _chunk_text("۳٫۱۴", max_chars=10) == ["۳٫۱۴"]
+    assert _chunk_text("مقدار برابر ۳٫۱۴ است.", max_chars=40) == [
+        "مقدار برابر ۳٫۱۴ است."
+    ]
+
+
+def test_chunk_text_keeps_ascii_closing_quote_and_decimal_behavior():
+    """Arabic-script quote rules must not alter ASCII punctuation chunking."""
+    assert _chunk_text('He said "Hi." Then left.', max_chars=19) == [
+        'He said "Hi." Then',
+        "left.",
+    ]
+    assert _chunk_text("(See note.) Then left.", max_chars=17) == [
+        "(See note.) Then",
+        "left.",
+    ]
+    assert _chunk_text("3.14", max_chars=10) == ["3.14"]
+
+
 # -------------------------------------------------------------------- _cross_fade
 
 
@@ -644,6 +703,38 @@ def test_a_silent_reference_does_not_produce_nan(engine):
     )
 
     assert not np.isnan(wav).any()
+
+
+@pytest.mark.parametrize(
+    "reference, target, joined",
+    [
+        ("How are you?", "I am fine.", "How are you? I am fine."),
+        ("حالت چطور است؟", "من خوب هستم.", "حالت چطور است؟ من خوب هستم."),
+        ("حالت چطور است", "من خوب هستم.", "حالت چطور است من خوب هستم."),
+        ("Как дела", "Хорошо.", "Как дела Хорошо."),
+        ("안녕하세요", "좋네요.", "안녕하세요 좋네요."),
+        ("你好吗？", "我很好。", "你好吗？我很好。"),
+        ("他说“你好。”", "我很好。", "他说“你好。”我很好。"),
+        ("你好吗?", "我很好。", "你好吗? 我很好。"),
+        ("He said “hi.”", "Then left.", "He said “hi.” Then left."),
+    ],
+)
+def test_reference_and_target_are_joined_by_script(
+    engine, monkeypatch, reference, target, joined
+):
+    """A space separates them unless the script is written without spaces."""
+    seen = []
+
+    def tokenize(text):
+        seen.append(text)
+        return np.zeros(4, dtype=np.int64)
+
+    monkeypatch.setattr(engine, "_tokenize", tokenize)
+    engine.infer_one(
+        target, np.zeros(24000 // 2, dtype=np.float32), reference_text=reference
+    )
+
+    assert seen == [joined]
 
 
 def test_mismatched_batch_lengths_are_rejected(engine):

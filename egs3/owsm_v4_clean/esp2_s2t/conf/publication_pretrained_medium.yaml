@@ -1,0 +1,48 @@
+##########################################################
+#                  PUBLICATION SETTING                   #
+##########################################################
+# Packs the published OWSM v4 medium checkpoint without its weights. Use it
+# together with conf/training_medium.yaml and
+# conf/inference_pretrained_medium.yaml;
+# see "Published checkpoint" in the README for the commands.
+# publication_pretrained_{base,small,medium}.yaml differ only in the checkpoint.
+#
+# This file overrides parts of egs3/TEMPLATE/esp2_s2t/conf/publication.yaml.
+# The bundle carries only configs: its inference config loads the weights from
+# espnet/owsm_v4_medium_1B when the model is built.
+recipe_dir: .
+
+##########################################################
+#                   PACK MODEL SETTING                   #
+##########################################################
+pack_model:
+  # Kept apart from the pack of a medium model trained by this recipe.
+  out_dir: ${exp_dir}/model_pack_pretrained
+  readme_context:
+    description: |-
+      Speech-to-text with OWSM v4 medium (1B), packed with ESPnet3.
+
+      **This is the published OWSM v4 checkpoint, not a model trained by the
+      owsm_v4_clean recipe.** It was trained with egs2/owsm_v4 on the full
+      OWSM v4 data. It will be replaced by a model trained with this recipe
+      once one is available. The training config below is the config of the
+      recipe and was not used to train this checkpoint.
+
+      This repository holds only configs: the weights, config and
+      SentencePiece model are downloaded from
+      [espnet/owsm_v4_medium_1B](https://huggingface.co/espnet/owsm_v4_medium_1B)
+      when the model is loaded.
+
+      The model needs the esp2_s2t system of ESPnet3, which is added in
+      [ESPnet PR #6846](https://github.com/espnet/espnet/pull/6846). The audio
+      should be 16 kHz and mono, and may be longer than 30 seconds. Pass
+      `language` (for example `eng`) and `task` (`asr`, or `st_<lang>` for
+      translation) next to `speech` to fix the prompt.
+
+##########################################################
+#                  UPLOAD MODEL SETTING                  #
+##########################################################
+upload_model:
+  # A repository of its own: adding an ESPnet3 meta.yaml to
+  # espnet/owsm_v4_medium_1B would stop espnet2 from loading it.
+  hf_repo: espnet/owsm_v4_clean_esp2_s2t_owsm_v4_medium_1B

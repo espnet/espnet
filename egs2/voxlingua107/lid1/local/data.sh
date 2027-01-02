@@ -15,6 +15,11 @@ stage=1
 stop_stage=100000
 train_set="train_voxlingua107"
 dev_set="dev_voxlingua107"
+archives_dir= # Directory with the VoxLingua107 zips. If set, they are packed into Omni-IO
+              # without extracting them, instead of stages 1-3. Then run lid.sh with
+              # --feats_type raw_copy --audio_format omniio.
+nj=8          # The number of packing jobs, used with archives_dir.
+n_proc=16     # The number of processes per packing job, used with archives_dir.
 
 log "$0 $*"
 . utils/parse_options.sh
@@ -27,7 +32,18 @@ if [ $# -ne 0 ]; then
     exit 2
 fi
 
-if [ -z "${VOXLINGUA107}" ]; then
+if [ -n "${archives_dir}" ]; then
+    log "Pack the archives in ${archives_dir}"
+    mkdir -p data
+    # shellcheck disable=SC2154
+    ${train_cmd} --num_threads "${n_proc}" JOB=1:"${nj}" data/omniio/logs/pack.JOB.log \
+        python3 local/pack_archives.py shard --src "${archives_dir}" \
+            --out "${PWD}/data/omniio" --nj "${nj}" --index JOB --workers "${n_proc}"
+    python3 local/pack_archives.py merge --src "${archives_dir}" \
+        --out data/omniio --data data --nj "${nj}" --workers "${n_proc}"
+    stage=4
+    stop_stage=5 # The baseline config does not use noise and reverberation.
+elif [ -z "${VOXLINGUA107}" ]; then
     log "Fill the value of 'VOXLINGUA107' of db.sh"
     exit 1
 fi

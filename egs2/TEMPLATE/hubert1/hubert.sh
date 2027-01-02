@@ -368,7 +368,7 @@ if ! "${skip_train}"; then
 
             # Create symbolic links
             ln -sf "${_ssl_model_file}" "${ssl_exp}"
-            ln -sf "${_ssl_train_config}" "${ssl_exp}"
+            ln -sf "${_ssl_train_config}" "${ssl_exp}/config.yaml"
 
             last_iter_ssl_model+="${expdir}/${download_model}/"
             last_iter_ssl_model+=$(basename "${_ssl_model_file}")

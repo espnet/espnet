@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from espnet2.fileio.read_text import (
+    RandomTextReader,
     load_num_sequence_text,
     read_2columns_text,
     read_label,
@@ -124,3 +125,22 @@ def test_read_label(tmp_path: Path):
         f.write("abc 0.5 1.2 a 1.2 1.5 b\n")
     label = read_label(p)
     assert label == {"abc": [["0.5", "1.2", "a"], ["1.2", "1.5", "b"]]}
+
+
+@pytest.mark.parametrize("dirname", ["train", "train-clean-100"])
+def test_random_text_reader(tmp_path: Path, dirname):
+    d = tmp_path / dirname
+    d.mkdir()
+    text, scp = d / "unpaired_text", d / "unpaired_text.scp"
+    text.write_bytes(b"hello\nworld\n")
+    scp.write_bytes(b"2\n0005\n0611\n")
+    reader = RandomTextReader(f"{text}-{scp}")
+    assert len(reader) == 2
+    assert {reader["dummy"] for _ in range(100)} == {"hello", "world"}
+
+
+def test_random_text_reader_missing_file(tmp_path: Path):
+    text = tmp_path / "unpaired-text"
+    text.write_bytes(b"hello\n")
+    with pytest.raises(FileNotFoundError, match="two existing files"):
+        RandomTextReader(f"{text}-{tmp_path / 'missing.scp'}")

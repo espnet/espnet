@@ -81,6 +81,11 @@ ALLOWED = {
         "torch.load",
     ): (1, _TORCH_GATE),
     (
+        "espnet3/systems/speechlm/src/utils/safe_torch_load_utils.py",
+        "safe_torch_load",
+        "torch.load",
+    ): (1, _TORCH_GATE),
+    (
         "espnet2/asr/encoder/avhubert_encoder.py",
         "AVHubertModel.forward_features",
         "eval",
@@ -90,10 +95,6 @@ ALLOWED = {
     ),
     ("espnet2/layers/create_adapter_fn.py", "create_new_houlsby_module", "eval"): (
         1,
-        _INTERNAL_EVAL,
-    ),
-    ("espnet2/tasks/enh_s2t.py", "EnhS2TTask.build_model", "eval"): (
-        2,
         _INTERNAL_EVAL,
     ),
     ("espnet2/bin/lid_inference.py", "extract_embed_lid", "numpy.load"): (

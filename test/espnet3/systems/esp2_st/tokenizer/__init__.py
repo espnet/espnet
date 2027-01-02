@@ -1,1 +1,0 @@
-"""ST tokenizer tests."""
