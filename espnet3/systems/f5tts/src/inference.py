@@ -498,8 +498,13 @@ class F5TTSInference:
             audio = audio * self.target_rms / rms
         audio = audio.to(self.device)
 
-        # F5 appends a trailing space when reference_text ends on a single-byte char.
-        if reference_text and len(reference_text[-1].encode("utf-8")) == 1:
+        # Put a space between the reference and the target. A reference whose last
+        # letter is in a script without spaces (e.g. Chinese) gets one only after
+        # a single-byte character, as in upstream F5-TTS.
+        last_letter = next((c for c in reversed(reference_text) if c.isalnum()), None)
+        if len(reference_text[-1].encode("utf-8")) == 1 or (
+            last_letter is not None and not is_no_space_script(last_letter)
+        ):
             reference_text = reference_text + " "
 
         # Reference-length-dependent chunking (same formula as infer_process).

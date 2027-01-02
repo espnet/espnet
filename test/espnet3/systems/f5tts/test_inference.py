@@ -705,6 +705,38 @@ def test_a_silent_reference_does_not_produce_nan(engine):
     assert not np.isnan(wav).any()
 
 
+@pytest.mark.parametrize(
+    "reference, target, joined",
+    [
+        ("How are you?", "I am fine.", "How are you? I am fine."),
+        ("حالت چطور است؟", "من خوب هستم.", "حالت چطور است؟ من خوب هستم."),
+        ("حالت چطور است", "من خوب هستم.", "حالت چطور است من خوب هستم."),
+        ("Как дела", "Хорошо.", "Как дела Хорошо."),
+        ("안녕하세요", "좋네요.", "안녕하세요 좋네요."),
+        ("你好吗？", "我很好。", "你好吗？我很好。"),
+        ("他说“你好。”", "我很好。", "他说“你好。”我很好。"),
+        ("你好吗?", "我很好。", "你好吗? 我很好。"),
+        ("He said “hi.”", "Then left.", "He said “hi.” Then left."),
+    ],
+)
+def test_reference_and_target_are_joined_by_script(
+    engine, monkeypatch, reference, target, joined
+):
+    """A space separates them unless the script is written without spaces."""
+    seen = []
+
+    def tokenize(text):
+        seen.append(text)
+        return np.zeros(4, dtype=np.int64)
+
+    monkeypatch.setattr(engine, "_tokenize", tokenize)
+    engine.infer_one(
+        target, np.zeros(24000 // 2, dtype=np.float32), reference_text=reference
+    )
+
+    assert seen == [joined]
+
+
 def test_mismatched_batch_lengths_are_rejected(engine):
     """zip would truncate silently and misalign outputs with test samples."""
     with pytest.raises(ValueError, match="matching lengths"):
