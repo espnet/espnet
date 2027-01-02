@@ -16,7 +16,7 @@ inference_st_model=valid.acc.ave_10best.pth
 
 disable_repetition_detection=true
 beam_size=10
-sim_chunk_length=2048   # ms * fs; this controls the rate at which espnet calls beamsearch
+sim_chunk_length=16384  # ms * fs (1.024 s); this controls the rate at which espnet calls beamsearch
 ctc_weight=0.0
 backend=streaming
 incremental_decode=true

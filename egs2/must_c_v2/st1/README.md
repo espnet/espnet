@@ -68,15 +68,20 @@ The offline models above, decoded with [local/simuleval.sh](./local/simuleval.sh
 
 - Dataset: tst-COMMON.en-de (2580 sentences), beam size 10
 - LAAL: length-adaptive average lagging in milliseconds of source speech, without the computation time
+- Only whole words are written (`token_delay=true`)
 - Inference for the CTC/Attention model with 2 s chunks:
 
     `local/simuleval.sh --exp exp/espnet/brianyan918_mustc-v2_en-de_st_ctc_conformer_asrinit_v2_raw_en_de_bpe_tc4000_sp --hugging_face_decoder false --ctc_weight 0.3 --sim_chunk_length 32768`
 
 |model|ctc_weight|sim_chunk_length (samples)|BLEU|LAAL (ms)|
 |---|---|---|---|---|
-|Attentional Enc-Dec|0.0|32768 (2.048 s)|12.9|1482|
-|CTC/Attention|0.3|32768 (2.048 s)|21.7|1317|
-|Attentional Enc-Dec|0.0|2048 (0.128 s, default)|2.5|672|
-|CTC/Attention|0.3|2048 (0.128 s, default)|2.6|194|
+|Attentional Enc-Dec|0.0|2048 (0.128 s)|12.3|696|
+|Attentional Enc-Dec|0.0|8192 (0.512 s)|14.9|839|
+|Attentional Enc-Dec|0.0|16384 (1.024 s, default)|18.4|1083|
+|Attentional Enc-Dec|0.0|32768 (2.048 s)|21.5|1606|
+|CTC/Attention|0.3|2048 (0.128 s)|11.9|643|
+|CTC/Attention|0.3|8192 (0.512 s)|15.6|711|
+|CTC/Attention|0.3|16384 (1.024 s, default)|19.4|966|
+|CTC/Attention|0.3|32768 (2.048 s)|23.8|1502|
 
-The default chunk is too short for these models: use a longer `sim_chunk_length`.
+These models are trained on complete utterances. With short chunks they write words before the corresponding speech is heard, and a written word cannot be changed. A longer `sim_chunk_length` gives a higher BLEU and a higher latency.
