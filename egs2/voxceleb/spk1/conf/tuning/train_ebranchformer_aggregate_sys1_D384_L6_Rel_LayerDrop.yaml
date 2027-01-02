@@ -71,7 +71,7 @@ loss_conf:
     margin: 0.2
     scale: 32
     K: 3
-    mp: 0.06
+    mp: 0.0
     k_top: 5
 
 # Training related

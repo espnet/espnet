@@ -77,6 +77,18 @@ def test_mega_decoder(params):
     _ = decoder(labels)
 
 
+def test_mega_batch_states_keep_device():
+    vocab_size, _ = prepare()
+
+    decoder = MEGADecoder(vocab_size, block_size=8, num_blocks=2)
+    decoder.set_device(torch.device("meta"))
+
+    states = decoder.create_batch_states([decoder.init_state() for _ in range(2)])
+
+    for state in states:
+        assert all(value.device.type == "meta" for value in state.values())
+
+
 def test_mega_rel_pos_bias_type():
     vocab_size, _ = prepare()
 

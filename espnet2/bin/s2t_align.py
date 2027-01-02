@@ -41,6 +41,7 @@ from espnet2.s2t.ctc_utils import buffered_frame_counts
 from espnet2.s2t.preprocessor_conf import train_preprocessor_conf
 from espnet2.tasks.s2t_ctc import S2TTask
 from espnet2.torch_utils.device_funcs import to_device
+from espnet2.utils.sample_rate import frontend_sample_rate
 
 
 class CTCSegmentation(AbsCTCSegmentation):
@@ -73,7 +74,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         self,
         s2t_train_config: Union[Path, str] = None,
         s2t_model_file: Union[Path, str] = None,
-        fs: int = 16000,
+        fs: Optional[int] = None,
         ngpu: int = 0,
         batch_size: int = 1,
         dtype: str = "float32",
@@ -93,7 +94,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         Args:
             s2t_train_config: S2T model config file (yaml).
             s2t_model_file: S2T model file (pth).
-            fs: Sample rate of audio file.
+            fs: Default input sample rate. Defaults to the model's frontend rate.
             device: Where to run, as torch spells it: "cpu", "cuda",
                 "cuda:1", "mps". Overrides `ngpu`, which cannot say which.
             ngpu: Number of GPUs. Set 0 for processing on CPU, set to 1 for
@@ -145,6 +146,7 @@ class CTCSegmentation(AbsCTCSegmentation):
 
         self.s2t_model = s2t_model
         self.s2t_train_args = s2t_train_args
+        self.model_sample_rate = frontend_sample_rate(s2t_train_args) or 16000
         self.device = device
         self.dtype = dtype
         self.ctc = s2t_model.ctc
@@ -153,7 +155,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         self.token_list = s2t_model.token_list
         # Apply configuration
         self.set_config(
-            fs=fs,
+            fs=self.model_sample_rate if fs is None else fs,
             time_stamps=time_stamps,
             kaldi_style_text=kaldi_style_text,
             text_converter=text_converter,
@@ -177,7 +179,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         self.samples_to_frames_ratio = (
             s2t_train_args.frontend_conf["hop_length"] * subsample_factor
         )
-        self.frames_per_sec = fs / self.samples_to_frames_ratio
+        self.frames_per_sec = self.model_sample_rate / self.samples_to_frames_ratio
 
     @torch.no_grad()
     def get_lpz(self, speech: Union[torch.Tensor, np.ndarray]):
@@ -196,7 +198,7 @@ class CTCSegmentation(AbsCTCSegmentation):
         lang_id = self.token_list.index(self.lang_sym)
         task_id = self.token_list.index(self.task_sym)
         context_len_in_secs = self.context_len_in_secs
-        sample_rate = self.fs
+        sample_rate = self.model_sample_rate
         frames_per_sec = self.frames_per_sec
         batch_size = self.batch_size
 

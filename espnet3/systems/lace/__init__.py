@@ -26,7 +26,7 @@ Beside it, ``system`` at the package root holds ``LACESystem``, the staged
 pipeline a recipe under ``egs3/<corpus_name>/lace/`` runs; it builds the GAN
 trainer and writes the ``lace_model.yaml`` spec at training time. The
 ``measure`` stage uses the shared
-``espnet3.components.metrics.versa.VersaMetric``.
+``espnet3.components.metrics.versa.Versa``.
 
 The model is described in:
 

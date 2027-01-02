@@ -21,6 +21,7 @@ import soundfile
 try:
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.types import ToolAnnotations
 except ImportError:  # pragma: no cover - the test extra installs mcp
     MCPServer = None
 
@@ -153,9 +154,46 @@ def _existing_file(path: str) -> Path:
     return p
 
 
-def _say(model, audio_path: str, task: str, language: str) -> str:
-    """Decode a recording directly with the native speech-to-text backend."""
-    path = _existing_file(audio_path)
+@contextlib.contextmanager
+def _bagpiper_errors():
+    """Relay why a Bagpiper request failed.
+
+    The client raises RuntimeError when no server is listening or when the
+    server returns an HTTP error, and a request that times out or loses its
+    connection raises OSError.
+    """
+    try:
+        yield
+    except (OSError, RuntimeError) as e:
+        raise ToolError(str(e)) from e
+
+
+# What soundfile raises for a file it cannot read; TypeError is for .raw, which
+# has no header to give a rate.
+_UNREADABLE = (OSError, RuntimeError, TypeError)
+
+
+def _readable_audio(path: str) -> Path:
+    """The file, once soundfile has read its header.
+
+    Called before a model is loaded, so that a wrong path or a format
+    soundfile does not read (.m4a, say) costs no download.
+    """
+    p = _existing_file(path)
+    try:
+        soundfile.info(str(p))
+    except _UNREADABLE as e:
+        raise ToolError(f"Cannot read {path}: {e}") from e
+    return p
+
+
+def _say(load, audio_path: str, task: str, language: str) -> str:
+    """Decode a recording directly with the native speech-to-text backend.
+
+    `load` returns the model, and is called once the recording is checked.
+    """
+    path = _readable_audio(audio_path)
+    model = load()
     try:
         lang_sym = model.no_language() if language == "auto" else f"<{language}>"
         task_sym = f"<{task}>"
@@ -173,14 +211,18 @@ def _say(model, audio_path: str, task: str, language: str) -> str:
             )
     except ValueError as e:
         raise ToolError(str(e)) from e
+    except soundfile.LibsndfileError as e:
+        # The header was read, but the samples are damaged.
+        raise ToolError(f"Cannot read {audio_path}: {e}") from e
 
 
 def transcribe(audio_path: str, language: str = "auto") -> str:
     """Transcribe a speech recording.
 
     Args:
-        audio_path: Local audio file. Any common format, sample rate or length;
-            a long recording is decoded in windows of the model's own length.
+        audio_path: Local audio file, in a format soundfile reads (WAV, FLAC,
+            OGG, MP3; not M4A). Any sample rate or length; a long recording
+            is decoded in windows of the model's own length.
         language: ISO 639-3 code of the spoken language (eng, jpn, deu, zho,
             fra, spa, ...) or "auto" to let the model detect it.
 
@@ -189,7 +231,7 @@ def transcribe(audio_path: str, language: str = "auto") -> str:
         the default is about 4 GB - and takes minutes; later calls take
         10-30 s per 30 s of audio on a laptop CPU, about a second on a GPU.
     """
-    return _say(_asr(), audio_path, "asr", language)
+    return _say(_asr, audio_path, "asr", language)
 
 
 def _warn_if_untrained_direction(language: str, to: str) -> None:
@@ -231,7 +273,7 @@ def translate(audio_path: str, to: str, language: str = "auto") -> str:
         The translation as plain text.
     """
     _warn_if_untrained_direction(language, to)
-    return _say(_asr(), audio_path, f"st_{to}", language)
+    return _say(_asr, audio_path, f"st_{to}", language)
 
 
 def phonemize(audio_path: str, language: str = "auto") -> str:
@@ -248,7 +290,7 @@ def phonemize(audio_path: str, language: str = "auto") -> str:
     Returns:
         The phones, space-separated, one token per phone: "ð ə s eɪ l".
     """
-    decoded = _say(_pr(), audio_path, "pr", language)
+    decoded = _say(_pr, audio_path, "pr", language)
     # POWSM writes each phone between slashes, so that a phone spelled like a
     # BPE token is still one token
     phones = PHONE.findall(decoded)
@@ -276,8 +318,11 @@ def align(audio_path: str, utterances: List[str]) -> str:
     try:
         with _quiet_stdout():
             segments = _aligner()(str(path), lines)
-    except ValueError as e:
-        # "this text cannot fit in this recording", and the like
+    except (ValueError, *_UNREADABLE) as e:
+        # "this text cannot fit in this recording", a file that cannot be
+        # read, and the like. The header is not checked beforehand: with an
+        # ASR model the aligner reads the file with librosa, which may open
+        # formats soundfile does not.
         raise ToolError(str(e)) from e
     return "\n".join(
         f"{s.start:.2f}\t{s.end:.2f}\t{s.score:.4f}\t{s.text}" for s in segments
@@ -289,7 +334,8 @@ def synthesize(text: str, output_path: str) -> str:
 
     Args:
         text: The sentence(s) to speak. The default model speaks English.
-        output_path: Where to write the WAV file; parent directories are created.
+        output_path: Where to write the WAV file; parent directories are
+            created, and a file already there is replaced.
 
     Returns:
         The absolute path of the WAV file written. The first call downloads
@@ -318,14 +364,18 @@ def enhance(audio_path: str, output_path: str) -> str:
         audio_path: Local audio file with one speaker in noise. Stereo input is
             reduced to its first channel; any sample rate is accepted.
         output_path: Where to write the enhanced WAV file (16 kHz by default);
-            parent directories are created.
+            parent directories are created, and a file already there is
+            replaced.
 
     Returns:
         The absolute path of the WAV file written. The first call downloads
         the model (about 15 MB).
     """
     path = _existing_file(audio_path)
-    speech, fs = soundfile.read(str(path), dtype="float32", always_2d=True)
+    try:
+        speech, fs = soundfile.read(str(path), dtype="float32", always_2d=True)
+    except _UNREADABLE as e:
+        raise ToolError(f"Cannot read {audio_path}: {e}") from e
     speech = speech[:, 0]
     if fs != ENH_FS:
         import librosa
@@ -353,8 +403,8 @@ def detect(
     transcribing them, or to measure how much of a file is speech.
 
     Args:
-        audio_path: Local audio file. Any common format, sample rate or
-            length; the first channel of a multi-channel file is used.
+        audio_path: Local audio file, as for `transcribe`; the first channel
+            of a multi-channel file is used.
         mode: "offline" runs the model with about a second of look-ahead,
             which places the boundaries best; "online" runs it with none, as
             a live stream does.
@@ -380,7 +430,7 @@ def detect(
         raise ToolError(f'mode is "offline" or "online", not {mode!r}')
     if median is not None and (median < 1 or median % 2 == 0):
         raise ToolError(f"median must be a positive odd number, not {median}")
-    path = _existing_file(audio_path)
+    path = _readable_audio(audio_path)
     vad = _vad(mode)
     threshold = vad.threshold if threshold is None else float(threshold)
     median = vad.median if median is None else int(median)
@@ -419,7 +469,7 @@ def describe(audio_path: str, prompt: str = "What sound is in this audio?") -> s
         downloaded, and an unreachable server is reported as such.
     """
     path = _existing_file(audio_path)
-    with _quiet_stdout():
+    with _quiet_stdout(), _bagpiper_errors():
         return _bagpiper().describe(str(path), prompt=prompt)
 
 
@@ -437,14 +487,15 @@ def render(scene: str, output_path: str) -> str:
     Args:
         scene: The description of the audio to render.
         output_path: Where to write the WAV file; parent directories are
-            created.
+            created, and a file already there is replaced.
 
     Returns:
         The absolute path of the WAV file written. Needs a Bagpiper server.
         The model chooses its own output mode and may answer with text
         alone, which is reported rather than written.
     """
-    audio, text = _bagpiper().render(scene)
+    with _bagpiper_errors():
+        audio, text = _bagpiper().render(scene)
     if audio is None:
         raise ToolError(
             "The model answered with text and no audio: "
@@ -470,6 +521,14 @@ TOOLS = (
     render,
 )
 
+# The tools that change nothing on this machine, for the MCP read-only hint.
+# describe only sends the recording to the Bagpiper server. render uses that
+# server too but writes output_path, as synthesize and enhance do, and loading
+# any other model may download a checkpoint or move the Hugging Face cache to
+# a newer one. Those keep the MCP default for a tool that is not read-only:
+# it may be destructive.
+READ_ONLY_TOOLS = (describe,)
+
 
 def build_server():
     """Return an MCPServer with the ESPnet tools registered."""
@@ -489,12 +548,21 @@ def build_server():
             "synthesize: text-to-speech to a WAV file. "
             "enhance: denoise a recording. "
             "detect: where speech is in a recording (VAD). "
+            "describe: answer a question about a recording - speech, music "
+            "or other sound. "
+            "render: the sound of a described scene to a WAV file. "
+            "describe and render need a running Bagpiper server "
+            "(ESPNET_MCP_BAGPIPER_URL). "
+            "synthesize, enhance and render can replace a file already at "
+            "output_path. "
             "Audio is passed as file paths on "
             "this machine."
         ),
     )
     for fn in TOOLS:
-        server.add_tool(fn)
+        server.add_tool(
+            fn, annotations=ToolAnnotations(read_only_hint=fn in READ_ONLY_TOOLS)
+        )
     return server
 
 

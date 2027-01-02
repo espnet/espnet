@@ -1,0 +1,1 @@
+"""Bagpiper recipes."""

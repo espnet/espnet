@@ -72,8 +72,8 @@ def get_activation(
 class FTSwish(torch.nn.Module):
     """Flatten-T Swish activation definition.
 
-    FTSwish(x) = x * sigmoid(x) + threshold
-                  where FTSwish(x) < 0 = threshold
+    FTSwish(x) = x * sigmoid(x) + threshold if x >= 0
+                 threshold otherwise
 
     Reference: https://arxiv.org/abs/1812.06247
 
@@ -94,8 +94,7 @@ class FTSwish(torch.nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward computation."""
-        x = (x * torch.sigmoid(x)) + self.threshold
-        x = torch.where(x >= 0, x, torch.tensor([self.threshold], device=x.device))
+        x = (torch.relu(x) * torch.sigmoid(x)) + self.threshold
 
         if self.mean_shift != 0:
             x.sub_(self.mean_shift)

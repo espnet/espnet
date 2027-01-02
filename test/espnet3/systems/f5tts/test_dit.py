@@ -143,6 +143,32 @@ def test_dropped_text_embeds_to_the_filler_token():
     torch.testing.assert_close(dropped[0, 0], dropped[0, 2])
 
 
+@pytest.mark.parametrize("mask_padding", [True, False])
+def test_batch_padding_does_not_change_a_shorter_sample(mask_padding):
+    """A sample embeds the same in a padded batch as on its own.
+
+    The ConvNeXt blocks run over the whole padded batch. Their depthwise conv
+    and GRN must not see the tail past a shorter sample's seq_len, or its text
+    conditioning would depend on the longest sample in the batch.
+    """
+    torch.manual_seed(0)
+    embed = TextEmbedding(
+        VOCAB, TEXT_DIM, mask_padding=mask_padding, conv_layers=2
+    ).eval()
+    with torch.no_grad():
+        # GRN starts as the identity; a trained model has non-zero gamma/beta.
+        for name, param in embed.named_parameters():
+            if "grn" in name:
+                param.normal_(std=0.5)
+    text = torch.tensor([list(range(1, 9)), [3, 4, 5, 6] + [-1] * 4])
+
+    with torch.no_grad():
+        alone = embed(text[1:2, :4], seq_len=torch.tensor([12]))[0]
+        for longest in (12, 40):
+            batched = embed(text, seq_len=torch.tensor([longest, 12]))[1, :12]
+            torch.testing.assert_close(batched, alone)
+
+
 # ------------------------------------------------------------------------- DiT
 
 

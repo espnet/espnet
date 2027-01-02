@@ -633,7 +633,7 @@ if [ -n "${download_model}" ]; then
     _train_config=$(<"${aqa_exp}/config.txt" sed -e "s/.*'train_config': '\([^']*\)'.*$/\1/")
 
     ln -sf "${_model_file}" "${aqa_exp}"
-    ln -sf "${_train_config}" "${aqa_exp}"
+    ln -sf "${_train_config}" "${aqa_exp}/config.yaml"
     inference_model=$(basename "${_model_file}")
 
 fi

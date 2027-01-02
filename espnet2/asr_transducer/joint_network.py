@@ -13,7 +13,7 @@ class JointNetwork(torch.nn.Module):
         encoder_size: Encoder output size.
         decoder_size: Decoder output size.
         joint_space_size: Joint space size.
-        joint_act_type: Type of activation for joint network.
+        joint_activation_type: Type of activation for joint network.
         **activation_parameters: Parameters for the activation function.
 
     """

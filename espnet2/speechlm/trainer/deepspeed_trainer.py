@@ -3,6 +3,7 @@
 
 """DeepSpeed trainer implementation for SpeechLM training."""
 
+import itertools
 import json
 import logging
 import time
@@ -47,7 +48,7 @@ class DeepSpeedTrainer:
             resume_path: Path to checkpoint for resuming training
             output_dir: Directory for saving outputs
             trainer_args: Training configuration dictionary containing:
-                - max_steps: Maximum number of training steps
+                - max_step: Maximum number of training steps
                 - log_interval: Steps between logging
                 - val_interval: Steps between validation
                 - save_interval: Steps between checkpoints
@@ -179,14 +180,18 @@ class DeepSpeedTrainer:
             )
 
     def train(self) -> None:
-        """Execute one training epoch."""
+        """Train for up to save_interval batches without exceeding max_step."""
+        if self.global_step >= self.max_step:
+            return
+
         self.model_engine.train()
 
+        num_steps = min(self.save_interval, self.max_step - self.global_step)
         iterator = self.train_data_factory.build_iter(
             global_step=self.global_step,
-            length=self.save_interval,
+            length=num_steps,
         )
-        for batch in iterator:
+        for batch in itertools.islice(iterator, num_steps):
             iter_start = time.time()
 
             batch = to_device(batch, "cuda", dtype=self.dtype)
